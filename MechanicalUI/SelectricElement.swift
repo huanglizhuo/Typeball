@@ -1,0 +1,418 @@
+import UIKit
+import SceneKit
+import MetalKit
+
+/// Rotating type element. A view-space nickel finish lights the raised type and
+/// machined panels independently of the sphere’s position on the shaft.
+final class SelectricElement: UIView {
+    private static let cameraDistance: Float = 8.22
+    private let scnView = SCNView()
+    private lazy var textureLoader = scnView.device.map { MTKTextureLoader(device: $0) }
+    private let scene = SCNScene()
+    private let carriagePivot = SCNNode()
+    private let ballNode = SCNNode()
+    private let skin: TypewriterSkin
+    private let diesNode = SCNNode()
+    private let ballMaterial = SCNMaterial()
+
+    private let fallback = UILabel()
+    private var activePage: KeyboardPage = .letters
+    private var pendingPage: KeyboardPage?
+    private var ink = SelectricInk()
+
+    // MARK: - Animation State
+
+    private struct Exchange {
+        let start, stowed, rise, end: CFTimeInterval
+        let from: Float
+        let retract: Bool
+    }
+    private var exchange: Exchange?
+    private(set) var dropDepth: Float = 0
+
+    private var yaw: Float = 0, tilt: Float = 0
+    private var initialYaw: Float = 0, initialTilt: Float = 0
+    private var destinationYaw: Float = 0, destinationTilt: Float = 0
+    private var startTime: CFTimeInterval = 0, travelTime: CFTimeInterval = 0
+    private var sameKeyKick: Float = 0
+
+    private var strikeStart: CFTimeInterval = 0
+    private var strikeActive = false
+    private(set) var strikeDepth: CGFloat = 0
+    private static let strikeForwardDuration: CFTimeInterval = 0.022
+    private var strikeStrength: CGFloat = 1
+
+    var isAnimating: Bool { exchange != nil || travelTime > 0 || strikeActive }
+
+    // MARK: - Init
+
+    init(skin: TypewriterSkin) {
+        self.skin = skin
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isOpaque = false
+        backgroundColor = .clear
+
+        fallback.isHidden = true
+        fallback.backgroundColor = UIColor(white: 0.8, alpha: 1)
+        fallback.textColor = .black
+        fallback.clipsToBounds = true
+        fallback.textAlignment = .center
+        fallback.font = .boldSystemFont(ofSize: 18)
+        addSubview(fallback)
+        setupScene()
+
+        scnView.scene = scene
+        scnView.backgroundColor = .clear
+        scnView.isOpaque = false
+        scnView.antialiasingMode = .multisampling4X
+        scnView.rendersContinuously = false
+        scnView.autoenablesDefaultLighting = false
+        scnView.isUserInteractionEnabled = false
+        scnView.frame = bounds
+        scnView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(scnView)
+
+        installPage(.letters)
+        applyTransforms()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Resolve subpixel serifs and highlights before compositing into the rail.
+        let scale = traitCollection.displayScale * 2
+        if scale > 0, scnView.contentScaleFactor != scale { scnView.contentScaleFactor = scale }
+        fallback.frame = bounds.insetBy(dx: bounds.width * 0.05, dy: bounds.height * 0.05)
+        fallback.layer.cornerRadius = fallback.bounds.width / 2
+    }
+
+    // The shell and each page are a single indexed draw. The Blender exporter
+    // packs position, normal and either a shadow UV or (slot, height) per vertex.
+    private func mesh(_ name: String) -> SCNGeometry? {
+        guard let url = skin.artwork("typeball-" + name, extension: "bin"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              data.count >= 4 else { return nil }
+        let count = Int(data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian)
+        let stride = 8 * MemoryLayout<Float>.stride
+        let start = 4 + count * stride
+        guard count > 0, count <= Int(UInt16.max), start < data.count,
+              (data.count - start).isMultiple(of: 6) else { return nil }
+        func source(_ semantic: SCNGeometrySource.Semantic, _ offset: Int, _ components: Int) -> SCNGeometrySource {
+            SCNGeometrySource(data: data, semantic: semantic, vectorCount: count,
+                              usesFloatComponents: true, componentsPerVector: components,
+                              bytesPerComponent: 4, dataOffset: 4 + offset, dataStride: stride)
+        }
+        let triangles = SCNGeometryElement(data: data.subdata(in: start..<data.count),
+                                           primitiveType: .triangles, primitiveCount: (data.count - start) / 6,
+                                           bytesPerIndex: 2)
+        let geometry = SCNGeometry(sources: [source(.vertex, 0, 3), source(.normal, 12, 3), source(.texcoord, 24, 2)],
+                                   elements: [triangles])
+        geometry.materials = [ballMaterial]
+        return geometry
+    }
+
+    // Cycles captures use the same area lights and AgX transform as the Blender
+    // preview. The occlusion atlas stores linear visibility data, not colors.
+    private func loadMap(_ name: String, as key: String, color: Bool) -> Bool {
+        guard let loader = textureLoader,
+              let url = skin.artwork("typeball-" + name, extension: "png"),
+              let map = try? loader.newTexture(URL: url, options: [
+                  .SRGB: color, .origin: MTKTextureLoader.Origin.topLeft,
+                  .generateMipmaps: !color
+              ]) else { return false }
+        ballMaterial.setValue(SCNMaterialProperty(contents: map), forKey: key)
+        return true
+    }
+
+    private static let metalFinish = """
+    #pragma arguments
+    texture2d<float> satinStudio;
+    texture2d<float> frostStudio;
+    texture2d<float> bevelStudio;
+    texture2d<float> recessStudio;
+    texture2d<float> blueStudio;
+    texture2d<float> dieVisibility;
+    texture2d<float> grainField;
+    float selectedSlot;
+    float4 pose;
+    #pragma body
+    constexpr sampler studio(coord::normalized, address::clamp_to_edge, filter::linear);
+    constexpr sampler relief(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+    constexpr sampler brushed(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
+    float2 die = _surface.diffuseTexcoord;
+    float3 n = normalize(_surface.normal);
+
+    // Undo the view and carriage transforms so the grain stays on the metal.
+    float3 p = _surface.position + float3(0, pose.z, pose.w);
+    float3 north = float3(0, cos(pose.y), sin(pose.y));
+    float z = dot(p, float3(0, -north.z, north.y));
+    float3 local = float3(p.x * cos(pose.x) - z * sin(pose.x), dot(p, north),
+                          p.x * sin(pose.x) + z * cos(pose.x));
+    // Two oblique planes avoid a cylindrical seam at the poles. Mip filtering
+    // keeps the fine pits stable as the die moves through the highlight.
+    float3 grit = grainField.sample(brushed, (local.xy + local.z * float2(0.73, -0.41)) * 2.66).rgb
+                + grainField.sample(brushed, (local.yz + local.x * float2(-0.51, 0.68)) * 2.21).rgb - 1.0;
+    float face = die.x >= 0 ? smoothstep(0.73, 0.93, die.y) : 0.0;
+    float grain = die.x < -2.5 && die.x > -6 ? 0.013 : mix(0.033, 0.057, face);
+    float3 micro = normalize(n + grain * grit);
+    // Orthographic Cycles probes occupy 96% of the map. Sample inside
+    // their silhouette to avoid mixing in the transparent background.
+    float2 disc = micro.xy;
+    disc *= min(1.0, 0.978 / max(0.001, length(disc)));
+    float2 uv = 0.5 + float2(0.48, -0.48) * disc;
+    float3 color;
+    if (die.x >= 0.0) {
+        float3 bevel = bevelStudio.sample(studio, uv).rgb;
+        float3 frost = frostStudio.sample(studio, uv).rgb;
+        // The wall receives less light at the root. Only ink the top of the
+        // chosen character, leaving its bevel and every other slot silver.
+        // A vertical die edge also sees the adjacent nickel panel. Sample
+        // its reflected fill from the underlying sphere, even at grazing angles.
+        float2 panelUV = 0.5 + float2(0.46, -0.46) * normalize(p).xy;
+        float3 fill = satinStudio.sample(studio, panelUV).rgb;
+        float3 wall = mix(bevel, fill, 0.42) * (0.63 + 0.37 * smoothstep(0.08, 0.84, die.y));
+        float selected = 1.0 - step(0.5, abs(die.x - selectedSlot));
+        float3 ink = float3(0.012, 0.010, 0.009) + 0.009 * frost;
+        color = mix(wall, mix(frost, ink, selected), face);
+    } else if (die.x < -6.0) {
+        float3 vis = dieVisibility.sample(relief, die + float2(10, 0)).rgb;
+        float3 east = normalize(cross(north,n));
+        float3 key = normalize(float3(-0.32, 0.46, 1.0));
+        float2 light = float2(dot(key, east), dot(key, cross(n,east)));
+        float blocked = saturate(vis.r + 1.1 * dot(vis.gb - 0.5, light));
+        color = satinStudio.sample(studio, uv).rgb * (0.43 + 0.57 * pow(1.0 - blocked, 1.30));
+    } else if (die.x < -3.5) {
+        color = die.x < -4.5 ? blueStudio.sample(studio, uv).rgb * 0.51 : float3(0.005);
+    } else if (die.x < -2.5) {
+        color = blueStudio.sample(studio, uv).rgb;
+    } else {
+        color = die.x < -1.5 ? recessStudio.sample(studio, uv).rgb * 0.65
+                             : satinStudio.sample(studio, uv).rgb;
+    }
+    // The lower seat and fork hide part of the light. Stay in carriage
+    // space while the engraved panels rotate through the contact area.
+    float2 seat = _surface.position.xy;
+    float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
+    float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
+    _surface.diffuse.rgb = color * (1.0 - 0.27 * rim - 0.35 * base) * (1.0 + grain * 2.3 * grit.z);
+    """
+
+    private func setupScene() {
+        scene.background.contents = UIColor.clear
+
+        // Leave room for raised type at the silhouette.
+        let camNode = SCNNode()
+        let cam = SCNCamera()
+        cam.usesOrthographicProjection = true
+        // SceneKit takes the half-height of the square viewport.
+        cam.orthographicScale = Double(SelectricLayout.Keybed.cameraSpan) / 2
+        cam.zNear = 0.5
+        cam.zFar = 20
+        camNode.camera = cam
+        camNode.position = SCNVector3(0, 0, Self.cameraDistance)
+        camNode.look(at: SCNVector3(0, 0, 0))
+        scene.rootNode.addChildNode(camNode)
+
+        ballMaterial.lightingModel = .constant
+        ballMaterial.shaderModifiers = [.surface: Self.metalFinish]
+        guard loadMap("grain", as: "grainField", color: false),
+              loadMap("nickel", as: "satinStudio", color: true),
+              loadMap("frost", as: "frostStudio", color: true),
+              loadMap("bevel", as: "bevelStudio", color: true),
+              loadMap("recess", as: "recessStudio", color: true),
+              loadMap("enamel", as: "blueStudio", color: true) else { return }
+        ballNode.geometry = mesh("shell")
+        ballNode.addChildNode(diesNode)
+        carriagePivot.addChildNode(ballNode)
+        scene.rootNode.addChildNode(carriagePivot)
+    }
+
+    // MARK: - Page Switching & Key Selection
+
+    func setPage(_ page: KeyboardPage, animated: Bool) {
+        let target = pendingPage ?? activePage
+        guard page != target else { return }
+        let now = CACurrentMediaTime()
+        advance(to: now)
+        strikeActive = false
+        strikeDepth = 0
+        pendingPage = page
+        if !animated {
+            settle()
+        } else {
+            scheduleExchange(at: now)
+        }
+    }
+
+    private func scheduleExchange(at now: CFTimeInterval, within budget: CFTimeInterval? = nil) {
+        let retract = pendingPage != nil
+        let down = retract ? 0.11 * Double(1 - min(1, max(0, dropDepth))) : 0
+        let latch = retract ? 0.02 : 0
+        let up = 0.13 * (retract ? 1 : Double(max(0, dropDepth)))
+        let total = down + latch + up
+        guard total > 0 else { settle(); return }
+        let speed = min(1, (budget ?? total) / total)
+        exchange = Exchange(start: now, stowed: now + down * speed, rise: now + (down + latch) * speed,
+                            end: now + total * speed, from: dropDepth, retract: retract)
+    }
+
+    private func settle() {
+        if let pendingPage {
+            installPage(pendingPage)
+            self.pendingPage = nil
+        }
+        exchange = nil
+        dropDepth = 0
+        applyTransforms()
+    }
+
+    private func installPage(_ page: KeyboardPage) {
+        activePage = page
+        let shadows = loadMap(page.rawValue + "-occlusion", as: "dieVisibility", color: false)
+        diesNode.geometry = shadows ? mesh(page.rawValue) : nil
+        scnView.isHidden = ballNode.geometry == nil || diesNode.geometry == nil || scnView.device == nil
+        fallback.isHidden = !scnView.isHidden
+        let selected = ink.cell(on: page)
+        if let angles = selected ?? SelectricCharacterMap(SelectricCharacterMap.initialGlyph(on: page), page: page) {
+            highlight(angles, inked: selected != nil)
+            yaw = angles.yaw
+            tilt = angles.tilt
+        }
+        travelTime = 0
+    }
+
+    private func highlight(_ cell: SelectricCharacterMap, inked: Bool = true) {
+        fallback.text = cell.glyph
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        ballMaterial.setValue(NSNumber(value: Float(inked ? cell.slot : -1)), forKey: "selectedSlot")
+        SCNTransaction.commit()
+    }
+
+    func select(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval) {
+        guard let angles = ink.select(key, on: pendingPage ?? activePage) else { return }
+        aim(at: angles, inked: true, now: now, duration: duration)
+    }
+
+    func backspace(context: String?, at now: CFTimeInterval) {
+        let page = pendingPage ?? activePage
+        let restored = ink.restore(before: context, on: page)
+        guard let angles = restored ?? SelectricCharacterMap(SelectricCharacterMap.initialGlyph(on: page), page: page) else { return }
+        let reduced = UIAccessibility.isReduceMotionEnabled
+        aim(at: angles, inked: restored != nil, now: now, duration: reduced ? 0 : 0.086)
+        if !reduced {
+            // A short take-up impulse, with no second print action.
+            strikeStart = now
+            strikeStrength = 0.44
+            strikeActive = true
+        }
+    }
+
+    private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval) {
+        advance(to: now)
+        if let exchange {
+            if duration <= 0 { settle() }
+            else if now + duration < exchange.end { scheduleExchange(at: now, within: duration) }
+            if pendingPage != nil { return }
+        }
+        strikeActive = false
+        strikeDepth = 0
+        highlight(angles, inked: inked)
+        initialYaw = yaw
+        initialTilt = tilt
+        // Shortest angular path within ±π
+        let delta = angles.yaw - yaw
+        let wrapped = atan2(sin(delta), cos(delta))
+        destinationYaw = yaw + wrapped
+        destinationTilt = angles.tilt
+        sameKeyKick = (abs(wrapped) < 0.05 && abs(destinationTilt - initialTilt) < 0.05) ? 0.16 : 0
+        // Finish rotation before impact. Only the axial stroke rebounds.
+        travelTime = duration
+        startTime = now
+        if duration == 0 {
+            yaw = destinationYaw
+            tilt = destinationTilt
+            applyTransforms()
+        }
+    }
+
+    func strike(at now: CFTimeInterval) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        // Keep input and sound immediate, but let the die come into view
+        // before the mechanical impact peaks. Never queue a second stroke.
+        let alignment = startTime + travelTime
+        strikeStrength = 1
+        strikeStart = max(now, max(alignment, exchange?.end ?? now) - Self.strikeForwardDuration)
+        strikeActive = true
+        strikeDepth = 0
+    }
+
+    func advance(to time: CFTimeInterval) {
+        var needsRender = false
+        if let exchange {
+            func smooth(_ t: Double) -> Float {
+                let u = Float(min(1, max(0, t)))
+                return u * u * (3 - 2 * u)
+            }
+            if time < exchange.stowed {
+                dropDepth = exchange.from + (1 - exchange.from) * smooth((time - exchange.start) / (exchange.stowed - exchange.start))
+            } else {
+                if let next = pendingPage {
+                    installPage(next)
+                    pendingPage = nil
+                }
+                if time >= exchange.end {
+                    self.exchange = nil
+                    dropDepth = 0
+                } else {
+                    let t = (time - exchange.rise) / (exchange.end - exchange.rise)
+                    dropDepth = (exchange.retract ? 1 : exchange.from) * (1 - smooth(t))
+                }
+            }
+            needsRender = true
+        }
+
+        if strikeActive {
+            let elapsed = time - strikeStart
+            strikeDepth = strikeStrength * SelectricMotion.strike(elapsed)
+            if elapsed >= 0.096 { strikeActive = false }
+            needsRender = true
+        }
+
+        if travelTime > 0 {
+            let t = Float(min(1, max(0, (time - startTime) / travelTime)))
+            let k = t * t * (3 - 2 * t)
+            let kick = sameKeyKick * sin(.pi * t) * (1 - t)
+            yaw = initialYaw + (destinationYaw - initialYaw) * k + kick
+            tilt = initialTilt + (destinationTilt - initialTilt) * k
+            if t >= 1 {
+                travelTime = 0
+                sameKeyKick = 0
+            }
+            needsRender = true
+        }
+
+        if needsRender {
+            applyTransforms()
+        }
+    }
+
+    private func applyTransforms() {
+        let strike = Float(strikeDepth)
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        // Orthographic projection needs a visible lift towards the ribbon at impact.
+        let offset = SCNVector3(0, strike * 0.088 - dropDepth * 2.2, -strike * 0.18)
+        carriagePivot.position = offset
+        let pitch = tilt - 0.070 * strike
+        let pose = SCNVector4(yaw, pitch, -offset.y, Self.cameraDistance - offset.z)
+        ballMaterial.setValue(NSValue(scnVector4: pose), forKey: "pose")
+        carriagePivot.eulerAngles = SCNVector3(pitch, 0, 0)
+        // Ball spins cleanly around its local polar axis (Y)
+        ballNode.eulerAngles = SCNVector3(0, yaw, 0)
+        SCNTransaction.commit()
+        scnView.setNeedsDisplay()
+    }
+}

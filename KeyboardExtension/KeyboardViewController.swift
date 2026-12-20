@@ -1,0 +1,176 @@
+import UIKit
+
+/// ClothType 键盘扩展入口。薄壳：生命周期与系统边界，逻辑都在
+/// TypistKeyboardController / MechanicalKeyboardView 中。
+final class KeyboardViewController: UIInputViewController {
+
+    private var controller: TypistKeyboardController!
+    private var container: TypistKeyboardContainerView!
+    private var proxy: DocumentProxy!
+
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+
+        controller = TypistKeyboardController(host: .keyboardExtension)
+        controller.fullAccessProvider = { false }
+        container = TypistKeyboardContainerView()
+        view.backgroundColor = .clear
+        inputView?.backgroundColor = .clear
+        container.keyboardView.inputModeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+        container.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(container)
+        NSLayoutConstraint.activate([
+            container.topAnchor.constraint(equalTo: view.topAnchor),
+            container.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            container.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+
+        container.canCalibrate = { [weak self] in
+            self?.heightProfile != nil && KeyboardHeightReference(self?.textDocumentProxy.documentContextBeforeInput) != nil
+        }
+        container.onCalibrate = { [weak self] in self?.applyCalibration() }
+        proxy = DocumentProxy(controller: self)
+        controller.attach(container: container, proxy: proxy)
+    }
+
+    private var calibrationFit: (document: UUID, profile: String, height: CGFloat)?
+    private var bodyHeight: NSLayoutConstraint?
+    private var heightProfile: KeyboardHeightProfile? {
+        guard let window = view.window, traitCollection.userInterfaceIdiom == .phone else { return nil }
+        return KeyboardHeightProfile(screen: window.screen.bounds.size, width: view.bounds.width,
+            compactHeight: traitCollection.verticalSizeClass == .compact,
+            system: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let profile = heightProfile
+        let fit = calibrationFit.flatMap { fit -> CGFloat? in
+            guard fit.document == textDocumentProxy.documentIdentifier, fit.profile == profile?.key,
+                  KeyboardHeightReference(textDocumentProxy.documentContextBeforeInput) != nil else { return nil }
+            return fit.height
+        }
+        guard let height = fit ?? profile?.height else {
+            bodyHeight?.isActive = false
+            return
+        }
+        if bodyHeight == nil {
+            bodyHeight = view.heightAnchor.constraint(equalToConstant: height)
+            bodyHeight?.priority = UILayoutPriority(999)
+        }
+        if bodyHeight?.constant != height { bodyHeight?.constant = height }
+        if bodyHeight?.isActive != true { bodyHeight?.isActive = true }
+    }
+
+    private var calibrationTimer: Timer?
+    @objc private func applyCalibration() {
+        guard let initial = KeyboardHeightReference(textDocumentProxy.documentContextBeforeInput),
+              let profile = heightProfile else { return }
+        calibrationTimer?.invalidate()
+        let document = textDocumentProxy.documentIdentifier
+        var lastRequest: (body: CGFloat, time: TimeInterval)?
+        var checks = 0
+        // The host may resize its own accessory area after our first height
+        // change. Re-read the paired measurement until the complete frames agree.
+        func refine() -> Bool {
+            guard self.textDocumentProxy.documentIdentifier == document, self.heightProfile?.key == profile.key,
+                  let sample = KeyboardHeightReference(self.textDocumentProxy.documentContextBeforeInput),
+                  sample.native == initial.native, let window = self.view.window,
+                  let body = sample.adjustedBody(self.view.bounds, hostWidth: window.screen.bounds.width) else { return true }
+            if sample.current == sample.native {
+                profile.saveCalibration(body: self.view.bounds.height, occupied: CGFloat(sample.native))
+                return true
+            }
+            checks += 1
+            guard checks <= 16 else { return true }
+            let now = ProcessInfo.processInfo.systemUptime
+            if let lastRequest {
+                // Wait for the requested body and its host animation to settle.
+                // UIKit can grow an accessory by exactly the amount we shrank
+                // the body, leaving the first reported total unchanged.
+                guard abs(self.view.bounds.height-lastRequest.body) <= 1,
+                      now-lastRequest.time >= 0.45 else { return false }
+            }
+            self.calibrationFit = (document, profile.key, body)
+            self.view.setNeedsLayout()
+            lastRequest = (body, now)
+            return false
+        }
+        container.dismissSettingsPanel()
+        guard !refine() else { return }
+        let timer = Timer(timeInterval: 0.20, repeats: true) { timer in
+            if refine() { timer.invalidate() }
+        }
+        calibrationTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        let audioAllowed = hasFullAccess
+        controller.fullAccessProvider = { audioAllowed }
+        controller.synchronizeField(force: true)
+        controller.textDidChange()
+        controller.reloadSettings()
+    }
+
+    override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        controller?.textDidChange()
+        view.setNeedsLayout()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        calibrationTimer?.invalidate()
+        calibrationTimer = nil
+        calibrationFit = nil
+        controller.keyboardWillDisappear()
+    }
+
+    override func textWillChange(_ textInput: (any UITextInput)?) {
+        super.textWillChange(textInput)
+    }
+
+    override func textDidChange(_ textInput: (any UITextInput)?) {
+        super.textDidChange(textInput)
+        // 光标移动/选区变化后旧候选失效，按新上下文重算。
+        controller.textDidChange()
+    }
+}
+
+/// textDocumentProxy → TypistTextProxy 适配。
+final class DocumentProxy: TypistTextProxy {
+
+    private weak var controller: KeyboardViewController?
+
+    init(controller: KeyboardViewController) {
+        self.controller = controller
+    }
+
+    var contextBefore: String? {
+        guard controller?.textDocumentProxy.selectedText?.isEmpty != false else { return nil }
+        return controller?.textDocumentProxy.documentContextBeforeInput
+    }
+
+    var contextAfter: String? { controller?.textDocumentProxy.documentContextAfterInput }
+    var documentID: UUID? { controller?.textDocumentProxy.documentIdentifier }
+    var keyboardType: UIKeyboardType { controller?.textDocumentProxy.keyboardType ?? .default }
+
+    func moveCursor(by steps: Int) {
+        controller?.textDocumentProxy.adjustTextPosition(byCharacterOffset: steps)
+    }
+
+    func insertText(_ text: String) {
+        controller?.textDocumentProxy.insertText(text)
+    }
+
+    func deleteBackward() {
+        controller?.textDocumentProxy.deleteBackward()
+    }
+
+    var autocapitalizationType: UITextAutocapitalizationType {
+        controller?.textDocumentProxy.autocapitalizationType ?? .sentences
+    }
+}

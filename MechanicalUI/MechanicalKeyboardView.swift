@@ -1,0 +1,535 @@
+import UIKit
+
+/// Modular IBM Selectric mechanical typewriter keybed with a moving type element.
+public final class MechanicalKeyboardView: UIView {
+
+    // MARK: - Public API
+
+    public var rows: [[(id: String, label: String)]] = [] {
+        didSet {
+            flatKeys = rows.flatMap { $0 }
+            let nextPage = Self.pageName(for: rows)
+            let pageChanged = nextPage != currentPage
+            currentPage = nextPage
+            if pageChanged {
+                selectricElement.setPage(Self.keyboardPage(for: nextPage), animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
+                if selectricElement.isAnimating { startDisplayLink() }
+            }
+            selectric.configure(flatKeys)
+            rebuildAccessibilityElements()
+        }
+    }
+
+    public var onKey: ((String) -> Void)?
+    public var onStrike: ((String) -> Void)?
+    public var onDeleteRepeat: (() -> Void)?
+    public var onStrokeBegan: ((String) -> Void)?
+    public var onManualTouch: (() -> Void)?
+    public var onLetterContact: ((String, String?) -> Void)?
+    public var onCursorMode: ((Bool) -> Void)?
+    public var onCursorStep: ((Int) -> Void)?
+
+    public var confirmsAtImpact = false
+    public let inputModeButton = UIButton(type: .custom)
+
+    public var hasPendingReplayImpact: Bool {
+        activeStrokes.contains { $0.impact != nil && !$0.strikeFired }
+    }
+
+    // MARK: - Rendering State
+
+    private var currentPage = "letters"
+    private var flatKeys: [(id: String, label: String)] = []
+
+    private let selectric = SelectricKeybedView(skin: .selectric)
+    private var selectricElement: SelectricElement { selectric.element }
+    private var caretFraction: CGFloat = 0.5
+
+    // MARK: - Interaction & Animation State
+
+    private final class KeyStroke {
+        let slot: Int
+        let keyID: String
+        var depth: CGFloat = 0
+        var travelProgress: Double = 0
+        var releaseOrigin: CGFloat?
+        var target: CGFloat = 1
+        var released = false
+        var strikeFired = false
+        var keyCommitted = false
+        var repeatFired = false
+        var isProgrammatic = false
+        var speed: Double = 1.0
+        var impact: (() -> Void)?
+        var repeatTimer: Timer?
+        var cursorTimer: Timer?
+        var inCursorMode = false
+        var lastCursorX: CGFloat = 0
+        var cursorRemainder: CGFloat = 0
+        var neighborID: String?
+
+        init(slot: Int, keyID: String) {
+            self.slot = slot
+            self.keyID = keyID
+        }
+    }
+
+    private var activeStrokes: [KeyStroke] = []
+    private weak var inputModeStroke: KeyStroke?
+    private var touchStrokes: [ObjectIdentifier: KeyStroke] = [:]
+    private var displayLink: CADisplayLink?
+    private var lastTick: CFTimeInterval = 0
+
+    private static let pressDuration: CFTimeInterval = 0.055
+    private static let releaseDuration: CFTimeInterval = 0.075
+    private static let selectricSpinDuration: CFTimeInterval = 0.076
+    private static let selectricReturnDuration: CFTimeInterval = 0.125
+    private static let deleteRepeatDelay: TimeInterval = 0.42
+    private static let deleteRepeatInterval: TimeInterval = 0.085
+    private static let cursorHoldDelay: TimeInterval = 0.34
+    private static let cursorStepPoints: CGFloat = 12
+
+    // MARK: - Init
+
+    public override init(frame: CGRect) {
+        super.init(frame: frame)
+        commonInit()
+    }
+
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        commonInit()
+    }
+
+    private func commonInit() {
+        isMultipleTouchEnabled = true
+        isOpaque = false
+        backgroundColor = .clear
+        isAccessibilityElement = false
+
+        selectric.element.setPage(.letters, animated: false)
+        selectric.followCaret(caretFraction, animated: false)
+        addSubview(selectric)
+
+        inputModeButton.accessibilityLabel = "切换键盘"
+        inputModeButton.accessibilityIdentifier = "mechanical.key.nextKeyboard"
+        inputModeButton.backgroundColor = .clear
+        inputModeButton.addTarget(self, action: #selector(pressInputMode), for: [.touchDown, .touchDragEnter])
+        inputModeButton.addTarget(self, action: #selector(releaseInputMode),
+                                  for: [.touchUpInside, .touchUpOutside, .touchDragExit, .touchCancel])
+        addSubview(inputModeButton)
+
+        selectric.configure(flatKeys)
+    }
+
+    deinit {
+        displayLink?.invalidate()
+        for s in activeStrokes {
+            s.repeatTimer?.invalidate()
+            s.cursorTimer?.invalidate()
+        }
+    }
+
+    // MARK: - Layout
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        selectric.frame = bounds
+        selectric.layoutIfNeeded()
+
+        if let globeRect = slotRect(at: 29) {
+            inputModeButton.frame = globeRect
+        }
+        rebuildAccessibilityElements()
+    }
+
+    func followCaret(_ fraction: CGFloat, animated: Bool) {
+        caretFraction = min(1, max(0, fraction))
+        selectric.followCaret(caretFraction, animated: animated)
+        if selectric.isAnimating { startDisplayLink() }
+    }
+
+    func backspace(context: String?) {
+        selectric.element.backspace(context: context, at: CACurrentMediaTime())
+        startDisplayLink()
+    }
+
+    // MARK: - Coordinate Mapping
+
+    private static let rowRanges: [Range<Int>] = [0..<10, 10..<19, 19..<28, 28..<32]
+
+    private func rowIndex(for slot: Int) -> Int {
+        if slot < 10 { return 0 }
+        if slot < 19 { return 1 }
+        if slot < 28 { return 2 }
+        return 3
+    }
+
+    private func slotRect(at slot: Int) -> CGRect? {
+        let keys = selectric.layout.keys
+        return keys.indices.contains(slot) ? keys[slot] : nil
+    }
+
+    private func hitTestSlot(at point: CGPoint) -> (slot: Int, neighbor: String?)? {
+        guard let slot = selectric.layout.hit(point) else { return nil }
+        return (slot, neighbor(for: slot, x: point.x))
+    }
+
+    private func neighbor(for slot: Int, x: CGFloat) -> String? {
+        guard flatKeys.indices.contains(slot), let face = slotRect(at: slot),
+              flatKeys[slot].id.count == 1, flatKeys[slot].id.first?.isLetter == true else { return nil }
+        let offset = (x - face.midX) / max(1, face.width / 2)
+        let adjacent = slot + (offset < 0 ? -1 : 1)
+        guard abs(offset) > 0.45, Self.rowRanges[rowIndex(for: slot)].contains(adjacent),
+              flatKeys.indices.contains(adjacent) else { return nil }
+        let id = flatKeys[adjacent].id
+        return id.count == 1 && id.first?.isLetter == true ? id : nil
+    }
+
+    // MARK: - Programmatic Playback & Completion
+
+    func animateCompletionCharacter(_ character: Character) {
+        let keyID: String
+        if character.isNewline { keyID = FunctionKeyID.return }
+        else if character == " " { keyID = FunctionKeyID.space }
+        else { keyID = String(character).lowercased() }
+        animateKey(keyID, impact: {})
+    }
+
+    func animateKey(_ id: String, speed: Double = 1.0, impact: @escaping () -> Void) {
+        guard let slot = flatKeys.firstIndex(where: { $0.id == id }) else {
+            onStrokeBegan?(id)
+            onStrike?(id)
+            impact()
+            return
+        }
+        let stroke = KeyStroke(slot: slot, keyID: id)
+        stroke.isProgrammatic = true
+        stroke.speed = max(0.25, speed)
+        stroke.impact = impact
+        beginStroke(stroke)
+    }
+
+    private func beginStroke(_ stroke: KeyStroke) {
+        activeStrokes.append(stroke)
+        onStrokeBegan?(stroke.keyID)
+        let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration / stroke.speed
+        selectricElement.select(stroke.keyID, at: CACurrentMediaTime(), duration: spin)
+        if !stroke.isProgrammatic {
+            if stroke.keyID == FunctionKeyID.delete { scheduleDeleteRepeat(for: stroke) }
+            if stroke.keyID == FunctionKeyID.space { scheduleCursorMode(for: stroke) }
+        }
+        startDisplayLink()
+    }
+
+    func cancelPlayback() {
+        var changed = false
+        for stroke in activeStrokes where stroke.isProgrammatic {
+            stroke.impact = nil
+            stroke.target = 0
+            stroke.released = true
+            changed = true
+        }
+        if changed { startDisplayLink() }
+    }
+
+    // MARK: - Touch Handling
+
+    // The host handles the keyboard switch. Only animate the cap here.
+    @objc private func pressInputMode() {
+        guard inputModeStroke == nil,
+              let slot = flatKeys.firstIndex(where: { $0.id == FunctionKeyID.nextKeyboard }) else { return }
+        let stroke = KeyStroke(slot: slot, keyID: FunctionKeyID.nextKeyboard)
+        stroke.keyCommitted = true
+        stroke.strikeFired = true
+        inputModeStroke = stroke
+        activeStrokes.append(stroke)
+        startDisplayLink()
+    }
+
+    @objc private func releaseInputMode() {
+        guard let stroke = inputModeStroke else { return }
+        inputModeStroke = nil
+        releaseStroke(stroke, commit: false)
+    }
+
+    public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        onManualTouch?()
+        for touch in touches {
+            let pt = touch.location(in: self)
+            guard let hit = hitTestSlot(at: pt), flatKeys.indices.contains(hit.slot) else { continue }
+            let key = flatKeys[hit.slot]
+            if key.id == FunctionKeyID.nextKeyboard { continue }
+
+            let stroke = KeyStroke(slot: hit.slot, keyID: key.id)
+            stroke.neighborID = hit.neighbor
+            stroke.lastCursorX = pt.x
+            touchStrokes[ObjectIdentifier(touch)] = stroke
+            beginStroke(stroke)
+        }
+    }
+
+    public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let tid = ObjectIdentifier(touch)
+            guard let stroke = touchStrokes[tid] else { continue }
+            let pt = touch.location(in: self)
+
+            if stroke.inCursorMode {
+                let dx = pt.x - stroke.lastCursorX
+                stroke.lastCursorX = pt.x
+                stroke.cursorRemainder += dx
+                // Keep the fractional displacement so a 32 pt drag snaps to the
+                // nearest of the 12 pt caret stops, regardless of event frequency.
+                let steps = Int((stroke.cursorRemainder / Self.cursorStepPoints).rounded(.toNearestOrEven))
+                if steps != 0 {
+                    stroke.cursorRemainder -= CGFloat(steps) * Self.cursorStepPoints
+                    onCursorStep?(steps)
+                }
+                continue
+            }
+
+            guard let hit = hitTestSlot(at: pt), flatKeys.indices.contains(hit.slot) else {
+                // Slid outside keybed: cancel without committing
+                releaseStroke(stroke, commit: false)
+                touchStrokes.removeValue(forKey: tid)
+                continue
+            }
+
+            if hit.slot != stroke.slot && !stroke.keyCommitted {
+                // Retarget to neighbor key
+                releaseStroke(stroke, commit: false)
+                let key = flatKeys[hit.slot]
+                if key.id == FunctionKeyID.nextKeyboard {
+                    touchStrokes.removeValue(forKey: tid)
+                    continue
+                }
+                let next = KeyStroke(slot: hit.slot, keyID: key.id)
+                next.neighborID = hit.neighbor
+                next.lastCursorX = pt.x
+                touchStrokes[tid] = next
+                beginStroke(next)
+            }
+        }
+    }
+
+    public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let tid = ObjectIdentifier(touch)
+            guard let stroke = touchStrokes.removeValue(forKey: tid) else { continue }
+            if stroke.inCursorMode {
+                stroke.inCursorMode = false
+                onCursorMode?(false)
+                releaseStroke(stroke, commit: false)
+            } else {
+                releaseStroke(stroke, commit: !stroke.repeatFired)
+            }
+        }
+    }
+
+    public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let tid = ObjectIdentifier(touch)
+            guard let stroke = touchStrokes.removeValue(forKey: tid) else { continue }
+            if stroke.inCursorMode {
+                stroke.inCursorMode = false
+                onCursorMode?(false)
+            }
+            releaseStroke(stroke, commit: false)
+        }
+    }
+
+    private func releaseStroke(_ stroke: KeyStroke, commit: Bool) {
+        stroke.repeatTimer?.invalidate()
+        stroke.repeatTimer = nil
+        stroke.cursorTimer?.invalidate()
+        stroke.cursorTimer = nil
+        stroke.released = true
+        stroke.target = 0
+
+        if commit {
+            // A tap shorter than one display interval still depresses the face.
+            if !stroke.strikeFired {
+                stroke.depth = 1
+                stroke.strikeFired = true
+                onStrike?(stroke.keyID)
+                if stroke.keyID.count == 1 {
+                    selectricElement.strike(at: CACurrentMediaTime())
+                }
+            }
+            if !stroke.keyCommitted {
+                stroke.keyCommitted = true
+                if stroke.keyID.count == 1, stroke.keyID.first?.isLetter == true {
+                    onLetterContact?(stroke.keyID, stroke.neighborID)
+                }
+                onKey?(stroke.keyID)
+            }
+        }
+        startDisplayLink()
+    }
+
+    private func scheduleDeleteRepeat(for stroke: KeyStroke) {
+        let timer = Timer(timeInterval: Self.deleteRepeatDelay, repeats: false) { [weak self, weak stroke] _ in
+            guard let self, let stroke, !stroke.released else { return }
+            stroke.repeatFired = true
+            self.onDeleteRepeat?()
+            let rep = Timer(timeInterval: Self.deleteRepeatInterval, repeats: true) { [weak self, weak stroke] t in
+                guard let self, let stroke, !stroke.released else { t.invalidate(); return }
+                self.onDeleteRepeat?()
+            }
+            stroke.repeatTimer = rep
+            RunLoop.main.add(rep, forMode: .common)
+        }
+        stroke.repeatTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func scheduleCursorMode(for stroke: KeyStroke) {
+        let timer = Timer(timeInterval: Self.cursorHoldDelay, repeats: false) { [weak self, weak stroke] _ in
+            guard let self, let stroke, !stroke.released else { return }
+            stroke.inCursorMode = true
+            self.onCursorMode?(true)
+        }
+        stroke.cursorTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    // MARK: - DisplayLink Animation Loop
+
+    private func startDisplayLink() {
+        guard displayLink == nil else { return }
+        lastTick = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let now = link.timestamp
+        let dt = min(max(now - lastTick, 1.0 / 240.0), 1.0 / 20.0)
+        lastTick = now
+
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let pressDur = reduceMotion ? 0.02 : Self.pressDuration
+        let releaseDur = reduceMotion ? 0.03 : Self.releaseDuration
+
+        for stroke in activeStrokes {
+            if !reduceMotion {
+                if stroke.released {
+                    // Slide-off and cancelled touches can return from part travel.
+                    if stroke.releaseOrigin == nil {
+                        stroke.releaseOrigin = stroke.depth
+                        stroke.travelProgress = 0
+                    }
+                    stroke.travelProgress += dt * stroke.speed / Self.selectricReturnDuration
+                    stroke.depth = (stroke.releaseOrigin ?? 0) * SelectricMotion.release(stroke.travelProgress)
+                } else {
+                    stroke.travelProgress = min(1, stroke.travelProgress + dt * stroke.speed / pressDur)
+                    stroke.depth = SelectricMotion.ease(stroke.travelProgress)
+                }
+            } else {
+                let dur = (stroke.target > stroke.depth ? pressDur : releaseDur) / stroke.speed
+                let step = CGFloat(dt / dur)
+                if stroke.depth < stroke.target {
+                    stroke.depth = min(stroke.target, stroke.depth + step)
+                } else if stroke.depth > stroke.target {
+                    stroke.depth = max(stroke.target, stroke.depth - step)
+                }
+            }
+
+            if stroke.depth >= 0.96, !stroke.strikeFired {
+                stroke.strikeFired = true
+                onStrike?(stroke.keyID)
+                if stroke.keyID.count == 1 {
+                    selectricElement.strike(at: now)
+                }
+                if let impact = stroke.impact {
+                    stroke.impact = nil
+                    impact()
+                }
+                if confirmsAtImpact, !stroke.isProgrammatic, !stroke.keyCommitted,
+                   !stroke.inCursorMode, !stroke.repeatFired, stroke.keyID != FunctionKeyID.space {
+                    stroke.keyCommitted = true
+                    if stroke.keyID.count == 1, stroke.keyID.first?.isLetter == true {
+                        onLetterContact?(stroke.keyID, stroke.neighborID)
+                    }
+                    onKey?(stroke.keyID)
+                }
+                if stroke.isProgrammatic {
+                    stroke.released = true
+                    stroke.target = 0
+                }
+            }
+        }
+
+        let spring = !reduceMotion
+        activeStrokes.removeAll { stroke in
+            guard stroke.released else { return false }
+            if spring { return stroke.releaseOrigin != nil && stroke.travelProgress >= 1 }
+            return stroke.depth <= 0.001
+        }
+
+        renderActiveMotion(at: now)
+
+        // Held keys stay at the lower stop. Release, repeat and caret events
+        // wake the link again when there is something to draw.
+        let traveling = activeStrokes.contains { $0.released || $0.depth < 1 }
+        if !traveling && !selectric.isAnimating {
+            stopDisplayLink()
+        }
+    }
+
+    // MARK: - Visual Motion Rendering
+
+    private func renderActiveMotion(at now: CFTimeInterval) {
+        var slotDepths: [Int: CGFloat] = [:]
+        for s in activeStrokes {
+            let d = max(slotDepths[s.slot] ?? s.depth, s.depth)
+            slotDepths[s.slot] = d
+        }
+        selectric.render(depths: slotDepths, at: now)
+    }
+
+    // MARK: - Accessibility
+
+    private func rebuildAccessibilityElements() {
+        var elements: [Any] = []
+        for slot in 0..<min(flatKeys.count, 32) {
+            let key = flatKeys[slot]
+            if key.id == FunctionKeyID.nextKeyboard {
+                elements.append(inputModeButton)
+                continue
+            }
+            guard let rect = slotRect(at: slot) else { continue }
+            let elem = UIAccessibilityElement(accessibilityContainer: self)
+            elem.accessibilityFrameInContainerSpace = rect
+            elem.accessibilityIdentifier = "mechanical.key.\(key.id)"
+            elem.accessibilityLabel = key.label.isEmpty ? key.id : key.label
+            elem.accessibilityTraits = .button
+            elements.append(elem)
+        }
+        accessibilityElements = elements
+    }
+
+    // MARK: - Helpers
+
+    private static func pageName(for rows: [[(id: String, label: String)]]) -> String {
+        guard let first = rows.first?.first?.id else { return "letters" }
+        if first == "q" { return "letters" }
+        if first == "1" { return "numbers" }
+        return "plain"
+    }
+
+    private static func keyboardPage(for pageName: String) -> KeyboardPage {
+        switch pageName {
+        case "numbers": return .numbers
+        case "plain": return .symbols
+        default: return .letters
+        }
+    }
+}

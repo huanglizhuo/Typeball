@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23094" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" colorMatched="YES" initialViewController="CTLaunchController">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23084"/>
+        <capability name="Named colors" minToolsVersion="9.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="CTLaunchScene">
+            <objects>
+                <viewController id="CTLaunchController" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="CTLaunchView">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <subviews>
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchPoster" translatesAutoresizingMaskIntoConstraints="NO" id="CTLaunchPoster">
+                                <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                            </imageView>
+                        </subviews>
+                        <color key="backgroundColor" name="LaunchBackground"/>
+                        <constraints>
+                            <constraint firstItem="CTLaunchPoster" firstAttribute="leading" secondItem="CTLaunchView" secondAttribute="leading" id="CTLaunchLeading"/>
+                            <constraint firstItem="CTLaunchPoster" firstAttribute="trailing" secondItem="CTLaunchView" secondAttribute="trailing" id="CTLaunchTrailing"/>
+                            <constraint firstItem="CTLaunchPoster" firstAttribute="top" secondItem="CTLaunchView" secondAttribute="top" id="CTLaunchTop"/>
+                            <constraint firstItem="CTLaunchPoster" firstAttribute="bottom" secondItem="CTLaunchView" secondAttribute="bottom" id="CTLaunchBottom"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="CTLaunchResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchPoster" width="832" height="832"/>
+        <namedColor name="LaunchBackground">
+            <color red="0.816" green="0.804" blue="0.976" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </namedColor>
+    </resources>
+</document>

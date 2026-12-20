@@ -1,0 +1,193 @@
+name: ClothType
+options:
+  bundleIdPrefix: com.clothtype
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    # 签名保持默认（自动）：模拟器构建直接可用；真机构建用本机 development
+    # profile。可选共享设置：为两个 target 配置 CODE_SIGN_ENTITLEMENTS
+    # （文件已备好）并具备 App Group 权限后，KeyboardSettings 自动切换共享模式。
+
+targets:
+  ClothType:
+    type: application
+    platform: iOS
+    sources:
+      - path: ClothType/AppDelegate.swift
+      - path: ClothType/GuideViewController.swift
+      - path: ClothType/KeyboardCalibrationViewController.swift
+      - path: ClothType/LaunchAnimationViewController.swift
+      - path: ClothType/RootViewController.swift
+      - path: ClothType/SceneDelegate.swift
+      - path: ClothType/SettingsViewController.swift
+      - path: ClothType/TrialDraftStore.swift
+      - path: ClothType/TrialPaperRoll.swift
+      - path: ClothType/TrialPaperView.swift
+      - path: ClothType/TrialViewController.swift
+      - path: ClothType/WorkbenchStyle.swift
+      - path: Shared/Core/AutoCapitalize.swift
+      - path: Shared/Core/CandidateEngine.swift
+      - path: Shared/Core/EnglishLanguageModel.swift
+      - path: Shared/Core/KeyboardAppearance.swift
+      - path: Shared/Core/KeyboardHeightReference.swift
+      - path: Shared/Core/KeyboardInputEngine.swift
+      - path: Shared/Core/KeyboardLayout.swift
+      - path: Shared/Core/KeyboardSettings.swift
+      - path: Shared/Core/SelectricLayout.swift
+      - path: Shared/Core/TypingShortcuts.swift
+      - path: Shared/Core/TypistTextProxy.swift
+      - path: Shared/UI/MachineSettingsView.swift
+      - path: Shared/UI/TypistKeyboardContainerView.swift
+      - path: Shared/UI/TypistKeyboardController.swift
+      - path: MechanicalUI/MechanicalKeyboardView.swift
+      - path: MechanicalUI/SelectricElement.swift
+      - path: MechanicalUI/SelectricFinish.swift
+      - path: MechanicalUI/SelectricKeybedView.swift
+      - path: KeyboardAudio/KeyboardSoundBank.swift
+      - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
+      - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
+      - path: Shared/Resources
+        buildPhase: resources
+      - path: ClothType/Assets.xcassets
+      - { path: ClothType/LaunchAnimation.mp4, buildPhase: resources }
+      - { path: ClothType/LaunchScreen.storyboard, buildPhase: resources }
+    dependencies:
+      - target: ClothTypeKeyboard
+    info:
+      path: ClothType/Info.plist
+      properties:
+        CFBundleDisplayName: ClothType
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchStoryboardName: LaunchScreen
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  ClothTypeKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: KeyboardExtension/KeyboardViewController.swift
+      - path: Shared/Core/AutoCapitalize.swift
+      - path: Shared/Core/CandidateEngine.swift
+      - path: Shared/Core/EnglishLanguageModel.swift
+      - path: Shared/Core/KeyboardAppearance.swift
+      - path: Shared/Core/KeyboardHeightReference.swift
+      - path: Shared/Core/KeyboardInputEngine.swift
+      - path: Shared/Core/KeyboardLayout.swift
+      - path: Shared/Core/KeyboardSettings.swift
+      - path: Shared/Core/SelectricLayout.swift
+      - path: Shared/Core/TypingShortcuts.swift
+      - path: Shared/Core/TypistTextProxy.swift
+      - path: Shared/UI/MachineSettingsView.swift
+      - path: Shared/UI/TypistKeyboardContainerView.swift
+      - path: Shared/UI/TypistKeyboardController.swift
+      - path: MechanicalUI/MechanicalKeyboardView.swift
+      - path: MechanicalUI/SelectricElement.swift
+      - path: MechanicalUI/SelectricFinish.swift
+      - path: MechanicalUI/SelectricKeybedView.swift
+      - path: KeyboardAudio/KeyboardSoundBank.swift
+      - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
+      - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
+      - path: Shared/Resources
+        buildPhase: resources
+    info:
+      path: KeyboardExtension/Info.plist
+      properties:
+        CFBundleDisplayName: ClothType
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            RequestsOpenAccess: true
+            PrimaryLanguage: en-US
+            IsASCIICapable: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app.keyboard
+
+  ClothTypeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/AutoCapitalizeTests.swift
+      - path: Tests/CandidateEngineTests.swift
+      - path: Tests/InputEngineTests.swift
+      - path: Tests/LayoutTests.swift
+      - path: Tests/SelectricLayoutTests.swift
+      - path: Tests/SettingsTests.swift
+      - path: Tests/TypingBehaviorTests.swift
+      - path: Tests/TypingSimulator.swift
+      - path: Shared/Core/AutoCapitalize.swift
+      - path: Shared/Core/CandidateEngine.swift
+      - path: Shared/Core/EnglishLanguageModel.swift
+      - path: Shared/Core/KeyboardAppearance.swift
+      - path: Shared/Core/KeyboardHeightReference.swift
+      - path: Shared/Core/KeyboardInputEngine.swift
+      - path: Shared/Core/KeyboardLayout.swift
+      - path: Shared/Core/KeyboardSettings.swift
+      - path: Shared/Core/SelectricLayout.swift
+      - path: Shared/Core/TypingShortcuts.swift
+      - path: Shared/Core/TypistTextProxy.swift
+      - path: Shared/Resources
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  ClothTypeInputUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: ClothType
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.input-uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ClothType
+
+schemes:
+  ClothTypeInputUITests:
+    build:
+      targets:
+        ClothType: all
+    test:
+      config: Debug
+      targets:
+        - ClothTypeInputUITests
+  ClothType:
+    build:
+      targets:
+        ClothType: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - ClothTypeTests
+  ClothTypeTests:
+    build:
+      targets:
+        ClothTypeTests: all
+    test:
+      config: Debug
+      targets:
+        - ClothTypeTests

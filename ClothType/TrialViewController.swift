@@ -1,0 +1,535 @@
+import UIKit
+
+private final class TrialTextView: UITextView {
+    var measuringJapanese = true
+    override var textInputMode: UITextInputMode? {
+        if measuringJapanese, let mode = UITextInputMode.activeInputModes.first(where: { $0.primaryLanguage?.hasPrefix("ja") == true }) {
+            return mode
+        }
+        return super.textInputMode
+    }
+}
+
+private final class MeasuredInputView: UIInputView {
+    var keyboardHeight: CGFloat? {
+        didSet {
+            allowsSelfSizing = keyboardHeight != nil
+            invalidateIntrinsicContentSize()
+            if let keyboardHeight { frame.size.height = keyboardHeight }
+        }
+    }
+    override var intrinsicContentSize: CGSize {
+        guard let keyboardHeight else { return super.intrinsicContentSize }
+        return CGSize(width: UIView.noIntrinsicMetric, height: keyboardHeight)
+    }
+    override func systemLayoutSizeFitting(_ targetSize: CGSize,
+            withHorizontalFittingPriority horizontal: UILayoutPriority,
+            verticalFittingPriority vertical: UILayoutPriority) -> CGSize {
+        var result = super.systemLayoutSizeFitting(targetSize, withHorizontalFittingPriority: horizontal,
+                                                   verticalFittingPriority: vertical)
+        if let keyboardHeight { result.height = keyboardHeight }
+        return result
+    }
+    override func systemLayoutSizeFitting(_ targetSize: CGSize) -> CGSize {
+        var result = super.systemLayoutSizeFitting(targetSize)
+        if let keyboardHeight { result.height = keyboardHeight }
+        return result
+    }
+}
+
+/// 试打页：工作台纸面 + 与扩展同一套键盘（候选栏 + 机械键阵 + 音效）。
+/// 机械键盘容器直接作为 UITextView 的 inputView：
+/// 使用同一试打框中的原生键盘测量停靠高度，并提供切回系统输入的入口。
+final class TrialViewController: UIViewController, UITextViewDelegate {
+
+    private var textView: TrialTextView!
+    private var container: TypistKeyboardContainerView!
+    private var paper: TrialPaperView!
+    private let stage = CAGradientLayer()
+    private let model = WorkbenchStyle.text("", style: .caption2, size: 11, weight: .medium,
+                                            color: WorkbenchStyle.Trial.model)
+    private var draftStore: TrialDraftStore?
+    private var performingKey = false
+    private var playback: Task<Void, Never>?
+    private var replayPage = KeyboardPage.letters
+    private var draftSelection: NSRange?
+    private var clearedDraft: (String, NSRange)?
+    private var undoTimeout: Task<Void, Never>?
+    private let playButton = UIButton(configuration: .plain())
+    private let moreButton = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
+    private lazy var undoClearButton: UIButton = {
+        var configuration = UIButton.Configuration.filled()
+        configuration.title = "已清空 · 撤销"
+        configuration.baseBackgroundColor = WorkbenchStyle.Trial.stageBottom
+        configuration.baseForegroundColor = WorkbenchStyle.Trial.title
+        configuration.cornerStyle = .capsule
+        let button = UIButton(configuration: configuration)
+        button.accessibilityLabel = "撤销清空"
+        button.accessibilityIdentifier = "trial.undoClear"
+        button.addTarget(self, action: #selector(undoClear), for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isHidden = true
+        return button
+    }()
+
+    private func configureToolbar() {
+        let heading = WorkbenchStyle.text("试打", style: .headline, size: 18, weight: .semibold,
+                                           color: WorkbenchStyle.Trial.title)
+        heading.accessibilityTraits.insert(.header)
+        model.text = TypewriterSkin.selectric.model ?? "IBM Selectric"
+        model.numberOfLines = 1
+        model.adjustsFontSizeToFitWidth = true
+        model.minimumScaleFactor = 0.8
+        let titleView = WorkbenchStyle.column([heading, model], spacing: 1)
+        titleView.alignment = .center
+        navigationItem.titleView = titleView
+
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        navigationItem.standardAppearance = appearance
+        navigationItem.scrollEdgeAppearance = appearance
+        navigationItem.compactAppearance = appearance
+        navigationItem.compactScrollEdgeAppearance = appearance
+
+        playButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        playButton.addTarget(self, action: #selector(togglePlayback), for: .touchUpInside)
+        setReplayButton(playing: false)
+        let playItem = UIBarButtonItem(customView: playButton)
+        moreButton.accessibilityLabel = "更多"
+        moreButton.accessibilityIdentifier = "trial.more"
+        moreButton.tintColor = WorkbenchStyle.Trial.title
+        if #available(iOS 26, *) {
+            playItem.hidesSharedBackground = true
+            moreButton.hidesSharedBackground = true
+        }
+        navigationItem.rightBarButtonItems = [moreButton, playItem]
+    }
+
+    private func setReplayButton(playing: Bool) {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = playing ? "停止" : "重播"
+        configuration.image = UIImage(systemName: playing ? "stop.fill" : "play.fill")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+        configuration.imagePadding = 4
+        configuration.baseForegroundColor = WorkbenchStyle.Trial.title
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 6)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var result = attributes
+            result.font = .preferredFont(forTextStyle: .subheadline)
+            return result
+        }
+        playButton.configuration = configuration
+        playButton.accessibilityLabel = playing ? "停止重播" : "重播打字"
+    }
+
+    private func updateOptions() {
+        let keyboardVisible = textView.isFirstResponder
+        let visibility = UIAction(title: keyboardVisible ? "收起键盘" : "显示键盘",
+                                  image: UIImage(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard"),
+                                  attributes: playback == nil ? [] : [.disabled]) { [weak self] _ in
+            guard let self else { return }
+            if self.textView.isFirstResponder { self.textView.resignFirstResponder() }
+            else { self.textView.becomeFirstResponder() }
+        }
+        let input = UIAction(title: wantsMechanical ? "切换系统键盘" : "返回打字机键盘",
+                             image: UIImage(systemName: "globe"), attributes: playback == nil ? [] : [.disabled]) { [weak self] _ in
+            guard let self else { return }
+            if self.wantsMechanical { self.useSystemKeyboard() }
+            else { self.returnToMechanicalKeyboard() }
+        }
+        let clear = UIAction(title: "清空文稿", image: UIImage(systemName: "trash"),
+                            identifier: UIAction.Identifier("trial.clear"),
+                            attributes: textView.hasText ? [.destructive] : [.destructive, .disabled]) { [weak self] _ in
+            self?.clearManuscript()
+        }
+        let options: [UIMenuElement] = [visibility, input, UIMenu(options: .displayInline, children: [clear])]
+        moreButton.menu = UIMenu(children: options)
+    }
+
+    private var controller: TypistKeyboardController!
+    /// 强持有文本代理（控制器虽也强持有，此处显式保留意图）。
+    private var textProxy: TextViewProxy!
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "试打"
+        view.backgroundColor = WorkbenchStyle.Trial.stageTop
+        view.layer.insertSublayer(stage, at: 0)
+        updateStageColors()
+        configureToolbar()
+
+        textView = TrialTextView()
+        textView.autocapitalizationType = .sentences
+        paper = TrialPaperView(editor: textView)
+        paper.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(paper)
+        view.addSubview(undoClearButton)
+
+        controller = TypistKeyboardController(host: .inAppDemo)
+        container = TypistKeyboardContainerView()
+        paper.onCaretPosition = { [weak self] fraction, animated in
+            self?.container.keyboardView.followCaret(fraction, animated: animated)
+        }
+        container.frame = inputSurface.bounds
+        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        inputSurface.addSubview(container)
+        inputSurface.isOpaque = false
+        inputSurface.autoresizingMask = [.flexibleWidth]
+        do {
+            let store = try TrialDraftStore.open()
+            let saved = try store?.load()
+            let text = saved?.0 ?? ""
+            let selection = saved?.1 ?? NSRange(location: text.utf16.count,length: 0)
+            paper.loadDraft(text, selection: selection)
+            draftStore = store
+            if saved == nil { saveDraft() }
+        } catch { navigationItem.prompt = "未能读取草稿" }
+        textView.accessibilityIdentifier = "trial.manuscript"
+        textView.delegate = self
+        container.keyboardView.inputModeButton.addTarget(self, action: #selector(useSystemKeyboard), for: .touchUpInside)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)),
+            name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(nativeWillShow(_:)),
+            name: UIResponder.keyboardWillShowNotification, object: nil)
+        updateOptions()
+        updateDocumentActions()
+        controller.willPerformKey = { [weak self] _ in self?.performingKey = true }
+        controller.didPerformKey = { [weak self] in
+            self?.performingKey = false
+            self?.documentChanged()
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(stopPlayback),
+            name: UIApplication.willResignActiveNotification, object: nil)
+        textProxy = TextViewProxy(textView: textView)
+        controller.attach(container: container, proxy: textProxy)
+        container.keyboardView.onStrokeBegan = { [weak self] in self?.paper.prepareStroke($0) }
+        let soundAtImpact = container.onStrike
+        container.onStrike = { [weak self] key in
+            self?.paper.strike(key)
+            soundAtImpact?(key)
+        }
+
+
+        NSLayoutConstraint.activate([
+            paper.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 9),
+            paper.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            paper.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            paper.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            undoClearButton.topAnchor.constraint(equalTo: paper.topAnchor, constant: 10),
+            undoClearButton.trailingAnchor.constraint(equalTo: paper.trailingAnchor, constant: -24),
+            undoClearButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+    }
+
+    private var inputSurface = MeasuredInputView(frame: .zero, inputViewStyle: .keyboard)
+    private var wantsMechanical = true
+    private static var lastDocked: (size: CGSize, language: String?, height: CGFloat)?
+    static func invalidateDockedHeight() { lastDocked = nil }
+    private var measuredHeight: CGFloat?
+    private var didFocus = false
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        stage.frame = view.bounds
+    }
+
+    private func updateStageColors() {
+        stage.colors = [WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageBottom]
+            .map { $0.resolvedColor(with: traitCollection).cgColor }
+        stage.locations = [0, 0.10, 0.64]
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if isViewLoaded, traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            updateStageColors()
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        controller.reloadSettings()
+        if !didFocus {
+            didFocus = true
+            if let known = japaneseHeight {
+                measuredHeight = known
+                showMechanical()
+            } else if let last = Self.lastDocked, last.size == view.window?.bounds.size,
+               last.language == textView.textInputMode?.primaryLanguage {
+                measuredHeight = last.height
+                showMechanical()
+            }
+            textView.becomeFirstResponder()
+            // Hardware keyboards may never report a docked software frame.
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.65) { [weak self] in
+                guard let self, self.view.window != nil, self.wantsMechanical, self.textView.inputView == nil else { return }
+                self.showMechanical()
+            }
+        }
+    }
+    // The final docked frame is available before the native presentation
+    // animation ends. Install our surface on the next main-loop turn.
+    @objc private func nativeWillShow(_ note: Notification) {
+        guard wantsMechanical, textView.inputView == nil, textView.isFirstResponder, let window = view.window,
+              let rect = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let frame = window.convert(rect, from: window.screen.coordinateSpace)
+        let height = window.bounds.intersection(frame).height
+        guard frame.width >= window.bounds.width-2, frame.maxY >= window.bounds.maxY-1, height > 90 else { return }
+        measuredHeight = height
+        Self.lastDocked = (window.bounds.size, textView.textInputMode?.primaryLanguage, height)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.wantsMechanical, self.textView.isFirstResponder, self.textView.inputView == nil else { return }
+            self.showMechanical()
+        }
+    }
+    @objc private func keyboardChanged(_ note: Notification) {
+        guard textView.isFirstResponder, let window = view.window,
+              let rect = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let frame = window.convert(rect, from: window.screen.coordinateSpace)
+        let height = window.bounds.intersection(frame).height
+        guard frame.width >= window.bounds.width-2, height > 90, frame.maxY >= window.bounds.maxY-1 else { return }
+        if textView.inputView == nil {
+            measuredHeight = height
+            Self.lastDocked = (window.bounds.size, textView.textInputMode?.primaryLanguage, height)
+            if wantsMechanical { showMechanical() }
+        } else if let target = measuredHeight, abs(target-height)>1 {
+            let corrected = inputSurface.bounds.height+target-height
+            if corrected > 90, abs(inputSurface.frame.height-corrected)>1 {
+                inputSurface.keyboardHeight = corrected
+                textView.reloadInputViews()
+            }
+        }
+    }
+    private var japaneseHeight: CGFloat? {
+        guard let window = view.window, traitCollection.userInterfaceIdiom == .phone else { return nil }
+        return KeyboardHeightProfile(screen: window.screen.bounds.size, width: window.bounds.width,
+            compactHeight: traitCollection.verticalSizeClass == .compact,
+            system: ProcessInfo.processInfo.operatingSystemVersion).occupied
+    }
+    private func showMechanical() {
+        wantsMechanical = true
+        inputSurface.frame.size.width = view.bounds.width
+        measuredHeight = japaneseHeight ?? measuredHeight
+        textView.measuringJapanese = false
+        inputSurface.keyboardHeight = measuredHeight
+        container.bottomClearance = view.window?.safeAreaInsets.bottom ?? 0
+        textView.inputView = inputSurface
+        textView.reloadInputViews()
+        updateOptions()
+    }
+    @objc private func useSystemKeyboard() {
+        wantsMechanical = false
+        textView.measuringJapanese = false
+        controller.keyboardWillDisappear()
+        textView.inputView = nil
+        textView.reloadInputViews()
+        textView.becomeFirstResponder()
+        updateOptions()
+    }
+    private func returnToMechanicalKeyboard() {
+        controller.reloadSettings()
+        showMechanical()
+        textView.becomeFirstResponder()
+    }
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        stopPlayback()
+        guard wantsMechanical, textView?.isFirstResponder == true else { return }
+        // Keep the keyboard attached during rotation. UIKit can cache the old
+        // dock height for an input view, so give the resized tray a new host.
+        measuredHeight = nil
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self, self.wantsMechanical, self.textView.isFirstResponder,
+                  let window = self.view.window else { return }
+            let compact = self.traitCollection.verticalSizeClass == .compact
+            let fallback = min(compact ? 214 : 334, window.bounds.height * 0.53)
+            let previous = Self.lastDocked
+            let matches = previous?.size == window.bounds.size && previous?.language == self.textView.textInputMode?.primaryLanguage
+            let height = self.japaneseHeight ?? (matches ? previous?.height : nil) ?? fallback
+            let frame = CGRect(x: 0, y: 0, width: window.bounds.width, height: height)
+            self.inputSurface = MeasuredInputView(frame: frame, inputViewStyle: .keyboard)
+            self.inputSurface.isOpaque = false
+            self.inputSurface.autoresizingMask = [.flexibleWidth]
+            self.container.frame = self.inputSurface.bounds
+            self.inputSurface.addSubview(self.container)
+            self.measuredHeight = height
+            self.showMechanical()
+        }
+    }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { paper?.refreshRoll() }
+    func textViewDidBeginEditing(_ textView: UITextView) { updateOptions() }
+    func textViewDidEndEditing(_ textView: UITextView) { updateOptions() }
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        guard playback == nil else { return }
+        controller?.textDidChange()
+        if !performingKey {
+            paper.position(animated: true)
+            saveDraft()
+        }
+    }
+    func textViewDidChange(_ textView: UITextView) {
+        guard playback == nil else { return }
+        if !performingKey { documentChanged() }
+        controller?.textDidChange()
+    }
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        if playback == nil, !wantsMechanical, !text.isEmpty, !text.allSatisfy({ $0.isNewline }) {
+            paper.finishFeedBeforeSystemInput()
+        }
+        return playback == nil
+    }
+    private func updateDocumentActions() {
+        let hasText = textView.hasText
+        textView.accessibilityHint = hasText ? nil : "敲一个键，开始试打"
+        guard playButton.isEnabled != hasText else { return }
+        playButton.isEnabled = hasText
+        updateOptions()
+    }
+    private func documentChanged() {
+        if textView.hasText, clearedDraft != nil { dismissClearUndo() }
+        saveDraft()
+        paper.position(animated: true, edited: true)
+        updateDocumentActions()
+    }
+    @objc private func clearManuscript() {
+        stopPlayback()
+        guard let manuscript = textView.text, !manuscript.isEmpty else { return }
+        let previous = (manuscript, textView.selectedRange)
+        controller.keyboardWillDisappear()
+        paper.loadDraft("", selection: NSRange(location: 0,length: 0))
+        textView.undoManager?.removeAllActions()
+        controller.textDidChange()
+        documentChanged()
+        textView.becomeFirstResponder()
+        dismissClearUndo()
+        clearedDraft = previous
+        undoClearButton.isHidden = false
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: "文稿已清空，可以撤销")
+        } else {
+            undoTimeout = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                self?.dismissClearUndo()
+            }
+        }
+    }
+
+    @objc private func undoClear() {
+        guard let (manuscript, selection) = clearedDraft, !textView.hasText else { return }
+        dismissClearUndo()
+        paper.loadDraft(manuscript, selection: selection)
+        controller.textDidChange()
+        documentChanged()
+    }
+
+    private func dismissClearUndo() {
+        undoTimeout?.cancel()
+        undoTimeout = nil
+        clearedDraft = nil
+        undoClearButton.isHidden = true
+    }
+
+    private func saveDraft() {
+        guard let draftStore else { return }
+        do {
+            try draftStore.save(textView.text ?? "", selection: textView.selectedRange)
+            if navigationItem.prompt == "草稿尚未保存" { navigationItem.prompt = nil }
+        } catch { navigationItem.prompt = "草稿尚未保存" }
+    }
+
+    @objc private func togglePlayback() {
+        if playback != nil { stopPlayback(); return }
+        controller.stopCompletion()
+        let manuscript = textView.text ?? ""
+        guard !manuscript.isEmpty else { return }
+        if !wantsMechanical { showMechanical() }
+        textView.becomeFirstResponder()
+        draftSelection = textView.selectedRange
+        container.dismissSettingsPanel()
+        container.replaying = true
+        replayPage = .letters
+        container.setRows(KeyboardLayout.rows(page: replayPage))
+        playButton.accessibilityValue = nil
+        setReplayButton(playing: true)
+        let rewind = UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.52
+        paper.rewind(duration: rewind)
+        playback = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let clock = ContinuousClock()
+            var next = clock.now.advanced(by: .milliseconds(Int(rewind*1000)))
+            for character in manuscript {
+                let key = trialReplayKey(character)
+                do { try await clock.sleep(until: next) } catch { return }
+                guard !Task.isCancelled else { return }
+                // Let the platen reach its detent before starting the next stroke.
+                if self.paper.isFeeding {
+                    while self.paper.isFeeding {
+                        do { try await clock.sleep(for: .milliseconds(5)) } catch { return }
+                    }
+                    next = clock.now
+                }
+                let started = clock.now
+                self.prepareReplayKey(key)
+                var landed = false
+                let printCharacter = { [weak self] in
+                    guard let self, self.playback != nil, !landed else { return }
+                    self.paper.type(String(character))
+                    landed = true
+                }
+                self.container.keyboardView.animateKey(key, impact: printCharacter)
+                // Changing pages can retire the previous key's animation.
+                // Wait for its ink before advancing, even if rendering runs late.
+                while !landed {
+                    do { try await Task.sleep(for: .milliseconds(12)) } catch { return }
+                    if !landed, !self.container.keyboardView.hasPendingReplayImpact {
+                        // A layout or appearance change may discard an in-flight stroke.
+                        self.container.onStrike?(key)
+                        printCharacter()
+                    }
+                }
+                // Keep a fixed beat across rendering work and page changes.
+                // After a long interruption restart from now instead of bursting.
+                if started - next > .milliseconds(120) { next = started }
+                next = next.advanced(by: .milliseconds(120))
+            }
+            do { try await clock.sleep(until: next.advanced(by: .milliseconds(150))) } catch { return }
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "ct-draft-qa") != nil {
+                self.playButton.accessibilityValue = self.paper.replayText.utf8.elementsEqual(manuscript.utf8) ? "replay-matched" : "replay-mismatch"
+            }
+            #endif
+            self.stopPlayback()
+        }
+        updateOptions()
+    }
+    private func prepareReplayKey(_ id: String) {
+        if !KeyboardLayout.rows(page: replayPage).joined().contains(where: { $0.id == id }),
+           let page = KeyboardPage.allCases.first(where: { KeyboardLayout.rows(page: $0).joined().contains { $0.id == id } }) {
+            replayPage = page
+            container.setRows(KeyboardLayout.rows(page: page))
+        }
+    }
+    @objc private func stopPlayback() {
+        guard let playback else { return }
+        playback.cancel()
+        self.playback = nil
+        container.keyboardView.cancelPlayback()
+        container.replaying = false
+        container.setRows(controller.engine.rows())
+        container.setShiftState(controller.engine.shift)
+        if let draftSelection { textView.selectedRange = draftSelection }
+        draftSelection = nil
+        paper.restore()
+        setReplayButton(playing: false)
+        updateOptions()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopPlayback()
+        dismissClearUndo()
+        saveDraft()
+        controller.keyboardWillDisappear()
+    }
+
+}

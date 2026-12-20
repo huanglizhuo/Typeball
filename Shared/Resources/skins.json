@@ -1,0 +1,14 @@
+[
+  {
+    "id": "selectric",
+    "name": "蓝键 IBM Selectric",
+    "model": "IBM Selectric",
+    "artDirectory": "selectric",
+    "soundDirectory": "Samples",
+    "referenceWidth": 366,
+    "railInset": 18,
+    "referenceHeight": 228.0,
+    "barInk": "1a354d",
+    "caseColor": "d8d2c3"
+  }
+]

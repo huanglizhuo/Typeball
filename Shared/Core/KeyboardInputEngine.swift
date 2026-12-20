@@ -1,0 +1,152 @@
+import Foundation
+
+/// Shift 状态：关闭 / 只影响下一字母 / 锁定（双击）。
+public enum ShiftState: Equatable, Sendable {
+    case off
+    case oneShot
+    case locked
+}
+
+/// 处理一次按键后，宿主需要执行的动作与状态变化。
+public struct InputEvent: Equatable, Sendable {
+    /// 需要插入的文本（nil 表示本次按键不产出字符）。
+    public var insertedText: String?
+    /// 需要向后删除的字符数（当前只会是 0 或 1）。
+    public var deleteCount: Int = 0
+    /// 页面发生切换（宿主需要刷新键阵）。
+    public var pageChanged = false
+    /// shift 状态发生切换（宿主需要刷新键阵/指示）。
+    public var shiftChanged = false
+    /// 请求打开设置面板（键盘内音效开关）。
+    public var openSettings = false
+
+    public init(insertedText: String? = nil,
+                deleteCount: Int = 0,
+                pageChanged: Bool = false,
+                shiftChanged: Bool = false,
+                openSettings: Bool = false) {
+        self.insertedText = insertedText
+        self.deleteCount = deleteCount
+        self.pageChanged = pageChanged
+        self.shiftChanged = shiftChanged
+        self.openSettings = openSettings
+    }
+}
+
+/// 纯输入状态机：页面、大小写。不依赖 UIKit，可重复自动测试。
+/// 键事件来自 MechanicalKeyboardView 的 onKey（抬起提交）/ onDeleteRepeat（长按连删）；
+/// 删除手势本身（连删节奏、抬起是否再提交、取消清理）由视图负责，
+/// 引擎对每个到达的删除事件恰好删除一个字符。
+public final class KeyboardInputEngine {
+
+    /// 双击 shift 进入锁定的最大间隔。
+    public let doubleTapShiftInterval: TimeInterval
+
+    public private(set) var page: KeyboardPage = .letters
+    public private(set) var shift: ShiftState = .off
+
+    private var lastShiftTap: TimeInterval = -1
+
+    public init(doubleTapShiftInterval: TimeInterval = 0.3) {
+        self.doubleTapShiftInterval = doubleTapShiftInterval
+    }
+
+    /// 当前页面键阵行（供 MechanicalKeyboardView.rows）。
+    public func rows() -> [KeyRow] {
+        KeyboardLayout.rows(page: page, shiftLocked: shift == .locked)
+    }
+
+    /// 处理一次按键提交。time 用于双击锁定判定，测试中可注入。
+    public func handleKey(_ keyID: String,
+                          at time: TimeInterval = KeyboardInputEngine.currentTime(),
+                          autoCapitalize: Bool = false) -> InputEvent {
+        var event = InputEvent()
+
+        switch keyID {
+        case FunctionKeyID.shift:
+            guard page == .letters else { break }
+            let old = shift
+            switch shift {
+            case .off:
+                shift = .oneShot
+            case .oneShot:
+                // 与上一次按下 shift 的间隔在阈值内 → 锁定，否则仍为一次性。
+                shift = (time - lastShiftTap <= doubleTapShiftInterval) ? .locked : .oneShot
+            case .locked:
+                shift = .off
+            }
+            lastShiftTap = time
+            if shift != old { event.shiftChanged = true }
+
+        case FunctionKeyID.delete:
+            event.deleteCount = 1
+
+        case FunctionKeyID.space:
+            event.insertedText = " "
+
+        case FunctionKeyID.`return`:
+            event.insertedText = "\n"
+
+        case FunctionKeyID.numbers:
+            setPage(.numbers, into: &event)
+
+        case FunctionKeyID.letters:
+            setPage(.letters, into: &event)
+
+        case FunctionKeyID.symbols:
+            setPage(.symbols, into: &event)
+
+        case FunctionKeyID.nextKeyboard:
+            break // The hosting input controller handles this UI event.
+
+        case FunctionKeyID.settings:
+            event.openSettings = true
+
+        default:
+            guard keyID.count == 1, KeyboardLayout.printableIDs.contains(keyID) else { break }
+            if page == .letters,
+               keyID.count == 1,
+               let ch = keyID.first,
+               ch.isLetter, ch.isLowercase {
+                let upper = shift != .off || autoCapitalize
+                event.insertedText = upper ? String(ch).uppercased() : keyID
+                if shift == .oneShot {
+                    shift = .off
+                    event.shiftChanged = true
+                }
+            } else {
+                // 数字与标点原样输出。
+                event.insertedText = keyID
+            }
+        }
+        return event
+    }
+
+    /// 长按退格的一次连删脉冲。返回需要删除的字符数（0/1）。
+    @discardableResult
+    public func handleDeleteRepeat(at time: TimeInterval = KeyboardInputEngine.currentTime()) -> Int {
+        1
+    }
+
+    /// 回到初始状态（字母页、shift 关闭）。
+    public func reset() {
+        page = .letters
+        shift = .off
+        lastShiftTap = -1
+    }
+
+    private func setPage(_ newPage: KeyboardPage, into event: inout InputEvent) {
+        guard newPage != page else { return }
+        page = newPage
+        event.pageChanged = true
+        if shift != .off {
+            shift = .off
+            event.shiftChanged = true
+        }
+    }
+
+    /// 单调时钟：进程内可用于默认时间戳。
+    public static func currentTime() -> TimeInterval {
+        ProcessInfo.processInfo.systemUptime
+    }
+}
