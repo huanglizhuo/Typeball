@@ -1,12 +1,18 @@
 package com.clothpath.typeball.keyboard
 
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
+import android.view.View
+import android.view.ViewGroup
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.clothpath.typeball.core.FunctionKeyID
+import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardInputEngine
+import com.clothpath.typeball.core.KeyboardLayout
+import com.clothpath.typeball.core.KeyboardPage
 import com.clothpath.typeball.core.ShiftState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,6 +47,63 @@ class KeyboardTouchTest {
 
     @After
     fun tearDown() = host.close()
+
+    /** Laid out at both heights, so landscape needs no rotation. */
+    @Test
+    fun theOpenGridLeavesTheBarAFingerTall() {
+        for ((height, touch, rowDp) in listOf(Triple(324f, 40, 46), Triple(164f, 32, 40))) {
+            val view = host.container(height)
+            host.run {
+                view.setPinyin("ni", listOf("你", "尼"), false)
+                view.setCandidateGrid(true)
+            }
+            host.idle()
+            host.run {
+                val density = view.resources.displayMetrics.density
+                val collapse = bounds(find(view) { it.contentDescription == "收起候选" }!!)
+                val candidate = bounds(find(view) { (it as? LabelView)?.resourceId == "pinyin.candidate.0" }!!)
+                val firstView = find(view) { it.contentDescription == "你" && it.parent.parent is CandidateGridView }!!
+                val first = bounds(firstView)
+                assertTrue("$height: collapse key $collapse", collapse.height() >= (touch * density).toInt())
+                assertTrue("$height: candidate $candidate", candidate.height() >= (touch * density).toInt())
+                assertTrue("$height: first row $first under $collapse", first.top >= collapse.bottom)
+                assertEquals("$height: row height", (rowDp * density).toInt(), (firstView.parent as View).height)
+                assertEquals((height * density).toInt(), view.height)
+            }
+        }
+    }
+
+    @Test
+    fun aReopenedGridStartsAtTheTopBelowTheBar() {
+        for (height in listOf(324f, 164f)) {
+            val view = host.container(height)
+            host.run {
+                view.setPinyin("ci", (0 until 80).map { "词$it" }, false)
+                view.setCandidateGrid(true)
+            }
+            host.idle()
+            val grid = find(view) { it is CandidateGridView } as CandidateGridView
+            host.run { grid.setSelection(15) }
+            host.idle()
+            host.run {
+                view.setCandidateGrid(false)
+                view.setCandidateGrid(true)
+            }
+            host.idle()
+            host.run {
+                val collapse = bounds(find(view) { it.contentDescription == "收起候选" }!!)
+                assertEquals(0, grid.firstVisiblePosition)
+                assertTrue("$height: row top ${grid.getChildAt(0).top}, padding ${grid.paddingTop}", grid.getChildAt(0).top >= grid.paddingTop)
+                val first = bounds(grid.getChildAt(0))
+                assertTrue("$height: first row $first under $collapse", first.top >= collapse.bottom)
+            }
+        }
+    }
+
+    private fun find(v: View, matches: (View) -> Boolean): View? = if (matches(v)) v else
+        (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it), matches) } }
+
+    private fun bounds(v: View) = Rect().also { v.getGlobalVisibleRect(it) }
 
     private fun center(id: String) = keyboard.keyFrame(id)!!.let { it.exactCenterX() to it.exactCenterY() }
 
@@ -322,5 +385,17 @@ class KeyboardTouchTest {
             provider.performAction(0, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null)
         }
         assertEquals(listOf("q"), keys())
+    }
+
+    @Test
+    fun chineseNamesTheEllipsisAndDashKeys() = host.run {
+        fun names() = (0 until 32).mapNotNull { keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(it) }
+            .associate { it.viewIdResourceName to it.contentDescription?.toString() }
+        keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS)
+        keyboard.setLanguage(InputLanguage.CHINESE)
+        assertEquals("省略号", names()["mechanical.key.^"])
+        assertEquals("破折号", names()["mechanical.key._"])
+        keyboard.setLanguage(InputLanguage.ENGLISH)
+        assertEquals("^", names()["mechanical.key.^"])
     }
 }

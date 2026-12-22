@@ -59,7 +59,8 @@ final class InputEngineTests: XCTestCase {
     // MARK: - D2 状态与删除
 
     func testD2SingleShiftAffectsOnlyNextLetter() {
-        let typed = TypingSimulator.type(["shift", "h", "e", "l", "l", "o"])
+        // 不自动大写，只看手动 Shift（句首亮着时再按是取消）。
+        let typed = TypingSimulator.type(["shift", "h", "e", "l", "l", "o"], autocapitalization: .none)
         XCTAssertEqual(typed, "Hello")
     }
 
@@ -91,7 +92,7 @@ final class InputEngineTests: XCTestCase {
 
     func testD2SlowShiftLetterShiftLetter() {
         // 两次独立的一次性 shift（中间被字母隔开）：各影响下一个字母。
-        let typed = TypingSimulator.type(["shift", "h", "shift", "e"])
+        let typed = TypingSimulator.type(["shift", "h", "shift", "e"], autocapitalization: .none)
         XCTAssertEqual(typed, "HE")
     }
 

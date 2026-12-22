@@ -4,11 +4,16 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.RotateDrawable
 import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.ImageView
+import com.clothpath.typeball.R
 import com.clothpath.typeball.core.CandidateItem
+import com.clothpath.typeball.core.DictionaryStatus
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -30,10 +35,28 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private var preedit = ""
     private var pinyin: List<String> = emptyList()
     var onPinyinCandidate: ((Int) -> Unit)? = null
+    private var hasMore = false
+    var onLoadMore: (() -> Unit)? = null
+    private val expand = ImageButton(context)
+    var onExpand: (() -> Unit)? = null
+    var expanded = false
+        set(value) {
+            field = value
+            // The chevron points down to open and up to close. The drawable turns, not the
+            // view, which would turn its touch area with it.
+            // Not 0, the level a drawable starts at: the first setting would not turn it.
+            expand.setImageLevel(if (value) 10000 else 1)
+            expand.contentDescription = if (value) "收起候选" else "展开候选"
+        }
+    private val message = LabelView(context)
+    private var status: DictionaryStatus? = null
+    var onRetry: (() -> Unit)? = null
 
     /** Candidates scroll across the casting's slot dividers; the housing hides them. */
     var onComposing: ((Boolean) -> Unit)? = null
     var onUndo: (() -> Unit)? = null
+    /** The printed strip's height. The view may be taller, so a candidate is tall enough to touch. */
+    var stripHeight = 0
     private var cursorShown = false
     private var undoTitle: String? = null
     private val wordTags = intArrayOf(0, 1, 2)
@@ -70,6 +93,29 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         preeditLabel.resourceId = "pinyin.preedit"
         addView(pinyinRow)
         addView(preeditLabel)
+        pinyinRow.setOnScrollChangeListener { _, x, _, _, _ ->
+            // Within a screenful of the end.
+            if (hasMore && x + 2 * pinyinRow.width >= pinyinContent.contentWidth) post { onLoadMore?.invoke() }
+        }
+
+        expand.setImageDrawable(RotateDrawable().apply {
+            drawable = context.getDrawable(R.drawable.ic_chevron_right)
+            fromDegrees = 90f
+            toDegrees = 270f
+        })
+        expand.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        expand.setColorFilter(ink)
+        expand.background = null
+        expand.setPadding(0, 0, 0, 0)
+        expand.setOnClickListener { onExpand?.invoke() }
+        addView(expand)
+        expanded = false
+
+        message.color = ink
+        message.minimumScale = 0.75f
+        message.setOnClickListener { onRetry?.invoke() }
+        message.isClickable = false
+        addView(message)
         updateVisibility()
     }
 
@@ -83,18 +129,33 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         fun show(view: View, visible: Boolean) {
             view.visibility = if (visible) VISIBLE else INVISIBLE
         }
-        for (word in words) show(word, !cursorShown && !composing)
+        val explaining = status != null && !composing
+        for (word in words) show(word, !cursorShown && !composing && !explaining)
         // Under the undo button the first word is transparent (alpha 0 also drops its touches).
         if (undoTitle != null) show(words[0], false)
-        show(undo, !cursorShown && !composing && undoTitle != null)
+        show(undo, !cursorShown && !composing && !explaining && undoTitle != null)
+        show(message, !cursorShown && explaining)
         show(cursorLabel, cursorShown)
         show(pinyinRow, !cursorShown && composing)
         show(preeditLabel, !cursorShown && composing)
-        onComposing?.invoke(!cursorShown && composing)
+        show(expand, !cursorShown && composing && pinyin.isNotEmpty())
+        onComposing?.invoke(!cursorShown && (composing || explaining))
     }
 
-    fun setPinyin(preedit: String, candidates: List<String>) {
+    fun setStatus(status: DictionaryStatus?) {
+        if (status == this.status) return
+        this.status = status
+        message.text = status?.message ?: ""
+        message.isClickable = status == DictionaryStatus.FAILED
+        updateVisibility()
+    }
+
+    fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean) {
+        this.hasMore = hasMore
         if (preedit == this.preedit && candidates == pinyin) return
+        // Appended candidates leave the row where the finger has it.
+        val appends = preedit == this.preedit && candidates.size > pinyin.size &&
+            candidates.subList(0, pinyin.size) == pinyin
         this.preedit = preedit
         pinyin = if (preedit.isEmpty()) emptyList() else candidates.toList()
         preeditLabel.text = preedit
@@ -108,28 +169,29 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             pinyinContent.addView(button)
             pinyinButtons.add(button)
         }
+        while (pinyinButtons.size > maxOf(pinyin.size, 50)) pinyinContent.removeView(pinyinButtons.removeLast())
         pinyinButtons.forEachIndexed { i, button ->
             button.visibility = if (i >= pinyin.size) GONE else VISIBLE
             button.text = pinyin.getOrElse(i) { "" }
         }
         updateVisibility()
         layoutPinyin()
-        pinyinRow.scrollTo(0, 0)
+        if (!appends) pinyinRow.scrollTo(0, 0)
     }
 
     private fun layoutPinyin() {
         if (width == 0) return
         val unit = width / 390f
-        val line = height / 38f
+        val line = stripHeight / 38f
         // A phone's landscape bar is too short for two lines; the preedit leads the row.
-        val stacked = height >= 30 * density
+        val stacked = stripHeight >= 30 * density
         preeditLabel.textSize = if (stacked) min(13 * density, 10 * line) else 10 * density
         var rowStart = 54 * unit
         if (stacked) {
-            preeditLabel.place(62 * unit, 5 * line, 308 * unit, 11 * line)
+            preeditLabel.place(62 * unit, 5 * line, 276 * unit, 11 * line)
         } else {
             val labelWidth = min(120 * unit, ceil(preeditLabel.measureText() / density) * density)
-            preeditLabel.place(58 * unit, 0f, labelWidth, height.toFloat())
+            preeditLabel.place(58 * unit, 0f, labelWidth, stripHeight.toFloat())
             rowStart = 58 * unit + labelWidth + 8 * density
         }
         val size = if (stacked) min(21 * density, 16.5f * line) else 12 * density
@@ -137,7 +199,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         pinyinButtons.take(pinyin.size).forEachIndexed { i, button ->
             button.font = if (i == 0) IosFont.semibold else IosFont.regular
             button.textSize = size
-            button.textArea = if (stacked) 14.5f * line to 18 * line else 0f to height.toFloat()
+            button.textArea = if (stacked) 14.5f * line to 18 * line else 0f to stripHeight.toFloat()
             val buttonWidth = ceil(max(40 * density, ceil(button.measureText() / density) * density + 16 * density)).toInt()
             button.layoutParams.width = buttonWidth
             x += buttonWidth
@@ -151,13 +213,15 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         // forceLayout, not requestLayout: this also runs inside a layout pass.
         pinyinContent.forceLayout()
         pinyinRow.forceLayout()
-        pinyinRow.place(rowStart, 0f, max(0f, 374 * unit - rowStart), height.toFloat())
+        // The expand key takes the right end while there is something to expand.
+        val rowEnd = if (pinyin.isEmpty()) 374 * unit else 342 * unit
+        pinyinRow.place(rowStart, 0f, max(0f, rowEnd - rowStart), height.toFloat())
         pinyinContent.invalidate()
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = (r - l).toFloat()
-        val h = (b - t).toFloat()
+        val h = stripHeight.toFloat()
         val unit = w / 390
         settings.place(0f, 0f, 51 * unit, h)
         val size = min(19f, max(11f, h / density * 0.392f)) * density
@@ -169,6 +233,10 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         undo.place(51 * unit, 0f, 103 * unit, h)
         cursorLabel.textSize = 13 * resources.configuration.fontScale * density
         cursorLabel.place(51 * unit, 0f, 309 * unit, h)
+        expand.setPadding(0, 0, 0, b - t - stripHeight)
+        expand.place(342 * unit, 0f, 48 * unit, (b - t).toFloat())
+        message.textSize = size
+        message.place(51 * unit, 0f, 309 * unit, h)
         layoutPinyin()
     }
 

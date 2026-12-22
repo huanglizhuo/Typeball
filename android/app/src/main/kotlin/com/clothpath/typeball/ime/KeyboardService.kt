@@ -37,6 +37,7 @@ class KeyboardService : InputMethodService() {
         sounds = KeyboardSoundBank(this)
         session = TypingSession(TypingSession.Host.KEYBOARD_EXTENSION, settings, sounds, MainScheduler)
         session.isReduceMotionEnabled = { !ValueAnimator.areAnimatorsEnabled() }
+        session.onRetryDictionary = ::loadEngines
         proxy.onEdit = {
             main.removeCallbacks(verify)
             main.postDelayed(verify, 150)
@@ -107,18 +108,23 @@ class KeyboardService : InputMethodService() {
     override fun onDestroy() {
         main.removeCallbacks(verify)
         sounds.release()
+        Engines.forget(enginesChanged)
         super.onDestroy()
     }
 
     /** English falls back to the word list until this has installed the assets. */
     private fun loadEngines() {
-        Engines.load(this) {
-            session.candidates = Engines.candidates
-            val gainedPinyin = session.pinyin == null && Engines.pinyin != null
-            session.pinyin = Engines.pinyin
-            if (gainedPinyin && isInputViewShown) session.reloadSettings()
-        }
+        Engines.load(this, enginesChanged)
         session.candidates = Engines.candidates
+        session.dictionary = Engines.status
+    }
+
+    private val enginesChanged: () -> Unit = {
+        session.candidates = Engines.candidates
+        val gainedPinyin = session.pinyin == null && Engines.pinyin != null
+        session.pinyin = Engines.pinyin
+        session.dictionary = Engines.status
+        if (gainedPinyin && isInputViewShown) session.reloadSettings()
     }
 
     /** Dark system icons over the light Selectric housing, light ones over the dark settings panel. */

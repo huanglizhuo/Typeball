@@ -176,7 +176,7 @@ final class SharedVectorTests: XCTestCase {
             }
         }
         var punctuation: [Any] = []
-        for text in [",", ".", "?", "!", ":", ";", "(", ")", "<", ">", "[", "]", "\\", "\"", "'", "’", "@", "a", " "] {
+        for text in ["^", "_", ",", ".", "?", "!", ":", ";", "(", ")", "<", ">", "[", "]", "\\", "\"", "'", "’", "@", "a", " "] {
             for context: String? in [nil, "", "你好", "3", "３", "三", "他说“好", "他说“好”", "他说‘好"] {
                 punctuation.append([text, context ?? NSNull(), ChinesePunctuation.convert(text, after: context)] as [Any])
             }
@@ -210,39 +210,51 @@ final class SharedVectorTests: XCTestCase {
 
     /// 输入状态机：每一步的事件与按键后的页面、shift。
     private func engineSequences() -> [Any] {
-        let sequences: [[(String, Double, Bool)]] = [
-            ["t", "space", "t", "delete", "t", "return"].enumerated().map { ($0.element, Double($0.offset), $0.offset == 0) },
-            [("shift", 0, false), ("h", 0.1, false), ("e", 0.2, false), ("shift", 0.3, false), ("shift", 0.5, false),
-             ("e", 0.6, true), ("l", 0.7, false), ("shift", 2, false), ("h", 2.1, false)],
-            [("shift", 0, false), ("shift", 0.31, false), ("shift", 0.5, false), ("shift", 0.7, false)],
-            [("shift", 0, false), ("shift", 0.1, false), ("numbers", 0.2, false), ("1", 0.3, false), ("shift", 0.4, false),
-             ("symbols", 0.5, false), ("[", 0.6, false), ("numbers", 0.7, false), ("’", 0.8, false),
-             ("letters", 0.9, false), ("letters", 1, false), ("a", 1.1, false)],
-            ["nextKeyboard", "settings", "language", "emoji", "😀", "A", "€", "·", "5"].map { ($0, 1, false) },
+        let sequences: [[(String, Double)]] = [
+            [("auto:", 0)] + ["t", "space", "t", "delete", "t", "return"].enumerated().map { ($0.element, Double($0.offset)) },
+            [("shift", 0), ("h", 0.1), ("e", 0.2), ("shift", 0.3), ("shift", 0.5),
+             ("auto:He", 0.6), ("e", 0.6), ("l", 0.7), ("shift", 2), ("h", 2.1)],
+            [("shift", 0), ("shift", 0.31), ("shift", 0.5), ("shift", 0.7)],
+            [("shift", 0), ("shift", 0.1), ("numbers", 0.2), ("1", 0.3), ("shift", 0.4),
+             ("symbols", 0.5), ("[", 0.6), ("numbers", 0.7), ("’", 0.8),
+             ("letters", 0.9), ("letters", 1), ("a", 1.1)],
+            ["nextKeyboard", "settings", "language", "emoji", "😀", "A", "€", "·", "5"].map { ($0, 1) },
             // shiftHold / shiftRelease / shiftSlide 是 holdShift 的三种调用，不是键。
             // 按住打两个字母；没用过就松开；锁定后按住再解除。
             [("shift", 0), ("shiftHold", 0), ("a", 0.1), ("b", 0.2), ("shiftRelease", 0.3), ("c", 0.4),
              ("shift", 1), ("shiftHold", 1), ("shiftRelease", 1.5), ("d", 1.6),
              ("shift", 2), ("shiftHold", 2), ("shiftRelease", 2.05), ("shift", 2.1), ("shiftHold", 2.1),
              ("e", 2.2), ("shiftRelease", 2.3), ("f", 2.4),
-             ("shift", 3), ("shiftHold", 3), ("g", 3.1), ("shiftRelease", 3.2), ("h", 3.3)].map { ($0.0, $0.1, false) },
+             ("shift", 3), ("shiftHold", 3), ("g", 3.1), ("shiftRelease", 3.2), ("h", 3.3)].map { ($0.0, $0.1) },
             // 从 Shift 滑到字母（含解除锁定那一下）；按住时换页；没按住的松开无效。
             [("shift", 0), ("shiftHold", 0), ("shiftSlide", 0.1), ("a", 0.2), ("b", 0.3),
              ("shift", 1), ("shift", 1.1), ("shift", 2), ("shiftHold", 2), ("shiftSlide", 2.1), ("c", 2.2), ("d", 2.3),
              ("shift", 3), ("shiftHold", 3), ("numbers", 3.1), ("letters", 3.2), ("e", 3.3),
-             ("shiftRelease", 3.4), ("shiftSlide", 3.5), ("f", 3.6)].map { ($0.0, $0.1, false) },
+             ("shiftRelease", 3.4), ("shiftSlide", 3.5), ("f", 3.6)].map { ($0.0, $0.1) },
+            // 自动大写：auto:/noauto: 后面是位置。取消、同一位置不再亮、快速双击锁定、手动 Shift 保留。
+            [("auto:", 0), ("shift", 0.1), ("auto:", 0.2), ("i", 0.3), ("noauto:i", 0.4),
+             ("auto:i. ", 1), ("shift", 1.1), ("shift", 1.2), ("a", 1.3), ("shift", 2),
+             ("auto:i. A", 2.1), ("noauto:i", 2.2), ("shift", 3), ("noauto:", 3.1), ("b", 3.2),
+             ("auto:b\n", 4), ("shiftHold", 4), ("shiftRelease", 4.5)],
         ]
         return sequences.map { sequence -> Any in
             let engine = KeyboardInputEngine()
-            return sequence.map { key, time, autoCapitalize -> Any in
+            return sequence.map { key, time -> Any in
                 let event: InputEvent
                 switch key {
                 case "shiftHold": event = InputEvent(shiftChanged: engine.holdShift(true))
                 case "shiftRelease": event = InputEvent(shiftChanged: engine.holdShift(false))
                 case "shiftSlide": event = InputEvent(shiftChanged: engine.holdShift(false, slidToLetter: true))
-                default: event = engine.handleKey(key, at: time, autoCapitalize: autoCapitalize)
+                default:
+                    let parts = key.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                    if parts.count == 2, parts[0] == "auto" || parts[0] == "noauto" {
+                        let changed = engine.setAutoCapitalize(parts[0] == "auto", at: String(parts[1]))
+                        event = InputEvent(shiftChanged: changed)
+                    } else {
+                        event = engine.handleKey(key, at: time)
+                    }
                 }
-                return ["key": key, "time": time, "autoCapitalize": autoCapitalize,
+                return ["key": key, "time": time,
                         "insertedText": event.insertedText ?? NSNull(), "deleteCount": event.deleteCount,
                         "pageChanged": event.pageChanged, "shiftChanged": event.shiftChanged,
                         "openSettings": event.openSettings, "page": engine.page.rawValue,

@@ -46,6 +46,7 @@ emit_sources() {  # $1 = 自身源目录
 
 test_sources() {
   join_parts "$(source_files "Tests")" "$(source_files "Shared/Core")" "$(source_files "MechanicalUI")" \
+    "$(source_files "Shared/UI")" "$(source_files "KeyboardAudio")" \
     '      - path: ClothType/TrialPaperView.swift
       - path: ClothType/TrialPaperRoll.swift
       - path: ClothType/WorkbenchStyle.swift' "$SKIN_RESOURCES" "$PINYIN_RESOURCES" '      - path: Shared/Resources

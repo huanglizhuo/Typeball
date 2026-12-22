@@ -9,6 +9,9 @@ enum KeyboardStatus {
 
 final class RootViewController: UIViewController {
     private let guide = WorkbenchRow("启用键盘", detail: "", symbol: "keyboard")
+    private let access = WorkbenchRow("开启击键声",
+        detail: "想在其他 App 里听到击键声，需要开启「完全访问」。它用于播放声音和同步设置，不联网。手机静音时没有声音。",
+        symbol: "speaker.wave.2")
     private let preview = WorkbenchStyle.text("", style: .title2, size: 27)
 
     override func viewDidLoad() {
@@ -47,7 +50,10 @@ final class RootViewController: UIViewController {
 
         guide.accessibilityIdentifier = "home.guide"
         guide.addTarget(self, action: #selector(openGuide), for: .touchUpInside)
-        let routes = WorkbenchStyle.column([WorkbenchStyle.rule(), guide, WorkbenchStyle.rule()], spacing: 0)
+        access.accessibilityIdentifier = "home.fullAccess"
+        access.accessibilityHint = "打开系统设置"
+        access.addTarget(self, action: #selector(openSystemSettings), for: .touchUpInside)
+        let routes = WorkbenchStyle.column([WorkbenchStyle.rule(), guide, access, WorkbenchStyle.rule()], spacing: 0)
         let stack = WorkbenchStyle.column([header, machine, routes], spacing: 18)
         stack.setCustomSpacing(27, after: machine)
         WorkbenchStyle.place(stack, in: view)
@@ -92,12 +98,19 @@ final class RootViewController: UIViewController {
         preview.text = KeyboardSettings().language == .chinese
             ? "你好，世界。\n打字机装在\n口袋里。"
             : "Hello, world.\nA typewriter\nin my pocket."
+        refreshStatus()
     }
 
     @objc private func refreshStatus(_ notification: Notification? = nil) {
         guide.setDetail(KeyboardStatus.isEnabled
                         ? "已启用 · 长按地球键切换"
                         : "尚未启用 · 在其他 App 使用")
+        access.isHidden = !KeyboardSettings().suggestsFullAccess
+    }
+
+    @objc private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 
     @objc private func openGuide() {

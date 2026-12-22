@@ -24,9 +24,11 @@ val englishStore: SqliteStore by lazy {
 class FakeProxy(var text: String = "") : TypistTextProxy {
     var after = ""
     var hidden = false
+    /** A lagging host: keeps reporting this after an insert. */
+    var stale: String? = null
     override var documentID: UUID? = UUID.randomUUID()
     override var traits = FieldTraits()
-    override val contextBefore get() = if (hidden) null else text
+    override val contextBefore get() = if (hidden) null else stale ?: text
     override val contextAfter get() = after
     override fun moveCursor(steps: Int) {}
     override fun insertText(text: String) {
@@ -117,6 +119,17 @@ class FakeContainer : TypingContainer {
     override var onAutoSpace: ((Boolean) -> Unit)? = null
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
+    override var onLearnsWords: ((Boolean) -> Unit)? = null
+    override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
+    override var onClearLearnedWords: (() -> Boolean)? = null
+    override var onRetryDictionary: (() -> Unit)? = null
+    override var onMorePinyin: (() -> Unit)? = null
+    override var onToggleCandidateGrid: (() -> Unit)? = null
+
+    var pinyin: List<String> = emptyList()
+    var hasMore = false
+    var status: DictionaryStatus? = null
+    var gridOpen = false
 
     var items: List<CandidateItem> = emptyList()
     var preedit = ""
@@ -131,8 +144,18 @@ class FakeContainer : TypingContainer {
         this.items = items
     }
 
-    override fun setPinyin(preedit: String, candidates: List<String>) {
+    override fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean) {
         this.preedit = preedit
+        pinyin = candidates
+        this.hasMore = hasMore
+    }
+
+    override fun setDictionaryStatus(status: DictionaryStatus?) {
+        this.status = status
+    }
+
+    override fun setCandidateGrid(visible: Boolean) {
+        gridOpen = visible
     }
 
     override fun setLanguage(language: InputLanguage) {
@@ -160,6 +183,8 @@ class FakeSettings : TypingSettings {
     override var automaticWordSpace = true
     override var animatesCompletions = true
     override var theme = KeyboardTheme.SYSTEM
+    override var learnsWords = true
+    override var fuzzyPinyin = emptySet<FuzzyPinyin>()
     override var soundEnabled = true
         private set
     override fun setSoundEnabled(enabled: Boolean) {

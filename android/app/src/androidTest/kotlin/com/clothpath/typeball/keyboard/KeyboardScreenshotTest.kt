@@ -84,7 +84,13 @@ class KeyboardScreenshotTest {
         host.state("pinyin") {
             it.showsGlobe = false
             it.setLanguage(InputLanguage.CHINESE)
-            it.setPinyin("ni hao", PINYIN)
+            it.setPinyin("ni hao", PINYIN, false)
+        }
+        host.state("grid") {
+            it.showsGlobe = false
+            it.setLanguage(InputLanguage.CHINESE)
+            it.setPinyin("ni hao", (1..8).flatMap { PINYIN }, true)
+            it.setCandidateGrid(true)
         }
         host.state("cursor") { it.showCursorMode(true) }
         // The Android service without a switch key: the language key takes the globe's socket.
@@ -93,7 +99,7 @@ class KeyboardScreenshotTest {
             it.showsGlobe = false
             it.showsLanguageKey = false
         }
-        host.state("compact", height = 162f) { it.setPinyin("ni hao", PINYIN) }
+        host.state("compact", height = 162f) { it.setPinyin("ni hao", PINYIN, false) }
         host.state("dock") { it.systemDock = true }
         for ((name, theme) in listOf("settings" to KeyboardTheme.LIGHT, "settingsdark" to KeyboardTheme.DARK)) {
             host.state(name) {
@@ -131,6 +137,12 @@ class KeyboardScreenshotTest {
         assumeTrue(host.activity.resources.displayMetrics.run { widthPixels > heightPixels })
         host.idle(1500)
         host.state("land", height = 164f) {}
+        host.state("landgrid", height = 164f) {
+            it.showsGlobe = false
+            it.setLanguage(InputLanguage.CHINESE)
+            it.setPinyin("ni hao", (1..8).flatMap { PINYIN }, true)
+            it.setCandidateGrid(true)
+        }
         host.state("landset", height = 164f) {
             it.applyAppearance(FakeSettings(KeyboardTheme.LIGHT))
             it.setSettingsPanel(visible = true)

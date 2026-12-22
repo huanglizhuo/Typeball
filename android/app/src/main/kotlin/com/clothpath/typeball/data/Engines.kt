@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import com.clothpath.typeball.core.CandidateEngine
+import com.clothpath.typeball.core.DictionaryStatus
+import com.clothpath.typeball.core.EngineLoader
 import com.clothpath.typeball.core.PinyinEngine
 import com.clothpath.typeball.core.RimeSession
 import com.clothpath.typeball.core.SqliteStore
@@ -21,32 +23,42 @@ object Engines {
     var pinyin: PinyinEngine? = null
         private set
 
-    private var installed = false
-    private var installing = false
-    private val waiting = ArrayList<() -> Unit>()
+    private val loader = EngineLoader(::install)
+    private lateinit var app: Context
+    private var openedDatabase = false
 
-    /** Fills [candidates] at once; [completion] runs when the full engines are in place. */
+    val status: DictionaryStatus get() = loader.status
+
+    /**
+     * Fills [candidates] at once; [completion] runs when an attempt ends, well or badly, and
+     * is called again by later attempts until one succeeds.
+     */
     fun load(context: Context, completion: () -> Unit) {
-        if (installed) return completion()
-        val app = context.applicationContext
+        app = context.applicationContext
         if (candidates == null) {
             val words = app.assets.open("wordlist.txt").bufferedReader().use { it.readText() }
             candidates = CandidateEngine(null, words)
         }
-        waiting.add(completion)
-        if (installing) return
-        installing = true
+        loader.load(completion)
+    }
+
+    fun forget(completion: () -> Unit) = loader.forget(completion)
+
+    private fun install(done: (Boolean) -> Unit) {
         AssetInstaller.installAsync(app) { result ->
-            installing = false
-            if (result == null) {
-                waiting.clear() // Tried again on the next load.
-                return@installAsync
+            if (result != null) {
+                if (!openedDatabase) open(result.database)?.let {
+                    candidates = CandidateEngine(it)
+                    openedDatabase = true
+                }
+                pinyin = try {
+                    NativeRimeSession.create(result.pinyinData, File(app.filesDir, "Rime"))?.let(::PinyinEngine)
+                } catch (e: LinkageError) {
+                    Log.e("Engines", "librime is missing", e)
+                    null
+                }
             }
-            installed = true
-            open(result.database)?.let { candidates = CandidateEngine(it) }
-            pinyin = NativeRimeSession.create(result.pinyinData, File(app.filesDir, "Rime"))?.let(::PinyinEngine)
-            waiting.forEach { it() }
-            waiting.clear()
+            done(pinyin != null)
         }
     }
 

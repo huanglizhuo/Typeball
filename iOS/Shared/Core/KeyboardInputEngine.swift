@@ -48,6 +48,12 @@ public final class KeyboardInputEngine {
     private var lastShiftTap: TimeInterval = -1
     private var shiftHeld = false
     private var typedWhileHeld = false
+    /// 当前的一次性状态是自动大写点亮的。
+    private var autoShift = false
+    /// 宿主最近报告的位置；用户取消或已用掉大写的位置不再自动点亮。
+    private var position: String?
+    private var spentPosition: String?
+    private var cancelledAutoShift = false
 
     public init(doubleTapShiftInterval: TimeInterval = 0.3) {
         self.doubleTapShiftInterval = doubleTapShiftInterval
@@ -58,25 +64,54 @@ public final class KeyboardInputEngine {
         KeyboardLayout.rows(page: page, shiftLocked: shift == .locked)
     }
 
+    /// 控制器在上下文可能变化时调用。position 由宿主报告的内容组成（nil = 未提供），
+    /// 只有它变了才算换了位置，重复或迟到的回调不会重新点亮。返回 shift 状态是否变化。
+    @discardableResult
+    public func setAutoCapitalize(_ wanted: Bool, at newPosition: String?) -> Bool {
+        if let newPosition {
+            position = newPosition
+            if newPosition != spentPosition { spentPosition = nil }
+        }
+        if wanted, shift == .off, page == .letters, newPosition != nil, spentPosition == nil {
+            shift = .oneShot
+            autoShift = true
+            return true
+        }
+        if !wanted, autoShift, shift == .oneShot {
+            shift = .off
+            autoShift = false
+            return true
+        }
+        return false
+    }
+
     /// 处理一次按键提交。time 用于双击锁定判定，测试中可注入。
     public func handleKey(_ keyID: String,
-                          at time: TimeInterval = KeyboardInputEngine.currentTime(),
-                          autoCapitalize: Bool = false) -> InputEvent {
+                          at time: TimeInterval = KeyboardInputEngine.currentTime()) -> InputEvent {
         var event = InputEvent()
+        if keyID != FunctionKeyID.shift { cancelledAutoShift = false }
 
         switch keyID {
         case FunctionKeyID.shift:
             guard page == .letters else { break }
             let old = shift
+            let isDoubleTap = time - lastShiftTap <= doubleTapShiftInterval
             switch shift {
             case .off:
-                shift = .oneShot
+                // 刚取消了自动大写又快速按一次，仍是双击锁定。
+                shift = cancelledAutoShift && isDoubleTap ? .locked : .oneShot
+                cancelledAutoShift = false
+            case .oneShot where autoShift:
+                shift = .off
+                spentPosition = position
+                cancelledAutoShift = true
             case .oneShot:
                 // 与上一次按下 shift 的间隔在阈值内 → 锁定，否则仍为一次性。
-                shift = (time - lastShiftTap <= doubleTapShiftInterval) ? .locked : .oneShot
+                shift = isDoubleTap ? .locked : .oneShot
             case .locked:
                 shift = .off
             }
+            autoShift = false
             lastShiftTap = time
             if shift != old { event.shiftChanged = true }
 
@@ -110,19 +145,25 @@ public final class KeyboardInputEngine {
                keyID.count == 1,
                let ch = keyID.first,
                ch.isLetter, ch.isLowercase {
-                let upper = shift != .off || autoCapitalize || shiftHeld
+                let upper = shift != .off || shiftHeld
+                spentPosition = position
                 event.insertedText = upper ? String(ch).uppercased() : keyID
                 if shiftHeld {
                     // 按住期间保持大写，一次性状态到松开时才复位。
                     typedWhileHeld = true
                 } else if shift == .oneShot {
                     shift = .off
+                    autoShift = false
                     event.shiftChanged = true
                 }
             } else {
                 // 数字与标点原样输出。
                 event.insertedText = keyID
             }
+        }
+        // 字母以外的键改了正文：之后的位置重新判断。
+        if event.deleteCount > 0 || event.insertedText.map({ $0.first?.isLetter != true }) == true {
+            spentPosition = nil
         }
         return event
     }
@@ -139,7 +180,7 @@ public final class KeyboardInputEngine {
         guard shiftHeld else { return false }
         let old = shift
         if typedWhileHeld {
-            if shift == .oneShot { shift = .off }
+            if shift == .oneShot, !autoShift { shift = .off }
         } else if slidToLetter && shift == .off {
             shift = .oneShot
         }
@@ -163,6 +204,10 @@ public final class KeyboardInputEngine {
         page = .letters
         shift = .off
         lastShiftTap = -1
+        autoShift = false
+        cancelledAutoShift = false
+        position = nil
+        spentPosition = nil
         endShiftHold()
     }
 
@@ -173,6 +218,7 @@ public final class KeyboardInputEngine {
         endShiftHold()
         if shift != .off {
             shift = .off
+            autoShift = false
             event.shiftChanged = true
         }
     }

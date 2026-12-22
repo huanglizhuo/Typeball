@@ -64,6 +64,17 @@ final class KeyboardTouchTests: XCTestCase {
     }
     private func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
+    /// 候选网格盖住键区时，按着的手指作废，按住的 Shift 也松开。
+    func testCancelledFingersNeverType() {
+        let shift = down("shift"), a = down("a")
+        view.cancelTouches()
+        up(a); up(shift)
+        XCTAssertEqual(keys, ["shift"])
+        XCTAssertEqual(typed, "")
+        let b = down("b"); up(b)
+        XCTAssertEqual(typed.lowercased(), "b")
+    }
+
     func testOverlapCommitsInPressOrderWhicheverFingerLiftsFirst() {
         let q = down("q"), p = down("p")
         up(q); up(p)

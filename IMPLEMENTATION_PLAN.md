@@ -3,7 +3,7 @@
 来源：`PRODUCT_DISCOVERY.md` 第 7 节。iOS 与 Android 同步实现。
 
 - 任务划分与最终验收：主模型（Opus）。
-- 实现：Sonnet 5.6 子代理。
+- 实现：T1–T7 主体由子代理完成；自 2026-12-23 起，剩余实现（T6 触控高度修正、T8、T9、T10）交给 Kimi K3.2 Flash，最多 3 个并行。
 
 ---
 

@@ -551,6 +551,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         container.replaying = true
         replayPage = .letters
         container.setRows(KeyboardLayout.rows(page: replayPage))
+        container.setShiftState(.off)
         playButton.accessibilityValue = nil
         setReplayButton(playing: true)
         let rewind = UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.52

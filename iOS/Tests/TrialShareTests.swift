@@ -21,7 +21,8 @@ final class TrialShareTests: XCTestCase {
                 for context in [nil, "“‘"] {
                     let printed = ChinesePunctuation.convert(id, after: context)
                     guard printed != id else { continue }
-                    let key = trialReplayKey(Character(printed))
+                    // 省略号、破折号一次打两个字，回放时逐字敲同一个键。
+                    let key = trialReplayKey(printed.first!)
                     XCTAssertTrue(KeyboardLayout.printableIDs.contains(key), "\(printed) → \(key)")
                     XCTAssertEqual(ChinesePunctuation.convert(key, after: context), printed)
                     marks += 1
@@ -35,7 +36,7 @@ final class TrialShareTests: XCTestCase {
         XCTAssertEqual(trialReplayKey("\n"), FunctionKeyID.return)
         XCTAssertEqual(trialReplayKey("\r\n"), FunctionKeyID.return)
         XCTAssertEqual(trialReplayKey(" "), FunctionKeyID.space)
-        for character in "abcXYZ019.,?!'’\"-/:;()$@&é€😀👨‍👩‍👧　…" {
+        for character in "abcXYZ019.,?!'’\"-/:;()$@&é€😀👨‍👩‍👧　" {
             XCTAssertEqual(trialReplayKey(character), String(character).lowercased())
         }
     }

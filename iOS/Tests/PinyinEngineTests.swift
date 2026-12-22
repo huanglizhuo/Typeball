@@ -4,9 +4,9 @@ import XCTest
 final class PinyinEngineTests: XCTestCase {
 
     /// 词库复制一份，用例可以拿走其中的文件。
-    private static let data = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    private static let user = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    private static let engine: PinyinEngine? = {
+    static let data = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    static let user = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    static let engine: PinyinEngine? = {
         guard let bundled = Bundle(for: PinyinEngineTests.self).url(forResource: "pinyin-data", withExtension: nil),
               (try? FileManager.default.copyItem(at: bundled, to: data)) != nil else { return nil }
         return PinyinEngine(dataDirectory: data, userDirectory: user)

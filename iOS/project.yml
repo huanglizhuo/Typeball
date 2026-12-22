@@ -141,10 +141,12 @@ targets:
     sources:
       - path: Tests/AutoCapitalizeTests.swift
       - path: Tests/CandidateEngineTests.swift
+      - path: Tests/ControllerTests.swift
       - path: Tests/InputEngineTests.swift
       - path: Tests/KeyboardTouchTests.swift
       - path: Tests/LayoutTests.swift
       - path: Tests/PinyinEngineTests.swift
+      - path: Tests/PinyinInterfaceTests.swift
       - path: Tests/SelectricLayoutTests.swift
       - path: Tests/SettingsTests.swift
       - path: Tests/SharedVectorTests.swift
@@ -167,6 +169,10 @@ targets:
       - path: MechanicalUI/SelectricElement.swift
       - path: MechanicalUI/SelectricFinish.swift
       - path: MechanicalUI/SelectricKeybedView.swift
+      - path: Shared/UI/MachineSettingsView.swift
+      - path: Shared/UI/TypistKeyboardContainerView.swift
+      - path: Shared/UI/TypistKeyboardController.swift
+      - path: KeyboardAudio/KeyboardSoundBank.swift
       - path: ClothType/TrialPaperView.swift
       - path: ClothType/TrialPaperRoll.swift
       - path: ClothType/WorkbenchStyle.swift

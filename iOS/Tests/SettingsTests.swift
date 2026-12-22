@@ -185,3 +185,22 @@ final class SettingsTests: XCTestCase {
         }
     }
 }
+
+/// 首页「开启击键声」提示（R9）。
+final class FullAccessPromptTests: XCTestCase {
+    func testPromptHidesOnceTheKeyboardHadFullAccessOrSoundIsOff() {
+        let names = (0..<2).map { _ in "clothtype.tests.\(UUID().uuidString)" }
+        let local = UserDefaults(suiteName: names[0])!
+        let shared = UserDefaults(suiteName: names[1])!
+        defer { names.forEach { UserDefaults().removePersistentDomain(forName: $0) } }
+        var settings = KeyboardSettings(local: local, shared: shared)
+        XCTAssertTrue(settings.suggestsFullAccess)
+        settings.setSoundEnabled(false)
+        XCTAssertFalse(settings.suggestsFullAccess)
+        settings.setSoundEnabled(true)
+        settings.recordFullAccess()
+        XCTAssertFalse(settings.suggestsFullAccess)
+        XCTAssertFalse(KeyboardSettings(local: local, shared: shared).suggestsFullAccess)
+        XCTAssertFalse(KeyboardSettings(local: local, shared: nil).suggestsFullAccess, "没有共享存储时不提示")
+    }
+}

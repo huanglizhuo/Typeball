@@ -18,13 +18,19 @@ final class PinyinEngine {
         var hasMore = false
     }
 
-    /// 词库缺失或无法加载时为 nil，键盘退回英文。
-    static let shared: PinyinEngine? = {
+    /// 词库缺失或无法加载时为 nil，键盘退回英文。失败不缓存，下次访问再试。
+    static var shared: PinyinEngine? {
+        if instance == nil { instance = bundled() }
+        return instance
+    }
+    private static var instance: PinyinEngine?
+
+    private static func bundled() -> PinyinEngine? {
         guard let data = Bundle(for: PinyinEngine.self).url(forResource: "pinyin-data", withExtension: nil),
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         return PinyinEngine(dataDirectory: data, userDirectory: support.appendingPathComponent("Rime"))
-    }()
+    }
 
     private(set) var state = State()
     private(set) var learns = true
@@ -62,11 +68,16 @@ final class PinyinEngine {
         traits.app_name = cString("rime.clothtype")
         traits.log_dir = cString("")
         traits.min_log_level = 2
+        // 失败后重试会再走到这里：关闭了日志的 librime 里 setup 只记路径，
+        // initialize 跳过已加载的模块，可以重复调用。
         api.setup?(&traits)
         api.initialize?(&traits)
 
         session = api.create_session?() ?? 0
-        guard session != 0, selectSchema() else { return nil }
+        guard session != 0, selectSchema() else {
+            _ = api.destroy_session?(session)
+            return nil
+        }
     }
 
     /// 切换是否记词与模糊音；值有变化时放弃正在进行的组合。
@@ -223,6 +234,8 @@ enum ChinesePunctuation {
         case "[": return "【"
         case "]": return "】"
         case "\\": return "、"
+        case "^": return "……"
+        case "_": return "——"
         case "\"": return opens("“", "”", context) ? "“" : "”"
         case "'", "’": return opens("‘", "’", context) ? "‘" : "’"
         default: return text

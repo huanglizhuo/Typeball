@@ -119,10 +119,14 @@ class InputEngineTest {
         interval: Double = 0.05,
     ): String {
         var time = start
+        fun sync() = engine.setAutoCapitalize(
+            AutoCapitalize.shouldCapitalize(buffer.contextBefore, caps), buffer.contextBefore)
         for (key in keys) {
-            val event = engine.handleKey(key, time, AutoCapitalize.shouldCapitalize(buffer.contextBefore, caps))
+            sync()
+            val event = engine.handleKey(key, time)
             if (event.deleteCount > 0) buffer.deleteBackward()
             event.insertedText?.let { buffer.insertText(it) }
+            sync()
             time += interval
         }
         return buffer.text
@@ -138,8 +142,10 @@ class InputEngineTest {
         val line1 = letters("a typewriter in my pocket") + listOf("numbers", ".", "letters", "return")
         val line2 = letters("it") + listOf("numbers", "'", "letters", "s", "space", "numbers", "1", "0", ":", "4", "2", "!")
         assertEquals("A typewriter in my pocket.\nIt's 10:42!", type(line1 + line2))
-        assertEquals("Hello", type(listOf("shift") + letters("hello")))
-        assertEquals("HE", type(listOf("shift", "h", "shift", "e")))
+        // 不自动大写，只看手动 Shift（句首亮着时再按是取消）。
+        val none = AutocapitalizationType.NONE
+        assertEquals("Hello", type(listOf("shift") + letters("hello"), caps = none))
+        assertEquals("HE", type(listOf("shift", "h", "shift", "e"), caps = none))
         assertEquals("Hello. World ", type(letters("world "), FakeProxy("Hello. "), start = 100.0))
         assertEquals("Hello. w", type(listOf("w"), FakeProxy("Hello. "), caps = AutocapitalizationType.NONE))
         assertEquals("123[]4abc", type(listOf("numbers", "1", "2", "3", "symbols", "[", "]", "numbers", "4", "letters", "a", "b", "c")))

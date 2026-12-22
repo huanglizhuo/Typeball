@@ -23,6 +23,7 @@ public struct KeyboardSettings {
 
     public static let appGroupID = "group.com.clothtype.shared"
     public static let soundEnabledKey = "clothtype.soundEnabled"
+    static let hadFullAccessKey = "clothtype.keyboardHadFullAccess"
 
     /// 实际使用的 suite；nil 表示本地模式（standard）。
     public let suiteName: String?
@@ -37,6 +38,35 @@ public struct KeyboardSettings {
     var animatesCompletions: Bool {
         get { flag("clothtype.animateCompletions") ?? true }
         nonmutating set { write(newValue, "clothtype.animateCompletions") }
+    }
+
+    var learnsWords: Bool {
+        get { flag("clothtype.learnsWords") ?? true }
+        nonmutating set { write(newValue, "clothtype.learnsWords") }
+    }
+
+    var fuzzyPinyin: Set<FuzzyPinyin> {
+        get { Set((read("clothtype.fuzzyPinyin") as? String ?? "").compactMap { FuzzyPinyin(rawValue: String($0)) }) }
+        nonmutating set {
+            write(FuzzyPinyin.allCases.filter(newValue.contains).map(\.rawValue).joined(), "clothtype.fuzzyPinyin")
+        }
+    }
+
+    /// 最近一次清除已学词语的时间；没清除过为 nil。
+    var learnedWordsClearedAt: TimeInterval? { read("clothtype.learnedWordsClearedAt") as? TimeInterval }
+    /// 本进程的词典清到了哪一次。只存本地，不共享。
+    private static let clearedMarkKey = "clothtype.learnedWordsClearedMark"
+
+    /// 本进程刚清除了自己的词典。`writable` 表示能否写共享存储；能写才记下时间通知另一侧。
+    func recordLearnedWordsClear(writable: Bool) {
+        if writable { write(Date().timeIntervalSince1970, "clothtype.learnedWordsClearedAt") }
+        if let at = learnedWordsClearedAt { local.set(at, forKey: Self.clearedMarkKey) }
+    }
+
+    /// App 里清除过而本进程还没清时执行 `clear`；成功才记下，否则下次再试。
+    func applyPendingClear(_ clear: () -> Bool) {
+        guard let at = learnedWordsClearedAt, at != local.double(forKey: Self.clearedMarkKey), clear() else { return }
+        local.set(at, forKey: Self.clearedMarkKey)
     }
 
     var theme: KeyboardTheme {
@@ -76,6 +106,17 @@ public struct KeyboardSettings {
         soundEnabled = true
         reload()
     }
+
+    /// 扩展是否带「完全访问」出现过。没有完全访问写不进 App Group，所以 App 只能知道"开过"。
+    public var keyboardHadFullAccess: Bool { shared?.bool(forKey: Self.hadFullAccessKey) ?? false }
+
+    /// 只在值变化时写。
+    public func recordFullAccess() {
+        if !keyboardHadFullAccess { shared?.set(true, forKey: Self.hadFullAccessKey) }
+    }
+
+    /// 首页是否提示开启「完全访问」。没有共享存储时提示永远消不掉，所以不显示。
+    public var suggestsFullAccess: Bool { isShared && soundEnabled && !keyboardHadFullAccess }
 
     /// 是否可访问共享存储（App Group）；不代表一定可写。
     public var isShared: Bool { suiteName != nil }

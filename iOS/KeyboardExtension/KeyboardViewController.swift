@@ -122,6 +122,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         container.showsGlobe = needsInputModeSwitchKey
         let audioAllowed = hasFullAccess
+        if audioAllowed { KeyboardSettings().recordFullAccess() }
         controller.fullAccessProvider = { audioAllowed }
         controller.synchronizeField(force: true)
         controller.textDidChange()

@@ -1,5 +1,15 @@
 import UIKit
 
+private extension FuzzyPinyin {
+    var title: String {
+        switch self {
+        case .zcs: return "平翘舌 z/zh c/ch s/sh"
+        case .nasal: return "前后鼻音 an/ang en/eng in/ing"
+        case .nl: return "n / l 不分"
+        }
+    }
+}
+
 /// The app supplies its navigation bar. Inside an input view the toolbar stays
 /// pinned while the same preferences list scrolls, including in landscape.
 final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDelegate {
@@ -14,6 +24,17 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     var onAutoSpace: ((Bool) -> Void)?
     var onMode: ((Bool) -> Void)?
     var onSound: ((Bool) -> Void)?
+    var onLearnsWords: ((Bool) -> Void)?
+    var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
+    /// 返回是否清除成功。
+    var onClearWords: (() -> Bool)?
+    let clearWords = UIButton(type: .system)
+    private static let clearTitle = "清除已学词语"
+    private var clearArmed = false
+    private var clearTimer: Timer?
+    private let learnsWords = UISwitch()
+    private let fuzzy = FuzzyPinyin.allCases.map { _ in UISwitch() }
+    private var chineseRows: [UITableViewCell] = []
 
     private let inApp: Bool
     private let appearance: Appearance?
@@ -23,6 +44,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let themes = UISegmentedControl(items: KeyboardTheme.allCases.map(\.title))
     private let autoSpace = UISwitch()
     private let sound = UISwitch()
+    private let soundNote = UILabel()
     private var cells: [UITableViewCell] = []
     private var sections: [(title: String, rows: [UITableViewCell])] = []
     private var hint: String?
@@ -54,7 +76,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             list.delegate = self
             list.separatorColor = appearance.rule
             list.estimatedRowHeight = 62
-            for toggle in [autoSpace, sound] { toggle.onTintColor = appearance.action }
+            for toggle in [autoSpace, sound, learnsWords] + fuzzy { toggle.onTintColor = appearance.action }
             for selector in [language, mode, themes] {
                 selector.backgroundColor = appearance.page
                 selector.selectedSegmentTintColor = appearance.keyFace
@@ -117,13 +139,29 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             guard let self else { return }
             onSound?(sound.isOn)
         }, for: .valueChanged)
+        learnsWords.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            onLearnsWords?(learnsWords.isOn)
+        }, for: .valueChanged)
+        for toggle in fuzzy {
+            toggle.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                onFuzzy?(Set(zip(FuzzyPinyin.allCases, fuzzy).filter { $0.1.isOn }.map(\.0)))
+            }, for: .valueChanged)
+        }
+        clearWords.setTitle(Self.clearTitle, for: .normal)
+        clearWords.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        clearWords.titleLabel?.adjustsFontForContentSizeCategory = true
+        clearWords.addAction(UIAction { [weak self] _ in self?.tapClearWords() }, for: .touchUpInside)
+        chineseRows = [row("记住选过的词", learnsWords), row(nil, clearWords)]
+            + zip(FuzzyPinyin.allCases, fuzzy).map { row($0.title, $1) }
         calibration.setTitle(inApp ? "校准系统键盘高度" : "应用本次高度校准", for: .normal)
         let input = [row("输入语言", language), row("候选词补打", mode), row("确认单词后加空格", autoSpace), row("击键音效", sound)]
         let looks = [row("外观", themes)]
         let calibrationRow = row(nil, calibration)
         cells = input + looks
         if inApp, appearance != nil {
-            sections = [("外观", looks), ("输入与声音", input), ("工作台", [calibrationRow])]
+            sections = [("外观", looks), ("输入与声音", input), ("中文输入", chineseRows), ("工作台", [calibrationRow])]
         }
         cells.append(calibrationRow)
     }
@@ -149,45 +187,59 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
         control.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         stack.addArrangedSubview(control)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(stack)
+        var content = stack
+        if control === sound {
+            soundNote.font = .preferredFont(forTextStyle: .footnote)
+            soundNote.adjustsFontForContentSizeCategory = true
+            soundNote.textColor = appearance?.muted ?? .secondaryLabel
+            soundNote.numberOfLines = 0
+            soundNote.isHidden = true
+            content = UIStackView(arrangedSubviews: [stack, soundNote])
+            content.axis = .vertical
+            content.spacing = 4
+        }
+        content.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(content)
         let margins = cell.contentView.layoutMarginsGuide
         let inset: CGFloat = appearance != nil ? 13 : (inApp ? 8 : 5)
         let minHeight = cell.contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         minHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             minHeight,
-            stack.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: inset),
-            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -inset)
+            content.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+            content.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: inset),
+            content.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -inset)
         ])
         return cell
     }
 
     func numberOfSections(in tableView: UITableView) -> Int {
-        if sections.isEmpty { return 1 }
+        if sections.isEmpty { return 2 }
         return showsCalibration ? sections.count : max(1, sections.count - 1)
     }
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if !sections.isEmpty {
             return sections[section].rows.count
         }
+        if section == 1 { return chineseRows.count }
         return showsCalibration ? cells.count : max(0, cells.count - 1)
     }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         if !sections.isEmpty { return sections[indexPath.section].rows[indexPath.row] }
+        if indexPath.section == 1 { return chineseRows[indexPath.row] }
         // In the calibration field the action should be reachable even in the
         // short landscape input view.
         if showsCalibration && !inApp { return indexPath.row == 0 ? cells[cells.count - 1] : cells[indexPath.row - 1] }
         return cells[indexPath.row]
     }
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        sections.isEmpty ? nil : sections[section].title
+        sections.isEmpty ? (section == 1 ? "中文输入" : nil) : sections[section].title
     }
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         let last = numberOfSections(in: tableView) - 1
-        return sections.isEmpty || section == last ? hint : nil
+        // 面板的说明紧跟第一组（音效开关在那里）。
+        return section == (sections.isEmpty ? 0 : last) ? hint : nil
     }
     func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
         guard let appearance, let header = view as? UITableViewHeaderFooterView else { return }
@@ -210,10 +262,50 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         themes.selectedSegmentIndex = KeyboardTheme.allCases.firstIndex(of: settings.theme) ?? 0
         autoSpace.isOn = settings.automaticWordSpace
         sound.isOn = settings.soundEnabled
+        learnsWords.isOn = settings.learnsWords
+        for (group, toggle) in zip(FuzzyPinyin.allCases, fuzzy) { toggle.isOn = settings.fuzzyPinyin.contains(group) }
+    }
+    /// 清除要点两下：第一下只改标题，3 秒内再点才清。
+    func tapClearWords() {
+        if !clearArmed {
+            clearArmed = true
+            showClear("再点一次确认清除", for: 3)
+        } else {
+            clearArmed = false
+            showClear(onClearWords?() == true ? "已清除" : "清除失败，请重试", for: 2)
+        }
+    }
+    /// 离开页面时撤掉待确认状态。
+    func cancelClear() {
+        clearTimer?.invalidate()
+        clearTimer = nil
+        clearArmed = false
+        setClearTitle(Self.clearTitle)
+    }
+    private func showClear(_ title: String, for seconds: TimeInterval) {
+        clearTimer?.invalidate()
+        setClearTitle(title)
+        UIAccessibility.post(notification: .announcement, argument: title)
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in self?.cancelClear() }
+        clearTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    private func setClearTitle(_ title: String) {
+        UIView.performWithoutAnimation {
+            clearWords.setTitle(title, for: .normal)
+            clearWords.layoutIfNeeded()
+        }
     }
     func setHint(_ text: String?) {
         guard hint != text else { return }
         hint = text
+        list.reloadData()
+    }
+    /// 紧挨着声音开关的说明。
+    func setSoundNote(_ text: String?) {
+        guard soundNote.text != text else { return }
+        soundNote.text = text
+        soundNote.isHidden = text == nil
         list.reloadData()
     }
     func resetScroll() { list.setContentOffset(.zero, animated: false) }

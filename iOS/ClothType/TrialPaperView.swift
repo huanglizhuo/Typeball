@@ -331,5 +331,5 @@ func trialReplayKey(_ character: Character) -> String {
 /// The inverse of ChinesePunctuation: the key that prints each mark.
 private let chinesePunctuationKeys: [Character: String] = [
     "，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";", "（": "(", "）": ")",
-    "《": "<", "》": ">", "【": "[", "】": "]", "、": "\\", "“": "\"", "”": "\"", "‘": "'",
+    "《": "<", "》": ">", "【": "[", "】": "]", "、": "\\", "“": "\"", "”": "\"", "‘": "'", "…": "^", "—": "_",
 ]

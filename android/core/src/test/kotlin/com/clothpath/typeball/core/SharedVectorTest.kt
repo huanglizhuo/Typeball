@@ -189,12 +189,16 @@ class SharedVectorTest {
             sequence.objects().forEachIndexed { step, case ->
                 val key = case.getString("key")
                 val time = case.getDouble("time")
-                val autoCapitalize = case.getBoolean("autoCapitalize")
                 val event = when (key) {
                     "shiftHold" -> InputEvent(shiftChanged = engine.holdShift(true))
                     "shiftRelease" -> InputEvent(shiftChanged = engine.holdShift(false))
                     "shiftSlide" -> InputEvent(shiftChanged = engine.holdShift(false, slidToLetter = true))
-                    else -> engine.handleKey(key, time, autoCapitalize)
+                    else -> if (key.startsWith("auto:") || key.startsWith("noauto:")) {
+                        val wanted = key.startsWith("auto:")
+                        InputEvent(shiftChanged = engine.setAutoCapitalize(wanted, key.substringAfter(':')))
+                    } else {
+                        engine.handleKey(key, time)
+                    }
                 }
                 val shift = engine.shift.name.split("_").joinToString("") { part ->
                     part.lowercase().replaceFirstChar { it.uppercase() }
@@ -202,7 +206,7 @@ class SharedVectorTest {
                 same(
                     case,
                     mapOf(
-                        "key" to key, "time" to time, "autoCapitalize" to autoCapitalize,
+                        "key" to key, "time" to time,
                         "insertedText" to event.insertedText, "deleteCount" to event.deleteCount,
                         "pageChanged" to event.pageChanged, "shiftChanged" to event.shiftChanged,
                         "openSettings" to event.openSettings, "page" to engine.page.name.lowercase(), "shift" to shift,

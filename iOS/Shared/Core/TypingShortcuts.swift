@@ -25,3 +25,14 @@ extension UIKeyboardType {
         [.numberPad, .decimalPad, .numbersAndPunctuation, .asciiCapableNumberPad, .phonePad, .namePhonePad].contains(self)
     }
 }
+
+extension UIKeyboardType {
+    /// 网址、邮箱框的快捷输入；这些框里不自动大写、不加空格。nil = 普通输入框。
+    var addressShortcuts: [String]? {
+        switch self {
+        case .URL: return ["/", ".", ".com"]
+        case .emailAddress: return ["@", ".", ".com"]
+        default: return nil
+        }
+    }
+}

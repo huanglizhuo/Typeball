@@ -14,6 +14,8 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityEvent
 import com.clothpath.typeball.core.CandidateItem
+import com.clothpath.typeball.core.DictionaryStatus
+import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyRow
 import com.clothpath.typeball.core.KeyboardTheme
@@ -25,7 +27,9 @@ import com.clothpath.typeball.core.TypingContainer
 import com.clothpath.typeball.core.TypingSettings
 import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.data.style
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class TypistKeyboardContainerView(context: Context, private val skin: TypewriterSkin = TypewriterSkin.selectric(context.assets)) :
     ViewGroup(context), TypingContainer {
@@ -55,12 +59,21 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     override var onAutoSpace: ((Boolean) -> Unit)? = null
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
+    override var onLearnsWords: ((Boolean) -> Unit)? = null
+    override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
+    override var onClearLearnedWords: (() -> Boolean)? = null
+    override var onRetryDictionary: (() -> Unit)? = null
+    override var onMorePinyin: (() -> Unit)? = null
+    override var onToggleCandidateGrid: (() -> Unit)? = null
     override var isSettingsPanelVisible = false
         private set
 
     private val density = resources.displayMetrics.density
     private val candidateBar = CandidateBarView(context)
     private val chassis = SelectricChassis(context)
+    private val grid = CandidateGridView(context)
+    private var isGridVisible = false
+    private var pinyin = Triple("", emptyList<String>(), false)
     private var metrics: SelectricLayout? = null
 
     /** Points (dp) reserved under the keys for the gesture or navigation bar. */
@@ -103,6 +116,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
             field = value
             candidateBar.visibility = if (value || isSettingsPanelVisible) INVISIBLE else VISIBLE
             keyboardView.isUserInteractionEnabled = !value
+            if (value && isGridVisible) onToggleCandidateGrid?.invoke()
             importantForAccessibility =
                 if (value) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
@@ -114,7 +128,14 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         setWillNotDraw(false)
         setBackgroundColor(SelectricChassis.ENAMEL)
         addView(keyboardView)
+        addView(grid)
+        grid.visibility = GONE
+        grid.onSelect = { onPinyinCandidate?.invoke(it) }
+        grid.onLoadMore = { onMorePinyin?.invoke() }
         addView(candidateBar)
+        candidateBar.onExpand = { onToggleCandidateGrid?.invoke() }
+        candidateBar.onLoadMore = { onMorePinyin?.invoke() }
+        candidateBar.onRetry = { onRetryDictionary?.invoke() }
         candidateBar.settings.setOnClickListener { onSettingsTap?.invoke() }
         candidateBar.onWord = { onCandidateSelected?.invoke(it) }
         candidateBar.onComposing = {
@@ -145,7 +166,40 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     }
 
     override fun setLanguage(language: InputLanguage) = keyboardView.setLanguage(language)
-    override fun setPinyin(preedit: String, candidates: List<String>) = candidateBar.setPinyin(preedit, candidates)
+    override fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean) {
+        pinyin = Triple(preedit, candidates, hasMore)
+        candidateBar.setPinyin(preedit, candidates, hasMore)
+        if (isGridVisible) grid.show(preedit, candidates, hasMore)
+    }
+
+    override fun setDictionaryStatus(status: DictionaryStatus?) = candidateBar.setStatus(status)
+
+    override fun setCandidateGrid(visible: Boolean) {
+        if (visible == isGridVisible) return
+        isGridVisible = visible
+        candidateBar.expanded = visible
+        if (visible) {
+            // Fingers already down type nothing once their keys are covered.
+            keyboardView.cancelTouches()
+            keyboardView.cancelPlayback()
+            grid.show(pinyin.first, pinyin.second, pinyin.third)
+            grid.scrollToTop()
+        }
+        grid.visibility = if (visible) VISIBLE else GONE
+        keyboardView.visibility = if (visible || isSettingsPanelVisible) INVISIBLE else VISIBLE
+    }
+
+    /**
+     * The strip is shorter than a finger, so the bar reaches down over the typeball: 40 dp,
+     * or 32 in landscape. The open grid's rows start below that; its paper covers the gap.
+     */
+    private fun placeCandidateBar(next: SelectricLayout) {
+        val bar = next.bar
+        val touch = max(bar.height, if (bar.height >= 30) 40f else 32f)
+        candidateBar.stripHeight = (bar.height * density).roundToInt()
+        candidateBar.place(bar.minX * density, bar.minY * density, bar.width * density, touch * density)
+        grid.setPadding(0, ((bar.minY + touch - next.bed.minY) * density).roundToInt(), 0, 0)
+    }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = (r - l).toFloat()
@@ -154,8 +208,9 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         metrics = next
         cornerRadius = min(13f, next.bar.height * 0.4f) * density
         invalidateOutline()
-        candidateBar.place(next.bar.minX * density, next.bar.minY * density, next.bar.width * density, next.bar.height * density)
+        placeCandidateBar(next)
         keyboardView.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
+        grid.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
         panel?.let {
             it.place(0f, 0f, w, h)
             it.bottomClearance = bottomClearance
@@ -241,7 +296,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         }
         val changed = isSettingsPanelVisible != visible
         isSettingsPanelVisible = visible
-        keyboardView.visibility = if (visible) INVISIBLE else VISIBLE
+        keyboardView.visibility = if (visible || isGridVisible) INVISIBLE else VISIBLE
         candidateBar.visibility = if (visible || replaying) INVISIBLE else VISIBLE
         panel?.visibility = if (visible) VISIBLE else GONE
         onPanelDarkChanged?.invoke()

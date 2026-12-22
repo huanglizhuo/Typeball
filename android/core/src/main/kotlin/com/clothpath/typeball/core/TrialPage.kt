@@ -9,6 +9,7 @@ import kotlin.math.sqrt
 private val punctuationKeys = mapOf(
     "，" to ",", "。" to ".", "？" to "?", "！" to "!", "：" to ":", "；" to ";", "（" to "(", "）" to ")",
     "《" to "<", "》" to ">", "【" to "[", "】" to "]", "、" to "\\", "“" to "\"", "”" to "\"", "‘" to "'",
+    "…" to "^", "—" to "_",
 )
 
 /**

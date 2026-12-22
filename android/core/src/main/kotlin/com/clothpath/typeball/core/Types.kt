@@ -39,6 +39,14 @@ enum class KeyboardType {
     val prefersNumbers: Boolean
         get() = this == NUMBER_PAD || this == DECIMAL_PAD || this == NUMBERS_AND_PUNCTUATION ||
             this == ASCII_CAPABLE_NUMBER_PAD || this == PHONE_PAD || this == NAME_PHONE_PAD
+
+    /** 网址、邮箱框的快捷输入；这些框里不自动大写、不加空格。null = 普通输入框。 */
+    val addressShortcuts: List<String>?
+        get() = when (this) {
+            URL -> listOf("/", ".", ".com")
+            EMAIL_ADDRESS -> listOf("@", ".", ".com")
+            else -> null
+        }
 }
 
 /** UITextAutocapitalizationType. */

@@ -284,4 +284,175 @@ class TypingSessionTest {
         container.onStrike!!("a")
         assertTrue(sounds.played.isEmpty())
     }
+
+    // 自动大写（R6）
+
+    private fun hostCallbacks() = repeat(3) { session.textDidChange() }
+
+    @Test
+    fun cancelledAutoShiftStaysOffSoIPhoneCanStartASentence() {
+        start()
+        assertEquals(ShiftState.ONE_SHOT, session.engine.shift)
+        press("shift")
+        hostCallbacks()
+        assertEquals(ShiftState.OFF, session.engine.shift)
+        press("i")
+        hostCallbacks()
+        press("shift", "p", "h", "o", "n", "e")
+        assertEquals("iPhone", proxy.text)
+    }
+
+    @Test
+    fun staleCallbackDoesNotCapitaliseTheSecondLetter() {
+        start()
+        proxy.stale = "" // The host has not caught up with the insert.
+        press("h")
+        session.textDidChange()
+        assertEquals(ShiftState.OFF, session.engine.shift)
+        press("i")
+        proxy.stale = null
+        session.textDidChange()
+        assertEquals("Hi", proxy.text)
+        assertEquals(ShiftState.OFF, session.engine.shift)
+    }
+
+    @Test
+    fun allCharactersKeepsEveryLetterUpperCaseWhateverTheContext() {
+        proxy.traits = FieldTraits(autocapitalizationType = AutocapitalizationType.ALL_CHARACTERS)
+        for (hidden in listOf(false, true)) {
+            proxy.hidden = hidden
+            proxy.stale = "" // A late host; ignored while the context is hidden.
+            start()
+            press("a", "b")
+            session.textDidChange()
+            press("c", "shift")
+            assertEquals(ShiftState.OFF, session.engine.shift)
+            session.textDidChange()
+            assertEquals(ShiftState.OFF, session.engine.shift)
+            press("d", "e", "f")
+            assertEquals("ABCdEF", proxy.text)
+        }
+    }
+
+    @Test
+    fun autoShiftFollowsSentenceStarts() {
+        start()
+        type("hi. ")
+        assertEquals("Hi. ", proxy.text)
+        assertEquals(ShiftState.ONE_SHOT, session.engine.shift)
+        press("delete", "delete", "delete", "delete")
+        assertEquals("", proxy.text)
+        assertEquals(ShiftState.ONE_SHOT, session.engine.shift)
+    }
+
+    @Test
+    fun caretMovesClearOnlyTheAutomaticShift() {
+        start()
+        proxy.text = "abc"
+        session.textDidChange()
+        assertEquals(ShiftState.OFF, session.engine.shift)
+        press("shift")
+        proxy.text = "ab"
+        session.textDidChange()
+        assertEquals(ShiftState.ONE_SHOT, session.engine.shift)
+    }
+
+    @Test
+    fun doubleTapLocksFromTheAutomaticShift() {
+        start()
+        press("shift", "shift", gap = 0.1)
+        assertEquals(ShiftState.LOCKED, session.engine.shift)
+        type("ab")
+        assertEquals("AB", proxy.text)
+    }
+
+    @Test
+    fun noAutoShiftWithoutContextOrCapitalizationOrInChinese() {
+        proxy.hidden = true
+        start()
+        assertEquals(ShiftState.OFF, session.engine.shift)
+        proxy.hidden = false
+        proxy.traits = FieldTraits(autocapitalizationType = AutocapitalizationType.NONE)
+        start()
+        assertEquals(ShiftState.OFF, session.engine.shift)
+        proxy.traits = FieldTraits()
+        settings.language = InputLanguage.CHINESE
+        start()
+        assertEquals(ShiftState.OFF, session.engine.shift)
+    }
+
+    // 空格回字母页、中文符号（R7）
+
+    @Test
+    fun spaceReturnsToLettersExceptOnNumberFields() {
+        start("a")
+        press("numbers", "1", "space")
+        assertEquals(KeyboardPage.LETTERS, session.engine.page)
+        press("numbers", "symbols", "space")
+        assertEquals(KeyboardPage.LETTERS, session.engine.page)
+        press("numbers", "return")
+        assertEquals(KeyboardPage.NUMBERS, session.engine.page)
+        proxy.traits = FieldTraits(keyboardType = KeyboardType.NUMBER_PAD)
+        start()
+        press("1", "space")
+        assertEquals(KeyboardPage.NUMBERS, session.engine.page)
+    }
+
+    @Test
+    fun spaceOnTheNumberPageCommitsTheCompositionAndReturns() {
+        settings.language = InputLanguage.CHINESE
+        start()
+        press("n", "i", "numbers", "space")
+        assertEquals("你", proxy.text)
+        assertEquals(KeyboardPage.LETTERS, session.engine.page)
+    }
+
+    @Test
+    fun ellipsisAndDashInChineseButNotEnglish() {
+        start("a")
+        press("numbers", "symbols", "^", "_")
+        assertEquals("a^_", proxy.text)
+        settings.language = InputLanguage.CHINESE
+        start("好")
+        press("numbers", "symbols", "^", "_")
+        assertEquals("好……——", proxy.text)
+        for ((key, symbol) in listOf("^" to "……", "_" to "——")) {
+            start()
+            press("letters", "n", "i", "numbers", "symbols", key)
+            assertEquals("你$symbol", proxy.text)
+        }
+    }
+
+    // 网址/邮箱输入框（R8）
+
+    @Test
+    fun addressFieldsOfferShortcutsAndNoSentenceHelp() {
+        for ((type, first) in listOf(KeyboardType.EMAIL_ADDRESS to "@", KeyboardType.URL to "/")) {
+            proxy.traits = FieldTraits(keyboardType = type)
+            start()
+            assertEquals(listOf(first, ".", ".com"), container.words)
+            assertEquals(ShiftState.OFF, session.engine.shift)
+            start("a")
+            press("space", "space", gap = 0.1)
+            assertEquals("a  ", proxy.text)
+            start("a")
+            press("numbers")
+            assertEquals(listOf(first, ".", ".com"), container.words)
+            select(2)
+            assertEquals("a.com", proxy.text)
+            assertEquals(KeyboardPage.NUMBERS, session.engine.page)
+            press("letters")
+        }
+    }
+
+    @Test
+    fun addressCompletionAddsNoSpace() {
+        for (type in listOf(KeyboardType.EMAIL_ADDRESS, KeyboardType.URL)) {
+            proxy.traits = FieldTraits(keyboardType = type)
+            start("poc")
+            select()
+            scheduler.advance(2.0)
+            assertEquals("pocket", proxy.text)
+        }
+    }
 }

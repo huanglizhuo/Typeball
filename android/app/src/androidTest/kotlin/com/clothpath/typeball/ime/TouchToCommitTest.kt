@@ -18,6 +18,7 @@ import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.data.KeyboardSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +43,8 @@ class TouchToCommitTest {
     @Before
     fun showKeyboard() {
         automation.serviceInfo = automation.serviceInfo.apply {
-            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         }
         // The default follows the device's language; these tests start from English.
         previousLanguage = prefs.getString("clothtype.language", null)
@@ -102,31 +104,105 @@ class TouchToCommitTest {
         }
     }
 
-    private fun find(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+    @Test
+    fun expandedCandidatesScrollAndSelect() {
+        tap("切换中英文")
+        try {
+            tap("y")
+            tap("i")
+            val collapsed = keyboardBounds()
+            touch(waitForNode("展开候选") { it.contentDescription == "展开候选" })
+            val collapse = waitForNode("收起候选") { it.contentDescription == "收起候选" }
+            assertEquals(collapsed, keyboardBounds())
+            val density = instrumentation.targetContext.resources.displayMetrics.density
+            assertTrue("collapse key $collapse", collapse.height() >= (40 * density).toInt())
+            // The keys are covered: not even accessibility can reach them.
+            waitFor("keys hidden") { bounds("q") == null }
+            val grid = waitForNode("grid") { it.viewIdResourceName == "pinyin.grid.0" }
+            assertTrue("first row $grid under collapse key $collapse", grid.top >= collapse.bottom)
+            // Past the first batch of 50, so more have been loaded on the way.
+            var far: AccessibilityNodeInfo? = null
+            var swipes = 0
+            while (far == null) {
+                check(swipes++ < 60) { "The grid does not scroll past the first candidates" }
+                swipe(collapsed.exactCenterX(), grid.bottom + collapsed.height() * 0.3f, grid.exactCenterY())
+                far = node { node ->
+                    node.isVisibleToUser &&
+                        (node.viewIdResourceName?.removePrefix("pinyin.grid.")?.toIntOrNull() ?: 0) > 60
+                }
+            }
+            SystemClock.sleep(1500) // The fling settles.
+            val cell = waitForNode("cell") {
+                it.isVisibleToUser && (it.viewIdResourceName?.removePrefix("pinyin.grid.")?.toIntOrNull() ?: 0) > 50
+            }
+            val word = node {
+                Rect().also(it::getBoundsInScreen) == cell && it.viewIdResourceName?.startsWith("pinyin.grid.") == true
+            }!!.contentDescription.toString()
+            touch(cell)
+            expect(word)
+            waitFor("grid closed") { bounds("q") != null }
+        } finally {
+            tap("切换中英文")
+        }
+    }
+
+    private fun find(
+        node: AccessibilityNodeInfo?, matches: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo? {
         if (node == null) return null
-        if (node.contentDescription?.toString().equals(label, ignoreCase = true)) return node
-        for (i in 0 until node.childCount) find(node.getChild(i), label)?.let { return it }
+        if (matches(node)) return node
+        for (i in 0 until node.childCount) find(node.getChild(i), matches)?.let { return it }
         return null
     }
 
-    private fun bounds(label: String): Rect? = automation.windows
-        .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        .firstNotNullOfOrNull { find(it.root, label) }
-        ?.let { node -> Rect().also(node::getBoundsInScreen) }
+    private fun imeWindows() = automation.windows.filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+
+    private fun node(matches: (AccessibilityNodeInfo) -> Boolean) =
+        imeWindows().firstNotNullOfOrNull { find(it.root, matches) }
+
+    private fun keyboardBounds() = Rect().also { imeWindows().first().getBoundsInScreen(it) }
+
+    private fun waitForNode(what: String, matches: (AccessibilityNodeInfo) -> Boolean): Rect {
+        var found: AccessibilityNodeInfo? = null
+        waitFor(what) { node(matches).also { found = it } != null }
+        return Rect().also(found!!::getBoundsInScreen)
+    }
+
+    /** A key, never a candidate that reads the same ("I" and the key "i"). */
+    private fun bounds(label: String): Rect? = node {
+        it.viewIdResourceName?.startsWith("mechanical.key.") == true &&
+            it.contentDescription?.toString().equals(label, ignoreCase = true)
+    }?.let { node -> Rect().also(node::getBoundsInScreen) }
 
     private fun tap(label: String) {
         var target: Rect? = null
         waitFor("key $label") { bounds(label).also { target = it } != null }
+        touch(target!!)
+    }
+
+    private fun touch(target: Rect) {
         val down = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(
-                down, SystemClock.uptimeMillis(), action, target!!.exactCenterX(), target!!.exactCenterY(), 0
-            )
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            check(automation.injectInputEvent(event, true)) { "Touch on $label not delivered" }
-            event.recycle()
-        }
+        inject(down, MotionEvent.ACTION_DOWN, target.exactCenterX(), target.exactCenterY())
+        inject(down, MotionEvent.ACTION_UP, target.exactCenterX(), target.exactCenterY())
         SystemClock.sleep(100)
+    }
+
+    private fun swipe(x: Float, from: Float, to: Float) {
+        val down = SystemClock.uptimeMillis()
+        inject(down, MotionEvent.ACTION_DOWN, x, from)
+        for (step in 1..8) {
+            SystemClock.sleep(10)
+            inject(down, MotionEvent.ACTION_MOVE, x, from + (to - from) * step / 8)
+        }
+        inject(down, MotionEvent.ACTION_UP, x, to)
+        SystemClock.sleep(150)
+    }
+
+    private fun inject(down: Long, action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        check(automation.injectInputEvent(event, true)) { "Touch at $x, $y not delivered" }
+        event.recycle()
     }
 
     private fun text(): String {

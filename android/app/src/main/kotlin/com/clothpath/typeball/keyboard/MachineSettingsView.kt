@@ -17,15 +17,21 @@ import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import androidx.core.widget.TextViewCompat
 import com.clothpath.typeball.R
+import com.clothpath.typeball.core.ClearConfirmation
+import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardTheme
 import com.clothpath.typeball.core.TypingSettings
+import com.clothpath.typeball.data.MainScheduler
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** SF's tracking at 17 pt, as far as CJK needs it: calibrated on the iOS screenshots. */
 private const val CJK_TRACKING = -0.018f
+
+/** In [FuzzyPinyin] order. */
+private val FUZZY_TITLES = listOf("平翘舌 z/zh c/ch s/sh", "前后鼻音 an/ang en/eng in/ing", "n / l 不分")
 
 /** The app supplies its navigation bar. Inside an input view the toolbar stays
  * pinned while the same preferences list scrolls, including in landscape.
@@ -44,6 +50,9 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
     var onAutoSpace: ((Boolean) -> Unit)? = null
     var onMode: ((Boolean) -> Unit)? = null
     var onSound: ((Boolean) -> Unit)? = null
+    var onLearnsWords: ((Boolean) -> Unit)? = null
+    var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
+    var onClearLearnedWords: (() -> Boolean)? = null
 
     private val density = resources.displayMetrics.density
     private fun dp(value: Float) = value * density
@@ -59,6 +68,12 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
     private val themes = SegmentedControl(KeyboardTheme.entries.map { it.title })
     private val autoSpace = Toggle()
     private val sound = Toggle()
+    private val learnsWords = Toggle()
+    private val fuzzy = FuzzyPinyin.entries.map { Toggle() }
+    private val clearButton = LabelView(context)
+    private val confirmation = ClearConfirmation(
+        MainScheduler, { onClearLearnedWords?.invoke() == true }, { clearButton.text = it },
+    )
 
     private val sections: List<Section>
     private val footer = android.widget.TextView(context)
@@ -84,10 +99,15 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
             Row("确认单词后加空格", autoSpace), Row("击键音效", sound)
         )
         val looks = listOf(Row("外观", themes))
+        val chinese = Section(
+            "中文输入",
+            listOf(Row("记住选过的词", learnsWords), Row("", clearButton)) +
+                FUZZY_TITLES.zip(fuzzy) { title, toggle -> Row(title, toggle) },
+        )
         sections = if (inApp && appearance != null) {
-            listOf(Section("外观", looks), Section("输入与声音", input))
+            listOf(Section("外观", looks), Section("输入与声音", input), chinese)
         } else {
-            listOf(Section(null, input + looks))
+            listOf(Section(null, input + looks), chinese)
         }
         for (section in sections) {
             section.header?.let(list::addView)
@@ -137,6 +157,23 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
         themes.contentDescription = "外观"
         autoSpace.contentDescription = "确认单词后加空格"
         sound.contentDescription = "击键音效"
+        learnsWords.onToggle = { onLearnsWords?.invoke(it) }
+        learnsWords.contentDescription = "记住选过的词"
+        for ((toggle, title) in fuzzy.zip(FUZZY_TITLES)) {
+            toggle.contentDescription = title
+            toggle.onToggle = {
+                onFuzzyPinyin?.invoke(FuzzyPinyin.entries.filterIndexedTo(LinkedHashSet()) { i, _ -> fuzzy[i].isOn })
+            }
+        }
+        clearButton.textSize = sp(17f)
+        clearButton.drop = dp(0.5f)
+        clearButton.tracking = CJK_TRACKING
+        clearButton.centered = false
+        // TalkBack reads the armed and result titles as they change.
+        clearButton.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        clearButton.isFocusable = true
+        clearButton.setOnClickListener { confirmation.tap() }
+        confirmation.cancel()
         applyColors()
     }
 
@@ -146,6 +183,14 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
         themes.selected = settings.theme.ordinal
         autoSpace.isOn = settings.automaticWordSpace
         sound.isOn = settings.soundEnabled
+        learnsWords.isOn = settings.learnsWords
+        FuzzyPinyin.entries.zip(fuzzy).forEach { (group, toggle) -> toggle.isOn = group in settings.fuzzyPinyin }
+    }
+
+    /** Leaving the page, however it happens, disarms the clear button. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) confirmation.cancel()
     }
 
     fun setHint(text: String?) {
@@ -167,6 +212,7 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
         title.color = ink
         back.imageTintList = ColorStateList.valueOf(tint)
         footer.setTextColor(muted)
+        clearButton.color = tint
         for (section in sections) {
             section.header?.color = appearance?.accent ?: muted
             for (row in section.rows) row.label.color = ink
@@ -225,6 +271,9 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
             addView(control)
         }
 
+        /** The clear button has no title beside it: it is the row. */
+        private val isButton = control is LabelView
+
         private fun controlWidth() = if (control is SegmentedControl) control.intrinsicWidth() else dp(63f)
 
         private fun labelWidth(rowWidth: Float) = max(0f, rowWidth - dp(48f) - controlWidth())
@@ -246,6 +295,7 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val w = (r - l).toFloat()
             val h = (b - t).toFloat()
+            if (isButton) return control.place(dp(20f), 0f, w - dp(40f), h)
             val controlWidth = controlWidth()
             val controlHeight: Float
             val trailing: Float

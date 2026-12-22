@@ -28,16 +28,28 @@ final class SettingsViewController: UIViewController {
         controls.onAutoSpace = { [weak self] in self?.settings.automaticWordSpace = $0 }
         controls.onMode = { [weak self] in self?.settings.animatesCompletions = $0 }
         controls.onSound = { [weak self] in self?.settings.setSoundEnabled($0) }
+        // 试打页每次出现都重读设置并配置引擎，这里只需写入。
+        controls.onLearnsWords = { [weak self] in self?.settings.learnsWords = $0 }
+        controls.onFuzzy = { [weak self] in self?.settings.fuzzyPinyin = $0 }
+        controls.onClearWords = { [weak self] in
+            guard let self, PinyinEngine.shared?.clearLearnedWords() == true else { return false }
+            settings.recordLearnedWordsClear(writable: true)
+            return true
+        }
         controls.showsCalibration = traitCollection.userInterfaceIdiom == .phone
         controls.calibration.addTarget(self, action: #selector(openCalibration), for: .touchUpInside)
         let scope = settings.isShared ? "这些偏好与键盘扩展共享；键盘内的改动需开启完全访问才会同步回来。" : "键盘扩展中的偏好可在键盘左上角单独设置。"
-        controls.setHint(scope + "\n\n扩展播放音效需要完全访问。输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。\n\n拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。")
+        controls.setHint(scope + "\n\n在其他 App 里听击键声需要开启「完全访问」，它用于播放声音和同步设置，不联网；手机静音时没有声音。输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。\n\n拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。")
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         settings.reload()
         refresh()
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        controls.cancelClear()
     }
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)

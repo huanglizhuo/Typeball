@@ -38,7 +38,7 @@ final class GuideViewController: UIViewController {
                     extra: [addedStatus]),
             WorkbenchStyle.rule(),
             stepRow(Self.badge(2), title: "允许完全访问（可选）",
-                    description: "需要击键音效时，在同一页面打开「允许完全访问」。"),
+                    description: "想在其他 App 里听到击键声时，在同一页面打开「允许完全访问」。它用于播放声音和同步设置，不联网。手机静音时没有声音。"),
             WorkbenchStyle.rule(),
             stepRow(Self.badge(3), title: "切换到 ClothType",
                     description: "打开键盘后长按地球键，选择 ClothType。"),

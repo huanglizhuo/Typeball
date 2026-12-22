@@ -11,6 +11,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.CandidateItem
+import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.KeyboardPage
@@ -80,6 +81,8 @@ internal class FakeSettings(override var theme: KeyboardTheme = KeyboardTheme.LI
     override var animatesCompletions = true
     override var soundEnabled = true
         private set
+    override var learnsWords = true
+    override var fuzzyPinyin = emptySet<FuzzyPinyin>()
 
     override fun setSoundEnabled(enabled: Boolean) {
         soundEnabled = enabled

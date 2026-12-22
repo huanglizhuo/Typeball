@@ -61,12 +61,14 @@ public final class TypistKeyboardController: NSObject {
     }
     private var undo: CandidateUndo?
     private var undoExpiry: Timer?
+    private var lettersTyped = 0
     private var contact: (key: String, neighbor: String?)?
     private var wordContacts: [Int: String] = [:]
     private var contactContext: String?
     private var contactDocument: UUID?
-    private var candidateItems: [CandidateItem] = []
-    private let pinyin = PinyinEngine.shared
+    private(set) var candidateItems: [CandidateItem] = []
+    private let makePinyin: () -> PinyinEngine?
+    private var pinyin: PinyinEngine?
     /// 只对当前输入框生效的语言；nil 时用设置里的选择。
     private var fieldLanguage: InputLanguage?
     private var compositionStart: (context: String?, document: UUID?)?
@@ -77,9 +79,13 @@ public final class TypistKeyboardController: NSObject {
     /// 候选生成时的上下文快照；点选时再次比对，防止误删选区/前文。
     private var candidateContextSnapshot: String?
 
-    public init(host: Host = .inAppDemo) {
+    /// 设置与引擎只在测试时换掉：librime 每个进程只能初始化一个用户目录。
+    init(host: Host = .inAppDemo, settings: KeyboardSettings = KeyboardSettings(),
+         pinyin: @escaping () -> PinyinEngine? = { PinyinEngine.shared }) {
         self.host = host
-        self.settings = KeyboardSettings()
+        self.settings = settings
+        makePinyin = pinyin
+        self.pinyin = pinyin()
         self.soundBank = KeyboardSoundBank(sampleDirectory: settings.skin.soundDirectory)
         super.init()
     }
@@ -131,6 +137,17 @@ public final class TypistKeyboardController: NSObject {
             self?.fieldLanguage = nil
             self?.setLanguage($0)
         }
+        container.onLoadMore = { [weak self] in self?.loadMoreCandidates() }
+        container.onRetryPinyin = { [weak self] in self?.retryPinyin() }
+        container.onLearnsWords = { [weak self] in
+            self?.settings.learnsWords = $0
+            self?.reloadSettings()
+        }
+        container.onFuzzy = { [weak self] in
+            self?.settings.fuzzyPinyin = $0
+            self?.reloadSettings()
+        }
+        container.onClearWords = { [weak self] in self?.clearLearnedWords() == true }
         container.onSettingsTap = { [weak self] in self?.toggleSettingsPanel() }
         container.onTheme = { [weak self] theme in
             guard let self else { return }
@@ -158,6 +175,8 @@ public final class TypistKeyboardController: NSObject {
         }
         finishPendingCompletion()
         clearUndo()
+        // 宿主回调可能还没到：按键前按当前上下文定大小写。
+        syncAutoShift()
         let before = proxy?.contextBefore
         let tapped = contact
         contact = nil
@@ -166,11 +185,10 @@ public final class TypistKeyboardController: NSObject {
         }
         willPerformKey?(keyID)
         defer { didPerformKey?() }
-        let autoCapitalize = !isChinese && AutoCapitalize.shouldCapitalize(
-            contextBefore: proxy?.contextBefore,
-            type: proxy?.autocapitalizationType ?? .sentences)
+        defer { if keyID == FunctionKeyID.space { returnToLetters() } }
 
-        let event = engine.handleKey(keyID, autoCapitalize: autoCapitalize)
+        let event = engine.handleKey(keyID)
+        if event.insertedText?.first?.isLetter == true { lettersTyped += 1 }
         if isChinese, handlePinyin(event, keyID: keyID) {
             if event.shiftChanged { container?.setShiftState(engine.shift) }
             return
@@ -232,6 +250,30 @@ public final class TypistKeyboardController: NSObject {
         container?.setShiftState(engine.shift)
     }
 
+    /// 把当前位置是否需要大写告诉状态机，由它点亮或熄灭 Shift。
+    private func syncAutoShift() {
+        let context = proxy?.contextBefore
+        let type = proxy?.autocapitalizationType ?? .sentences
+        // 全大写与正文无关：不需要上下文，位置按打过的字母数算，迟到的上下文不影响。
+        let allCaps = type == .allCharacters
+        let wanted = !isChinese && proxy?.keyboardType.addressShortcuts == nil && (allCaps || context != nil) &&
+            AutoCapitalize.shouldCapitalize(contextBefore: context, type: type)
+        let document = proxy?.documentID?.uuidString ?? ""
+        let position = allCaps ? "\(document)\u{0}\(lettersTyped)" : context.map {
+            "\(document)\u{0}\($0)\u{0}\(proxy?.contextAfter ?? "")"
+        }
+        if engine.setAutoCapitalize(wanted, at: position) { container?.setShiftState(engine.shift) }
+    }
+
+    /// 数字/符号页打完空格回字母页；数字类输入框除外。
+    private func returnToLetters() {
+        guard engine.page != .letters, proxy?.keyboardType.prefersNumbers != true else { return }
+        _ = engine.handleKey(FunctionKeyID.letters)
+        container?.setRows(engine.rows())
+        container?.setShiftState(engine.shift)
+        refreshCandidates()
+    }
+
     // MARK: - 中文
 
     private var language: InputLanguage { fieldLanguage ?? settings.language }
@@ -289,6 +331,38 @@ public final class TypistKeyboardController: NSObject {
         return true
     }
 
+    private func loadMoreCandidates() {
+        guard let pinyin, pinyin.state.hasMore else { return }
+        pinyin.loadMore()
+        refreshCandidates()
+    }
+
+    private func retryPinyin() {
+        guard pinyin == nil, let engine = makePinyin() else { return }
+        pinyin = engine
+        reloadSettings()
+    }
+
+    /// 让引擎跟上设置。切换方案会丢掉组合，所以先把拼音按字母上屏。
+    private func configurePinyin() {
+        guard let pinyin else { return }
+        let learns = settings.learnsWords, fuzzy = settings.fuzzyPinyin
+        if pinyin.isComposing, learns != pinyin.learns || fuzzy != pinyin.fuzzy { commitPinyin(pinyin.rawInput) }
+        pinyin.configure(learns: learns, fuzzy: fuzzy)
+        // App 与键盘各有一份词典：App 里清除过的，键盘在这里跟着清。
+        if host == .keyboardExtension { settings.applyPendingClear { pinyin.clearLearnedWords() } }
+    }
+
+    private func clearLearnedWords() -> Bool {
+        retryPinyin()
+        guard let pinyin else { return false }
+        if pinyin.isComposing { commitPinyin(pinyin.rawInput) }
+        let cleared = pinyin.clearLearnedWords()
+        if cleared { settings.recordLearnedWordsClear(writable: fullAccessProvider?() ?? true) }
+        refreshCandidates()
+        return cleared
+    }
+
     private func commitPinyin(_ text: String) {
         pinyin?.reset()
         willPerformKey?("")
@@ -344,6 +418,7 @@ public final class TypistKeyboardController: NSObject {
         if type.prefersNumbers { _ = engine.handleKey(FunctionKeyID.numbers) }
         container?.setRows(engine.rows())
         container?.setShiftState(engine.shift)
+        syncAutoShift()
     }
     public func textDidChange() {
         guard !isEditingCandidate else { return }
@@ -359,6 +434,7 @@ public final class TypistKeyboardController: NSObject {
     // MARK: - 候选
 
     private func refreshCandidates() {
+        syncAutoShift()
         let context = proxy?.contextBefore
         if host == .keyboardExtension, let context {
             // A keyboard extension receives text, not the host's caret rectangle.
@@ -367,6 +443,7 @@ public final class TypistKeyboardController: NSObject {
         }
         let composition = pinyin?.state ?? .init()
         container?.setPinyin(preedit: composition.preedit, candidates: composition.candidates)
+        container?.setPinyinUnavailable(language == .chinese && pinyin == nil)
         if isChinese, engine.page == .letters || !composition.preedit.isEmpty {
             predictionTask?.cancel()
             candidateItems = []
@@ -383,6 +460,13 @@ public final class TypistKeyboardController: NSObject {
         candidateContextSnapshot = context
         candidateItems = []
         let current = CandidateEngine.currentWord(in: context)
+        // 网址/邮箱框：没在打单词时给快捷输入，不给开头词和下一词。
+        if let context, let shortcuts = lastKeyboardType?.addressShortcuts,
+           engine.page != .letters || current == nil || context.hasSuffix(".com") {
+            candidateItems = shortcuts.map { CandidateItem(word: $0, deleteCount: 0, insertText: $0) }
+            container?.setCandidateItems(candidateItems, currentWord: nil)
+            return
+        }
         if engine.page != .letters, !numeric, context != nil {
             let shortcuts = engine.page == .numbers ? ["!", "?", "&"] : ["!", "?", "·"]
             candidateItems = shortcuts.map { CandidateItem(word: $0, deleteCount: 0, insertText: $0) }
@@ -415,7 +499,9 @@ public final class TypistKeyboardController: NSObject {
             refreshCandidates()
             return
         }
-        if engine.page != .letters, candidatePage == engine.page, candidateItems.indices.contains(index) {
+        let shortcuts = lastKeyboardType?.addressShortcuts
+        if shortcuts == nil, engine.page != .letters, candidatePage == engine.page,
+           candidateItems.indices.contains(index) {
             let key = candidateItems[index].word
             container?.keyboardView.animateKey(key) {}
             handleKey(key)
@@ -433,7 +519,8 @@ public final class TypistKeyboardController: NSObject {
         spaceShortcut.reset()
         let shared = item.sharedPrefixLength(in: context)
         automaticBoundary = nil
-        addsSpaceAtEnd = settings.automaticWordSpace && proxy?.contextAfter?.first?.isWhitespace != true
+        addsSpaceAtEnd = shortcuts == nil && settings.automaticWordSpace &&
+            proxy?.contextAfter?.first?.isWhitespace != true
         let suffix = (item.word + (addsSpaceAtEnd ? " " : "")).dropFirst(shared)
         isEditingCandidate = true
         for _ in shared..<item.deleteCount { proxy?.deleteBackward() }
@@ -442,7 +529,9 @@ public final class TypistKeyboardController: NSObject {
             undo = CandidateUndo(original: original, inserted: String(original.prefix(shared)),
                                  before: before, after: proxy?.contextAfter, document: proxy?.documentID)
         }
-        if !settings.animatesCompletions || suffix.isEmpty {
+        // 快捷输入原样一次插入（".com" 没有对应的键可演示）。
+        let isShortcut = item.deleteCount == 0 && shortcuts?.contains(item.word) == true
+        if !settings.animatesCompletions || suffix.isEmpty || isShortcut {
             if !suffix.isEmpty { proxy?.insertText(String(suffix)) }
             updateUndo(appending: String(suffix))
             rememberAutomaticBoundary()
@@ -587,6 +676,7 @@ public final class TypistKeyboardController: NSObject {
     func reloadSettings() {
         settings.reload()
         container?.applyAppearance(settings)
+        configurePinyin()
         applyLanguage()
         soundPreflight()
     }

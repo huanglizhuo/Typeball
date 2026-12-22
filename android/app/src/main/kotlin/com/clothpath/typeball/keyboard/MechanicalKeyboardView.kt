@@ -105,6 +105,16 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
                 else Key(FunctionKeyID.language, if (language == InputLanguage.CHINESE) "中" else "英")
             }
         }
+        if (language == InputLanguage.CHINESE) {
+            // 中文下这两个键打出省略号和破折号。
+            keys = keys.map {
+                when (it.id) {
+                    "^" -> Key(it.id, "…")
+                    "_" -> Key(it.id, "—")
+                    else -> it
+                }
+            }
+        }
         flatKeys = keys
         selectric.configure(keys)
         accessibility.invalidateRoot()
@@ -202,7 +212,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         super.onDetachedFromWindow()
         stopDisplayLink()
         // No up or cancel may follow: drop the fingers, so Shift cannot stay held.
-        for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
+        cancelTouches()
         for (s in activeStrokes) cancelTimers(s)
     }
 
@@ -326,6 +336,11 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         releaseStroke(stroke, commit = false)
     }
 
+    /** Fingers now down will type nothing. */
+    fun cancelTouches() {
+        for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
+    }
+
     override fun onInterceptTouchEvent(event: MotionEvent) = false
 
     @SuppressLint("ClickableViewAccessibility")
@@ -334,6 +349,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         val index = event.actionIndex
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // A second finger may still be routed here while the candidate grid covers the keys.
+                if (visibility != VISIBLE) return true
                 parent?.requestDisallowInterceptTouchEvent(true)
                 onManualTouch?.invoke()
                 touchBegan(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density)
@@ -645,7 +662,11 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             }
             node.setBoundsInParent(rect)
             node.viewIdResourceName = "mechanical.key.${key.id}"
-            node.contentDescription = key.label.ifEmpty { key.id }
+            node.contentDescription = when (key.label) {
+                "…" -> "省略号"
+                "—" -> "破折号"
+                else -> key.label.ifEmpty { key.id }
+            }
             node.className = "android.widget.Button"
             node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK)
             node.isClickable = true

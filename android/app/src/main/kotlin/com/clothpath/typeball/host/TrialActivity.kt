@@ -35,6 +35,7 @@ import com.clothpath.typeball.audio.KeyboardSoundBank
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.core.TypingSession
 import com.clothpath.typeball.core.TypistTextProxy
 import com.clothpath.typeball.core.dropLastGraphemes
@@ -157,18 +158,24 @@ class TrialActivity : WorkbenchActivity() {
             soundAtImpact?.invoke(key)
         }
         updateDocumentActions()
+        controller.onRetryDictionary = ::loadEngines
         loadEngines()
     }
 
     private fun loadEngines() {
-        Engines.load(this) {
-            if (isDestroyed) return@load
+        Engines.load(this, enginesChanged)
+        controller.candidates = Engines.candidates
+        controller.dictionary = Engines.status
+    }
+
+    private val enginesChanged: () -> Unit = {
+        if (!isDestroyed) {
             controller.candidates = Engines.candidates
             val gainedPinyin = controller.pinyin == null && Engines.pinyin != null
             controller.pinyin = Engines.pinyin
+            controller.dictionary = Engines.status
             if (gainedPinyin) controller.reloadSettings()
         }
-        controller.candidates = Engines.candidates
     }
 
     private var lifecycleResumed = false
@@ -202,6 +209,7 @@ class TrialActivity : WorkbenchActivity() {
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         sounds.release()
+        Engines.forget(enginesChanged)
         draftStore?.close()
         super.onDestroy()
     }
@@ -215,6 +223,7 @@ class TrialActivity : WorkbenchActivity() {
         editor.showSoftInputOnFocus = !wantsMechanical
         editor.requestFocus()
         if (!wantsMechanical) {
+            controller.closeCandidateGrid()
             keyboard.visibility = View.GONE
         } else if (keyboard.visibility != View.VISIBLE) {
             slide(keyboard, up = true)
@@ -225,6 +234,7 @@ class TrialActivity : WorkbenchActivity() {
 
     private fun hideKeyboard(animated: Boolean = true) {
         keyboardShown = false
+        controller.closeCandidateGrid()
         stage.requestFocus()
         syncSystemKeyboard()
         if (keyboard.visibility == View.VISIBLE) {
@@ -442,6 +452,7 @@ class TrialActivity : WorkbenchActivity() {
         container.replaying = true
         replayPage = KeyboardPage.LETTERS
         container.setRows(KeyboardLayout.rows(replayPage))
+        container.setShiftState(ShiftState.OFF)
         toolbar.setReplayButton(playing = true)
         val rewind = if (reduceMotion) 0.0 else 0.52
         paper.rewind(rewind)

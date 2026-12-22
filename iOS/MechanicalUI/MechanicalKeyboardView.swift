@@ -61,6 +61,16 @@ public final class MechanicalKeyboardView: UIView {
         if sideKey == .language, let slot = flatKeys.firstIndex(where: { $0.id == FunctionKeyID.nextKeyboard }) {
             flatKeys[slot] = (FunctionKeyID.language, language == .chinese ? "中" : "英")
         }
+        if language == .chinese {
+            // 中文下这两个键打出省略号和破折号。
+            flatKeys = flatKeys.map { key in
+                switch key.id {
+                case "^": return (key.id, "…")
+                case "_": return (key.id, "—")
+                default: return key
+                }
+            }
+        }
         selectric.configure(flatKeys)
         rebuildAccessibilityElements()
     }
@@ -279,6 +289,18 @@ public final class MechanicalKeyboardView: UIView {
     }
 
     // MARK: - Touch Handling
+
+    /// 键区被别的界面盖住：按着的手指作废，之后抬起不再打字。
+    func cancelTouches() {
+        for stroke in touchStrokes.values {
+            if stroke.inCursorMode {
+                stroke.inCursorMode = false
+                onCursorMode?(false)
+            }
+            releaseStroke(stroke, commit: false)
+        }
+        touchStrokes.removeAll()
+    }
 
     // The host handles the keyboard switch. Only animate the cap here.
     @objc private func pressInputMode() {
@@ -606,6 +628,8 @@ public final class MechanicalKeyboardView: UIView {
             elem.accessibilityIdentifier = "mechanical.key.\(key.id)"
             elem.accessibilityLabel = key.label.isEmpty ? key.id : key.label
             elem.accessibilityTraits = .button
+            if key.label == "…" { elem.accessibilityLabel = "省略号" }
+            if key.label == "—" { elem.accessibilityLabel = "破折号" }
             if key.id == FunctionKeyID.language {
                 elem.accessibilityLabel = "切换中英文"
                 elem.accessibilityValue = language == .chinese ? "中文" : "英文"

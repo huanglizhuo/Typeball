@@ -6,13 +6,25 @@ final class CandidateBarView: UIView {
     var onWord: ((Int) -> Void)?
     private let undo = UIButton(type: .system)
     private let cursorLabel = UILabel()
-    private let pinyinRow = PinyinScrollView()
+    let pinyinRow = CandidateList(grid: false)
+    let expand = PinyinButton(type: .system)
+    let retry = PinyinButton(type: .system)
     private let preeditLabel = UILabel()
-    private let highlight = UIView()
-    private var pinyinButtons: [PinyinButton] = []
-    private var preedit = ""
-    private var pinyin: [String] = []
+    private(set) var preedit = ""
+    private(set) var pinyin: [String] = []
     var onPinyinCandidate: ((Int) -> Void)?
+    var onExpand: (() -> Void)?
+    var onRetry: (() -> Void)?
+    var isExpanded = false { didSet { updateExpand() } }
+    private func updateExpand() {
+        expand.setImage(UIImage(systemName: isExpanded ? "chevron.up" : "chevron.down"), for: .normal)
+        expand.accessibilityLabel = isExpanded ? "收起候选" : "展开候选"
+    }
+    var isUnavailable = false { didSet {
+        if oldValue != isUnavailable { updateVisibility() }
+    } }
+    /// 打中文时候选的点击高度：至少 40 pt，横屏的矮栏至少 32 pt，超出部分伸进键区上方的字球槽。
+    var touchHeight: CGFloat { max(bounds.height, bounds.height >= 30 ? 40 : 32) }
     /// Candidates scroll across the casting's slot dividers; the housing hides them.
     var onComposing: ((Bool) -> Void)?
     var onUndo: (() -> Void)?
@@ -27,33 +39,25 @@ final class CandidateBarView: UIView {
     }
     private func updateVisibility() {
         let cursor = !cursorLabel.isHidden, composing = !preedit.isEmpty
-        for word in words { word.isHidden = cursor || composing }
-        undo.isHidden = cursor || composing || undoTitle == nil
+        let taken = cursor || composing || isUnavailable
+        for word in words { word.isHidden = taken }
+        undo.isHidden = taken || undoTitle == nil
         pinyinRow.isHidden = cursor || !composing
         preeditLabel.isHidden = pinyinRow.isHidden
-        onComposing?(!pinyinRow.isHidden)
+        expand.isHidden = pinyinRow.isHidden || pinyin.isEmpty
+        retry.isHidden = cursor || composing || !isUnavailable
+        onComposing?(!pinyinRow.isHidden || !retry.isHidden)
     }
     func setPinyin(preedit: String, candidates: [String]) {
         guard preedit != self.preedit || candidates != pinyin else { return }
+        // 加载更多只在末尾追加：保持滚动位置。
+        let restart = preedit != self.preedit || !candidates.starts(with: pinyin)
         self.preedit = preedit
         pinyin = preedit.isEmpty ? [] : candidates
         preeditLabel.text = preedit
-        while pinyinButtons.count < pinyin.count {
-            let button = PinyinButton(type: .custom)
-            button.tag = pinyinButtons.count
-            button.accessibilityIdentifier = "pinyin.candidate.\(button.tag)"
-            button.setTitleColor(words[0].titleColor(for: .normal), for: .normal)
-            button.addTarget(self, action: #selector(choosePinyin(_:)), for: .touchUpInside)
-            pinyinRow.addSubview(button)
-            pinyinButtons.append(button)
-        }
-        for (i, button) in pinyinButtons.enumerated() {
-            button.isHidden = i >= pinyin.count
-            button.setTitle(button.isHidden ? nil : pinyin[i], for: .normal)
-        }
         updateVisibility()
         layoutPinyin()
-        pinyinRow.contentOffset = .zero
+        pinyinRow.show(pinyin, restart: restart)
     }
     private func layoutPinyin() {
         let unit = bounds.width / 390, line = bounds.height / 38
@@ -62,30 +66,28 @@ final class CandidateBarView: UIView {
         preeditLabel.font = .systemFont(ofSize: stacked ? min(13, 10 * line) : 10)
         var rowStart = 54 * unit
         if stacked {
-            preeditLabel.frame = CGRect(x: 62 * unit, y: 5 * line, width: 308 * unit, height: 11 * line)
+            preeditLabel.frame = CGRect(x: 62 * unit, y: 5 * line, width: 274 * unit, height: 11 * line)
         } else {
             let width = min(120 * unit, ceil(preeditLabel.intrinsicContentSize.width))
             preeditLabel.frame = CGRect(x: 58 * unit, y: 0, width: width, height: bounds.height)
             rowStart = preeditLabel.frame.maxX + 8
         }
-        pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, 374 * unit - rowStart), height: bounds.height)
-        let size = stacked ? min(21, 16.5 * line) : 12
-        var x: CGFloat = 0
-        for (i, (button, word)) in zip(pinyinButtons, pinyin).enumerated() {
-            let font = UIFont.systemFont(ofSize: size, weight: i == 0 ? .semibold : .regular)
-            button.titleLabel?.font = font
-            button.textArea = stacked ? (14.5 * line, 18 * line) : (0, bounds.height)
-            let width = max(40, ceil((word as NSString).size(withAttributes: [.font: font]).width) + 16)
-            button.frame = CGRect(x: x, y: 0, width: width, height: bounds.height)
-            x += width
-        }
-        pinyinRow.contentSize = CGSize(width: x, height: bounds.height)
-        highlight.isHidden = pinyin.isEmpty
-        highlight.layer.cornerRadius = 4 * line
-        if !pinyin.isEmpty {
-            highlight.frame = CGRect(x: 2, y: (stacked ? 15.5 : 6) * line, width: pinyinButtons[0].frame.width - 4,
-                                     height: (stacked ? 16.5 : 26) * line)
-        }
+        pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, 338 * unit - rowStart), height: touchHeight)
+        expand.frame = CGRect(x: 338 * unit, y: 0, width: 38 * unit, height: touchHeight)
+        retry.frame = CGRect(x: 54 * unit, y: 0, width: 320 * unit, height: touchHeight)
+        retry.titleLabel?.font = .systemFont(ofSize: min(17, max(12, bounds.height * 0.42)))
+        // 点击区比纸条高，图标和文字仍印在纸条中间。
+        expand.textArea = (0, bounds.height)
+        retry.textArea = (0, bounds.height)
+        pinyinRow.style = CandidateList.Style(
+            size: stacked ? min(21, 16.5 * line) : 12,
+            textY: stacked ? 14.5 * line : 0, textHeight: stacked ? 18 * line : bounds.height,
+            highlightY: (stacked ? 15.5 : 6) * line, highlightHeight: (stacked ? 16.5 : 26) * line,
+            corner: 4 * line, minWidth: 40, padding: 16)
+    }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let height = pinyinRow.isHidden && retry.isHidden ? bounds.height : touchHeight
+        return CGRect(x: 0, y: 0, width: bounds.width, height: height).contains(point)
     }
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -119,16 +121,23 @@ final class CandidateBarView: UIView {
         addSubview(undo)
         addSubview(cursorLabel)
 
-        pinyinRow.showsHorizontalScrollIndicator = false
-        pinyinRow.showsVerticalScrollIndicator = false
-        highlight.backgroundColor = ink.withAlphaComponent(0.11)
-        highlight.isUserInteractionEnabled = false
-        pinyinRow.addSubview(highlight)
+        pinyinRow.onSelect = { [weak self] in self?.onPinyinCandidate?($0) }
+        expand.tintColor = ink
+        expand.accessibilityIdentifier = "pinyin.expand"
+        expand.addAction(UIAction { [weak self] _ in self?.onExpand?() }, for: .touchUpInside)
+        updateExpand()
+        retry.setTitle("中文暂不可用，点此重试", for: .normal)
+        retry.setTitleColor(ink, for: .normal)
+        retry.titleLabel?.adjustsFontSizeToFitWidth = true
+        retry.accessibilityIdentifier = "pinyin.retry"
+        retry.addAction(UIAction { [weak self] _ in self?.onRetry?() }, for: .touchUpInside)
+        addSubview(retry)
         preeditLabel.textColor = ink.withAlphaComponent(0.75)
         preeditLabel.lineBreakMode = .byTruncatingHead
         preeditLabel.accessibilityIdentifier = "pinyin.preedit"
         addSubview(pinyinRow)
         addSubview(preeditLabel)
+        addSubview(expand)
         updateVisibility()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -172,13 +181,46 @@ final class CandidateBarView: UIView {
         displayWords()
     }
     @objc private func choose(_ button: UIButton) { onWord?(button.tag) }
-    @objc private func choosePinyin(_ button: UIButton) { onPinyinCandidate?(button.tag) }
 }
 
-/// A drag that starts on a candidate still scrolls the row.
-private final class PinyinScrollView: UIScrollView {
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+/// 拼音候选：栏里横排，展开后竖排。单元格复用，上千个候选也只有看得见的那些视图。
+final class CandidateList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    struct Style: Equatable {
+        var size: CGFloat = 16
+        var textY: CGFloat = 0, textHeight: CGFloat = 0
+        var highlightY: CGFloat = 0, highlightHeight: CGFloat = 0
+        var corner: CGFloat = 4
+        var minWidth: CGFloat = 40
+        var padding: CGFloat = 16
+    }
+
+    var onSelect: ((Int) -> Void)?
+    /// 快滚到末尾了。
+    var onNearEnd: (() -> Void)?
+    var style = Style() { didSet {
+        guard style != oldValue else { return }
+        widths.removeAll()
+        reloadData()
+    } }
+    private(set) var words: [String] = []
+    private var widths: [Int: CGFloat] = [:]
+    private var asking = false
+    private let grid: Bool
+
+    init(grid: Bool) {
+        self.grid = grid
+        let flow = UICollectionViewFlowLayout()
+        flow.scrollDirection = grid ? .vertical : .horizontal
+        flow.minimumLineSpacing = 0
+        flow.minimumInteritemSpacing = 0
+        super.init(frame: .zero, collectionViewLayout: flow)
+        backgroundColor = .clear
+        dataSource = self
+        delegate = self
+        register(CandidateCell.self, forCellWithReuseIdentifier: "candidate")
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = grid
+        contentInsetAdjustmentBehavior = .never
         // 键盘扩展里系统会给滚动内容加边缘模糊，整行候选都会糊掉。
         if #available(iOS 26.0, *) {
             for edge in [topEdgeEffect, bottomEdgeEffect, leftEdgeEffect, rightEdgeEffect] { edge.isHidden = true }
@@ -186,13 +228,97 @@ private final class PinyinScrollView: UIScrollView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
+
+    /// `restart`：换了一组候选，回到开头；否则是在末尾追加。
+    func show(_ new: [String], restart: Bool) {
+        words = new
+        if restart { widths.removeAll() }
+        reloadData()
+        if restart { contentOffset = .zero }
+    }
+
+    func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { words.count }
+
+    func collectionView(_ view: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = view.dequeueReusableCell(withReuseIdentifier: "candidate", for: indexPath) as! CandidateCell
+        let index = indexPath.item
+        cell.button.tag = index
+        cell.button.accessibilityIdentifier = (grid ? "pinyin.grid." : "pinyin.candidate.") + String(index)
+        cell.button.setTitle(words[index], for: .normal)
+        cell.button.titleLabel?.font = font(index)
+        cell.button.textArea = (style.textY, style.textHeight)
+        cell.highlightArea = (style.highlightY, style.highlightHeight)
+        cell.highlight.isHidden = index != 0
+        cell.highlight.layer.cornerRadius = style.corner
+        cell.onTap = { [weak self] in self?.onSelect?($0) }
+        cell.setNeedsLayout()
+        return cell
+    }
+
+    private func font(_ index: Int) -> UIFont { .systemFont(ofSize: style.size, weight: index == 0 ? .semibold : .regular) }
+
+    func collectionView(_ view: UICollectionView, layout: UICollectionViewLayout,
+                        sizeForItemAt indexPath: IndexPath) -> CGSize {
+        let index = indexPath.item
+        let width = widths[index] ?? {
+            let text = (words[index] as NSString).size(withAttributes: [.font: font(index)]).width
+            return max(style.minWidth, ceil(text) + style.padding)
+        }()
+        widths[index] = width
+        return CGSize(width: grid ? min(width, bounds.width) : width,
+                      height: grid ? style.textHeight : bounds.height)
+    }
+
+    func collectionView(_ view: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard indexPath.item >= words.count - 12, !asking else { return }
+        asking = true
+        // 排版途中不能改数据，下一轮再要。
+        DispatchQueue.main.async { [weak self] in
+            self?.asking = false
+            self?.onNearEnd?()
+        }
+    }
+}
+
+final class CandidateCell: UICollectionViewCell {
+    fileprivate let button = PinyinButton(type: .custom)
+    fileprivate let highlight = UIView()
+    fileprivate var highlightArea: (y: CGFloat, height: CGFloat) = (0, 0)
+    fileprivate var onTap: ((Int) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let ink = UIColor(skinHex: "192932") ?? .label
+        highlight.backgroundColor = ink.withAlphaComponent(0.11)
+        highlight.isUserInteractionEnabled = false
+        contentView.addSubview(highlight)
+        button.setTitleColor(ink, for: .normal)
+        button.titleLabel?.lineBreakMode = .byTruncatingTail
+        button.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            onTap?(button.tag)
+        }, for: .touchUpInside)
+        contentView.addSubview(button)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        button.frame = contentView.bounds
+        highlight.frame = CGRect(x: 2, y: highlightArea.y, width: contentView.bounds.width - 4, height: highlightArea.height)
+    }
 }
 
 /// Takes touches over the full bar height but prints below the preedit.
-private final class PinyinButton: UIButton {
+final class PinyinButton: UIButton {
     var textArea: (y: CGFloat, height: CGFloat) = (0, 0) { didSet { setNeedsLayout() } }
     override func titleRect(forContentRect content: CGRect) -> CGRect {
         CGRect(x: content.minX, y: textArea.y, width: content.width, height: textArea.height)
+    }
+    override func imageRect(forContentRect content: CGRect) -> CGRect {
+        var rect = super.imageRect(forContentRect: content)
+        if textArea.height > 0 { rect.origin.y = textArea.y + (textArea.height - rect.height) / 2 }
+        return rect
     }
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -215,13 +341,23 @@ public final class TypistKeyboardContainerView: UIView {
     var onCalibrate: (() -> Void)?
     var canCalibrate: (() -> Bool)?
     var bottomClearance: CGFloat = 0 { didSet { setNeedsLayout() } }
-    private let candidateBar = CandidateBarView()
+    let candidateBar = CandidateBarView()
     private let chassis = SelectricChassisView()
     private let dockMask = CAGradientLayer()
     var showsGlobe = true { didSet { updateSideKey() } }
     var showsLanguageKey = true { didSet { updateSideKey() } }
     var onPinyinCandidate: ((Int) -> Void)?
     var onLanguage: ((InputLanguage) -> Void)?
+    var onLoadMore: (() -> Void)?
+    var onRetryPinyin: (() -> Void)?
+    var onLearnsWords: ((Bool) -> Void)?
+    var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
+    var onClearWords: (() -> Bool)?
+    /// 展开的候选网格，盖在键区上。
+    let grid = CandidateList(grid: true)
+    private(set) var isExpanded = false
+    /// 网格的纸底，一直接到候选栏，不露出中间的字球槽。
+    private let gridPaper = UIView()
     private var sideKey = SelectricSideKey.globe
     private func updateSideKey() {
         let next = SelectricSideKey(showsGlobe: showsGlobe, showsLanguageKey: showsLanguageKey)
@@ -232,7 +368,36 @@ public final class TypistKeyboardContainerView: UIView {
         setNeedsLayout()
     }
     func setLanguage(_ language: InputLanguage) { keyboardView.setLanguage(language) }
-    func setPinyin(preedit: String, candidates: [String]) { candidateBar.setPinyin(preedit: preedit, candidates: candidates) }
+    func setPinyin(preedit: String, candidates: [String]) {
+        let old = (preedit: candidateBar.preedit, words: candidateBar.pinyin)
+        candidateBar.setPinyin(preedit: preedit, candidates: candidates)
+        guard isExpanded else { return }
+        // 组合结束或清空就收起；部分选词后留着，显示剩余拼音的候选。
+        if candidateBar.pinyin.isEmpty { setExpanded(false) }
+        else if preedit != old.preedit || candidates != old.words {
+            grid.show(candidates, restart: preedit != old.preedit || !candidates.starts(with: old.words))
+        }
+    }
+    func setPinyinUnavailable(_ unavailable: Bool) { candidateBar.isUnavailable = unavailable }
+    func setExpanded(_ expanded: Bool) {
+        let expanded = expanded && !candidateBar.pinyin.isEmpty && !isSettingsPanelVisible && !replaying
+        guard expanded != isExpanded else { return }
+        isExpanded = expanded
+        if expanded {
+            keyboardView.cancelTouches()
+            keyboardView.cancelPlayback()
+        }
+        candidateBar.isExpanded = expanded
+        keyboardView.isHidden = expanded || isSettingsPanelVisible
+        grid.isHidden = !expanded
+        gridPaper.isHidden = !expanded
+        if expanded {
+            setNeedsLayout()
+            layoutIfNeeded()
+        }
+        grid.show(expanded ? candidateBar.pinyin : [], restart: true)
+        UIAccessibility.post(notification: .layoutChanged, argument: candidateBar.expand)
+    }
     var systemDock = false { didSet { setNeedsLayout() } }
     private(set) var panel: MachineSettingsView?
     private var preferences: KeyboardSettings?
@@ -246,7 +411,24 @@ public final class TypistKeyboardContainerView: UIView {
         chassis.isUserInteractionEnabled = false
         addSubview(chassis)
         addSubview(keyboardView)
+        // 与候选栏的纸条同色同墨，深浅外观一致。
+        gridPaper.backgroundColor = UIColor(red: 225 / 255, green: 220 / 255, blue: 210 / 255, alpha: 1)
+        gridPaper.layer.cornerRadius = 8
+        gridPaper.isHidden = true
+        addSubview(gridPaper)
+        grid.layer.cornerRadius = 8
+        grid.isHidden = true
+        grid.accessibilityIdentifier = "pinyin.grid"
+        grid.onSelect = { [weak self] in self?.onPinyinCandidate?($0) }
+        grid.onNearEnd = { [weak self] in self?.onLoadMore?() }
+        addSubview(grid)
         addSubview(candidateBar)
+        candidateBar.pinyinRow.onNearEnd = { [weak self] in self?.onLoadMore?() }
+        candidateBar.onExpand = { [weak self] in
+            guard let self else { return }
+            setExpanded(!isExpanded)
+        }
+        candidateBar.onRetry = { [weak self] in self?.onRetryPinyin?() }
         candidateBar.settings.addTarget(self, action: #selector(toggleSettings), for: .touchUpInside)
         candidateBar.onWord = { [weak self] in self?.onCandidateSelected?($0) }
         candidateBar.onComposing = { [weak self] in self?.chassis.coversDividers = $0 }
@@ -284,6 +466,14 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.frame = metrics.bar
         keyboardView.frame = metrics.bed
         keyboardView.layoutIfNeeded()
+        let top = metrics.bar.minY + candidateBar.touchHeight
+        grid.frame = CGRect(x: 8, y: top, width: max(0, bounds.width - 16), height: max(0, metrics.bed.maxY - top - 4))
+        gridPaper.frame = CGRect(x: 8, y: metrics.bar.maxY + 1, width: grid.frame.width,
+                                 height: max(0, grid.frame.maxY - metrics.bar.maxY - 1))
+        let compact = metrics.bar.height < 30
+        let cell: CGFloat = compact ? 34 : 44
+        grid.style = CandidateList.Style(size: compact ? 17 : 20, textY: 0, textHeight: cell,
+                                         highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 22)
         panel?.frame = bounds
         panel?.bottomClearance = bottomClearance
     }
@@ -299,6 +489,7 @@ public final class TypistKeyboardContainerView: UIView {
         didSet {
             candidateBar.isHidden = replaying || isSettingsPanelVisible
             keyboardView.isUserInteractionEnabled = !replaying
+            if replaying { setExpanded(false) }
             accessibilityElementsHidden = replaying
         }
     }
@@ -314,6 +505,7 @@ public final class TypistKeyboardContainerView: UIView {
     func setCandidateItems(_ items: [CandidateItem], currentWord: String?) { candidateBar.setItems(items, currentWord: currentWord) }
     func setSettingsPanel(visible: Bool, isShared: Bool = false, fullAccess: Bool? = nil) {
         if visible {
+            setExpanded(false)
             let controls: MachineSettingsView
             if let panel { controls = panel }
             else {
@@ -325,6 +517,9 @@ public final class TypistKeyboardContainerView: UIView {
                 controls.onAutoSpace = { [weak self] in self?.onAutoSpace?($0) }
                 controls.onMode = { [weak self] in self?.onMode?($0) }
                 controls.onSound = { [weak self] in self?.onSound?($0) }
+                controls.onLearnsWords = { [weak self] in self?.onLearnsWords?($0) }
+                controls.onFuzzy = { [weak self] in self?.onFuzzy?($0) }
+                controls.onClearWords = { [weak self] in self?.onClearWords?() == true }
                 addSubview(controls)
                 panel = controls
             }
@@ -332,7 +527,8 @@ public final class TypistKeyboardContainerView: UIView {
             controls.frame = bounds
             controls.bottomClearance = bottomClearance
             controls.showsCalibration = canCalibrate?() == true
-            controls.setHint(fullAccess == false ? "播放击键音效需要在系统键盘设置中开启完全访问。" : nil)
+            controls.setSoundNote(fullAccess == false
+                ? "想听击键声，需要在系统设置里为本键盘开启「完全访问」。它用于播放声音和同步设置，不联网。手机静音时没有声音。" : nil)
             if let preferences { controls.display(preferences) }
             if !isSettingsPanelVisible { controls.resetScroll() }
             keyboardView.cancelPlayback()
@@ -342,6 +538,7 @@ public final class TypistKeyboardContainerView: UIView {
         keyboardView.isHidden = visible
         candidateBar.isHidden = visible || replaying
         panel?.isHidden = !visible
+        if !visible { panel?.cancelClear() }
         if changed { UIAccessibility.post(notification: .screenChanged, argument: visible ? panel?.back : candidateBar.settings) }
     }
     @objc func dismissSettingsPanel() { setSettingsPanel(visible: false) }

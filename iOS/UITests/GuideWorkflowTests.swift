@@ -52,4 +52,17 @@ final class GuideWorkflowTests: XCTestCase {
         field.typeText("Hello")
         XCTAssertTrue(app.staticTexts["guide.success"].waitForExistence(timeout: 4))
     }
+
+    /// 首页「开启击键声」提示：声音开着且键盘没带完全访问出现过时显示，关声音后不显示。
+    func testHomeSuggestsFullAccessOnlyWithSoundOn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-clothtype.soundEnabled", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["home.fullAccess"].waitForExistence(timeout: 6))
+        app.terminate()
+        app.launchArguments = ["-clothtype.soundEnabled", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["home.guide"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["home.fullAccess"].exists)
+    }
 }

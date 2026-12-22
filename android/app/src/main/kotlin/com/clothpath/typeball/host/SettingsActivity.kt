@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import com.clothpath.typeball.keyboard.MachineSettingsView
 
@@ -39,6 +40,11 @@ class SettingsActivity : WorkbenchActivity() {
         controls.onAutoSpace = { settings.automaticWordSpace = it }
         controls.onMode = { settings.animatesCompletions = it }
         controls.onSound = { settings.setSoundEnabled(it) }
+        controls.onLearnsWords = { settings.learnsWords = it }
+        controls.onFuzzyPinyin = { settings.fuzzyPinyin = it }
+        // The keyboard applies both when it next appears; clearing needs the engine now.
+        Engines.load(this) {}
+        controls.onClearLearnedWords = { Engines.pinyin?.clearLearnedWords() == true }
         controls.setHint(HINT)
         linkLicences(controls)
 

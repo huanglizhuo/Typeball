@@ -33,7 +33,8 @@ class TrialPageLogicTest {
             for (context in listOf(null, "“‘")) {
                 val printed = ChinesePunctuation.convert(id, context)
                 if (printed == id) continue
-                val key = replayKey(printed, none)
+                // 省略号、破折号一次打两个字，回放时逐字敲同一个键。
+                val key = replayKey(printed.take(1), none)
                 assertTrue("$printed → $key", key in KeyboardLayout.printableIDs)
                 assertEquals(printed, ChinesePunctuation.convert(key, context))
                 marks++
@@ -47,7 +48,7 @@ class TrialPageLogicTest {
         assertEquals(FunctionKeyID.`return`, replayKey("\n", none))
         assertEquals(FunctionKeyID.`return`, replayKey("\r\n", none))
         assertEquals(FunctionKeyID.space, replayKey(" ", none))
-        for (character in listOf("a", "X", "0", ".", ",", "?", "'", "’", "\"", "é", "€", "😀", "…", "　")) {
+        for (character in listOf("a", "X", "0", ".", ",", "?", "'", "’", "\"", "é", "€", "😀", "　")) {
             assertEquals(character.lowercase(), replayKey(character, none))
         }
     }

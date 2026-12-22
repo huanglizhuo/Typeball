@@ -27,6 +27,8 @@ interface TypingSettings {
     var animatesCompletions: Boolean
     var theme: KeyboardTheme
     val soundEnabled: Boolean
+    var learnsWords: Boolean
+    var fuzzyPinyin: Set<FuzzyPinyin>
 
     fun setSoundEnabled(enabled: Boolean)
 
@@ -75,11 +77,21 @@ interface TypingContainer {
     var onAutoSpace: ((Boolean) -> Unit)?
     var onMode: ((Boolean) -> Unit)?
     var onSound: ((Boolean) -> Unit)?
+    var onLearnsWords: ((Boolean) -> Unit)?
+    var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)?
+    /** False if the words could not be cleared. */
+    var onClearLearnedWords: (() -> Boolean)?
+    var onRetryDictionary: (() -> Unit)?
+    var onMorePinyin: (() -> Unit)?
+    var onToggleCandidateGrid: (() -> Unit)?
 
     fun setRows(rows: List<KeyRow>)
     fun setShiftState(state: ShiftState)
     fun setCandidateItems(items: List<CandidateItem>, currentWord: String?)
-    fun setPinyin(preedit: String, candidates: List<String>)
+    fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean)
+    /** Null hides the message. */
+    fun setDictionaryStatus(status: DictionaryStatus?)
+    fun setCandidateGrid(visible: Boolean)
     fun setLanguage(language: InputLanguage)
     fun showCandidateUndo(title: String?, perform: () -> Unit)
     fun showCursorMode(active: Boolean)

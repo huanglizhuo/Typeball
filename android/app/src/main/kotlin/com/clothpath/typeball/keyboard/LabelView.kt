@@ -64,7 +64,12 @@ internal class LabelView(context: Context) : View(context) {
         val lines = ArrayList<String>()
         var start = 0
         while (start < text.length) {
-            val count = max(1, paint.breakText(text, start, text.length, true, width + 0.5f, null))
+            var count = max(1, paint.breakText(text, start, text.length, true, width + 0.5f, null))
+            // Latin runs such as "in/ing" stay whole: go back to the last space.
+            if (start + count < text.length) {
+                val space = text.lastIndexOf(' ', start + count)
+                if (space > start) count = space + 1 - start
+            }
             lines.add(text.substring(start, start + count))
             start += count
         }

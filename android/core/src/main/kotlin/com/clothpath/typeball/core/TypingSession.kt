@@ -14,8 +14,24 @@ class TypingSession(
     /** Null until the database is installed. */
     var candidates: CandidateEngine? = null,
     /** Null until the pinyin data is installed: Chinese then types as English. */
-    var pinyin: PinyinEngine? = null,
+    pinyin: PinyinEngine? = null,
 ) {
+    var pinyin: PinyinEngine? = pinyin
+        set(value) {
+            field = value
+            configurePinyin()
+        }
+
+    /** Why there is no [pinyin], shown in Chinese mode. */
+    var dictionary = DictionaryStatus.PREPARING
+        set(value) {
+            field = value
+            showDictionaryStatus()
+        }
+    var onRetryDictionary: (() -> Unit)? = null
+    var isCandidateGridOpen = false
+        private set
+
     enum class Host {
         /** The input method. */
         KEYBOARD_EXTENSION,
@@ -46,6 +62,7 @@ class TypingSession(
     private var pendingText = ""
     private var addsSpaceAtEnd = false
     private var automaticBoundary: Pair<String, UUID?>? = null
+    private var lettersTyped = 0
     private var expectedContext: String? = null
     private var expectedDocument: UUID? = null
     private var isEditingCandidate = false
@@ -127,6 +144,25 @@ class TypingSession(
             onAppearanceChanged?.invoke()
         }
         container.onSound = { setSoundEnabled(it) }
+        container.onLearnsWords = {
+            settings.learnsWords = it
+            applyLanguage()
+        }
+        container.onFuzzyPinyin = {
+            settings.fuzzyPinyin = it
+            applyLanguage()
+        }
+        container.onClearLearnedWords = ::clearLearnedWords
+        container.onRetryDictionary = { onRetryDictionary?.invoke() }
+        container.onMorePinyin = {
+            pinyin?.loadMore()
+            refreshCandidates()
+        }
+        container.onToggleCandidateGrid = {
+            setCandidateGrid(!isCandidateGridOpen && pinyin?.state?.candidates?.isNotEmpty() == true)
+        }
+        isCandidateGridOpen = false
+        container.setCandidateGrid(false)
         container.setRows(engine.rows())
         container.setShiftState(engine.shift)
         synchronizeField()
@@ -144,6 +180,8 @@ class TypingSession(
         }
         finishPendingCompletion()
         clearUndo()
+        // 宿主回调可能还没到：按键前按当前上下文定大小写。
+        syncAutoShift()
         val before = proxy?.contextBefore
         val tapped = contact
         contact = null
@@ -151,16 +189,15 @@ class TypingSession(
         willPerformKey?.invoke(keyID)
         try {
             perform(keyID, tapped)
+            if (keyID == FunctionKeyID.space) returnToLetters()
         } finally {
             didPerformKey?.invoke()
         }
     }
 
     private fun perform(keyID: String, tapped: Pair<String, String?>?) {
-        val autoCapitalize = !isChinese &&
-            AutoCapitalize.shouldCapitalize(proxy?.contextBefore, traits.autocapitalizationType)
-
-        val event = engine.handleKey(keyID, at = scheduler.now(), autoCapitalize = autoCapitalize)
+        val event = engine.handleKey(keyID, at = scheduler.now())
+        if (event.insertedText?.firstOrNull()?.isLetter() == true) lettersTyped += 1
         if (isChinese && handlePinyin(event, keyID)) {
             if (event.shiftChanged) container?.setShiftState(engine.shift)
             return
@@ -217,6 +254,28 @@ class TypingSession(
         container?.setShiftState(engine.shift)
     }
 
+    /** 把当前位置是否需要大写告诉状态机，由它点亮或熄灭 Shift。 */
+    private fun syncAutoShift() {
+        val context = proxy?.contextBefore
+        val type = traits.autocapitalizationType
+        // 全大写与正文无关：不需要上下文，位置按打过的字母数算，迟到的上下文不影响。
+        val allCaps = type == AutocapitalizationType.ALL_CHARACTERS
+        val wanted = !isChinese && traits.keyboardType.addressShortcuts == null && (allCaps || context != null) &&
+            AutoCapitalize.shouldCapitalize(context, type)
+        val position = if (allCaps) "${proxy?.documentID}\u0000$lettersTyped"
+        else context?.let { "${proxy?.documentID}\u0000$it\u0000${proxy?.contextAfter.orEmpty()}" }
+        if (engine.setAutoCapitalize(wanted, position)) container?.setShiftState(engine.shift)
+    }
+
+    /** 数字/符号页打完空格回字母页；数字类输入框除外。 */
+    private fun returnToLetters() {
+        if (engine.page == KeyboardPage.LETTERS || traits.keyboardType.prefersNumbers) return
+        engine.handleKey(FunctionKeyID.letters, at = scheduler.now())
+        container?.setRows(engine.rows())
+        container?.setShiftState(engine.shift)
+        refreshCandidates()
+    }
+
     // MARK: - 中文
 
     private val language: InputLanguage
@@ -236,13 +295,39 @@ class TypingSession(
     }
 
     private fun applyLanguage() {
-        pinyin?.fieldAllowsLearning = mayLearn
+        configurePinyin()
         if (!isChinese) pinyin?.reset()
         container?.setLanguage(language)
         onLanguageChanged?.invoke(language)
         lastNumeric = null
         refreshCandidates()
     }
+
+    /** 字段限制与用户设置交给引擎；方案有变化时组合作废。 */
+    private fun configurePinyin() {
+        val pinyin = pinyin ?: return
+        pinyin.fieldAllowsLearning = mayLearn
+        pinyin.configure(settings.learnsWords, settings.fuzzyPinyin)
+    }
+
+    private fun showDictionaryStatus() {
+        val missing = language == InputLanguage.CHINESE && pinyin == null
+        container?.setDictionaryStatus(dictionary.takeIf { missing && it.message != null })
+    }
+
+    fun clearLearnedWords(): Boolean {
+        val cleared = pinyin?.clearLearnedWords() ?: return false
+        refreshCandidates()
+        return cleared
+    }
+
+    private fun setCandidateGrid(open: Boolean) {
+        if (isCandidateGridOpen == open) return
+        isCandidateGridOpen = open
+        container?.setCandidateGrid(open)
+    }
+
+    fun closeCandidateGrid() = setCandidateGrid(false)
 
     /** 拼音组合优先处理按键；返回 false 时走与英文相同的直接输入。 */
     private fun handlePinyin(event: InputEvent, keyID: String): Boolean {
@@ -354,6 +439,7 @@ class TypingSession(
         if (type.prefersNumbers) engine.handleKey(FunctionKeyID.numbers, at = scheduler.now())
         container?.setRows(engine.rows())
         container?.setShiftState(engine.shift)
+        syncAutoShift()
     }
 
     /** 宿主文本变化（文字、光标、选区）→ 旧候选失效，按新上下文重算。 */
@@ -391,6 +477,7 @@ class TypingSession(
     }
 
     private fun refreshCandidates() {
+        syncAutoShift()
         val context = proxy?.contextBefore
         if (host == Host.KEYBOARD_EXTENSION && context != null) {
             // A keyboard receives text, not the host's caret rectangle.
@@ -398,7 +485,9 @@ class TypingSession(
             container?.keyboardView?.followCaret(line.graphemeCount() % 19 / 18f, animated = true)
         }
         val composition = pinyin?.state ?: PinyinEngine.State()
-        container?.setPinyin(composition.preedit, composition.candidates)
+        container?.setPinyin(composition.preedit, composition.candidates, composition.hasMore)
+        if (composition.candidates.isEmpty()) closeCandidateGrid()
+        showDictionaryStatus()
         if (traits.isPassword ||
             (isChinese && (engine.page == KeyboardPage.LETTERS || composition.preedit.isNotEmpty()))
         ) {
@@ -413,6 +502,14 @@ class TypingSession(
         candidateContextSnapshot = context
         candidateItems = emptyList()
         val current = CandidateEngine.currentWord(context)
+        // 网址/邮箱框：没在打单词时给快捷输入，不给开头词和下一词。
+        val shortcuts = lastTraits?.keyboardType?.addressShortcuts
+        if (context != null && shortcuts != null &&
+            (engine.page != KeyboardPage.LETTERS || current == null || context.endsWith(".com"))
+        ) {
+            showFixed(shortcuts, "")
+            return
+        }
         if (engine.page != KeyboardPage.LETTERS && !numeric && context != null) {
             showFixed(if (engine.page == KeyboardPage.NUMBERS) listOf("!", "?", "&") else listOf("!", "?", "·"), "")
             return
@@ -449,7 +546,10 @@ class TypingSession(
             refreshCandidates()
             return
         }
-        if (engine.page != KeyboardPage.LETTERS && candidatePage == engine.page && index in candidateItems.indices) {
+        val shortcuts = lastTraits?.keyboardType?.addressShortcuts
+        if (shortcuts == null && engine.page != KeyboardPage.LETTERS && candidatePage == engine.page &&
+            index in candidateItems.indices
+        ) {
             val key = candidateItems[index].word
             container?.keyboardView?.animateKey(key) {}
             handleKey(key)
@@ -466,7 +566,7 @@ class TypingSession(
         spaceShortcut.reset()
         val shared = item.sharedPrefixLength(context)
         automaticBoundary = null
-        addsSpaceAtEnd = settings.automaticWordSpace &&
+        addsSpaceAtEnd = shortcuts == null && settings.automaticWordSpace &&
             proxy?.contextAfter?.firstGrapheme()?.isWhitespace != true
         val text = item.word + if (addsSpaceAtEnd) " " else ""
         val suffix = text.substring(text.graphemes().take(shared).sumOf { it.length })
@@ -480,7 +580,9 @@ class TypingSession(
                 before, proxy?.contextAfter, proxy?.documentID,
             )
         }
-        if (!settings.animatesCompletions || suffix.isEmpty()) {
+        // 快捷输入原样一次插入（".com" 没有对应的键可演示）。
+        val isShortcut = item.deleteCount == 0 && shortcuts?.contains(item.word) == true
+        if (!settings.animatesCompletions || suffix.isEmpty() || isShortcut) {
             if (suffix.isNotEmpty()) proxy?.insertText(suffix)
             updateUndo(suffix)
             rememberAutomaticBoundary()
@@ -668,7 +770,8 @@ class TypingSession(
         holdShift(false)
         clearUndo()
         pinyin?.reset()
-        container?.setPinyin("", emptyList())
+        container?.setPinyin("", emptyList(), false)
+        closeCandidateGrid()
         contactContext = null
         automaticBoundary = null
         cancelPrediction()
@@ -690,6 +793,7 @@ class TypingSession(
             return
         }
         finishPendingCompletion()
+        closeCandidateGrid()
         container.setSettingsPanel(visible = true, isShared = true)
     }
 

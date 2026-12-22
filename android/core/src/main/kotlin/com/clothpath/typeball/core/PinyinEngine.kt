@@ -5,6 +5,16 @@ enum class FuzzyPinyin(val letter: String) {
     ZCS("z"), // z/zh、c/ch、s/sh
     NASAL("n"), // an/ang、en/eng、in/ing
     NL("l"), // n/l
+    ;
+
+    companion object {
+        /** 设置里的存法，如 `zn`：固定顺序 z、n、l。 */
+        fun letters(fuzzy: Set<FuzzyPinyin>) = entries.filter { it in fuzzy }.joinToString("") { it.letter }
+
+        /** 不认识的字母忽略。 */
+        fun parse(letters: String?): Set<FuzzyPinyin> =
+            entries.filterTo(LinkedHashSet()) { letters?.contains(it.letter) == true }
+    }
 }
 
 /**
@@ -81,7 +91,7 @@ class PinyinEngine(private val rime: RimeSession) {
     }
 
     private fun schema(fuzzy: Set<FuzzyPinyin>): String {
-        val letters = FuzzyPinyin.entries.filter { it in fuzzy }.joinToString("") { it.letter }
+        val letters = FuzzyPinyin.letters(fuzzy)
         return "clothtype_pinyin" + (if (letters.isEmpty()) "" else "_$letters") + if (learns) "" else "_private"
     }
 
@@ -173,6 +183,8 @@ object ChinesePunctuation {
             "[" -> "【"
             "]" -> "】"
             "\\" -> "、"
+            "^" -> "……"
+            "_" -> "——"
             "\"" -> if (opens('“', '”', after)) "“" else "”"
             "'", "’" -> if (opens('‘', '’', after)) "‘" else "’"
             else -> text
