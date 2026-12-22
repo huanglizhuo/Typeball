@@ -19,6 +19,8 @@ public final class MechanicalKeyboardView: UIView {
     }
 
     public var onKey: ((String) -> Void)?
+    /// Shift 键按住（true）与松开。slidToLetter：手指从 Shift 滑到了字母键上。
+    var onShiftHold: ((_ held: Bool, _ slidToLetter: Bool) -> Void)?
     public var onStrike: ((String) -> Void)?
     var onMechanism: ((SelectricSound) -> Void)? {
         didSet { selectricElement.onSound = onMechanism }
@@ -105,6 +107,11 @@ public final class MechanicalKeyboardView: UIView {
         var lastCursorX: CGFloat = 0
         var cursorRemainder: CGFloat = 0
         var neighborID: String?
+        /// This finger has already pressed Shift; sliding back must not press it again.
+        var pressedShift = false
+        var holdsShift = false
+        /// A held Shift may still slide to another key until a second finger lands.
+        var slidable = false
 
         init(slot: Int, keyID: String) {
             self.slot = slot
@@ -280,6 +287,7 @@ public final class MechanicalKeyboardView: UIView {
         let stroke = KeyStroke(slot: slot, keyID: FunctionKeyID.nextKeyboard)
         stroke.keyCommitted = true
         stroke.strikeFired = true
+        commitHeldStrokes()
         inputModeStroke = stroke
         activeStrokes.append(stroke)
         startDisplayLink()
@@ -293,7 +301,13 @@ public final class MechanicalKeyboardView: UIView {
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         onManualTouch?()
-        for touch in touches {
+        // The set is unordered; fingers that arrive together go by time, then left to right.
+        let ordered = touches.sorted {
+            ($0.timestamp, $0.location(in: self).x) < ($1.timestamp, $1.location(in: self).x)
+        }
+        for touch in ordered {
+            // Committing may change the page, so hit testing comes after it.
+            commitHeldStrokes()
             let pt = touch.location(in: self)
             guard let hit = hitTestSlot(at: pt), flatKeys.indices.contains(hit.slot) else { continue }
             let key = flatKeys[hit.slot]
@@ -304,6 +318,10 @@ public final class MechanicalKeyboardView: UIView {
             stroke.lastCursorX = pt.x
             touchStrokes[ObjectIdentifier(touch)] = stroke
             beginStroke(stroke)
+            if stroke.keyID == FunctionKeyID.shift {
+                stroke.slidable = true
+                pressShift(stroke)
+            }
         }
     }
 
@@ -327,6 +345,9 @@ public final class MechanicalKeyboardView: UIView {
                 continue
             }
 
+            // A Shift that is modifying another finger's letters stays held wherever it drifts.
+            if stroke.holdsShift && !stroke.slidable { continue }
+
             guard let hit = hitTestSlot(at: pt), flatKeys.indices.contains(hit.slot) else {
                 // Slid outside keybed: cancel without committing
                 releaseStroke(stroke, commit: false)
@@ -334,10 +355,11 @@ public final class MechanicalKeyboardView: UIView {
                 continue
             }
 
-            if hit.slot != stroke.slot && !stroke.keyCommitted {
+            if hit.slot != stroke.slot && (!stroke.keyCommitted || stroke.slidable) {
                 // Retarget to neighbor key
-                releaseStroke(stroke, commit: false)
                 let key = flatKeys[hit.slot]
+                releaseStroke(stroke, commit: false,
+                              slidToLetter: key.id.count == 1 && key.id.first?.isLetter == true)
                 if key.id == FunctionKeyID.nextKeyboard {
                     touchStrokes.removeValue(forKey: tid)
                     continue
@@ -347,6 +369,13 @@ public final class MechanicalKeyboardView: UIView {
                 next.lastCursorX = pt.x
                 touchStrokes[tid] = next
                 beginStroke(next)
+                next.pressedShift = stroke.pressedShift
+                if next.pressedShift && next.keyID == FunctionKeyID.shift {
+                    next.keyCommitted = true
+                    next.holdsShift = true
+                    next.slidable = true
+                    onShiftHold?(true, false)
+                }
             }
         }
     }
@@ -384,11 +413,43 @@ public final class MechanicalKeyboardView: UIView {
         if stroke.keyID.count == 1 { selectricElement.strike(at: now) }
     }
 
-    private func releaseStroke(_ stroke: KeyStroke, commit: Bool) {
+    private func commitKey(_ stroke: KeyStroke) {
+        stroke.keyCommitted = true
+        if stroke.keyID.count == 1, stroke.keyID.first?.isLetter == true {
+            onLetterContact?(stroke.keyID, stroke.neighborID)
+        }
+        onKey?(stroke.keyID)
+    }
+
+    private func pressShift(_ stroke: KeyStroke) {
+        stroke.pressedShift = true
+        stroke.holdsShift = true
+        commitKey(stroke)
+        onShiftHold?(true, false)
+    }
+
+    private func cancelTimers(_ stroke: KeyStroke) {
         stroke.repeatTimer?.invalidate()
         stroke.repeatTimer = nil
         stroke.cursorTimer?.invalidate()
         stroke.cursorTimer = nil
+    }
+
+    /// Another key is going down: keys still under earlier fingers are typed first,
+    /// in press order (the order of `activeStrokes`). Their caps stay down.
+    private func commitHeldStrokes() {
+        for stroke in activeStrokes where !stroke.released && !stroke.isProgrammatic {
+            stroke.slidable = false
+            if stroke.inCursorMode || stroke.repeatFired { continue }
+            cancelTimers(stroke)
+            if stroke.keyCommitted { continue }
+            if !stroke.strikeFired { fireStrike(stroke, at: CACurrentMediaTime()) }
+            if stroke.keyID == FunctionKeyID.shift { pressShift(stroke) } else { commitKey(stroke) }
+        }
+    }
+
+    private func releaseStroke(_ stroke: KeyStroke, commit: Bool, slidToLetter: Bool = false) {
+        cancelTimers(stroke)
         stroke.released = true
         stroke.target = 0
 
@@ -397,14 +458,14 @@ public final class MechanicalKeyboardView: UIView {
             if !stroke.strikeFired {
                 stroke.depth = 1
                 fireStrike(stroke, at: CACurrentMediaTime())
+            } else if stroke.depth == 0 {
+                stroke.depth = 1
             }
-            if !stroke.keyCommitted {
-                stroke.keyCommitted = true
-                if stroke.keyID.count == 1, stroke.keyID.first?.isLetter == true {
-                    onLetterContact?(stroke.keyID, stroke.neighborID)
-                }
-                onKey?(stroke.keyID)
-            }
+            if !stroke.keyCommitted { commitKey(stroke) }
+        }
+        if stroke.holdsShift {
+            stroke.holdsShift = false
+            if !activeStrokes.contains(where: \.holdsShift) { onShiftHold?(false, slidToLetter) }
         }
         startDisplayLink()
     }
@@ -492,11 +553,7 @@ public final class MechanicalKeyboardView: UIView {
                 }
                 if confirmsAtImpact, !stroke.isProgrammatic, !stroke.keyCommitted,
                    !stroke.inCursorMode, !stroke.repeatFired, stroke.keyID != FunctionKeyID.space {
-                    stroke.keyCommitted = true
-                    if stroke.keyID.count == 1, stroke.keyID.first?.isLetter == true {
-                        onLetterContact?(stroke.keyID, stroke.neighborID)
-                    }
-                    onKey?(stroke.keyID)
+                    commitKey(stroke)
                 }
                 if stroke.isProgrammatic {
                     stroke.released = true

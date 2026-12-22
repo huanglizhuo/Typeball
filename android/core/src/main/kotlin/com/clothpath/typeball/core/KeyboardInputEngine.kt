@@ -16,6 +16,8 @@ class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
     var shift = ShiftState.OFF
         private set
     private var lastShiftTap = -1.0
+    private var shiftHeld = false
+    private var typedWhileHeld = false
 
     fun rows(): List<KeyRow> = KeyboardLayout.rows(page, shiftLocked = shift == ShiftState.LOCKED)
 
@@ -44,9 +46,12 @@ class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
             FunctionKeyID.settings -> event.openSettings = true
             else -> if (keyID in KeyboardLayout.printableIDs) {
                 if (page == KeyboardPage.LETTERS && keyID.isLetter && keyID.isLowercase) {
-                    val upper = shift != ShiftState.OFF || autoCapitalize
+                    val upper = shift != ShiftState.OFF || autoCapitalize || shiftHeld
                     event.insertedText = if (upper) keyID.uppercase() else keyID
-                    if (shift == ShiftState.ONE_SHOT) {
+                    if (shiftHeld) {
+                        // 按住期间保持大写，一次性状态到松开时才复位。
+                        typedWhileHeld = true
+                    } else if (shift == ShiftState.ONE_SHOT) {
                         shift = ShiftState.OFF
                         event.shiftChanged = true
                     }
@@ -58,6 +63,32 @@ class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
         return event
     }
 
+    /**
+     * Shift 键按住 / 松开（按下本身仍走 [handleKey]）。返回 shift 状态是否变化。
+     * 按住时打过字母，松开后一次性状态复位，锁定保持；没打过则状态不变，
+     * 除非手指滑到了字母键上（[slidToLetter]），那个字母仍要大写。
+     */
+    fun holdShift(held: Boolean, slidToLetter: Boolean = false): Boolean {
+        if (held) {
+            shiftHeld = true
+            return false
+        }
+        if (!shiftHeld) return false
+        val old = shift
+        if (typedWhileHeld) {
+            if (shift == ShiftState.ONE_SHOT) shift = ShiftState.OFF
+        } else if (slidToLetter && shift == ShiftState.OFF) {
+            shift = ShiftState.ONE_SHOT
+        }
+        endShiftHold()
+        return shift != old
+    }
+
+    private fun endShiftHold() {
+        shiftHeld = false
+        typedWhileHeld = false
+    }
+
     /** 长按退格的一次连删脉冲。返回需要删除的字符数。 */
     fun handleDeleteRepeat(at: Double = currentTime()): Int = 1
 
@@ -65,12 +96,14 @@ class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
         page = KeyboardPage.LETTERS
         shift = ShiftState.OFF
         lastShiftTap = -1.0
+        endShiftHold()
     }
 
     private fun setPage(newPage: KeyboardPage, event: InputEvent) {
         if (newPage == page) return
         page = newPage
         event.pageChanged = true
+        endShiftHold()
         if (shift != ShiftState.OFF) {
             shift = ShiftState.OFF
             event.shiftChanged = true

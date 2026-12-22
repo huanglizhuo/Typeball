@@ -43,6 +43,55 @@ deploy() { # data dir holding yaml + dictionaries -> <dir>/build
     && ! grep -q '^E' "$work/deploy.log" || { cat "$work/deploy.log" >&2; exit 1; }
 }
 
+# The 16 schemas and the default.yaml that lists them, from the one source schema.
+schemas() { # destination
+  python3 -I - "$src" "$1" <<'PY'
+import sys
+src, out = sys.argv[1:]
+read = lambda name: open(f"{src}/{name}", encoding="utf-8").read()
+base, default = read("clothtype_pinyin.schema.yaml"), read("default.yaml")
+
+
+def swap(text, old, new):
+    assert text.count(old) == 1, f"expected exactly one {old!r}"
+    return text.replace(old, new)
+
+
+# librime halves a spelling's weight per "fuzz" step. One step is not enough: a common fuzzy
+# match then outranks the exact spelling (zong -> 中 above 总), so take five (1/32).
+# The "_" marks count the steps; erase/xform drop the marks and keep only the last one.
+STEPS = 5
+
+
+def ranked_below(rule):
+    _, pattern, replacement, _ = rule.split("/")
+    return ([f"fuzz/{pattern}/{replacement}_/"] + ["fuzz/(_+)/${1}_/"] * (STEPS - 1)
+            + [f"erase/^[^_]*_{{1,{STEPS - 1}}}[^_]*$/", "xform/_+//"])
+
+
+# FuzzyPinyin letters, in the order the engines join them.
+FUZZY = {
+    "z": [r"fuzz/^([zcs])h/$1/", r"fuzz/^([zcs])([^h])/$1h${2}/"],  # z/zh c/ch s/sh
+    "n": [r"fuzz/([aei])ng$/$1n/", r"fuzz/([aei])n$/$1ng/"],      # an/ang en/eng in/ing
+    "l": [r"fuzz/^n/l/", r"fuzz/^l/n/"],                          # n/l
+}
+listed = []
+for fuzzy in ("", "z", "n", "l", "zn", "zl", "nl", "znl"):
+    prism = "clothtype_pinyin" + ("_" + fuzzy if fuzzy else "")
+    rules = "".join(f"    - {line}\n" for letter in fuzzy for rule in FUZZY[letter] for line in ranked_below(rule))
+    schema = swap(base, "    # FUZZY\n", rules)
+    schema = swap(schema, "  dictionary: clothtype_pinyin\n",
+                  f"  dictionary: clothtype_pinyin\n  prism: {prism}\n")
+    private = swap(schema, "enable_user_dict: true", "enable_user_dict: false")
+    for name, text in ((prism, schema), (prism + "_private", private)):
+        text = swap(text, "schema_id: clothtype_pinyin\n", f"schema_id: {name}\n")
+        open(f"{out}/{name}.schema.yaml", "w", encoding="utf-8").write(text)
+        listed.append(f"  - schema: {name}\n")
+default = swap(default, "  - schema: clothtype_pinyin\n", "".join(listed))
+open(f"{out}/default.yaml", "w", encoding="utf-8").write(default)
+PY
+}
+
 build() {
   mkdir "$work/wanxiang" "$work/charset" "$work/data" "$work/user"
   local path sha
@@ -99,7 +148,7 @@ PY
   ((count >= 8105 && count < 8300)) || { echo "unexpected charset size $count" >&2; exit 1; }
 
   local d=$work/data
-  cp "$src/default.yaml" "$src/clothtype_pinyin.schema.yaml" "$d/"
+  schemas "$d"
   python3 -I "$ios/Scripts/pinyin_dict.py" build "$work/wanxiang" "$work/charset.txt" \
     "$min_weight" "$d/clothtype_pinyin.dict.yaml"
   deploy "$d"
@@ -107,9 +156,9 @@ PY
   # Ship only what the contract lists; the dictionary source stays behind.
   rm -rf "$out"
   mkdir -p "$out/build"
-  cp "$d/default.yaml" "$d/clothtype_pinyin.schema.yaml" "$out/"
-  cp "$d/build/default.yaml" "$d/build/clothtype_pinyin.schema.yaml" \
-    "$d/build/clothtype_pinyin".{table,prism,reverse}.bin "$out/build/"
+  # The keyboard never runs maintenance, so it only ever reads build/.
+  cp "$d/build/default.yaml" "$d/build/"clothtype_pinyin*.schema.yaml "$d/build/"clothtype_pinyin*.prism.bin \
+    "$d/build/clothtype_pinyin.table.bin" "$out/build/"
   echo "weight >= $min_weight:"
   (cd "$out" && find . -type f | sort | xargs stat -f '%10z  %N')
   du -sh "$out"
@@ -120,7 +169,16 @@ case ${1:-} in
   --check)
     [[ -d $out ]] || build
     mkdir "$work/check-user"
-    "$work/bin/pinyin-tool" check "$out" "$work/check-user" "$src/check.tsv"
+    status=0
+    for schema in clothtype_pinyin clothtype_pinyin_znl; do
+      echo "== check.tsv, $schema"
+      "$work/bin/pinyin-tool" check "$out" "$work/check-user" "$src/check.tsv" "$schema" || status=1
+    done
+    echo "== variants.tsv"
+    "$work/bin/pinyin-tool" cases "$out" "$work/check-user" "$src/variants.tsv" || status=1
+    # librime writes build/ here only if it had to compile something.
+    [[ ! -e $work/check-user/build ]] || { echo "librime compiled data at run time" >&2; status=1; }
+    exit $status
     ;;
   *) echo "usage: $0 [--check]" >&2; exit 2 ;;
 esac

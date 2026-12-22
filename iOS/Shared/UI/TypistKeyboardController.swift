@@ -112,6 +112,7 @@ public final class TypistKeyboardController: NSObject {
             self?.textDidChange()
         }
         container.onKey = { [weak self] keyID in self?.handleKey(keyID) }
+        container.keyboardView.onShiftHold = { [weak self] in self?.holdShift($0, slidToLetter: $1) }
         container.onStrike = { [weak self] keyID in
             let gain: Float = keyID.count == 1 && !UIAccessibility.isReduceMotionEnabled ? 0.46 : 0.62
             self?.playStrikeSound(keyID, gain: gain)
@@ -223,6 +224,12 @@ public final class TypistKeyboardController: NSObject {
             toggleSettingsPanel()
         }
         refreshCandidates()
+    }
+
+    private func holdShift(_ held: Bool, slidToLetter: Bool = false) {
+        guard engine.holdShift(held, slidToLetter: slidToLetter) else { return }
+        container?.setRows(engine.rows())
+        container?.setShiftState(engine.shift)
     }
 
     // MARK: - 中文
@@ -595,6 +602,7 @@ public final class TypistKeyboardController: NSObject {
     /// 键盘收起：停止声音（计划要求收起后无循环声）。
     public func keyboardWillDisappear() {
         audioActive = false
+        holdShift(false)
         clearUndo()
         pinyin?.reset()
         container?.setPinyin(preedit: "", candidates: [])

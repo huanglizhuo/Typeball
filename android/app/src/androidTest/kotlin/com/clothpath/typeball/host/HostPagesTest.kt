@@ -2,6 +2,7 @@ package com.clothpath.typeball.host
 
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
@@ -21,10 +22,23 @@ class HostPagesTest {
 
     @Test
     fun pagesShowTheirTitles() {
-        assertShows(RootActivity::class.java, "试打台", "启用键盘")
-        assertShows(GuideActivity::class.java, "启用指南", "启用键盘", "切换到 ClothType")
+        assertShows(RootActivity::class.java, "试打台", "中文拼音 · 英文", "启用键盘")
+        assertShows(GuideActivity::class.java, "启用指南", "启用键盘", "切换到 ClothType", "试一试")
         // The section titles are drawn, not TextViews (MachineSettingsView).
         assertShows(SettingsActivity::class.java, "设置")
+    }
+
+    @Test
+    fun guidePracticeFieldReportsSuccess() {
+        ActivityScenario.launch(GuideActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                val root = it.window.decorView
+                val success = root.findViewWithTag<View>("guide.success")
+                assertEquals(View.GONE, success.visibility)
+                root.findViewWithTag<EditText>("guide.practice.field").setText("你好")
+                assertEquals(View.VISIBLE, success.visibility)
+            }
+        }
     }
 
     private fun assertFinishesOnce(asset: String, seconds: Long) {

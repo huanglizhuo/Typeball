@@ -1,6 +1,7 @@
 package com.clothpath.typeball.data
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.InputLanguage
@@ -24,7 +25,9 @@ class KeyboardSettingsTest {
         assertTrue(settings.automaticWordSpace)
         assertTrue(settings.animatesCompletions)
         assertEquals(KeyboardTheme.SYSTEM, settings.theme)
-        assertEquals(InputLanguage.ENGLISH, settings.language)
+        val system = Resources.getSystem().configuration.locales.toLanguageTags().split(",")
+        assertEquals(InputLanguage.preferred(system), settings.language)
+        assertFalse(context.getSharedPreferences(suite, Context.MODE_PRIVATE).contains("clothtype.language"))
         assertEquals("selectric", settings.skin.id)
         assertEquals(366f, settings.skin.referenceWidth)
 

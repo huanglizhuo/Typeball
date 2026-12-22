@@ -14,20 +14,28 @@ object RimeNative {
         System.loadLibrary("rimejni")
     }
 
-    private var initialized = false
+    /** The directory librime was initialised with: it holds the learned words. */
+    var userDataDir: File? = null
+        private set
 
     /** setup + initialize, once per process. [sharedDataDir] holds the yaml files and `build/`. */
     fun initialize(sharedDataDir: File, userDataDir: File) {
-        if (initialized) return
+        if (this.userDataDir != null) return
         userDataDir.mkdirs()
         nativeInitialize(sharedDataDir.path.utf8(), userDataDir.path.utf8())
-        initialized = true
+        this.userDataDir = userDataDir
     }
 
     /** 0 on failure. */
     external fun createSession(): Long
 
+    /** False if [schema] cannot be loaded; the session is switched to it either way. */
     fun selectSchema(session: Long, schema: String): Boolean = nativeSelectSchema(session, schema.utf8())
+
+    fun getCandidates(session: Long, from: Int, limit: Int): List<String> =
+        nativeGetCandidates(session, from, limit).map { String(it, Charsets.UTF_8) }
+
+    external fun cleanupAllSessions()
 
     external fun processKey(session: Long, keycode: Int): Boolean
 
@@ -59,4 +67,5 @@ object RimeNative {
     private external fun nativeSetInput(session: Long, input: ByteArray): Boolean
     private external fun nativeGetCommit(session: Long): ByteArray?
     private external fun nativeGetContext(session: Long): Array<ByteArray>?
+    private external fun nativeGetCandidates(session: Long, from: Int, limit: Int): Array<ByteArray>
 }

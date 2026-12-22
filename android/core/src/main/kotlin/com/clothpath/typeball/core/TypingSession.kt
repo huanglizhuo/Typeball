@@ -103,6 +103,7 @@ class TypingSession(
             textDidChange()
         }
         container.onKey = { handleKey(it) }
+        keyboard.onShiftHold = { held, slidToLetter -> holdShift(held, slidToLetter) }
         container.onStrike = { keyID ->
             val gain = if (keyID.length == 1 && !isReduceMotionEnabled()) 0.46f else 0.62f
             playStrikeSound(keyID, gain)
@@ -210,6 +211,12 @@ class TypingSession(
         refreshCandidates()
     }
 
+    private fun holdShift(held: Boolean, slidToLetter: Boolean = false) {
+        if (!engine.holdShift(held, slidToLetter)) return
+        container?.setRows(engine.rows())
+        container?.setShiftState(engine.shift)
+    }
+
     // MARK: - 中文
 
     private val language: InputLanguage
@@ -229,7 +236,7 @@ class TypingSession(
     }
 
     private fun applyLanguage() {
-        pinyin?.learns = mayLearn
+        pinyin?.fieldAllowsLearning = mayLearn
         if (!isChinese) pinyin?.reset()
         container?.setLanguage(language)
         onLanguageChanged?.invoke(language)
@@ -253,7 +260,7 @@ class TypingSession(
         ) {
             if (!composing) {
                 compositionStart = proxy?.contextBefore to proxy?.documentID
-                pinyin.learns = mayLearn // [pinyin] may have been assigned after the field started.
+                pinyin.fieldAllowsLearning = mayLearn // [pinyin] may have been assigned after the field started.
             }
             pinyin.type(character.lowercase()[0])
             refreshCandidates()
@@ -658,6 +665,7 @@ class TypingSession(
     /** 键盘收起：停止声音并丢弃未完成状态。 */
     fun keyboardWillDisappear() {
         audioActive = false
+        holdShift(false)
         clearUndo()
         pinyin?.reset()
         container?.setPinyin("", emptyList())

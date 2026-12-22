@@ -56,6 +56,7 @@ targets:
       - path: Shared/Resources
         buildPhase: resources
       - path: ClothType/Assets.xcassets
+      - { path: ClothType/PrivacyInfo.xcprivacy, buildPhase: resources }
       - { path: ClothType/LaunchAnimation.mp4, buildPhase: resources }
       - { path: ClothType/LaunchScreen.storyboard, buildPhase: resources }
     dependencies:
@@ -113,6 +114,7 @@ targets:
       - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
       - path: Shared/Resources
         buildPhase: resources
+      - { path: KeyboardExtension/PrivacyInfo.xcprivacy, buildPhase: resources }
     dependencies:
       - { framework: Vendor/librime/librime.xcframework, embed: false }
     info:
@@ -140,11 +142,13 @@ targets:
       - path: Tests/AutoCapitalizeTests.swift
       - path: Tests/CandidateEngineTests.swift
       - path: Tests/InputEngineTests.swift
+      - path: Tests/KeyboardTouchTests.swift
       - path: Tests/LayoutTests.swift
       - path: Tests/PinyinEngineTests.swift
       - path: Tests/SelectricLayoutTests.swift
       - path: Tests/SettingsTests.swift
       - path: Tests/SharedVectorTests.swift
+      - path: Tests/TrialShareTests.swift
       - path: Tests/TypingBehaviorTests.swift
       - path: Tests/TypingSimulator.swift
       - path: Shared/Core/AutoCapitalize.swift
@@ -159,6 +163,15 @@ targets:
       - path: Shared/Core/SelectricLayout.swift
       - path: Shared/Core/TypingShortcuts.swift
       - path: Shared/Core/TypistTextProxy.swift
+      - path: MechanicalUI/MechanicalKeyboardView.swift
+      - path: MechanicalUI/SelectricElement.swift
+      - path: MechanicalUI/SelectricFinish.swift
+      - path: MechanicalUI/SelectricKeybedView.swift
+      - path: ClothType/TrialPaperView.swift
+      - path: ClothType/TrialPaperRoll.swift
+      - path: ClothType/WorkbenchStyle.swift
+      - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
+      - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
       - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
       - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
       - path: Shared/Resources

@@ -1,7 +1,17 @@
 import Foundation
 
 /// 键盘输入语言。
-enum InputLanguage: String { case english = "en", chinese = "zh-Hans" }
+enum InputLanguage: String {
+    case english = "en", chinese = "zh-Hans"
+
+    /// 没选过语言时的默认值，只看系统首选语言：简体中文 → 中文，其他 → 英文（词库只有简体）。
+    static func preferred(for tags: [String]) -> InputLanguage {
+        let parts = (tags.first ?? "").lowercased().split { $0 == "-" || $0 == "_" }
+        guard parts.first == "zh" else { return .english }
+        if parts.contains("hans") { return .chinese }
+        return parts.contains { ["hant", "tw", "hk", "mo"].contains($0) } ? .english : .chinese
+    }
+}
 
 /// 音效等键盘偏好。
 ///
@@ -34,7 +44,10 @@ public struct KeyboardSettings {
         nonmutating set { write(newValue.rawValue, "clothtype.theme") }
     }
     var language: InputLanguage {
-        get { InputLanguage(rawValue: read("clothtype.language") as? String ?? "") ?? .english }
+        get {
+            InputLanguage(rawValue: read("clothtype.language") as? String ?? "")
+                ?? .preferred(for: Locale.preferredLanguages)
+        }
         nonmutating set { write(newValue.rawValue, "clothtype.language") }
     }
     var skin: TypewriterSkin { .selectric }

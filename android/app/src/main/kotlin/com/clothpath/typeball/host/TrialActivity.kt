@@ -1,7 +1,11 @@
 package com.clothpath.typeball.host
 
 import android.animation.ValueAnimator
+import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
@@ -22,6 +26,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.PopupWindow
 import android.widget.TextView
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -41,6 +46,9 @@ import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.ime.KeyboardFrame
 import com.clothpath.typeball.keyboard.TypistKeyboardContainerView
 import com.clothpath.typeball.keyboard.reduceMotion
+import java.io.File
+import java.io.IOException
+import kotlin.concurrent.thread
 import kotlin.math.max
 
 /**
@@ -163,8 +171,11 @@ class TrialActivity : WorkbenchActivity() {
         controller.candidates = Engines.candidates
     }
 
+    private var lifecycleResumed = false
+
     override fun onResume() {
         super.onResume()
+        lifecycleResumed = true
         controller.reloadSettings()
         controller.textDidChange()
         if (!didFocus) {
@@ -174,6 +185,7 @@ class TrialActivity : WorkbenchActivity() {
     }
 
     override fun onPause() {
+        lifecycleResumed = false
         stopPlayback()
         menu?.dismiss()
         saveDraft()
@@ -265,9 +277,13 @@ class TrialActivity : WorkbenchActivity() {
 
     private fun showOptions() {
         menuClosing = true
+        menu = toolbar.showMenu(options(), focusable = stage.imeHeight == 0)
+    }
+
+    internal fun options(): List<TrialToolbar.Item> {
         val visible = if (wantsMechanical) keyboardShown else stage.imeHeight > 0
         val idle = playback == null
-        menu = toolbar.showMenu(listOf(
+        return listOf(
             TrialToolbar.Item(
                 if (visible) "收起键盘" else "显示键盘",
                 if (visible) R.drawable.ic_keyboard_chevron_compact_down else R.drawable.ic_keyboard, idle,
@@ -275,8 +291,63 @@ class TrialActivity : WorkbenchActivity() {
             TrialToolbar.Item(if (wantsMechanical) "切换系统键盘" else "返回打字机键盘", R.drawable.ic_globe, idle) {
                 if (wantsMechanical) useSystemKeyboard() else returnToMechanicalKeyboard()
             },
+            TrialToolbar.Item("分享稿纸", R.drawable.ic_square_and_arrow_up, idle && editor.text.isNotEmpty()) { shareManuscript() },
             TrialToolbar.Item("清空文稿", R.drawable.ic_trash, editor.text.isNotEmpty(), destructive = true) { clearManuscript() },
-        ), focusable = stage.imeHeight == 0)
+        )
+    }
+
+    // MARK: Share
+
+    private var sharing = false
+
+    private fun shareManuscript() {
+        val manuscript = editor.text.toString()
+        if (playback != null || sharing || manuscript.isEmpty()) return
+        val bitmap = try {
+            paper.shareBitmap(manuscript) ?: return showShareFailure("文稿太长，无法放进一张图片。请删减后再分享。")
+        } catch (e: OutOfMemoryError) {
+            return showShareFailure("内存不足，未能生成图片。")
+        }
+        sharing = true
+        // Compressing a long sheet is the slow part.
+        thread {
+            val file = try {
+                writeShareImage(bitmap)
+            } catch (e: IOException) {
+                null
+            }
+            main.post {
+                sharing = false
+                if (isDestroyed || !lifecycleResumed || playback != null) return@post
+                if (file == null) showShareFailure("未能生成图片，请稍后再试。") else presentShare(file)
+            }
+        }
+    }
+
+    /** The only share image kept is the newest one, in the cache directory. */
+    private fun writeShareImage(bitmap: Bitmap): File {
+        val folder = File(cacheDir, "share")
+        folder.deleteRecursively()
+        folder.mkdirs()
+        // A new name each time, so no receiver shows the previous sheet from its own cache.
+        val file = File(folder, "稿纸-${System.currentTimeMillis()}.png")
+        file.outputStream().use { if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException() }
+        bitmap.recycle()
+        return file
+    }
+
+    private fun presentShare(file: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.share", file)
+        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uri)
+        // A system keyboard is asked for again when the window has the focus back.
+        menuClosing = true
+        startActivity(Intent.createChooser(send, "分享稿纸"))
+    }
+
+    private fun showShareFailure(message: String) {
+        AlertDialog.Builder(this).setMessage(message).setPositiveButton("好", null).show()
     }
 
     // MARK: Document
@@ -382,6 +453,8 @@ class TrialActivity : WorkbenchActivity() {
             main.postAtTime({ if (run == generation) stopPlayback() }, next + 150)
             return
         }
+        // Looked up before the wait, so it costs the beat nothing.
+        val key = trialReplayKey(characters[index])
         main.postAtTime(object : Runnable {
             var beat = next
             override fun run() {
@@ -392,14 +465,13 @@ class TrialActivity : WorkbenchActivity() {
                     main.postAtTime(this, beat)
                     return
                 }
-                press(characters, index, beat, run)
+                press(characters, index, key, beat, run)
             }
         }, next)
     }
 
-    private fun press(characters: List<String>, index: Int, next: Long, run: Int) {
+    private fun press(characters: List<String>, index: Int, key: String, next: Long, run: Int) {
         val character = characters[index]
-        val key = trialReplayKey(character)
         val started = SystemClock.uptimeMillis()
         prepareReplayKey(key)
         var landed = false

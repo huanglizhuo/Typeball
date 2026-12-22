@@ -6,6 +6,8 @@ import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.clothpath.typeball.core.FunctionKeyID
+import com.clothpath.typeball.core.KeyboardInputEngine
+import com.clothpath.typeball.core.ShiftState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,6 +21,7 @@ class KeyboardTouchTest {
     private lateinit var host: KeyboardHost
     private lateinit var keyboard: MechanicalKeyboardView
     private val events = ArrayList<String>()
+    private val engine = KeyboardInputEngine()
     private var downTime = 0L
     private val points = LinkedHashMap<Int, Pair<Float, Float>>()
 
@@ -86,7 +89,7 @@ class KeyboardTouchTest {
     }
 
     @Test
-    fun overlappingFingersBothCommitInReleaseOrder() {
+    fun overlappingFingersCommitInPressOrder() {
         down(0, center("q"))
         down(1, center("p"))
         up(0)
@@ -96,7 +99,139 @@ class KeyboardTouchTest {
         down(1, center("l"))
         up(1)
         up(0)
-        assertEquals(listOf("q", "p", "l", "a"), keys())
+        assertEquals(listOf("q", "p", "a", "l"), keys())
+    }
+
+    @Test
+    fun aThreeFingerRollCommitsEachKeyOnce() {
+        down(0, center("a"))
+        down(1, center("s"))
+        down(2, center("d"))
+        assertEquals(listOf("a", "s"), keys())
+        up(1)
+        up(2)
+        up(0)
+        assertEquals(listOf("a", "s", "d"), keys())
+        for (key in keys()) {
+            assertEquals(listOf("strike $key", "contact $key null", "key $key"), events.filter { key in it.split(" ") })
+        }
+    }
+
+    @Test
+    fun anEarlyCommittedKeyNoLongerSlidesAndSurvivesCancel() {
+        down(0, center("q"))
+        down(1, center("p"))
+        move(0, center("w"))
+        send(MotionEvent.ACTION_CANCEL, 0)
+        points.clear()
+        assertEquals(listOf("q"), keys())
+    }
+
+    /** Wires the view to the real input rules, as TypingSession does; returns what was typed. */
+    private fun typing(): StringBuilder {
+        val typed = StringBuilder()
+        host.run {
+            keyboard.onShiftHold = { held, slid -> engine.holdShift(held, slid) }
+            keyboard.onKey = { key ->
+                events.add("key $key")
+                val event = engine.handleKey(key)
+                event.insertedText?.let(typed::append)
+                if (event.pageChanged) keyboard.rows = engine.rows()
+            }
+        }
+        return typed
+    }
+
+    private fun tap(id: String, pointer: Int = 1) {
+        down(pointer, center(id))
+        up(pointer)
+    }
+
+    @Test
+    fun heldShiftCapitalisesEveryLetterThenReleases() {
+        val typed = typing()
+        down(0, center(FunctionKeyID.shift))
+        assertEquals(ShiftState.ONE_SHOT, engine.shift)
+        tap("a")
+        tap("b")
+        up(0)
+        tap("c")
+        assertEquals("ABc", typed.toString())
+        assertEquals(ShiftState.OFF, engine.shift)
+    }
+
+    @Test
+    fun aHeldShiftThatDriftsWhileTypingStaysAModifier() {
+        val typed = typing()
+        down(0, center(FunctionKeyID.shift))
+        down(1, center("a"))
+        move(0, center("z"))
+        up(1)
+        tap("b")
+        up(0)
+        assertEquals("AB", typed.toString())
+        assertEquals(ShiftState.OFF, engine.shift)
+    }
+
+    @Test
+    fun slidingFromShiftTypesOneCapital() {
+        val typed = typing()
+        down(0, center(FunctionKeyID.shift))
+        move(0, center("g"))
+        up(0)
+        tap("h")
+        assertEquals("Gh", typed.toString())
+    }
+
+    @Test
+    fun slidingAwayFromShiftAndBackDoesNotPressItTwice() {
+        typing()
+        down(0, center(FunctionKeyID.shift))
+        move(0, center("z"))
+        move(0, center(FunctionKeyID.shift))
+        up(0)
+        assertEquals(listOf(FunctionKeyID.shift), keys())
+        assertEquals(ShiftState.ONE_SHOT, engine.shift)
+    }
+
+    @Test
+    fun aCancelledShiftDoesNotStayHeld() {
+        val typed = typing()
+        down(0, center(FunctionKeyID.shift))
+        send(MotionEvent.ACTION_CANCEL, 0)
+        points.clear()
+        tap("a")
+        tap("b")
+        assertEquals("Ab", typed.toString())
+    }
+
+    @Test
+    fun heldDeleteAndSpaceAreTypedBeforeTheNextLetter() {
+        down(0, center(FunctionKeyID.delete))
+        down(1, center("a"))
+        Thread.sleep(600)
+        up(0)
+        up(1)
+        down(0, center(FunctionKeyID.space))
+        down(1, center("b"))
+        Thread.sleep(500)
+        host.idle(50)
+        up(1)
+        up(0)
+        assertEquals(listOf(FunctionKeyID.delete, "a", FunctionKeyID.space, "b"), keys())
+        assertTrue("$events", "repeat" !in events && "cursor true" !in events)
+    }
+
+    @Test
+    fun aHeldPageKeyOpensItsPageBeforeTheNextFingerHits() {
+        val typed = typing()
+        val q = center("q")
+        down(0, center(FunctionKeyID.numbers))
+        down(1, q)
+        up(0)
+        up(1)
+        assertEquals(listOf(FunctionKeyID.numbers, "1"), keys())
+        assertEquals("1", typed.toString())
     }
 
     @Test

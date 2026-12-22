@@ -2,6 +2,7 @@ package com.clothpath.typeball.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.PinyinEngine
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -53,12 +54,58 @@ class EnginesTest {
     }
 
     @Test
+    fun everyConfigurationLoadsAndAllCandidatesCanBeSelected() {
+        load()
+        instrumentation.runOnMainSync {
+            val pinyin = Engines.pinyin!!
+            val sets = FuzzyPinyin.entries.fold(listOf(emptySet<FuzzyPinyin>())) { sets, group ->
+                sets + sets.map { it + group }
+            }
+            for (learns in listOf(true, false)) for (fuzzy in sets) {
+                pinyin.configure(learns, fuzzy)
+                assertEquals("你好", pinyin.candidatesFor("nihao").first())
+                assertEquals(FuzzyPinyin.ZCS in fuzzy, pinyin.candidatesFor("cifan").first() == "吃饭")
+                assertEquals(FuzzyPinyin.NASAL in fuzzy, pinyin.candidatesFor("fanbian").first() == "方便")
+                assertEquals(FuzzyPinyin.NL in fuzzy, pinyin.candidatesFor("liunai").first() == "牛奶")
+            }
+            pinyin.configure(learns = false, fuzzy = emptySet())
+            "yi".forEach { pinyin.type(it) }
+            while (pinyin.state.hasMore) pinyin.loadMore()
+            val all = pinyin.state.candidates
+            assertTrue(all.size > 50)
+            assertEquals(all.last(), pinyin.select(all.size - 1))
+            pinyin.configure(learns = true, fuzzy = emptySet())
+        }
+    }
+
+    @Test
+    fun clearingForgetsLearnedWords() {
+        load()
+        val input = "pangqiuzhe"
+        instrumentation.runOnMainSync {
+            val pinyin = Engines.pinyin!!
+            assertTrue(pinyin.clearLearnedWords())
+            val ranking = pinyin.candidatesFor(input)
+            var phrase = ""
+            repeat(5) { phrase = pinyin.commitUnusual(input) }
+            assertEquals(phrase, pinyin.candidatesFor(input).first())
+
+            assertTrue(pinyin.clearLearnedWords())
+            assertEquals(ranking, pinyin.candidatesFor(input))
+            // Reopening the user dictionary does not bring them back.
+            pinyin.configure(learns = false, fuzzy = emptySet())
+            pinyin.configure(learns = true, fuzzy = emptySet())
+            assertEquals(ranking, pinyin.candidatesFor(input))
+        }
+    }
+
+    @Test
     fun aPrivateSessionLeavesRankingAndUserDataAlone() {
         load()
         val input = "pangqiuzhe"
         instrumentation.runOnMainSync {
             val pinyin = Engines.pinyin!!
-            pinyin.learns = false
+            pinyin.configure(learns = false, fuzzy = emptySet())
             val ranking = pinyin.candidatesFor(input)
             val data = userData()
             var phrase = ""
@@ -68,7 +115,7 @@ class EnginesTest {
             assertNotEquals(phrase, ranking.first())
 
             // Control: the same commits are remembered once learning is on.
-            pinyin.learns = true
+            pinyin.configure(learns = true, fuzzy = emptySet())
             repeat(5) { pinyin.commitUnusual(input) }
             assertEquals(phrase, pinyin.candidatesFor(input).first())
             assertNotEquals(data, userData())

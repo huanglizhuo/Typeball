@@ -54,7 +54,9 @@ class TrialPaperRoll(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         radius = min(30 * density, height * 0.18f).toInt()
         visibility = if (radius < 4 * density) INVISIBLE else VISIBLE
-        tile = makeTile(width, height).also {
+        // Move the ruling with the stock, including the strip rolled over the platen.
+        val pitch = TrialTextView.LINE * density
+        tile = makeTile(width, pitch, (height - 16 * density).mod(pitch), density).also {
             tilePaint.shader = BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.REPEAT)
         }
         patch = null
@@ -70,39 +72,6 @@ class TrialPaperRoll(context: Context) : View(context) {
             0f, 0f, 0f, radius.toFloat(),
             intArrayOf(0x5E695D4B, 0x26695D4B, 0x00695D4B), floatArrayOf(0f, 0.29f, 1f), Shader.TileMode.CLAMP,
         )
-    }
-
-    private fun makeTile(width: Int, height: Int): Bitmap {
-        val tall = period.roundToInt()
-        val bitmap = Bitmap.createBitmap(width, tall, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(WorkbenchStyle.Trial.paper)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        // Move the ruling with the stock, including the strip rolled over the platen.
-        val pitch = TrialTextView.LINE * density
-        val first = (height - 16 * density).mod(pitch)
-        paint.color = 0x30737A80
-        for (line in 0 until 5) {
-            val y = first + line * pitch
-            canvas.drawRect(0f, y, width.toFloat(), y + 0.43f * density, paint)
-        }
-        paint.color = 0x5CB76446
-        val margin = min(34 * density, width * 0.093f)
-        for ((x, w) in listOf(0f to 0.74f, 2f to 0.29f)) {
-            canvas.drawRect(margin + x * density, 0f, margin + (x + w) * density, tall.toFloat(), paint)
-        }
-        var seed = 137u
-        fun sample(): Float {
-            seed = seed * 1664525u + 1013904223u
-            return seed.toFloat() / UInt.MAX_VALUE.toFloat()
-        }
-        paint.color = 0x08000000
-        repeat((width / density * TrialTextView.LINE * 5 / 5).toInt()) {
-            val x = sample() * width
-            val y = sample() * period
-            canvas.drawRect(x, y, x + 0.7f * density, y + 0.5f * density, paint)
-        }
-        return bitmap
     }
 
     /** [offset] is how far the sheet has moved past the platen, pixels. */
@@ -151,5 +120,39 @@ class TrialPaperRoll(context: Context) : View(context) {
             canvas.restore()
         }
         canvas.drawRect(0f, 0f, width.toFloat(), radius.toFloat(), shade)
+    }
+
+    companion object {
+        /** Five ruled lines of paper, [pitch] pixels apart; [first] is the offset of the first rule. */
+        fun makeTile(width: Int, pitch: Float, first: Float, density: Float): Bitmap {
+            val period = pitch * 5
+            val tall = period.roundToInt()
+            val bitmap = Bitmap.createBitmap(width, tall, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(WorkbenchStyle.Trial.paper)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0x30737A80
+            for (line in 0 until 5) {
+                val y = first + line * pitch
+                canvas.drawRect(0f, y, width.toFloat(), y + 0.43f * density, paint)
+            }
+            paint.color = 0x5CB76446
+            val margin = min(34 * density, width * 0.093f)
+            for ((x, w) in listOf(0f to 0.74f, 2f to 0.29f)) {
+                canvas.drawRect(margin + x * density, 0f, margin + (x + w) * density, tall.toFloat(), paint)
+            }
+            var seed = 137u
+            fun sample(): Float {
+                seed = seed * 1664525u + 1013904223u
+                return seed.toFloat() / UInt.MAX_VALUE.toFloat()
+            }
+            paint.color = 0x08000000
+            repeat((width / density * TrialTextView.LINE * 5 / 5).toInt()) {
+                val x = sample() * width
+                val y = sample() * period
+                canvas.drawRect(x, y, x + 0.7f * density, y + 0.5f * density, paint)
+            }
+            return bitmap
+        }
     }
 }

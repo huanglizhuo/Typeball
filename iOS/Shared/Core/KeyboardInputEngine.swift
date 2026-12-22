@@ -46,6 +46,8 @@ public final class KeyboardInputEngine {
     public private(set) var shift: ShiftState = .off
 
     private var lastShiftTap: TimeInterval = -1
+    private var shiftHeld = false
+    private var typedWhileHeld = false
 
     public init(doubleTapShiftInterval: TimeInterval = 0.3) {
         self.doubleTapShiftInterval = doubleTapShiftInterval
@@ -108,9 +110,12 @@ public final class KeyboardInputEngine {
                keyID.count == 1,
                let ch = keyID.first,
                ch.isLetter, ch.isLowercase {
-                let upper = shift != .off || autoCapitalize
+                let upper = shift != .off || autoCapitalize || shiftHeld
                 event.insertedText = upper ? String(ch).uppercased() : keyID
-                if shift == .oneShot {
+                if shiftHeld {
+                    // 按住期间保持大写，一次性状态到松开时才复位。
+                    typedWhileHeld = true
+                } else if shift == .oneShot {
                     shift = .off
                     event.shiftChanged = true
                 }
@@ -120,6 +125,31 @@ public final class KeyboardInputEngine {
             }
         }
         return event
+    }
+
+    /// Shift 键按住 / 松开（按下本身仍走 handleKey）。返回 shift 状态是否变化。
+    /// 按住时打过字母，松开后一次性状态复位，锁定保持；没打过则状态不变，
+    /// 除非手指滑到了字母键上（slidToLetter），那个字母仍要大写。
+    @discardableResult
+    public func holdShift(_ held: Bool, slidToLetter: Bool = false) -> Bool {
+        if held {
+            shiftHeld = true
+            return false
+        }
+        guard shiftHeld else { return false }
+        let old = shift
+        if typedWhileHeld {
+            if shift == .oneShot { shift = .off }
+        } else if slidToLetter && shift == .off {
+            shift = .oneShot
+        }
+        endShiftHold()
+        return shift != old
+    }
+
+    private func endShiftHold() {
+        shiftHeld = false
+        typedWhileHeld = false
     }
 
     /// 长按退格的一次连删脉冲。返回需要删除的字符数（0/1）。
@@ -133,12 +163,14 @@ public final class KeyboardInputEngine {
         page = .letters
         shift = .off
         lastShiftTap = -1
+        endShiftHold()
     }
 
     private func setPage(_ newPage: KeyboardPage, into event: inout InputEvent) {
         guard newPage != page else { return }
         page = newPage
         event.pageChanged = true
+        endShiftHold()
         if shift != .off {
             shift = .off
             event.shiftChanged = true

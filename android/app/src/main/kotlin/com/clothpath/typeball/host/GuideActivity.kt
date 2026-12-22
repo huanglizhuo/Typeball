@@ -2,19 +2,29 @@ package com.clothpath.typeball.host
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
+import androidx.core.widget.doAfterTextChanged
 import com.clothpath.typeball.R
+import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.data.KeyboardSettings
 
 /** GuideViewController, with the Android steps: enable the input method, then switch to it. */
 class GuideActivity : WorkbenchActivity() {
     private lateinit var open: WorkbenchStyle.PrimaryButton
+    private lateinit var field: EditText
+    private lateinit var success: WorkbenchStyle.Label
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,13 +34,14 @@ class GuideActivity : WorkbenchActivity() {
         val steps = listOf(
             "启用 ClothType" to "点下方按钮打开系统输入法设置，开启 ClothType，并确认系统的提示。",
             "切换到 ClothType" to "返回这里点「选择输入法」，或在打开键盘后点导航栏的键盘图标，选择 ClothType。",
-            "试打一行英文" to "确认键帽和候选栏已切换，再开始输入。"
+            "试一试" to "在下面的输入框里试打。"
         )
         val instructions = mutableListOf<View>()
         steps.forEachIndexed { index, (title, description) ->
             if (index > 0) instructions.add(WorkbenchStyle.rule(this))
             instructions.add(stepRow(index + 1, title, description))
         }
+        addPractice((instructions.last() as LinearLayout).getChildAt(1) as LinearLayout)
 
         open = WorkbenchStyle.primary(this, "打开系统设置", R.drawable.ic_arrow_up_right)
         open.tag = "guide.openSettings"
@@ -47,7 +58,7 @@ class GuideActivity : WorkbenchActivity() {
         )
         sheet.setBackgroundColor(WorkbenchStyle.paper(this))
 
-        val privacy = WorkbenchStyle.text(this, "键盘不记录或上传输入内容，英文候选在设备上完成。", 13f, color = muted)
+        val privacy = WorkbenchStyle.text(this, "输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。", 13f, color = muted)
         val stack = WorkbenchStyle.column(this, listOf(heading, introduction, sheet, privacy), 13f)
         (sheet.layoutParams as LinearLayout.LayoutParams).topMargin = dp(22)
 
@@ -59,8 +70,50 @@ class GuideActivity : WorkbenchActivity() {
             orientation = LinearLayout.VERTICAL
             addView(bar)
             addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            WorkbenchStyle.fitSafeArea(this)
+            WorkbenchStyle.fitSafeArea(this, ime = true)
+            // Otherwise the field, the only focusable view in touch mode, takes focus on opening.
+            isFocusableInTouchMode = true
         })
+    }
+
+    /** 真实输入框，用系统当前的输入法；App 不判断是哪把键盘，只看打出了什么。 */
+    private fun addPractice(column: LinearLayout) {
+        success = WorkbenchStyle.text(this, "", 15f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.action(this))
+        success.tag = "guide.success"
+        success.visibility = View.GONE
+        success.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        field = EditText(this).apply {
+            id = android.R.id.input // keeps the text across recreation
+            tag = "guide.practice.field"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(WorkbenchStyle.ink(context))
+            setHintTextColor(WorkbenchStyle.muted(context))
+            background = WorkbenchStyle.Rounded(WorkbenchStyle.page(context), dp(8f))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            minimumHeight = dp(48)
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            doAfterTextChanged { showSuccess() }
+        }
+        column.addView(field, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(5)
+        })
+        column.addView(success, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(5)
+        })
+    }
+
+    private fun showSuccess() {
+        val text = field.text.toString()
+        val word = when {
+            "你好" in text -> "你好"
+            KeyboardSettings(this).language == InputLanguage.ENGLISH && text.contains("hello", ignoreCase = true) -> "hello"
+            else -> null
+        }
+        val appeared = word != null && success.visibility != View.VISIBLE
+        success.visibility = if (word == null) View.GONE else View.VISIBLE
+        if (word != null) success.string = "✓ 收到「$word」，输入成功。"
+        if (appeared) success.post { success.requestRectangleOnScreen(Rect(0, 0, success.width, success.height)) }
     }
 
     private fun stepRow(number: Int, title: String, description: String): LinearLayout {
@@ -92,6 +145,8 @@ class GuideActivity : WorkbenchActivity() {
 
     /** The one button does the next step. */
     private fun refresh() {
+        field.hint =
+            if (KeyboardSettings(this).language == InputLanguage.CHINESE) "输入 nihao，选「你好」" else "输入 hello 试试"
         val choose = KeyboardStatus.of(this) == KeyboardStatus.ENABLED
         open.title = if (choose) "选择输入法" else "打开系统设置"
         open.setIcon(if (choose) R.drawable.ic_arrow_right else R.drawable.ic_arrow_up_right)

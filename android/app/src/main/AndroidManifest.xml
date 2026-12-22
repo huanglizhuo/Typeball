@@ -18,7 +18,8 @@
         <activity
             android:name=".host.GuideActivity"
             android:exported="false"
-            android:theme="@style/Theme.ClothType.Page" />
+            android:theme="@style/Theme.ClothType.Page"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <activity
             android:name=".host.SettingsActivity"
@@ -30,6 +31,17 @@
             android:exported="false"
             android:theme="@style/Theme.ClothType.Page"
             android:windowSoftInputMode="stateHidden|adjustResize" />
+
+        <!-- Hands the shared sheet image to the app the user picks, and nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
 
         <service
             android:name=".ime.KeyboardService"

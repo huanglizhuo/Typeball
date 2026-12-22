@@ -161,10 +161,23 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(KeyboardSettings(local: .standard, shared: shared).soundEnabled)
     }
 
-    func testLanguageDefaultsToEnglishAndRoundTrips() {
+    func testLanguageDefaultFollowsSystemLanguage() {
+        for tag in ["zh-Hans-CN", "zh-CN", "zh", "zh-Hans-HK", "zh-Hans", "zh_CN"] {
+            XCTAssertEqual(InputLanguage.preferred(for: [tag]), .chinese, tag)
+        }
+        for tag in ["zh-Hant-TW", "zh-Hant", "zh-TW", "zh-HK", "zh-MO", "en-US", "ja", ""] {
+            XCTAssertEqual(InputLanguage.preferred(for: [tag]), .english, tag)
+        }
+        XCTAssertEqual(InputLanguage.preferred(for: []), .english)
+        XCTAssertEqual(InputLanguage.preferred(for: ["en-US", "zh-Hans-CN"]), .english, "只看首选")
+    }
+
+    func testDerivedLanguageIsNotStoredAndChoicesRoundTrip() {
         let (local, shared) = stores()
         let settings = KeyboardSettings(local: local, shared: shared)
-        XCTAssertEqual(settings.language, .english)
+        XCTAssertEqual(settings.language, .preferred(for: Locale.preferredLanguages))
+        XCTAssertNil(local.object(forKey: "clothtype.language"))
+        XCTAssertNil(shared.object(forKey: "clothtype.language"))
         for language in [InputLanguage.chinese, .english] {
             settings.language = language
             XCTAssertEqual(KeyboardSettings(local: local, shared: shared).language, language)

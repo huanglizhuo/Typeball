@@ -1,6 +1,7 @@
 package com.clothpath.typeball.ime
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
@@ -13,6 +14,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.data.KeyboardSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -27,6 +30,8 @@ class TouchToCommitTest {
     private val context = instrumentation.targetContext
     private val ime = "${context.packageName}/.ime.KeyboardService" // the short form is its id
     private lateinit var previousIme: String
+    private val prefs = context.getSharedPreferences(KeyboardSettings.SUITE_NAME, Context.MODE_PRIVATE)
+    private var previousLanguage: String? = null
     private lateinit var activity: FieldsActivity
     private lateinit var field: EditText
 
@@ -39,6 +44,9 @@ class TouchToCommitTest {
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
+        // The default follows the device's language; these tests start from English.
+        previousLanguage = prefs.getString("clothtype.language", null)
+        KeyboardSettings(context).language = InputLanguage.ENGLISH
         previousIme = shell("settings get secure default_input_method")
         shell("ime enable $ime")
         shell("ime set $ime")
@@ -67,6 +75,7 @@ class TouchToCommitTest {
     fun restore() {
         instrumentation.runOnMainSync { activity.finish() }
         shell("ime set $previousIme")
+        prefs.edit().putString("clothtype.language", previousLanguage).commit() // null removes it
     }
 
     @Test

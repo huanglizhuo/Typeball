@@ -15,6 +15,20 @@ import kotlin.math.tan
  * The iOS XCTest logic cases. SettingsTests and theme/skin storage belong to :app; the
  * height calibration tests have no Android counterpart.
  */
+class InputLanguageTest {
+    @Test
+    fun languageDefaultFollowsTheSystemLanguage() {
+        for (tag in listOf("zh-Hans-CN", "zh-CN", "zh", "zh-Hans-HK", "zh-Hans", "zh_CN")) {
+            assertEquals(tag, InputLanguage.CHINESE, InputLanguage.preferred(listOf(tag)))
+        }
+        for (tag in listOf("zh-Hant-TW", "zh-Hant", "zh-TW", "zh-HK", "zh-MO", "en-US", "ja", "")) {
+            assertEquals(tag, InputLanguage.ENGLISH, InputLanguage.preferred(listOf(tag)))
+        }
+        assertEquals(InputLanguage.ENGLISH, InputLanguage.preferred(emptyList()))
+        assertEquals(InputLanguage.ENGLISH, InputLanguage.preferred(listOf("en-US", "zh-Hans-CN")))
+    }
+}
+
 class AutoCapitalizeTest {
     private fun caps(context: String?, type: AutocapitalizationType = AutocapitalizationType.SENTENCES) =
         AutoCapitalize.shouldCapitalize(context, type)
@@ -266,7 +280,8 @@ class SelectricTest {
 }
 
 class PinyinEngineTest {
-    private val engine = PinyinEngine(FakeRime())
+    private val rime = FakeRime()
+    private val engine = PinyinEngine(rime)
     private fun type(text: String) = text.forEach { assertTrue(engine.type(it)) }
 
     // Conversion quality needs real librime (PinyinEngineTests.swift); these cover our own logic.
@@ -285,6 +300,56 @@ class PinyinEngineTest {
         type("vvv")
         assertEquals("vvv", engine.commitFirst())
         assertFalse(engine.isComposing)
+    }
+
+    @Test
+    fun loadsFurtherCandidatesToTheEnd() {
+        type("yi")
+        assertEquals(50, engine.state.candidates.size)
+        assertTrue(engine.state.hasMore)
+        engine.loadMore()
+        engine.loadMore()
+        assertEquals(120, engine.state.candidates.size)
+        assertFalse(engine.state.hasMore)
+        assertEquals("一119", engine.select(119))
+        type("ni")
+        assertFalse(engine.state.hasMore)
+    }
+
+    @Test
+    fun configurationNamesTheSchemaAndTheFieldWins() {
+        type("ni")
+        engine.configure(learns = true, fuzzy = emptySet())
+        assertEquals("ni", engine.rawInput)
+        engine.configure(learns = true, fuzzy = setOf(FuzzyPinyin.NL, FuzzyPinyin.ZCS))
+        assertEquals("clothtype_pinyin_zl", rime.schema)
+        assertFalse(engine.isComposing)
+        engine.fieldAllowsLearning = false
+        engine.configure(learns = true, fuzzy = FuzzyPinyin.entries.toSet())
+        assertEquals("clothtype_pinyin_znl_private", rime.schema)
+        assertFalse(engine.learns)
+        engine.fieldAllowsLearning = true
+        assertEquals("clothtype_pinyin_znl", rime.schema)
+        engine.configure(learns = false, fuzzy = emptySet())
+        engine.fieldAllowsLearning = true
+        assertEquals("clothtype_pinyin_private", rime.schema)
+    }
+
+    @Test
+    fun aMissingVariantFallsBackWithoutTurningLearningOn() {
+        rime.missing += "clothtype_pinyin_z_private"
+        engine.configure(learns = false, fuzzy = setOf(FuzzyPinyin.ZCS))
+        assertEquals("clothtype_pinyin_private", rime.schema)
+    }
+
+    @Test
+    fun clearingKeepsTheConfiguration() {
+        engine.configure(learns = false, fuzzy = setOf(FuzzyPinyin.NASAL))
+        type("ni")
+        assertTrue(engine.clearLearnedWords())
+        assertEquals(1, rime.deletions)
+        assertEquals("clothtype_pinyin_n_private", rime.schema)
+        assertEquals(PinyinEngine.State(), engine.state)
     }
 }
 

@@ -1,18 +1,24 @@
 package com.clothpath.typeball.host
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Shader
+import android.icu.text.Transliterator
+import android.os.Build
 import android.text.TextUtils
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import com.clothpath.typeball.core.FunctionKeyID
+import com.clothpath.typeball.core.replayKey
+import com.clothpath.typeball.core.shareScale
 import com.clothpath.typeball.keyboard.reduceMotion
 import kotlin.math.abs
 import kotlin.math.max
@@ -88,7 +94,7 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         if (!changed && width == surface.width && height == surface.height) return
         settleFeed()
         exact(surface, side, 0, width, height)
-        val margin = min(49 * density, width * 0.135f).roundToInt()
+        val margin = textMargin(width)
         val line = (TrialTextView.LINE * density).roundToInt()
         val bottom = (16 * density).roundToInt()
         val top = max(0, height - line - bottom)
@@ -267,6 +273,42 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         position(animated = false)
     }
 
+    /** The width the shared image is laid out at. */
+    val sheetWidthDp get() = surface.width / density
+
+    private fun textMargin(width: Int) = min(49 * density, width * 0.135f).roundToInt()
+
+    /**
+     * The whole manuscript on its paper, at the sheet's own width, or null when it is too long for
+     * one image. Laid out in a view of its own, so the editor is left alone. Paper is paper: the
+     * same light sheet in either appearance.
+     */
+    fun shareBitmap(text: String): Bitmap? {
+        val width = surface.width
+        if (width <= 0) return null
+        val margin = textMargin(width)
+        val line = (TrialTextView.LINE * density).roundToInt()
+        val top = 2 * line
+        val page = TrialTextView(context)
+        page.setPadding(margin, top, margin - 1, top)
+        fun arrange(height: Int) = exact(page, 0, 0, width, height)
+        arrange(4 * line)
+        page.load(text, 0, 0)
+        val height = (page.layout?.height ?: return null) + 2 * top
+        arrange(height)
+        val scale = shareScale(width / density, height / density, density) ?: return null
+        val ratio = scale / density
+        val bitmap = Bitmap.createBitmap((width * ratio).toInt(), (height * ratio).toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(ratio, ratio)
+        val tile = TrialPaperRoll.makeTile(width, line.toFloat(), 0f, density)
+        val paper = Paint(Paint.FILTER_BITMAP_FLAG)
+        paper.shader = BitmapShader(tile, Shader.TileMode.CLAMP, Shader.TileMode.REPEAT)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paper)
+        page.drawGlyphs(canvas, TrialTextView.INK, 0, height)
+        return bitmap
+    }
+
     /** What the replay has printed so far. */
     val replayText: String get() = copy.text.toString()
 
@@ -276,8 +318,11 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
 }
 
 /** The physical key for one printed grapheme; the paper keeps its exact string. */
-fun trialReplayKey(character: String): String = when {
-    character == "\n" || character == "\r\n" || character == "\r" -> FunctionKeyID.`return`
-    character == " " -> FunctionKeyID.space
-    else -> character.lowercase()
+fun trialReplayKey(character: String): String = replayKey(character, ::pinyin)
+
+private val hanLatin by lazy {
+    if (Build.VERSION.SDK_INT >= 29) Transliterator.getInstance("Han-Latin; NFD; [:Nonspacing Mark:] Remove") else null
 }
+
+private fun pinyin(character: String): String? =
+    if (Build.VERSION.SDK_INT >= 29) hanLatin?.transliterate(character) else null

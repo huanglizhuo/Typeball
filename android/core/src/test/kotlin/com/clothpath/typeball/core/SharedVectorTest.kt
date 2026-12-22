@@ -190,7 +190,12 @@ class SharedVectorTest {
                 val key = case.getString("key")
                 val time = case.getDouble("time")
                 val autoCapitalize = case.getBoolean("autoCapitalize")
-                val event = engine.handleKey(key, time, autoCapitalize)
+                val event = when (key) {
+                    "shiftHold" -> InputEvent(shiftChanged = engine.holdShift(true))
+                    "shiftRelease" -> InputEvent(shiftChanged = engine.holdShift(false))
+                    "shiftSlide" -> InputEvent(shiftChanged = engine.holdShift(false, slidToLetter = true))
+                    else -> engine.handleKey(key, time, autoCapitalize)
+                }
                 val shift = engine.shift.name.split("_").joinToString("") { part ->
                     part.lowercase().replaceFirstChar { it.uppercase() }
                 }.replaceFirstChar { it.lowercase() }

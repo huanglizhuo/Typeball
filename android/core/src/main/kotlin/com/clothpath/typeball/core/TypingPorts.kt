@@ -48,6 +48,7 @@ interface TypingKeyboardView {
     var onLetterContact: ((String, String?) -> Unit)?
     var onCursorMode: ((Boolean) -> Unit)?
     var onCursorStep: ((Int) -> Unit)?
+    var onShiftHold: ((Boolean, Boolean) -> Unit)?
     var onMechanism: ((SelectricSound) -> Unit)?
 
     fun backspace(context: String?)

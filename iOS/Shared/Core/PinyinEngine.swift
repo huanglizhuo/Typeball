@@ -1,12 +1,21 @@
 import CRime
 import Foundation
 
+/// 模糊音分组；rawValue 是方案名里的字母。
+enum FuzzyPinyin: String, CaseIterable {
+    case zcs = "z"   // z/zh、c/ch、s/sh
+    case nasal = "n" // an/ang、en/eng、in/ing
+    case nl = "l"    // n/l
+}
+
 /// 全拼输入：对 librime C API 的最小封装。librime 是进程级单例，只在主线程使用。
 final class PinyinEngine {
 
     struct State: Equatable {
         var preedit = ""
         var candidates: [String] = []
+        /// candidates 之后是否还有，用 loadMore() 取。
+        var hasMore = false
     }
 
     /// 词库缺失或无法加载时为 nil，键盘退回英文。
@@ -18,12 +27,17 @@ final class PinyinEngine {
     }()
 
     private(set) var state = State()
+    private(set) var learns = true
+    private(set) var fuzzy: Set<FuzzyPinyin> = []
     private let api: RimeApi
+    private let userDirectory: URL
     private var session: RimeSessionId = 0
+    private static let batch = 50
 
     init?(dataDirectory: URL, userDirectory: URL) {
         guard let api = rime_get_api()?.pointee else { return nil }
         self.api = api
+        self.userDirectory = userDirectory
         do {
             try FileManager.default.createDirectory(at: userDirectory, withIntermediateDirectories: true)
         } catch { return nil }
@@ -52,7 +66,72 @@ final class PinyinEngine {
         api.initialize?(&traits)
 
         session = api.create_session?() ?? 0
-        guard session != 0, api.select_schema?(session, "clothtype_pinyin") != 0 else { return nil }
+        guard session != 0, selectSchema() else { return nil }
+    }
+
+    /// 切换是否记词与模糊音；值有变化时放弃正在进行的组合。
+    func configure(learns: Bool, fuzzy: Set<FuzzyPinyin>) {
+        guard learns != self.learns || fuzzy != self.fuzzy else { return }
+        self.learns = learns
+        self.fuzzy = fuzzy
+        reset()
+        selectSchema()
+    }
+
+    /// 追加下一批候选。
+    func loadMore() {
+        guard state.hasMore else { return }
+        state.candidates += candidates(from: state.candidates.count, limit: Self.batch)
+        state.hasMore = !candidates(from: state.candidates.count, limit: 1).isEmpty
+    }
+
+    /// 删除已学词语（内置词库和其他文件不动），之后按原配置继续可用。正在进行的组合会丢弃。
+    @discardableResult
+    func clearLearnedWords() -> Bool {
+        // 会话持有打开的 LevelDB：先销毁会话让它关闭，删完再重建。
+        api.cleanup_all_sessions?()
+        var removed = true
+        do {
+            let files = try FileManager.default.contentsOfDirectory(at: userDirectory, includingPropertiesForKeys: nil)
+            for file in files where file.lastPathComponent.hasPrefix("clothtype_pinyin.userdb") {
+                try FileManager.default.removeItem(at: file)
+            }
+        } catch { removed = false }
+        session = api.create_session?() ?? 0
+        let loaded = selectSchema()
+        refresh()
+        return removed && loaded
+    }
+
+    /// 当前配置的方案；加载不了时退回同样记词状态的无模糊音方案。都不行则停在不可用的方案上：
+    /// 宁可打不了中文，也不能在 learns == false 时记词。
+    @discardableResult
+    private func selectSchema() -> Bool {
+        let suffix = learns ? "" : "_private"
+        let letters = FuzzyPinyin.allCases.filter(fuzzy.contains).map(\.rawValue).joined()
+        let plain = "clothtype_pinyin" + suffix
+        let wanted = letters.isEmpty ? plain : "clothtype_pinyin_" + letters + suffix
+        return select(wanted) || select(plain)
+    }
+
+    private func select(_ schema: String) -> Bool {
+        // 方案不存在时 select_schema 也返回成功，所以再读一遍配置确认。
+        guard api.select_schema?(session, schema) != 0 else { return false }
+        var config = RimeConfig()
+        guard api.schema_open?(schema, &config) != 0 else { return false }
+        defer { _ = api.config_close?(&config) }
+        return api.config_get_cstring?(&config, "schema/schema_id") != nil
+    }
+
+    private func candidates(from index: Int, limit: Int) -> [String] {
+        var iterator = RimeCandidateListIterator()
+        guard api.candidate_list_from_index?(session, &iterator, Int32(index)) != 0 else { return [] }
+        defer { api.candidate_list_end?(&iterator) }
+        var result: [String] = []
+        while result.count < limit, api.candidate_list_next?(&iterator) != 0, let text = iterator.candidate.text {
+            result.append(String(cString: text))
+        }
+        return result
     }
 
     var isComposing: Bool { !rawInput.isEmpty }
@@ -115,11 +194,13 @@ final class PinyinEngine {
         guard api.get_context?(session, &context) != 0 else { state = State(); return }
         defer { _ = api.free_context?(&context) }
         let menu = context.menu
+        let page = (0..<Int(menu.num_candidates)).compactMap { index in
+            menu.candidates[index].text.map { String(cString: $0) }
+        }
         state = State(
             preedit: context.composition.preedit.map { String(cString: $0) } ?? "",
-            candidates: (0..<Int(menu.num_candidates)).compactMap { index in
-                menu.candidates[index].text.map { String(cString: $0) }
-            })
+            candidates: page,
+            hasMore: !page.isEmpty && !candidates(from: page.count, limit: 1).isEmpty)
     }
 }
 

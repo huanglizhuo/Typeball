@@ -4,13 +4,18 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.os.Build
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,6 +129,52 @@ class TrialPageTest {
             val millis = (System.nanoTime() - started) / 20e6
             Log.i("TrialPageTest", "type on 11k characters: $millis ms")
             assertTrue("$millis ms a key", millis < 32)
+        }
+    }
+
+    @Test
+    fun replaysChineseByPinyin() {
+        assumeTrue(Build.VERSION.SDK_INT >= 29)
+        assertEquals("z", trialReplayKey("中"))
+        assertEquals("w", trialReplayKey("文"))
+        assertEquals("n", trialReplayKey("女"))
+        assertTrue(trialReplayKey("行").single() in 'a'..'z')
+        assertEquals("😀", trialReplayKey("😀"))
+    }
+
+    @Test
+    fun offersSharingOnlyWithTextAndOutsideReplay() {
+        val page = open()
+        fun TrialActivity.share() = options().single { it.title == "分享稿纸" }
+        page.on { assertFalse(share().enabled) }
+        page.on { paper.loadDraft("中文 text", 0, 0) }
+        page.on {
+            assertTrue(share().enabled)
+            togglePlayback()
+            assertFalse(share().enabled)
+            togglePlayback()
+            assertTrue(share().enabled)
+        }
+    }
+
+    @Test
+    fun rendersTheWholeManuscriptForSharing() {
+        val page = open()
+        page.on {
+            val selection = editor.selectionStart to editor.selectionEnd
+            val bitmap = paper.shareBitmap("中文 mixed line，打字机。\n".repeat(60) + "最后一行 END")!!
+            // Pixels of one line, after any reduction of scale.
+            val line = bitmap.width / paper.sheetWidthDp * TrialTextView.LINE
+            assertTrue(bitmap.width.toLong() * bitmap.height <= 16_000_000)
+            assertTrue(bitmap.height > 60 * TrialTextView.LINE)
+            fun ink(from: Float, to: Float) = (from.toInt() until to.toInt()).sumOf { y ->
+                (bitmap.width / 6 until bitmap.width * 5 / 6).count { x -> Color.green(bitmap.getPixel(x, y)) < 90 }
+            }
+            // Two blank lines below the last printed one.
+            assertTrue(ink(bitmap.height - 3 * line, bitmap.height - 2 * line) > 100)
+            assertEquals(0, ink(bitmap.height - line, bitmap.height.toFloat()))
+            assertEquals(selection, editor.selectionStart to editor.selectionEnd)
+            assertNull(paper.shareBitmap("长\n".repeat(600)))
         }
     }
 

@@ -44,7 +44,9 @@ final class TrialPaperRoll: UIView {
         stock.bounds.size = CGSize(width: size.width, height: size.height + period)
         stock.layer.anchorPoint = .zero
         stock.layer.position = .zero
-        tile = makeTile(dark: dark, paperColor: WorkbenchStyle.Trial.paper.resolvedColor(with: traits), scale: scale)
+        tile = Self.makeTile(width: size.width,
+                             ruling: (size.height - 16).truncatingRemainder(dividingBy: TrialPaperView.lineHeight),
+                             dark: dark, paperColor: WorkbenchStyle.Trial.paper.resolvedColor(with: traits), scale: scale)
         stock.backgroundColor = tile.map(UIColor.init(patternImage:))
         patch = nil
         guard !isHidden else { return true }
@@ -77,8 +79,11 @@ final class TrialPaperRoll: UIView {
         return true
     }
 
-    private func makeTile(dark: Bool, paperColor: UIColor, scale: CGFloat) -> UIImage {
-        let size = CGSize(width: stockSize.width, height: period)
+    /// Five ruled lines of paper; `ruling` is the offset of the first rule.
+    static func makeTile(width: CGFloat, ruling first: CGFloat, dark: Bool, paperColor: UIColor,
+                         scale: CGFloat) -> UIImage {
+        let period = TrialPaperView.lineHeight * 5
+        let size = CGSize(width: width, height: period)
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -88,7 +93,6 @@ final class TrialPaperRoll: UIView {
             c.fill(CGRect(origin: .zero,size: size))
             // Move the ruling with the stock, including the strip rolled over the platen.
             let pitch = TrialPaperView.lineHeight
-            let first = (stockSize.height - 16).truncatingRemainder(dividingBy: pitch)
             UIColor(skinHex: "737A80")!.withAlphaComponent(0.19).setFill()
             for line in 0..<5 {
                 c.fill(CGRect(x: 0, y: first + CGFloat(line) * pitch, width: size.width, height: 0.43))

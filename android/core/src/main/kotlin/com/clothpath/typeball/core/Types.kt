@@ -6,6 +6,14 @@ enum class InputLanguage(val rawValue: String) {
 
     companion object {
         operator fun invoke(rawValue: String?): InputLanguage? = entries.find { it.rawValue == rawValue }
+
+        /** 没选过语言时的默认值，只看系统首选语言：简体中文 → 中文，其他 → 英文（词库只有简体）。 */
+        fun preferred(tags: List<String>): InputLanguage {
+            val parts = tags.firstOrNull().orEmpty().lowercase().split('-', '_')
+            val simplified = parts[0] == "zh" &&
+                ("hans" in parts || parts.none { it in setOf("hant", "tw", "hk", "mo") })
+            return if (simplified) CHINESE else ENGLISH
+        }
     }
 }
 

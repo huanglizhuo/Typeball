@@ -1,6 +1,7 @@
 package com.clothpath.typeball.data
 
 import android.content.Context
+import android.content.res.Resources
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardTheme
 import com.clothpath.typeball.core.TypingSettings
@@ -29,7 +30,8 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         set(value) = store.edit().putString("clothtype.theme", value.rawValue).apply()
 
     override var language: InputLanguage
-        get() = InputLanguage(store.getString("clothtype.language", null)) ?: InputLanguage.ENGLISH
+        get() = InputLanguage(store.getString("clothtype.language", null))
+            ?: InputLanguage.preferred(Resources.getSystem().configuration.locales.toLanguageTags().split(","))
         set(value) = store.edit().putString("clothtype.language", value.rawValue).apply()
 
     val skin: TypewriterSkin get() = TypewriterSkin.selectric(assets)

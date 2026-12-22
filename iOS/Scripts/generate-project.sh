@@ -45,7 +45,10 @@ emit_sources() {  # $1 = 自身源目录
 }
 
 test_sources() {
-  join_parts "$(source_files "Tests")" "$(source_files "Shared/Core")" "$PINYIN_RESOURCES" '      - path: Shared/Resources
+  join_parts "$(source_files "Tests")" "$(source_files "Shared/Core")" "$(source_files "MechanicalUI")" \
+    '      - path: ClothType/TrialPaperView.swift
+      - path: ClothType/TrialPaperRoll.swift
+      - path: ClothType/WorkbenchStyle.swift' "$SKIN_RESOURCES" "$PINYIN_RESOURCES" '      - path: Shared/Resources
         buildPhase: resources'
 }
 
@@ -88,6 +91,7 @@ targets:
     sources:
 $(printf '%s' "$APP_SOURCES")
       - path: ClothType/Assets.xcassets
+      - { path: ClothType/PrivacyInfo.xcprivacy, buildPhase: resources }
       - { path: ClothType/LaunchAnimation.mp4, buildPhase: resources }
       - { path: ClothType/LaunchScreen.storyboard, buildPhase: resources }
     dependencies:
@@ -119,6 +123,7 @@ $RIME_DEPENDENCY
     platform: iOS
     sources:
 $(printf '%s' "$EXT_SOURCES")
+      - { path: KeyboardExtension/PrivacyInfo.xcprivacy, buildPhase: resources }
     dependencies:
 $RIME_DEPENDENCY
     info:

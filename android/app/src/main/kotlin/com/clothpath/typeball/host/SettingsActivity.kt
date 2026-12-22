@@ -109,7 +109,7 @@ class SettingsActivity : WorkbenchActivity() {
     private companion object {
         const val SCROLL = "scroll"
         const val LICENCES = "开源许可"
-        const val HINT = "这些偏好与键盘共用，改动即时生效。\n\n中英文联想都在设备上完成。\n\n" +
+        const val HINT = "这些偏好与键盘共用，改动即时生效。\n\n输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。\n\n" +
             "拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。\n\n" +
             "字体 Arimo 与 Liberation Mono（SIL OFL 1.1）。\n$LICENCES"
     }

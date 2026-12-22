@@ -85,20 +85,13 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
     content = Action {
         from(files)
         folders.forEach { (name, dir) -> from(dir) { into(name); exclude("**/.DS_Store") } }
-        // The schema for fields that must not be remembered: same dictionary and prism, no user dictionary.
-        from(pinyinData.resolve("build/clothtype_pinyin.schema.yaml")) {
-            into("pinyin-data/build")
-            rename { "clothtype_pinyin_private.schema.yaml" }
-            filter { line: String ->
-                line.replace("schema_id: clothtype_pinyin", "schema_id: clothtype_pinyin_private")
-                    .replace("enable_user_dict: true", "enable_user_dict: false")
-            }
-        }
     }
     doLast {
-        val schema = output.file("pinyin-data/build/clothtype_pinyin_private.schema.yaml").get().asFile.readText()
-        check("schema_id: clothtype_pinyin_private" in schema && "enable_user_dict: false" in schema) {
-            "The built pinyin schema changed: cannot derive the schema without a user dictionary."
+        // Password and no-learning fields rely on these.
+        val private = output.dir("pinyin-data/build").get().asFile.listFiles().orEmpty()
+            .filter { it.name.endsWith("_private.schema.yaml") }
+        check(private.size == 8 && private.all { "enable_user_dict: false" in it.readText() }) {
+            "The pinyin data lacks its schemas without a user dictionary: run iOS/Scripts/build-pinyin-data.sh"
         }
     }
 }

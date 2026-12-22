@@ -86,6 +86,7 @@ class FakeKeyboard : TypingKeyboardView {
     override var onLetterContact: ((String, String?) -> Unit)? = null
     override var onCursorMode: ((Boolean) -> Unit)? = null
     override var onCursorStep: ((Int) -> Unit)? = null
+    override var onShiftHold: ((Boolean, Boolean) -> Unit)? = null
     override var onMechanism: ((SelectricSound) -> Unit)? = null
     val animated = ArrayList<String>()
     override fun backspace(context: String?) {}
@@ -180,11 +181,31 @@ class FakeSounds : KeyboardSounds {
 
 /** Stands in for librime: a tiny table; unknown input has no candidates. */
 class FakeRime : RimeSession {
-    private val table = mapOf("ni" to listOf("你", "尼"), "nihao" to listOf("你好", "你"), "hao" to listOf("好"))
+    private val table = mapOf(
+        "ni" to listOf("你", "尼"), "nihao" to listOf("你好", "你"), "hao" to listOf("好"),
+        "yi" to List(120) { "一$it" },
+    )
     private var input = ""
     private var chosen = ""
     private var commit: String? = null
-    override var learns = true
+    var schema = "clothtype_pinyin"
+    /** Schemas that fail to load. */
+    val missing = HashSet<String>()
+    var deletions = 0
+    val learns: Boolean get() = !schema.endsWith("_private")
+
+    override fun selectSchema(schema: String): Boolean {
+        this.schema = schema
+        clearComposition()
+        return schema !in missing
+    }
+
+    override fun candidates(from: Int, limit: Int) = table[input].orEmpty().drop(from).take(limit)
+
+    override fun deleteUserDictionary(): Boolean {
+        deletions++
+        return true
+    }
 
     override fun processKey(keycode: Int): Boolean {
         input += keycode.toChar()
@@ -222,5 +243,5 @@ class FakeRime : RimeSession {
 
     override fun getCommit() = commit.also { commit = null }
     override fun getContext() =
-        if (input.isEmpty()) null else RimeSession.Context(chosen + input, table[input].orEmpty())
+        if (input.isEmpty()) null else RimeSession.Context(chosen + input, table[input].orEmpty().take(50))
 }

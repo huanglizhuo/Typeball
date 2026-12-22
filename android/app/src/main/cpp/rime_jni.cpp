@@ -5,6 +5,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 #define JNI(type, name) \
   extern "C" JNIEXPORT type JNICALL Java_com_clothpath_typeball_data_RimeNative_##name
@@ -52,7 +53,35 @@ JNI(jlong, createSession)(JNIEnv*, jobject) {
 }
 
 JNI(jboolean, nativeSelectSchema)(JNIEnv* env, jobject, jlong session, jbyteArray schema) {
-  return api()->select_schema(session, str(env, schema).c_str()) != 0;
+  const std::string id = str(env, schema);
+  if (!api()->select_schema(session, id.c_str())) return false;
+  // select_schema succeeds even for a schema that does not exist, so read it back.
+  RimeConfig config = {nullptr};
+  if (!api()->schema_open(id.c_str(), &config)) return false;
+  const bool loaded = api()->config_get_cstring(&config, "schema/schema_id") != nullptr;
+  api()->config_close(&config);
+  return loaded;
+}
+
+JNI(void, cleanupAllSessions)(JNIEnv*, jobject) {
+  api()->cleanup_all_sessions();
+}
+
+JNI(jobjectArray, nativeGetCandidates)(JNIEnv* env, jobject, jlong session, jint from, jint limit) {
+  std::vector<std::string> found;
+  RimeCandidateListIterator it = {nullptr};
+  if (from >= 0 && api()->candidate_list_from_index(session, &it, from)) {
+    while (static_cast<jint>(found.size()) < limit && api()->candidate_list_next(&it))
+      found.emplace_back(it.candidate.text);
+    api()->candidate_list_end(&it);
+  }
+  jobjectArray out = env->NewObjectArray(found.size(), env->FindClass("[B"), nullptr);
+  for (size_t i = 0; out && i < found.size(); ++i) {
+    jbyteArray item = bytes(env, found[i].c_str());
+    env->SetObjectArrayElement(out, i, item);
+    env->DeleteLocalRef(item);
+  }
+  return out;
 }
 
 JNI(jboolean, processKey)(JNIEnv*, jobject, jlong session, jint keycode) {

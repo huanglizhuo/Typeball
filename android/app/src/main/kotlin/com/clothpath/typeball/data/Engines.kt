@@ -81,17 +81,19 @@ object Engines {
     }
 }
 
-/**
- * [learns] switches between the shipped schema and its twin without a user dictionary
- * (written by the syncSharedAssets task).
- */
-class NativeRimeSession private constructor(private val id: Long) : RimeSession {
-    override var learns = true
-        set(value) {
-            if (value == field) return
-            check(RimeNative.selectSchema(id, if (value) SCHEMA else PRIVATE_SCHEMA))
-            field = value
-        }
+class NativeRimeSession private constructor(private var id: Long) : RimeSession {
+    override fun selectSchema(schema: String) = RimeNative.selectSchema(id, schema)
+    override fun candidates(from: Int, limit: Int) = RimeNative.getCandidates(id, from, limit)
+
+    override fun deleteUserDictionary(): Boolean {
+        // The sessions hold the LevelDB open: close them first, then start a new one.
+        RimeNative.cleanupAllSessions()
+        val removed = RimeNative.userDataDir?.listFiles().orEmpty()
+            .filter { it.name.startsWith("$SCHEMA.userdb") }
+            .all { it.deleteRecursively() }
+        id = RimeNative.createSession()
+        return removed && id != 0L
+    }
 
     override fun processKey(keycode: Int) = RimeNative.processKey(id, keycode)
     override fun getInput() = RimeNative.getInput(id)
@@ -107,15 +109,13 @@ class NativeRimeSession private constructor(private val id: Long) : RimeSession 
     override fun getContext() = RimeNative.getContext(id)?.let { RimeSession.Context(it.preedit, it.candidates) }
 
     companion object {
-        const val SCHEMA = "clothtype_pinyin"
-        const val PRIVATE_SCHEMA = "clothtype_pinyin_private"
+        private const val SCHEMA = "clothtype_pinyin"
 
         fun create(shared: File, user: File): NativeRimeSession? {
             RimeNative.initialize(shared, user)
             val id = RimeNative.createSession()
-            // Both must load: a missing private schema must not silently leave learning on.
-            if (id == 0L || !RimeNative.selectSchema(id, PRIVATE_SCHEMA) || !RimeNative.selectSchema(id, SCHEMA)) {
-                Log.e("Engines", "librime cannot load the pinyin schemas")
+            if (id == 0L || !RimeNative.selectSchema(id, SCHEMA)) {
+                Log.e("Engines", "librime cannot load the pinyin schema")
                 return null
             }
             return NativeRimeSession(id)

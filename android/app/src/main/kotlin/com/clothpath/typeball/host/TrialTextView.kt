@@ -37,7 +37,6 @@ import com.clothpath.typeball.R
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private const val INK = 0xFF13232C.toInt()
 private const val JOINER = '\u200D'
 
 /**
@@ -350,6 +349,7 @@ class TrialTextView(context: Context) : EditText(context) {
     }
 
     companion object {
+        const val INK = 0xFF13232C.toInt()
         const val FONT = 19f
         const val ADVANCE = 14f
         const val LINE = 37f

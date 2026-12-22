@@ -152,7 +152,11 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
                             attributes: textView.hasText ? [.destructive] : [.destructive, .disabled]) { [weak self] _ in
             self?.clearManuscript()
         }
-        let options: [UIMenuElement] = [visibility, input, UIMenu(options: .displayInline, children: [clear])]
+        let share = UIAction(title: "分享稿纸", image: UIImage(systemName: "square.and.arrow.up"),
+                             attributes: textView.hasText && playback == nil ? [] : [.disabled]) { [weak self] _ in
+            self?.shareManuscript()
+        }
+        let options: [UIMenuElement] = [visibility, input, share, UIMenu(options: .displayInline, children: [clear])]
         moreButton.menu = UIMenu(children: options)
     }
 
@@ -472,6 +476,59 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         undoTimeout = nil
         clearedDraft = nil
         undoClearButton.isHidden = true
+    }
+
+    private var sharing = false
+
+    private func shareManuscript() {
+        guard playback == nil, !sharing, let manuscript = textView.text, !manuscript.isEmpty else { return }
+        sharing = true
+        let width = paper.sheetWidth
+        let screenScale = traitCollection.displayScale
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try Self.writeShareImage(manuscript, width: width, screenScale: screenScale) }
+            }.value
+            guard let self else { return }
+            self.sharing = false
+            guard self.view.window != nil, self.presentedViewController == nil, self.playback == nil else { return }
+            switch result {
+            case .success(let url?): self.presentShare(url)
+            case .success(nil): self.showShareFailure("文稿太长，无法放进一张图片。请删减后再分享。")
+            case .failure: self.showShareFailure("未能生成图片，请稍后再试。")
+            }
+        }
+    }
+
+    /// The only share image kept is the newest one, in the cache directory.
+    private nonisolated static func writeShareImage(_ text: String, width: CGFloat, screenScale: CGFloat) throws -> URL? {
+        let files = FileManager.default
+        let folder = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("share")
+        try? files.removeItem(at: folder)
+        guard let data = TrialPaperView.shareImage(text, width: width, screenScale: screenScale)?.pngData() else { return nil }
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("稿纸.png")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    private func presentShare(_ url: URL) {
+        let typing = textView.isFirstResponder
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        // Saving to Photos would need the photo library permission, which this app does not ask for.
+        sheet.excludedActivityTypes = [.saveToCameraRoll]
+        sheet.popoverPresentationController?.barButtonItem = moreButton
+        sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in
+            guard let self, typing, self.view.window != nil else { return }
+            self.textView.becomeFirstResponder()
+        }
+        present(sheet, animated: true)
+    }
+
+    private func showShareFailure(_ message: String) {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
     }
 
     private func saveDraft() {

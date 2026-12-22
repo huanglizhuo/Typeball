@@ -3,16 +3,19 @@ import XCTest
 /// librime 是进程级单例，所有用例共用一个引擎与一个临时用户词典。
 final class PinyinEngineTests: XCTestCase {
 
+    /// 词库复制一份，用例可以拿走其中的文件。
+    private static let data = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private static let user = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private static let engine: PinyinEngine? = {
-        guard let data = Bundle(for: PinyinEngineTests.self).url(forResource: "pinyin-data", withExtension: nil)
-        else { return nil }
-        let user = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        guard let bundled = Bundle(for: PinyinEngineTests.self).url(forResource: "pinyin-data", withExtension: nil),
+              (try? FileManager.default.copyItem(at: bundled, to: data)) != nil else { return nil }
         return PinyinEngine(dataDirectory: data, userDirectory: user)
     }()
     private var engine: PinyinEngine!
 
     override func setUpWithError() throws {
         engine = try XCTUnwrap(Self.engine)
+        engine.configure(learns: true, fuzzy: [])
         engine.reset()
     }
 
@@ -59,8 +62,142 @@ final class PinyinEngineTests: XCTestCase {
 
     func testUnconvertibleInputIsNeverLost() {
         type("vvv")
+        XCTAssertFalse(engine.state.hasMore)
         XCTAssertEqual(engine.commitFirst(), "vvv")
         XCTAssertFalse(engine.isComposing)
+    }
+
+    private func first(_ pinyin: String) -> String? {
+        engine.reset()
+        type(pinyin)
+        defer { engine.reset() }
+        return engine.state.candidates.first
+    }
+
+    private var allFuzzy: [Set<FuzzyPinyin>] {
+        FuzzyPinyin.allCases.reduce([[]]) { sets, group in sets + sets.map { $0.union([group]) } }
+    }
+
+    func testEveryConfigurationLoadsItsOwnRules() {
+        XCTAssertEqual(allFuzzy.count, 8)
+        for learns in [true, false] {
+            for fuzzy in allFuzzy {
+                engine.configure(learns: learns, fuzzy: fuzzy)
+                XCTAssertEqual(first("nihao"), "你好", "\(fuzzy)")
+                XCTAssertEqual(first("zhogn"), "中", "\(fuzzy)")
+                XCTAssertEqual(first("cifan") == "吃饭", fuzzy.contains(.zcs), "\(fuzzy)")
+                XCTAssertEqual(first("fanbian") == "方便", fuzzy.contains(.nasal), "\(fuzzy)")
+                XCTAssertEqual(first("liunai") == "牛奶", fuzzy.contains(.nl), "\(fuzzy)")
+            }
+        }
+    }
+
+    func testExactSpellingRanksAboveFuzzy() throws {
+        engine.configure(learns: false, fuzzy: Set(FuzzyPinyin.allCases))
+        XCTAssertEqual(first("zong"), "总")
+        XCTAssertEqual(first("zhong"), "中")
+        XCTAssertEqual(first("lan"), "蓝")
+        type("zong")
+        XCTAssertTrue(engine.state.candidates.prefix(3).contains("中"))
+    }
+
+    func testConfigureDropsCompositionOnlyWhenChanged() {
+        type("ni")
+        engine.configure(learns: true, fuzzy: [])
+        XCTAssertEqual(engine.rawInput, "ni")
+        engine.configure(learns: true, fuzzy: [.nl])
+        XCTAssertEqual(engine.state, .init())
+        XCTAssertFalse(engine.isComposing)
+    }
+
+    func testAllCandidatesCanBeLoadedAndSelected() {
+        type("yi")
+        XCTAssertEqual(engine.state.candidates.count, 50)
+        XCTAssertTrue(engine.state.hasMore)
+        let first = engine.state.candidates
+        while engine.state.hasMore {
+            let count = engine.state.candidates.count
+            engine.loadMore()
+            XCTAssertGreaterThan(engine.state.candidates.count, count)
+        }
+        let all = engine.state.candidates
+        XCTAssertEqual(Array(all.prefix(50)), first)
+        XCTAssertEqual(Set(all).count, all.count)
+        engine.loadMore()
+        XCTAssertEqual(engine.state.candidates, all)
+        let index = all.count - 1
+        XCTAssertGreaterThanOrEqual(index, 50)
+        XCTAssertEqual(engine.select(index), all[index])
+        XCTAssertEqual(engine.state, .init())
+    }
+
+    /// 逐字选靠后的单字，拼出一个词库里不会排在前面的词。
+    private func commitUnusual(_ pinyin: String) -> String {
+        type(pinyin)
+        for _ in pinyin {
+            let single = engine.state.candidates.indices.filter { engine.state.candidates[$0].count == 1 }
+            if let text = engine.select(single[min(6, single.count - 1)]) { return text }
+        }
+        XCTFail("没有选完")
+        return ""
+    }
+
+    private func teach(_ pinyin: String) -> String {
+        var phrase = ""
+        for _ in 0..<5 { phrase = commitUnusual(pinyin) }
+        return phrase
+    }
+
+    /// 换到别的方案再换回来，用户词典随之关闭重开。
+    private func reopen() {
+        engine.configure(learns: false, fuzzy: [])
+        engine.configure(learns: true, fuzzy: [])
+    }
+
+    func testLearningCanBeTurnedOffAndCleared() {
+        let input = "pangqiuzhe"
+        XCTAssertTrue(engine.clearLearnedWords())
+        let original = first(input)
+
+        engine.configure(learns: false, fuzzy: [])
+        let ignored = teach(input)
+        XCTAssertNotEqual(ignored, original)
+        XCTAssertEqual(first(input), original)
+        engine.configure(learns: true, fuzzy: [])
+        XCTAssertEqual(first(input), original)
+
+        let phrase = teach(input)
+        XCTAssertNotEqual(phrase, original)
+        reopen()
+        XCTAssertEqual(first(input), phrase)
+        // 关掉后不使用已学的词；模糊音共用同一份词典。
+        engine.configure(learns: false, fuzzy: [])
+        XCTAssertEqual(first(input), original)
+        engine.configure(learns: true, fuzzy: [.zcs])
+        XCTAssertEqual(first(input), phrase)
+
+        type("ni")
+        XCTAssertTrue(engine.clearLearnedWords())
+        XCTAssertEqual(engine.state, .init())
+        XCTAssertEqual(engine.fuzzy, [.zcs])
+        XCTAssertEqual(first("cifan"), "吃饭")
+        XCTAssertEqual(first(input), original)
+        reopen()
+        XCTAssertEqual(first(input), original)
+    }
+
+    func testMissingVariantNeverLeavesLearningOn() throws {
+        let file = Self.data.appendingPathComponent("build/clothtype_pinyin_zl_private.schema.yaml")
+        let saved = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        defer { try? saved.write(to: file) }
+        XCTAssertTrue(engine.clearLearnedWords())
+        let original = first("pangqiuzhe")
+        engine.configure(learns: false, fuzzy: [.zcs, .nl])
+        XCTAssertEqual(first("nihao"), "你好")
+        _ = teach("pangqiuzhe")
+        engine.configure(learns: true, fuzzy: [])
+        XCTAssertEqual(first("pangqiuzhe"), original)
     }
 
     func testPunctuation() {

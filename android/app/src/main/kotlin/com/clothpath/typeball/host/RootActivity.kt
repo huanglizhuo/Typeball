@@ -16,6 +16,8 @@ import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import com.clothpath.typeball.R
+import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.data.KeyboardSettings
 import kotlin.math.min
 
 /** Whether the keyboard is enabled, and whether it is the current one. */
@@ -36,6 +38,7 @@ internal enum class KeyboardStatus {
 /** RootViewController: the workbench home, behind the launch animation on a cold start. */
 class RootActivity : WorkbenchActivity() {
     private lateinit var guide: WorkbenchRow
+    private lateinit var preview: WorkbenchStyle.Label
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,7 +70,7 @@ class RootActivity : WorkbenchActivity() {
 
     private fun home(): View {
         val heading = WorkbenchStyle.title(this, "试打台")
-        val language = WorkbenchStyle.text(this, "英文试打", 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.muted(this))
+        val language = WorkbenchStyle.text(this, "中文拼音 · 英文", 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.muted(this))
         val header = LinearLayout(this).apply {
             addView(heading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(language, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -75,7 +78,7 @@ class RootActivity : WorkbenchActivity() {
             })
         }
 
-        val preview = WorkbenchStyle.text(this, "Hello, world.\nA typewriter\nin my pocket.", 27f).apply {
+        preview = WorkbenchStyle.text(this, "", 27f).apply {
             typeface = Typeface.MONOSPACE
             // SF Mono's advance is a little wider than the Android monospace face.
             textScaleX = 1.04f
@@ -146,6 +149,10 @@ class RootActivity : WorkbenchActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        // 设置页可能刚改过语言。
+        preview.string =
+            if (KeyboardSettings(this).language == InputLanguage.CHINESE) "你好，世界。\n打字机装在\n口袋里。"
+            else "Hello, world.\nA typewriter\nin my pocket."
     }
 
     /** The input method picker is a dialog: it takes focus without pausing. */

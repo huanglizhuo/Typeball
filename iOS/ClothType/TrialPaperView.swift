@@ -10,7 +10,7 @@ final class TrialPaperView: UIView {
                                            color: WorkbenchStyle.Trial.hint)
     static let sideInset: CGFloat = 13
     static let lineHeight: CGFloat = 37
-    private let ink: [NSAttributedString.Key: Any] = {
+    private static let ink: [NSAttributedString.Key: Any] = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byCharWrapping
         paragraph.minimumLineHeight = TrialPaperView.lineHeight
@@ -20,6 +20,8 @@ final class TrialPaperView: UIView {
         return [.font: font, .kern: 14 - advance, .baselineOffset: 5,
                 .foregroundColor: UIColor(skinHex: "13232C")!, .paragraphStyle: paragraph]
     }()
+    private var ink: [NSAttributedString.Key: Any] { Self.ink }
+    private static func textMargin(_ width: CGFloat) -> CGFloat { min(49, width * 0.135) }
     private let roll = TrialPaperRoll()
     private var feedClock: CADisplayLink?
     private var feedStart: CFTimeInterval = 0
@@ -84,7 +86,7 @@ final class TrialPaperView: UIView {
         settleFeed()
         previousSize = bounds.size
         surface.frame = bounds.insetBy(dx: Self.sideInset, dy: 0)
-        let margin = min(49, surface.bounds.width * 0.135)
+        let margin = Self.textMargin(surface.bounds.width)
         let textInset = UIEdgeInsets(top: max(0, surface.bounds.height - Self.lineHeight - 16),
                                      left: margin, bottom: 16, right: margin)
         for sheet in [editor, copy] {
@@ -254,11 +256,80 @@ final class TrialPaperView: UIView {
     #if DEBUG
     var replayText: String { copy.text }
     #endif
+
+    // MARK: Share
+
+    /// The width the image is laid out at: the sheet as it is on screen.
+    var sheetWidth: CGFloat { surface.bounds.width }
+
+    /// 4 bytes a pixel: at most 64 MB for the bitmap.
+    static let sharePixelLimit: CGFloat = 16_000_000
+    /// The largest texture current devices can show in one piece.
+    static let shareSideLimit: CGFloat = 16_384
+
+    /// The screen scale, reduced as far as 1x to stay within both limits; nil if even 1x does not fit.
+    static func shareScale(size: CGSize, screenScale: CGFloat) -> CGFloat? {
+        let scale = min(screenScale, shareSideLimit / max(size.width, size.height),
+                        (sharePixelLimit / (size.width * size.height)).squareRoot())
+        return scale >= 1 ? scale : nil
+    }
+
+    /// The same TextKit measure as the sheet, so lines break where they do on screen.
+    static func shareLayout(_ text: String, width: CGFloat) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
+        let storage = NSTextStorage(string: text, attributes: ink)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: width - 2 * textMargin(width),
+                                                     height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.lineBreakMode = .byCharWrapping
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
+        return (storage, manager, container)
+    }
+
+    /// The whole manuscript on its paper, or nil when it is too long for one image.
+    /// Paper is paper: the same light sheet in either appearance. Safe off the main thread.
+    static func shareImage(_ text: String, width: CGFloat, screenScale: CGFloat) -> UIImage? {
+        let (storage, manager, container) = shareLayout(text, width: width)
+        let top = 2 * lineHeight
+        let size = CGSize(width: width, height: ceil(manager.usedRect(for: container).maxY) + 2 * top)
+        guard let scale = shareScale(size: size, screenScale: screenScale) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        format.preferredRange = .standard
+        let tile = TrialPaperRoll.makeTile(width: width, ruling: top.truncatingRemainder(dividingBy: lineHeight),
+                                           dark: false, paperColor: WorkbenchStyle.Trial.paper, scale: scale)
+        return withExtendedLifetime(storage) {
+            UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                for y in stride(from: 0, to: size.height, by: tile.size.height) {
+                    tile.draw(at: CGPoint(x: 0, y: y))
+                }
+                manager.drawGlyphs(forGlyphRange: manager.glyphRange(for: container),
+                                   at: CGPoint(x: textMargin(width), y: top))
+            }
+        }
+    }
 }
 
 /// The physical key for one printed grapheme; the paper keeps its exact string.
 func trialReplayKey(_ character: Character) -> String {
     if character.isNewline { return FunctionKeyID.return }
     if character == " " { return FunctionKeyID.space }
+    if let key = chinesePunctuationKeys[character] { return key }
+    // A Han character is struck as the first letter of its pinyin.
+    if character.unicodeScalars.first?.properties.isIdeographic == true,
+       let letter = String(character).applyingTransform(.mandarinToLatin, reverse: false)?
+        .applyingTransform(.stripDiacritics, reverse: false)?.lowercased().first,
+       ("a"..."z").contains(letter) {
+        return String(letter)
+    }
     return String(character).lowercased()
 }
+
+/// The inverse of ChinesePunctuation: the key that prints each mark.
+private let chinesePunctuationKeys: [Character: String] = [
+    "，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";", "（": "(", "）": ")",
+    "《": "<", "》": ">", "【": "[", "】": "]", "、": "\\", "“": "\"", "”": "\"", "‘": "'",
+]

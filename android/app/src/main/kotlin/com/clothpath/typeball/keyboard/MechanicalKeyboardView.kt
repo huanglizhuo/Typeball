@@ -55,6 +55,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         }
 
     var onKey: ((String) -> Unit)? = null
+    override var onShiftHold: ((Boolean, Boolean) -> Unit)? = null
     var onStrike: ((String) -> Unit)? = null
     var onDeleteRepeat: (() -> Unit)? = null
     var onStrokeBegan: ((String) -> Unit)? = null
@@ -149,6 +150,11 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         var lastCursorX = 0f
         var cursorRemainder = 0f
         var neighborID: String? = null
+        /** This finger has already pressed Shift; sliding back must not press it again. */
+        var pressedShift = false
+        var holdsShift = false
+        /** A held Shift may still slide to another key until a second finger lands. */
+        var slidable = false
     }
 
     private val activeStrokes = ArrayList<KeyStroke>()
@@ -195,6 +201,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         stopDisplayLink()
+        // No up or cancel may follow: drop the fingers, so Shift cannot stay held.
+        for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
         for (s in activeStrokes) cancelTimers(s)
     }
 
@@ -306,6 +314,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         val stroke = KeyStroke(slot, FunctionKeyID.nextKeyboard)
         stroke.keyCommitted = true
         stroke.strikeFired = true
+        commitHeldStrokes()
         inputModeStroke = stroke
         activeStrokes.add(stroke)
         startDisplayLink()
@@ -342,6 +351,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     }
 
     private fun touchBegan(pointer: Int, x: Float, y: Float) {
+        // Committing may change the page, so hit testing comes after it.
+        commitHeldStrokes()
         val (slot, neighbor) = hitTestSlot(x, y) ?: return
         val key = flatKeys.getOrNull(slot) ?: return
         if (key.id == FunctionKeyID.nextKeyboard) return
@@ -350,6 +361,10 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         stroke.lastCursorX = x
         touchStrokes[pointer] = stroke
         beginStroke(stroke)
+        if (stroke.keyID == FunctionKeyID.shift) {
+            stroke.slidable = true
+            pressShift(stroke)
+        }
     }
 
     private fun touchMoved(pointer: Int, x: Float, y: Float) {
@@ -367,6 +382,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             }
             return
         }
+        // A Shift that is modifying another finger's letters stays held wherever it drifts.
+        if (stroke.holdsShift && !stroke.slidable) return
         val hit = hitTestSlot(x, y)
         val key = hit?.let { flatKeys.getOrNull(it.first) }
         if (hit == null || key == null) {
@@ -375,9 +392,9 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             touchStrokes.remove(pointer)
             return
         }
-        if (hit.first != stroke.slot && !stroke.keyCommitted) {
+        if (hit.first != stroke.slot && (!stroke.keyCommitted || stroke.slidable)) {
             // Retarget to neighbor key
-            releaseStroke(stroke, commit = false)
+            releaseStroke(stroke, commit = false, slidToLetter = isLetter(key.id))
             if (key.id == FunctionKeyID.nextKeyboard) {
                 touchStrokes.remove(pointer)
                 return
@@ -387,6 +404,13 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             next.lastCursorX = x
             touchStrokes[pointer] = next
             beginStroke(next)
+            next.pressedShift = stroke.pressedShift
+            if (next.pressedShift && next.keyID == FunctionKeyID.shift) {
+                next.keyCommitted = true
+                next.holdsShift = true
+                next.slidable = true
+                onShiftHold?.invoke(true, false)
+            }
         }
     }
 
@@ -413,6 +437,29 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         onKey?.invoke(stroke.keyID)
     }
 
+    private fun pressShift(stroke: KeyStroke) {
+        stroke.pressedShift = true
+        stroke.holdsShift = true
+        commitKey(stroke)
+        onShiftHold?.invoke(true, false)
+    }
+
+    /**
+     * Another key is going down: keys still under earlier fingers are typed first,
+     * in press order (the order of [activeStrokes]). Their caps stay down.
+     */
+    private fun commitHeldStrokes() {
+        for (stroke in activeStrokes.toList()) {
+            if (stroke.released || stroke.isProgrammatic) continue
+            stroke.slidable = false
+            if (stroke.inCursorMode || stroke.repeatFired) continue
+            cancelTimers(stroke)
+            if (stroke.keyCommitted) continue
+            if (!stroke.strikeFired) fireStrike(stroke, mediaTime())
+            if (stroke.keyID == FunctionKeyID.shift) pressShift(stroke) else commitKey(stroke)
+        }
+    }
+
     private fun cancelTimers(stroke: KeyStroke) {
         stroke.repeatTimer?.let(timers::removeCallbacks)
         stroke.repeatTimer = null
@@ -420,7 +467,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         stroke.cursorTimer = null
     }
 
-    private fun releaseStroke(stroke: KeyStroke, commit: Boolean) {
+    private fun releaseStroke(stroke: KeyStroke, commit: Boolean, slidToLetter: Boolean = false) {
         cancelTimers(stroke)
         stroke.released = true
         stroke.target = 0f
@@ -430,8 +477,14 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             if (!stroke.strikeFired) {
                 stroke.depth = 1f
                 fireStrike(stroke, mediaTime())
+            } else if (stroke.depth == 0f) {
+                stroke.depth = 1f
             }
             if (!stroke.keyCommitted) commitKey(stroke)
+        }
+        if (stroke.holdsShift) {
+            stroke.holdsShift = false
+            if (activeStrokes.none { it.holdsShift }) onShiftHold?.invoke(false, slidToLetter)
         }
         startDisplayLink()
     }

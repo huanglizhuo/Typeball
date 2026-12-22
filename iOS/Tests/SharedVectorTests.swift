@@ -219,11 +219,29 @@ final class SharedVectorTests: XCTestCase {
              ("symbols", 0.5, false), ("[", 0.6, false), ("numbers", 0.7, false), ("’", 0.8, false),
              ("letters", 0.9, false), ("letters", 1, false), ("a", 1.1, false)],
             ["nextKeyboard", "settings", "language", "emoji", "😀", "A", "€", "·", "5"].map { ($0, 1, false) },
+            // shiftHold / shiftRelease / shiftSlide 是 holdShift 的三种调用，不是键。
+            // 按住打两个字母；没用过就松开；锁定后按住再解除。
+            [("shift", 0), ("shiftHold", 0), ("a", 0.1), ("b", 0.2), ("shiftRelease", 0.3), ("c", 0.4),
+             ("shift", 1), ("shiftHold", 1), ("shiftRelease", 1.5), ("d", 1.6),
+             ("shift", 2), ("shiftHold", 2), ("shiftRelease", 2.05), ("shift", 2.1), ("shiftHold", 2.1),
+             ("e", 2.2), ("shiftRelease", 2.3), ("f", 2.4),
+             ("shift", 3), ("shiftHold", 3), ("g", 3.1), ("shiftRelease", 3.2), ("h", 3.3)].map { ($0.0, $0.1, false) },
+            // 从 Shift 滑到字母（含解除锁定那一下）；按住时换页；没按住的松开无效。
+            [("shift", 0), ("shiftHold", 0), ("shiftSlide", 0.1), ("a", 0.2), ("b", 0.3),
+             ("shift", 1), ("shift", 1.1), ("shift", 2), ("shiftHold", 2), ("shiftSlide", 2.1), ("c", 2.2), ("d", 2.3),
+             ("shift", 3), ("shiftHold", 3), ("numbers", 3.1), ("letters", 3.2), ("e", 3.3),
+             ("shiftRelease", 3.4), ("shiftSlide", 3.5), ("f", 3.6)].map { ($0.0, $0.1, false) },
         ]
         return sequences.map { sequence -> Any in
             let engine = KeyboardInputEngine()
             return sequence.map { key, time, autoCapitalize -> Any in
-                let event = engine.handleKey(key, at: time, autoCapitalize: autoCapitalize)
+                let event: InputEvent
+                switch key {
+                case "shiftHold": event = InputEvent(shiftChanged: engine.holdShift(true))
+                case "shiftRelease": event = InputEvent(shiftChanged: engine.holdShift(false))
+                case "shiftSlide": event = InputEvent(shiftChanged: engine.holdShift(false, slidToLetter: true))
+                default: event = engine.handleKey(key, at: time, autoCapitalize: autoCapitalize)
+                }
                 return ["key": key, "time": time, "autoCapitalize": autoCapitalize,
                         "insertedText": event.insertedText ?? NSNull(), "deleteCount": event.deleteCount,
                         "pageChanged": event.pageChanged, "shiftChanged": event.shiftChanged,

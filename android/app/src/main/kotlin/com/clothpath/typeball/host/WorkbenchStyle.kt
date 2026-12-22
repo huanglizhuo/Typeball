@@ -325,9 +325,10 @@ object WorkbenchStyle {
     }
 
     /** Pads [view] by the safe area: system bars and display cutout. */
-    fun fitSafeArea(view: View) {
+    fun fitSafeArea(view: View, ime: Boolean = false) {
         ViewCompat.setOnApplyWindowInsetsListener(view) { target, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                if (ime) WindowInsetsCompat.Type.ime() else 0)
             target.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }

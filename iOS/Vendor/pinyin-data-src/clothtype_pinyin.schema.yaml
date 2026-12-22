@@ -1,5 +1,8 @@
 # ClothType full pinyin. The app handles punctuation, language switching and selection,
 # so there is no punctuator, key_binder, simplifier or ascii mode here.
+#
+# build-pinyin-data.sh makes 16 schemas from this one: 8 fuzzy-pinyin combinations (their
+# rules replace the FUZZY line; one prism each) x with and without the user dictionary.
 schema:
   schema_id: clothtype_pinyin
   name: 拼音
@@ -22,6 +25,8 @@ speller:
   delimiter: " '"
   algebra:
     - derive/^([nl])ve$/$1ue/          # lue, nue
+    # FUZZY
+    - derive/ng$/gn/                   # typo: zhogn -> zhong (after FUZZY, so it covers those too)
     - abbrev/^([a-z]).+$/$1/           # 简拼: nh -> 你好
     - abbrev/^([zcs]h).+$/$1/          # zh ch sh as one initial
 
@@ -29,6 +34,7 @@ translator:
   dictionary: clothtype_pinyin
   enable_sentence: true
   enable_completion: true
+  user_dict: clothtype_pinyin
   enable_user_dict: true
 
 menu:

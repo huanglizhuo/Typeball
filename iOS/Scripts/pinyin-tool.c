@@ -1,6 +1,7 @@
 // Host-only build helper for build-pinyin-data.sh, using the librime C API.
 //   pinyin-tool charset <data> <user>              syllables on stdin -> characters tagged 'a'
-//   pinyin-tool check <data> <user> <check.tsv>    hit rates and keystroke latency
+//   pinyin-tool check <data> <user> <check.tsv> <schema>   hit rates and keystroke latency
+//   pinyin-tool cases <data> <user> <variants.tsv>         every line must hold
 // Never calls start_maintenance: the data must already be deployed in <data>/build,
 // which is exactly how the keyboard extension starts librime.
 #include <rime_api.h>
@@ -15,6 +16,18 @@
 
 static RimeApi* rime;
 static RimeSessionId session;
+
+// select_schema succeeds even for a schema that does not exist, so read it back.
+static void use(const char* schema) {
+  RimeConfig config = {0};
+  const char* id = NULL;
+  if (rime->schema_open(schema, &config)) id = rime->config_get_cstring(&config, "schema/schema_id");
+  if (!id || strcmp(id, schema) || !rime->select_schema(session, schema)) {
+    fprintf(stderr, "cannot load the schema %s\n", schema);
+    exit(1);
+  }
+  rime->config_close(&config);
+}
 
 static void start(const char* data, const char* user) {
   static char prebuilt[4096], staging[4096];
@@ -37,8 +50,8 @@ static void start(const char* data, const char* user) {
   rime->setup(&traits);
   rime->initialize(&traits);
   session = rime->create_session();
-  if (!session || !rime->select_schema(session, "clothtype_pinyin")) {
-    fprintf(stderr, "cannot start the clothtype_pinyin session from %s\n", data);
+  if (!session) {
+    fprintf(stderr, "cannot start a session from %s\n", data);
     exit(1);
   }
 }
@@ -94,6 +107,29 @@ static const char* LONG_INPUTS[] = {
     "xianzaideshoujizhifufeichangfangbianchumenbuyongdaiqianbao",
 };
 
+// schema<TAB>input<TAB>expected<TAB>worst accepted position (1 = first choice)
+static int cases(const char* path) {
+  FILE* f = fopen(path, "r");
+  if (!f) { perror(path); return 1; }
+  char line[512], first[256], schema[64], input[128], expected[128];
+  int total = 0, failed = 0, worst;
+  while (fgets(line, sizeof line, f)) {
+    if (line[0] == '#' || sscanf(line, "%63s %127s %127s %d", schema, input, expected, &worst) != 4)
+      continue;
+    use(schema);
+    int r = rank(input, expected, first, sizeof first);
+    ++total;
+    if (r < 0 || r >= worst) {
+      ++failed;
+      printf("FAIL %s %s: expected %s within %d, got first %s, position %d\n", schema, input,
+             expected, worst, first, r + 1);
+    }
+  }
+  fclose(f);
+  printf("cases: %d/%d passed\n", total - failed, total);
+  return failed || !total;
+}
+
 static int check(const char* path) {
   FILE* f = fopen(path, "r");
   if (!f) { perror(path); return 1; }
@@ -147,12 +183,17 @@ static int check(const char* path) {
 int main(int argc, char** argv) {
   if (argc >= 4 && !strcmp(argv[1], "charset")) {
     start(argv[2], argv[3]);
+    use("clothtype_pinyin");
     charset();
-  } else if (argc == 5 && !strcmp(argv[1], "check")) {
+  } else if (argc == 6 && !strcmp(argv[1], "check")) {
     start(argv[2], argv[3]);
+    use(argv[5]);
     return check(argv[4]);
+  } else if (argc == 5 && !strcmp(argv[1], "cases")) {
+    start(argv[2], argv[3]);
+    return cases(argv[4]);
   } else {
-    fprintf(stderr, "usage: pinyin-tool charset|check <data> <user> [check.tsv]\n");
+    fprintf(stderr, "usage: pinyin-tool charset|check|cases <data> <user> [file] [schema]\n");
     return 2;
   }
   rime->finalize();

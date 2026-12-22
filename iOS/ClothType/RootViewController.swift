@@ -1,8 +1,15 @@
 import UIKit
 
+/// 首页与引导共用：系统记录的已启用键盘里是否有 ClothType。
+enum KeyboardStatus {
+    static var isEnabled: Bool {
+        UserDefaults.standard.stringArray(forKey: "AppleKeyboards")?.contains("com.clothtype.app.keyboard") == true
+    }
+}
+
 final class RootViewController: UIViewController {
     private let guide = WorkbenchRow("启用键盘", detail: "", symbol: "keyboard")
-    private let keyboardBundleID = "com.clothtype.app.keyboard"
+    private let preview = WorkbenchStyle.text("", style: .title2, size: 27)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -11,7 +18,7 @@ final class RootViewController: UIViewController {
         makeNavigationHeader()
 
         let heading = WorkbenchStyle.title("试打台")
-        let language = WorkbenchStyle.text("英文试打", style: .footnote, size: 13, weight: .semibold,
+        let language = WorkbenchStyle.text("中文拼音 · 英文", style: .footnote, size: 13, weight: .semibold,
                                            color: WorkbenchStyle.muted)
         language.setContentHuggingPriority(.required, for: .horizontal)
         language.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -19,7 +26,6 @@ final class RootViewController: UIViewController {
         header.alignment = .lastBaseline
         header.spacing = 12
 
-        let preview = WorkbenchStyle.text("Hello, world.\nA typewriter\nin my pocket.", style: .title2, size: 27)
         preview.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .monospacedSystemFont(ofSize: 27, weight: .regular))
         let caption = WorkbenchStyle.text("试打示例", style: .footnote, size: 13, weight: .semibold,
                                           color: WorkbenchStyle.redInk)
@@ -80,9 +86,16 @@ final class RootViewController: UIViewController {
         refreshStatus()
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // 设置页可能刚改过语言。
+        preview.text = KeyboardSettings().language == .chinese
+            ? "你好，世界。\n打字机装在\n口袋里。"
+            : "Hello, world.\nA typewriter\nin my pocket."
+    }
+
     @objc private func refreshStatus(_ notification: Notification? = nil) {
-        let keyboards = UserDefaults.standard.stringArray(forKey: "AppleKeyboards") ?? []
-        guide.setDetail(keyboards.contains(keyboardBundleID)
+        guide.setDetail(KeyboardStatus.isEnabled
                         ? "已启用 · 长按地球键切换"
                         : "尚未启用 · 在其他 App 使用")
     }
