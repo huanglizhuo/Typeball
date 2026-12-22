@@ -66,6 +66,14 @@ public final class TypistKeyboardController: NSObject {
     private var contactContext: String?
     private var contactDocument: UUID?
     private var candidateItems: [CandidateItem] = []
+    private let pinyin = PinyinEngine.shared
+    /// 只对当前输入框生效的语言；nil 时用设置里的选择。
+    private var fieldLanguage: InputLanguage?
+    private var compositionStart: (context: String?, document: UUID?)?
+    private var lastCommit = ""
+    private var lastPinyinDeleteRepeat: TimeInterval = 0
+    /// 语言变化（键盘扩展据此更新 primaryLanguage）。
+    var onLanguageChanged: ((InputLanguage) -> Void)?
     /// 候选生成时的上下文快照；点选时再次比对，防止误删选区/前文。
     private var candidateContextSnapshot: String?
 
@@ -113,6 +121,15 @@ public final class TypistKeyboardController: NSObject {
         }
         container.onDeleteRepeat = { [weak self] in self?.handleDeleteRepeat() }
         container.onCandidateSelected = { [weak self] index in self?.selectCandidate(at: index) }
+        container.onPinyinCandidate = { [weak self] index in
+            guard let self, let text = self.pinyin?.select(index) else { self?.refreshCandidates(); return }
+            self.commitPinyin(text)
+        }
+        container.onLanguage = { [weak self] in
+            // 设置面板改的是长期选择，不只是当前输入框。
+            self?.fieldLanguage = nil
+            self?.setLanguage($0)
+        }
         container.onSettingsTap = { [weak self] in self?.toggleSettingsPanel() }
         container.onTheme = { [weak self] theme in
             guard let self else { return }
@@ -134,6 +151,10 @@ public final class TypistKeyboardController: NSObject {
 
     /// MechanicalKeyboardView 抬起提交（onKey）。
     public func handleKey(_ keyID: String) {
+        if keyID == FunctionKeyID.language {
+            setLanguage(language == .chinese ? .english : .chinese)
+            return
+        }
         finishPendingCompletion()
         clearUndo()
         let before = proxy?.contextBefore
@@ -144,11 +165,15 @@ public final class TypistKeyboardController: NSObject {
         }
         willPerformKey?(keyID)
         defer { didPerformKey?() }
-        let autoCapitalize = AutoCapitalize.shouldCapitalize(
+        let autoCapitalize = !isChinese && AutoCapitalize.shouldCapitalize(
             contextBefore: proxy?.contextBefore,
             type: proxy?.autocapitalizationType ?? .sentences)
 
         let event = engine.handleKey(keyID, autoCapitalize: autoCapitalize)
+        if isChinese, handlePinyin(event, keyID: keyID) {
+            if event.shiftChanged { container?.setShiftState(engine.shift) }
+            return
+        }
         if let boundary = automaticBoundary, let proxy, event.insertedText != nil || event.deleteCount > 0 {
             automaticBoundary = nil
             if boundary.context == proxy.contextBefore, boundary.document == proxy.documentID {
@@ -165,7 +190,7 @@ public final class TypistKeyboardController: NSObject {
             }
         }
         let period: Bool
-        if keyID == FunctionKeyID.space {
+        if keyID == FunctionKeyID.space, !isChinese {
             period = spaceShortcut.shouldInsertPeriod(before: proxy?.contextBefore, at: KeyboardInputEngine.currentTime(), type: proxy?.keyboardType ?? .default)
         } else {
             spaceShortcut.reset()
@@ -200,9 +225,95 @@ public final class TypistKeyboardController: NSObject {
         refreshCandidates()
     }
 
+    // MARK: - 中文
+
+    private var language: InputLanguage { fieldLanguage ?? settings.language }
+    private var isChinese: Bool { language == .chinese && pinyin != nil }
+
+    /// 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。
+    private func setLanguage(_ new: InputLanguage) {
+        finishPendingCompletion()
+        clearUndo()
+        if let pinyin, pinyin.isComposing { commitPinyin(pinyin.rawInput) }
+        if fieldLanguage != nil { fieldLanguage = new } else { settings.language = new }
+        automaticBoundary = nil
+        spaceShortcut.reset()
+        applyLanguage()
+    }
+
+    private func applyLanguage() {
+        if !isChinese { pinyin?.reset() }
+        container?.setLanguage(language)
+        onLanguageChanged?(language)
+        lastNumeric = nil
+        refreshCandidates()
+    }
+
+    /// 拼音组合优先处理按键；返回 false 时走与英文相同的直接输入。
+    private func handlePinyin(_ event: InputEvent, keyID: String) -> Bool {
+        guard let pinyin else { return false }
+        let composing = pinyin.isComposing
+        if composing, event.deleteCount > 0 {
+            pinyin.deleteBackward()
+            refreshCandidates()
+            return true
+        }
+        guard let text = event.insertedText, let character = text.first else { return false }
+        if character.isASCII, character.isLetter || (composing && character == "'"),
+           composing || character.isLowercase {
+            if !composing { compositionStart = (proxy?.contextBefore, proxy?.documentID) }
+            pinyin.type(Character(character.lowercased()))
+            refreshCandidates()
+            return true
+        }
+        if composing {
+            switch keyID {
+            case FunctionKeyID.space: commitPinyin(pinyin.commitFirst())
+            case FunctionKeyID.return: commitPinyin(pinyin.rawInput)
+            default:
+                let converted = pinyin.commitFirst()
+                commitPinyin(converted + ChinesePunctuation.convert(text, after: converted))
+            }
+            return true
+        }
+        let punctuation = ChinesePunctuation.convert(text, after: proxy?.contextBefore)
+        guard punctuation != text else { return false }
+        commitPinyin(punctuation)
+        return true
+    }
+
+    private func commitPinyin(_ text: String) {
+        pinyin?.reset()
+        willPerformKey?("")
+        isEditingCandidate = true
+        proxy?.insertText(text)
+        isEditingCandidate = false
+        didPerformKey?()
+        lastCommit = text
+        refreshCandidates()
+    }
+
+    /// 光标移动或换了输入框就放弃组合。宿主可能稍后才报告上一次上屏的文字，那不算移动。
+    private func discardMovedComposition() {
+        guard let pinyin, pinyin.isComposing, let start = compositionStart else { return }
+        let context = proxy?.contextBefore
+        let anchored = proxy?.documentID == start.document &&
+            (context == start.context || (!lastCommit.isEmpty && context?.hasSuffix(lastCommit) == true))
+        if !anchored { pinyin.reset() }
+    }
+
     /// MechanicalKeyboardView 长按退格连删（onDeleteRepeat）。
     public func handleDeleteRepeat() {
         clearUndo()
+        let now = KeyboardInputEngine.currentTime()
+        if let pinyin, pinyin.isComposing {
+            pinyin.deleteBackward()
+            lastPinyinDeleteRepeat = now
+            refreshCandidates()
+            return
+        }
+        // 同一次长按删完拼音后停住，不接着删正文。
+        if now - lastPinyinDeleteRepeat < 0.3 { lastPinyinDeleteRepeat = now; return }
         if engine.handleDeleteRepeat() > 0 {
             willPerformKey?(FunctionKeyID.delete)
             defer { didPerformKey?() }
@@ -218,6 +329,9 @@ public final class TypistKeyboardController: NSObject {
         guard force || type != lastKeyboardType else { return }
         automaticBoundary = nil
         lastKeyboardType = type
+        fieldLanguage = type.prefersNumbers || [.URL, .emailAddress, .asciiCapable, .asciiCapableNumberPad].contains(type)
+            ? .english : nil
+        applyLanguage()
         spaceShortcut.reset()
         engine.reset()
         if type.prefersNumbers { _ = engine.handleKey(FunctionKeyID.numbers) }
@@ -231,6 +345,7 @@ public final class TypistKeyboardController: NSObject {
            proxy?.contextBefore != boundary.context || proxy?.documentID != boundary.document { automaticBoundary = nil }
         if !pendingText.isEmpty && !completionContextMatches { stopCompletion() }
         synchronizeField()
+        discardMovedComposition()
         refreshCandidates()
     }
 
@@ -242,6 +357,16 @@ public final class TypistKeyboardController: NSObject {
             // A keyboard extension receives text, not the host's caret rectangle.
             let column = context.reversed().prefix(while: { !$0.isNewline }).count
             container?.keyboardView.followCaret(CGFloat(column % 19) / 18, animated: true)
+        }
+        let composition = pinyin?.state ?? .init()
+        container?.setPinyin(preedit: composition.preedit, candidates: composition.candidates)
+        if isChinese, engine.page == .letters || !composition.preedit.isEmpty {
+            predictionTask?.cancel()
+            candidateItems = []
+            candidateContextSnapshot = nil
+            lastNumeric = nil
+            container?.setCandidateItems([], currentWord: nil)
+            return
         }
         let numeric = lastKeyboardType?.prefersNumbers == true
         guard lastNumeric != numeric || candidatePage != engine.page || candidateContextSnapshot != context else { return }
@@ -455,6 +580,7 @@ public final class TypistKeyboardController: NSObject {
     func reloadSettings() {
         settings.reload()
         container?.applyAppearance(settings)
+        applyLanguage()
         soundPreflight()
     }
     public func soundPreflight() {
@@ -470,6 +596,8 @@ public final class TypistKeyboardController: NSObject {
     public func keyboardWillDisappear() {
         audioActive = false
         clearUndo()
+        pinyin?.reset()
+        container?.setPinyin(preedit: "", candidates: [])
         contactContext = nil
         automaticBoundary = nil
         predictionTask?.cancel()

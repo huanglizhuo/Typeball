@@ -4,7 +4,7 @@ final class InputWorkflowTests: XCTestCase {
     func testEdgeContactPromotesNeighborAndDirectUndoPreservesPrefix() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.automaticWordSpace", "NO",
+        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.language", "en", "-clothtype.automaticWordSpace", "NO",
                                "-clothtype.animateCompletions", "NO"]
         app.launch()
         app.buttons["home.try"].tap()
@@ -29,7 +29,7 @@ final class InputWorkflowTests: XCTestCase {
     func testCandidateCursorAndColdDraftReplay() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.automaticWordSpace", "YES",
+        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.language", "en", "-clothtype.automaticWordSpace", "YES",
                                "-clothtype.animateCompletions", "YES"]
         let editor = app.textViews["trial.manuscript"]
         func openDraft() {

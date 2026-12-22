@@ -6,6 +6,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# 中文引擎与词库不进 Git，缺少时先运行对应脚本。
+[ -d Vendor/librime/librime.xcframework ] || { echo "缺少 librime：先运行 Scripts/build-librime.sh" >&2; exit 1; }
+[ -d Vendor/pinyin-data/build ] || { echo "缺少拼音词库：先运行 Scripts/build-pinyin-data.sh" >&2; exit 1; }
+PINYIN_RESOURCES='      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
+      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }'
+RIME_DEPENDENCY='      - { framework: Vendor/librime/librime.xcframework, embed: false }'
+
 source_files() {  # $1 = 目录（*.swift）
   local dir="$1" out=""
   if [ -d "$dir" ]; then
@@ -31,14 +38,14 @@ emit_sources() {  # $1 = 自身源目录
     files=$(source_files "$dir")
     [ -n "$files" ] && parts+=("$files")
   done
-  parts+=("$SKIN_RESOURCES")
+  parts+=("$SKIN_RESOURCES" "$PINYIN_RESOURCES")
   parts+=('      - path: Shared/Resources
         buildPhase: resources')
   join_parts "${parts[@]}"
 }
 
 test_sources() {
-  join_parts "$(source_files "Tests")" "$(source_files "Shared/Core")" '      - path: Shared/Resources
+  join_parts "$(source_files "Tests")" "$(source_files "Shared/Core")" "$PINYIN_RESOURCES" '      - path: Shared/Resources
         buildPhase: resources'
 }
 
@@ -85,6 +92,7 @@ $(printf '%s' "$APP_SOURCES")
       - { path: ClothType/LaunchScreen.storyboard, buildPhase: resources }
     dependencies:
       - target: ClothTypeKeyboard
+$RIME_DEPENDENCY
     info:
       path: ClothType/Info.plist
       properties:
@@ -111,6 +119,8 @@ $(printf '%s' "$APP_SOURCES")
     platform: iOS
     sources:
 $(printf '%s' "$EXT_SOURCES")
+    dependencies:
+$RIME_DEPENDENCY
     info:
       path: KeyboardExtension/Info.plist
       properties:
@@ -134,6 +144,8 @@ $(printf '%s' "$EXT_SOURCES")
     platform: iOS
     sources:
 $(printf '%s' "$TESTS_SOURCES")
+    dependencies:
+$RIME_DEPENDENCY
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.tests

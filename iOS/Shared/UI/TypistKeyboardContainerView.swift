@@ -177,6 +177,14 @@ final class CandidateBarView: UIView {
 
 /// A drag that starts on a candidate still scrolls the row.
 private final class PinyinScrollView: UIScrollView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        // 键盘扩展里系统会给滚动内容加边缘模糊，整行候选都会糊掉。
+        if #available(iOS 26.0, *) {
+            for edge in [topEdgeEffect, bottomEdgeEffect, leftEdgeEffect, rightEdgeEffect] { edge.isHidden = true }
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
 }
 
@@ -213,6 +221,7 @@ public final class TypistKeyboardContainerView: UIView {
     var showsGlobe = true { didSet { updateSideKey() } }
     var showsLanguageKey = true { didSet { updateSideKey() } }
     var onPinyinCandidate: ((Int) -> Void)?
+    var onLanguage: ((InputLanguage) -> Void)?
     private var sideKey = SelectricSideKey.globe
     private func updateSideKey() {
         let next = SelectricSideKey(showsGlobe: showsGlobe, showsLanguageKey: showsLanguageKey)
@@ -311,6 +320,7 @@ public final class TypistKeyboardContainerView: UIView {
                 controls = MachineSettingsView(inApp: false)
                 controls.back.addTarget(self, action: #selector(toggleSettings), for: .touchUpInside)
                 controls.calibration.addAction(UIAction { [weak self] _ in self?.onCalibrate?() }, for: .touchUpInside)
+                controls.onLanguage = { [weak self] in self?.onLanguage?($0) }
                 controls.onTheme = { [weak self] in self?.onTheme?($0) }
                 controls.onAutoSpace = { [weak self] in self?.onAutoSpace?($0) }
                 controls.onMode = { [weak self] in self?.onMode?($0) }

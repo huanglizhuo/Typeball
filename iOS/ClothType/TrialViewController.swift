@@ -207,6 +207,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
 
         controller = TypistKeyboardController(host: .inAppDemo)
         container = TypistKeyboardContainerView()
+        // 系统键盘从右上角菜单切换，这个键位留给中/英键。
+        container.showsGlobe = false
         paper.onCaretPosition = { [weak self] fraction, animated in
             self?.container.keyboardView.followCaret(fraction, animated: animated)
         }
@@ -224,7 +226,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         } catch { navigationItem.prompt = "未能读取草稿" }
         textView.accessibilityIdentifier = "trial.manuscript"
         textView.delegate = self
-        container.keyboardView.inputModeButton.addTarget(self, action: #selector(useSystemKeyboard), for: .touchUpInside)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)),
             name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(nativeWillShow(_:)),
@@ -363,7 +364,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         textView.reloadInputViews()
         updateOptions()
     }
-    @objc private func useSystemKeyboard() {
+    private func useSystemKeyboard() {
         wantsMechanical = false
         textView.measuringJapanese = false
         controller.keyboardWillDisappear()

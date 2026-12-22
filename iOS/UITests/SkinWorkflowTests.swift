@@ -11,7 +11,7 @@ final class SkinWorkflowTests: XCTestCase {
     func testSelectricKeyTravelAndReverseTyping() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ct-draft-qa", UUID().uuidString]
+        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.language", "en"]
         app.launch()
         app.buttons["home.try"].tap()
         let keys = app.descendants(matching: .any)
@@ -37,7 +37,7 @@ final class SkinWorkflowTests: XCTestCase {
     func testSelectricExchangesTypeballsAcrossPages() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ct-draft-qa", UUID().uuidString]
+        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.language", "en"]
         app.launch()
         app.buttons["home.try"].tap()
         let keys = app.descendants(matching: .any)
@@ -68,7 +68,7 @@ final class SkinWorkflowTests: XCTestCase {
     func testSelectricReflowsWhenRotated() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ct-draft-qa", UUID().uuidString]
+        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.language", "en"]
         app.launch()
         XCUIDevice.shared.orientation = .portrait
         app.buttons["home.try"].tap()
@@ -95,7 +95,7 @@ final class SkinWorkflowTests: XCTestCase {
     func testTopRowAndSettingsHitAreaAfterCropping() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ct-draft-qa", UUID().uuidString]
+        app.launchArguments = ["-ct-draft-qa", UUID().uuidString, "-clothtype.language", "en"]
         app.launch()
         app.buttons["home.try"].tap()
         let button = app.buttons["键盘设置"]

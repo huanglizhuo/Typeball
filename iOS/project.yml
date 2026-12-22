@@ -37,6 +37,7 @@ targets:
       - path: Shared/Core/KeyboardInputEngine.swift
       - path: Shared/Core/KeyboardLayout.swift
       - path: Shared/Core/KeyboardSettings.swift
+      - path: Shared/Core/PinyinEngine.swift
       - path: Shared/Core/SelectricLayout.swift
       - path: Shared/Core/TypingShortcuts.swift
       - path: Shared/Core/TypistTextProxy.swift
@@ -50,6 +51,8 @@ targets:
       - path: KeyboardAudio/KeyboardSoundBank.swift
       - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
       - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
+      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
+      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
       - path: Shared/Resources
         buildPhase: resources
       - path: ClothType/Assets.xcassets
@@ -57,6 +60,7 @@ targets:
       - { path: ClothType/LaunchScreen.storyboard, buildPhase: resources }
     dependencies:
       - target: ClothTypeKeyboard
+      - { framework: Vendor/librime/librime.xcframework, embed: false }
     info:
       path: ClothType/Info.plist
       properties:
@@ -91,6 +95,7 @@ targets:
       - path: Shared/Core/KeyboardInputEngine.swift
       - path: Shared/Core/KeyboardLayout.swift
       - path: Shared/Core/KeyboardSettings.swift
+      - path: Shared/Core/PinyinEngine.swift
       - path: Shared/Core/SelectricLayout.swift
       - path: Shared/Core/TypingShortcuts.swift
       - path: Shared/Core/TypistTextProxy.swift
@@ -104,8 +109,12 @@ targets:
       - path: KeyboardAudio/KeyboardSoundBank.swift
       - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
       - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
+      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
+      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
       - path: Shared/Resources
         buildPhase: resources
+    dependencies:
+      - { framework: Vendor/librime/librime.xcframework, embed: false }
     info:
       path: KeyboardExtension/Info.plist
       properties:
@@ -132,6 +141,7 @@ targets:
       - path: Tests/CandidateEngineTests.swift
       - path: Tests/InputEngineTests.swift
       - path: Tests/LayoutTests.swift
+      - path: Tests/PinyinEngineTests.swift
       - path: Tests/SelectricLayoutTests.swift
       - path: Tests/SettingsTests.swift
       - path: Tests/TypingBehaviorTests.swift
@@ -144,11 +154,16 @@ targets:
       - path: Shared/Core/KeyboardInputEngine.swift
       - path: Shared/Core/KeyboardLayout.swift
       - path: Shared/Core/KeyboardSettings.swift
+      - path: Shared/Core/PinyinEngine.swift
       - path: Shared/Core/SelectricLayout.swift
       - path: Shared/Core/TypingShortcuts.swift
       - path: Shared/Core/TypistTextProxy.swift
+      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
+      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
       - path: Shared/Resources
         buildPhase: resources
+    dependencies:
+      - { framework: Vendor/librime/librime.xcframework, embed: false }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.tests

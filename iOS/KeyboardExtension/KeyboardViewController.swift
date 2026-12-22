@@ -35,6 +35,10 @@ final class KeyboardViewController: UIInputViewController {
         }
         container.onCalibrate = { [weak self] in self?.applyCalibration() }
         proxy = DocumentProxy(controller: self)
+        controller.onLanguageChanged = { [weak self] in
+            let tag = $0 == .chinese ? "zh-Hans" : "en-US"
+            if self?.primaryLanguage != tag { self?.primaryLanguage = tag }
+        }
         controller.attach(container: container, proxy: proxy)
     }
 
@@ -53,7 +57,7 @@ final class KeyboardViewController: UIInputViewController {
         container.showsGlobe = needsInputModeSwitchKey
         let profile = heightProfile
         let fit = calibrationFit.flatMap { fit -> CGFloat? in
-            guard fit.document == textDocumentProxy.documentIdentifier, fit.profile == profile?.key,
+            guard fit.document == textDocumentProxy.currentDocumentID, fit.profile == profile?.key,
                   KeyboardHeightReference(textDocumentProxy.documentContextBeforeInput) != nil else { return nil }
             return fit.height
         }
@@ -75,15 +79,15 @@ final class KeyboardViewController: UIInputViewController {
     private var calibrationTimer: Timer?
     @objc private func applyCalibration() {
         guard let initial = KeyboardHeightReference(textDocumentProxy.documentContextBeforeInput),
+              let document = textDocumentProxy.currentDocumentID,
               let profile = heightProfile else { return }
         calibrationTimer?.invalidate()
-        let document = textDocumentProxy.documentIdentifier
         var lastRequest: (body: CGFloat, time: TimeInterval)?
         var checks = 0
         // The host may resize its own accessory area after our first height
         // change. Re-read the paired measurement until the complete frames agree.
         func refine() -> Bool {
-            guard self.textDocumentProxy.documentIdentifier == document, self.heightProfile?.key == profile.key,
+            guard self.textDocumentProxy.currentDocumentID == document, self.heightProfile?.key == profile.key,
                   let sample = KeyboardHeightReference(self.textDocumentProxy.documentContextBeforeInput),
                   sample.native == initial.native, let window = self.view.window,
                   let body = sample.adjustedBody(self.view.bounds, hostWidth: window.screen.bounds.width) else { return true }
@@ -149,6 +153,14 @@ final class KeyboardViewController: UIInputViewController {
     }
 }
 
+private extension UITextDocumentProxy {
+    /// UIKit 把 documentIdentifier 声明为非空，但切换输入框的瞬间会返回 nil，
+    /// 直接读取会在桥接成 UUID 时崩溃。
+    var currentDocumentID: UUID? {
+        perform(#selector(getter: UITextDocumentProxy.documentIdentifier))?.takeUnretainedValue() as? UUID
+    }
+}
+
 /// textDocumentProxy → TypistTextProxy 适配。
 final class DocumentProxy: TypistTextProxy {
 
@@ -166,7 +178,7 @@ final class DocumentProxy: TypistTextProxy {
     }
 
     var contextAfter: String? { controller?.textDocumentProxy.documentContextAfterInput }
-    var documentID: UUID? { controller?.textDocumentProxy.documentIdentifier }
+    var documentID: UUID? { controller?.textDocumentProxy.currentDocumentID }
     var keyboardType: UIKeyboardType { controller?.textDocumentProxy.keyboardType ?? .default }
 
     func moveCursor(by steps: Int) {
