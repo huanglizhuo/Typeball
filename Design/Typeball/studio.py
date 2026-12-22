@@ -10,7 +10,7 @@ import numpy as np
 
 root = Path(__file__).resolve().parent
 args = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
-output = Path(args[0]).resolve() if args else root.parent / 'MechanicalUI' / 'selectric'
+output = Path(args[0]).resolve() if args else root.parents[1] / 'iOS' / 'MechanicalUI' / 'selectric'
 output.mkdir(parents=True, exist_ok=True)
 scene = bpy.data.scenes['01 • Ivory']
 bpy.context.window.scene = scene

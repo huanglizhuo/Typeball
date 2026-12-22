@@ -12,7 +12,7 @@ from math import radians
 
 SCENE = bpy.data.scenes["01 • Ivory"]
 bpy.context.window.scene = SCENE
-OUT = Path(__file__).resolve().parents[2] / "MechanicalUI" / "selectric"
+OUT = Path(__file__).resolve().parents[3] / "iOS" / "MechanicalUI" / "selectric"
 KEYS = {"T":"ivory", "A":"navy", "F":"home", "Delete":"shift",
         "123":"mode", "Globe":"globe", "Space":"space", "Return":"return"}
 DEPTHS = [-0.065] + [i / 8 for i in range(9)]

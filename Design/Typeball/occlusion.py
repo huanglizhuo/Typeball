@@ -6,7 +6,7 @@ from shapely import contains_xy
 
 # Two cap heights per tile give the field a gutter even at the widest latitude.
 SIZE = 112
-OUTPUT = Path(__file__).resolve().parent.parent / 'MechanicalUI' / 'selectric'
+OUTPUT = Path(__file__).resolve().parents[2] / 'iOS' / 'MechanicalUI' / 'selectric'
 
 def visibility(outline, profile):
     axis = (np.arange(SIZE) + .5) * (2 / SIZE) - 1

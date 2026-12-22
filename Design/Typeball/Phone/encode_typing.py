@@ -12,7 +12,7 @@ fps=data['fps']
 samples=np.zeros(rate*len(data['frames'])//fps)
 for f,key in data['beats']:
     sound='delete' if key=='Backspace' else key.lower()
-    wave,sr=sf.read(D.parent.parent/'KeyboardAudio'/'Samples'/(sound+'.wav'))
+    wave,sr=sf.read(D.parents[2]/'iOS'/'KeyboardAudio'/'Samples'/(sound+'.wav'))
     assert sr==rate
     start=round((f-1)*rate/fps)-np.argmax(np.abs(wave)>.1)
     samples[start:start+len(wave)]+=.92*wave

@@ -9,14 +9,14 @@ export_ivory() {
   local cradle=Phone/Ivory/Cradle
   "$blender" -b "$cradle/Ivory.blend" --python-exit-code 1 -P "$cradle/wide.py"
   "$blender" -b "$cradle/Ivory-System.blend" --python-exit-code 1 -P "$cradle/export_ios.py" -- "$tmp/wide"
-  uv run --with pillow "$cradle/export_ios.py" "$tmp/wide" ../MechanicalUI/selectric
+  uv run --with pillow "$cradle/export_ios.py" "$tmp/wide" ../../iOS/MechanicalUI/selectric
   "$blender" -b "$cradle/Ivory.blend" --python-exit-code 1 -P "$cradle/export_ios.py" -- "$tmp/layers"
-  uv run --with pillow "$cradle/export_ios.py" "$tmp/layers" ../MechanicalUI/selectric
+  uv run --with pillow "$cradle/export_ios.py" "$tmp/layers" ../../iOS/MechanicalUI/selectric
 }
 case "${1:-}" in
   --keys|--window) export_ivory; exit ;;
   ""|--wheels) ;;
-  *) echo "Usage: bash Typeball/export_app.sh [--window|--keys|--wheels]" >&2; exit 2 ;;
+  *) echo "Usage: bash Design/Typeball/export_app.sh [--window|--keys|--wheels]" >&2; exit 2 ;;
 esac
 cat > "$tmp/main.swift" <<'SWIFT'
 import Foundation
@@ -25,7 +25,7 @@ let pages = Dictionary(uniqueKeysWithValues: KeyboardPage.allCases.map {
 })
 FileHandle.standardOutput.write(try JSONEncoder().encode(pages))
 SWIFT
-xcrun swiftc ../Shared/Core/{KeyboardLayout,SelectricLayout}.swift "$tmp/main.swift" -o "$tmp/layout"
+xcrun swiftc ../../iOS/Shared/Core/{KeyboardLayout,SelectricLayout}.swift "$tmp/main.swift" -o "$tmp/layout"
 "$tmp/layout" > "$tmp/keys.json"
 PYTHONDONTWRITEBYTECODE=1 uv run --python 3.11 --with fonttools,numpy,shapely,triangle,pillow outlines.py "$tmp/mobile.json" "$tmp/keys.json"
 "$blender" -b --factory-startup \

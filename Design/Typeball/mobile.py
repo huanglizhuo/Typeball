@@ -17,7 +17,7 @@ class Mesh:
             self.indices.extend(struct.pack('<3H',offset+i,offset+j,offset+k))
 
     def write(self,name):
-        out=Path(__file__).resolve().parent.parent/'MechanicalUI'/'selectric'/f'typeball-{name}.bin'
+        out=Path(__file__).resolve().parents[2]/'iOS'/'MechanicalUI'/'selectric'/f'typeball-{name}.bin'
         count=len(self.vertices)//32
         assert 0<count<65536
         out.write_bytes(struct.pack('<I',count)+self.vertices+self.indices)

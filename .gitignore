@@ -26,10 +26,10 @@ playground.xcworkspace
 .swiftpm/
 
 # Typeball preview renders & generated artifacts (keep .blend, scripts, docs)
-Typeball/**/*.png
-Typeball/**/*.mp4
-Typeball/**/*.glb
-Typeball/iOS/
+Design/Typeball/**/*.png
+Design/Typeball/**/*.mp4
+Design/Typeball/**/*.glb
+Design/Typeball/iOS/
 __pycache__/
 *.pyc
 

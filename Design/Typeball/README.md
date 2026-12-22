@@ -37,7 +37,7 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 
 ### 资源和尺寸
 
-主 App 和键盘扩展共用 `MechanicalUI/selectric`，运行时不需要 Blender。视觉基准是 [Keyboard.blend](Phone/Keyboard.blend) 的 01 • Ivory 场景。导出脚本只在内存中改变物体可见性和相机位置，保留实际的灯光、环境反射、曝光与 AgX 变换。
+主 App 和键盘扩展共用 `iOS/MechanicalUI/selectric`，运行时不需要 Blender。视觉基准是 [Keyboard.blend](Phone/Keyboard.blend) 的 01 • Ivory 场景。导出脚本只在内存中改变物体可见性和相机位置，保留实际的灯光、环境反射、曝光与 AgX 变换。
 
 | 资源 | 尺寸 | 用途 |
 | --- | --- | --- |
@@ -57,11 +57,11 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 
 ### 重新导出
 
-在仓库根目录按需运行以下命令。键帽与窗口需要 Blender 5.3。字球导出还使用 Xcode、uv 与 macOS Rockwell 字体。导出文件位于 `MechanicalUI/selectric`。
+在仓库根目录按需运行以下命令。键帽与窗口需要 Blender 5.3。字球导出还使用 Xcode、uv 与 macOS Rockwell 字体。导出文件位于 `iOS/MechanicalUI/selectric`。
 
 ```sh
-bash Typeball/export_app.sh --keys    # 键帽、键槽与行程
-bash Typeball/export_app.sh --window  # 机械窗口与金属材质
-bash Typeball/export_app.sh --wheels  # 球壳、三页凸字、遮挡图与颗粒
-bash Typeball/export_app.sh           # 全部导出
+bash Design/Typeball/export_app.sh --keys    # 键帽、键槽与行程
+bash Design/Typeball/export_app.sh --window  # 机械窗口与金属材质
+bash Design/Typeball/export_app.sh --wheels  # 球壳、三页凸字、遮挡图与颗粒
+bash Design/Typeball/export_app.sh           # 全部导出
 ```

@@ -30,7 +30,7 @@ def band(x, lo, hi):
 
 
 def sample(t, key, gain, pan=0, pitch=1):
-    wave, sr = sf.read(D.parents[2] / "KeyboardAudio" / "Samples" / (key + ".wav"))
+    wave, sr = sf.read(D.parents[3] / "iOS" / "KeyboardAudio" / "Samples" / (key + ".wav"))
     assert sr == R
     w = np.interp(np.arange(0, len(wave), pitch), np.arange(len(wave)), wave)
     w[-120:] *= np.linspace(1, 0, 120)
