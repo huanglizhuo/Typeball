@@ -19,6 +19,7 @@ final class SettingsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "设置"
+        controls.onLanguage = { [weak self] in self?.settings.language = $0 }
         controls.onTheme = { [weak self] in
             self?.settings.theme = $0
             NotificationCenter.default.post(name: .keyboardAppearanceChanged, object: nil)
@@ -29,7 +30,7 @@ final class SettingsViewController: UIViewController {
         controls.onSound = { [weak self] in self?.settings.setSoundEnabled($0) }
         controls.showsCalibration = traitCollection.userInterfaceIdiom == .phone
         controls.calibration.addTarget(self, action: #selector(openCalibration), for: .touchUpInside)
-        let scope = settings.isShared ? "这些偏好与键盘扩展共享。" : "键盘扩展中的偏好可在键盘左上角单独设置。"
+        let scope = settings.isShared ? "这些偏好与键盘扩展共享；键盘内的改动需开启完全访问才会同步回来。" : "键盘扩展中的偏好可在键盘左上角单独设置。"
         controls.setHint(scope + "\n\n扩展播放音效需要完全访问。英文联想在设备上完成。")
     }
 

@@ -9,6 +9,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
 
     let back = UIButton(type: .system)
     let calibration = UIButton(type: .system)
+    var onLanguage: ((InputLanguage) -> Void)?
     var onTheme: ((KeyboardTheme) -> Void)?
     var onAutoSpace: ((Bool) -> Void)?
     var onMode: ((Bool) -> Void)?
@@ -17,6 +18,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let inApp: Bool
     private let appearance: Appearance?
     private let list = UITableView(frame: .zero, style: .insetGrouped)
+    private let language = UISegmentedControl(items: ["中文", "英文"])
     private let mode = UISegmentedControl(items: ["直接输入", "逐键输入"])
     private let themes = UISegmentedControl(items: KeyboardTheme.allCases.map(\.title))
     private let autoSpace = UISwitch()
@@ -53,7 +55,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             list.separatorColor = appearance.rule
             list.estimatedRowHeight = 62
             for toggle in [autoSpace, sound] { toggle.onTintColor = appearance.action }
-            for selector in [mode, themes] {
+            for selector in [language, mode, themes] {
                 selector.backgroundColor = appearance.page
                 selector.selectedSegmentTintColor = appearance.keyFace
                 selector.setTitleTextAttributes([.foregroundColor: appearance.ink], for: .normal)
@@ -95,6 +97,10 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         ])
         if !inApp { list.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1)) }
 
+        language.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            onLanguage?(language.selectedSegmentIndex == 0 ? .chinese : .english)
+        }, for: .valueChanged)
         mode.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             onMode?(mode.selectedSegmentIndex == 1)
@@ -112,7 +118,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             onSound?(sound.isOn)
         }, for: .valueChanged)
         calibration.setTitle(inApp ? "校准系统键盘高度" : "应用本次高度校准", for: .normal)
-        let input = [row("候选词补打", mode), row("确认单词后加空格", autoSpace), row("击键音效", sound)]
+        let input = [row("输入语言", language), row("候选词补打", mode), row("确认单词后加空格", autoSpace), row("击键音效", sound)]
         let looks = [row("外观", themes)]
         let calibrationRow = row(nil, calibration)
         cells = input + looks
@@ -199,6 +205,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
     func display(_ settings: KeyboardSettings) {
         backgroundColor = appearance?.page ?? .systemGroupedBackground
+        language.selectedSegmentIndex = settings.language == .chinese ? 0 : 1
         mode.selectedSegmentIndex = settings.animatesCompletions ? 1 : 0
         themes.selectedSegmentIndex = KeyboardTheme.allCases.firstIndex(of: settings.theme) ?? 0
         autoSpace.isOn = settings.automaticWordSpace

@@ -70,9 +70,9 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
-    # 签名保持默认（自动）：模拟器构建直接可用；真机构建用本机 development
-    # profile。可选共享设置：为两个 target 配置 CODE_SIGN_ENTITLEMENTS
-    # （文件已备好）并具备 App Group 权限后，KeyboardSettings 自动切换共享模式。
+    # 签名保持默认（自动）：模拟器构建无需 development team；真机构建用本机
+    # development profile，且账号需能注册 App Group（两个 target 的
+    # .entitlements），KeyboardSettings 据此在 App 与键盘间共享偏好。
 
 targets:
   ClothType:
@@ -104,6 +104,7 @@ $(printf '%s' "$APP_SOURCES")
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: ClothType/ClothType.entitlements
 
   ClothTypeKeyboard:
     type: app-extension
@@ -126,6 +127,7 @@ $(printf '%s' "$EXT_SOURCES")
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app.keyboard
+        CODE_SIGN_ENTITLEMENTS: KeyboardExtension/KeyboardExtension.entitlements
 
   ClothTypeTests:
     type: bundle.unit-test

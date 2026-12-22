@@ -1,6 +1,6 @@
 import XCTest
 
-/// 音效设置：共享模式（App Group）与本地模式（standard）两种语义。
+/// 键盘偏好：本地副本与 App Group 共享副本。
 final class SettingsTests: XCTestCase {
 
     private let testSuite = "group.clothtype.tests"
@@ -8,7 +8,10 @@ final class SettingsTests: XCTestCase {
     override func tearDown() {
         super.tearDown()
         UserDefaults(suiteName: testSuite)?.removePersistentDomain(forName: testSuite)
-        UserDefaults.standard.removeObject(forKey: KeyboardSettings.soundEnabledKey)
+        for key in [KeyboardSettings.soundEnabledKey, KeyboardSettings.soundEnabledKey + ".changedAt"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        UserDefaults.standard.removePersistentDomain(forName: localSuite)
     }
 
     func testSkinCatalogAndPersistence() {
@@ -65,5 +68,107 @@ final class SettingsTests: XCTestCase {
         UserDefaults(suiteName: testSuite)?.set(false, forKey: KeyboardSettings.soundEnabledKey)
         settings.reload()
         XCTAssertFalse(settings.soundEnabled, "另一侧改动后 reload 可见")
+    }
+
+    // MARK: - 本地 + 共享两份存储
+
+    private let localSuite = "clothtype.tests.local"
+
+    private func stores() -> (local: UserDefaults, shared: UserDefaults) {
+        for suite in [localSuite, testSuite] {
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        return (UserDefaults(suiteName: localSuite)!, UserDefaults(suiteName: testSuite)!)
+    }
+
+    func testNewerSharedValueWins() {
+        let (local, shared) = stores()
+        var keyboard = KeyboardSettings(local: local, shared: nil)
+        keyboard.setSoundEnabled(false)
+        keyboard.theme = .dark
+        Thread.sleep(forTimeInterval: 0.01)
+        var app = KeyboardSettings(local: shared, shared: shared)
+        app.setSoundEnabled(true)
+        app.theme = .light
+
+        keyboard = KeyboardSettings(local: local, shared: shared)
+        XCTAssertTrue(keyboard.soundEnabled)
+        XCTAssertEqual(keyboard.theme, .light)
+    }
+
+    func testNewerLocalValueWinsWhenSharedIsNotWritten() {
+        let (local, shared) = stores()
+        KeyboardSettings(local: shared, shared: shared).language = .english
+        Thread.sleep(forTimeInterval: 0.01)
+        // 没有完全访问的键盘：写不进共享容器，只留下本地副本。
+        KeyboardSettings(local: local, shared: nil).language = .chinese
+
+        XCTAssertEqual(KeyboardSettings(local: local, shared: shared).language, .chinese)
+    }
+
+    func testMissingSharedStoreKeepsPreferencesLocally() {
+        let (local, _) = stores()
+        var settings = KeyboardSettings(local: local, shared: nil)
+        XCTAssertFalse(settings.isShared)
+        settings.setSoundEnabled(false)
+        settings.automaticWordSpace = false
+        settings.reload()
+
+        XCTAssertFalse(settings.soundEnabled)
+        XCTAssertFalse(KeyboardSettings(local: local, shared: nil).automaticWordSpace)
+    }
+
+    func testLegacyUntimedValuesAreHonoured() {
+        let (local, shared) = stores()
+        local.set(false, forKey: KeyboardSettings.soundEnabledKey)
+        shared.set("dark", forKey: "clothtype.theme")
+        local.set(false, forKey: "clothtype.animateCompletions")
+        shared.set(true, forKey: "clothtype.animateCompletions")
+        let settings = KeyboardSettings(local: local, shared: shared)
+        XCTAssertFalse(settings.soundEnabled, "只在本地")
+        XCTAssertEqual(settings.theme, .dark, "只在共享")
+        XCTAssertFalse(settings.animatesCompletions, "两份都无时间：取本地")
+
+        KeyboardSettings(local: shared, shared: shared).animatesCompletions = true
+        XCTAssertTrue(settings.animatesCompletions, "有时间的值胜过旧值")
+    }
+
+    func testReloadObservesOtherProcessWrite() {
+        let (local, shared) = stores()
+        var keyboard = KeyboardSettings(local: local, shared: shared)
+        keyboard.setSoundEnabled(true)
+        Thread.sleep(forTimeInterval: 0.01)
+        var app = KeyboardSettings(local: shared, shared: shared)
+        app.setSoundEnabled(false)
+        keyboard.reload()
+        XCTAssertFalse(keyboard.soundEnabled)
+    }
+
+    func testStringFlagsFromLaunchArgumentsAreParsed() {
+        let (local, shared) = stores()
+        local.set("NO", forKey: "clothtype.automaticWordSpace")
+        XCTAssertFalse(KeyboardSettings(local: local, shared: shared).automaticWordSpace)
+    }
+
+    /// 生产组合：local 为 standard，shared 为 suite，两个域不能互相串读。
+    func testStandardAndSuiteStayDistinct() {
+        let (_, shared) = stores()
+        let key = KeyboardSettings.soundEnabledKey
+        UserDefaults.standard.set(false, forKey: key)
+        XCTAssertNil(shared.object(forKey: key))
+        shared.set(true, forKey: key)
+        shared.set(Date().timeIntervalSince1970, forKey: key + ".changedAt")
+        XCTAssertTrue(KeyboardSettings(local: .standard, shared: shared).soundEnabled)
+    }
+
+    func testLanguageDefaultsToEnglishAndRoundTrips() {
+        let (local, shared) = stores()
+        let settings = KeyboardSettings(local: local, shared: shared)
+        XCTAssertEqual(settings.language, .english)
+        for language in [InputLanguage.chinese, .english] {
+            settings.language = language
+            XCTAssertEqual(KeyboardSettings(local: local, shared: shared).language, language)
+            XCTAssertEqual(shared.string(forKey: "clothtype.language"), language.rawValue)
+        }
     }
 }
