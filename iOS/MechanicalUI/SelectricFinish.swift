@@ -33,9 +33,13 @@ final class SelectricChassisView: UIImageView {
 
     private let rim = CAGradientLayer()
     private let well = SelectricCandidateWell()
+    var coversDividers: Bool {
+        get { well.coversDividers }
+        set { well.coversDividers = newValue }
+    }
 
-    func setHousing(showsGlobe: Bool) {
-        let name = showsGlobe ? "housing" : "housing-wide"
+    func setHousing(showsSideKey: Bool) {
+        let name = showsSideKey ? "housing" : "housing-wide"
         image = TypewriterSkin.selectric.artwork(name, extension: "png")
             .flatMap { UIImage(contentsOfFile: $0.path) }
         assert(image != nil, "Missing Selectric housing " + name)
@@ -43,7 +47,7 @@ final class SelectricChassisView: UIImageView {
 
     init() {
         super.init(image: nil)
-        setHousing(showsGlobe: true)
+        setHousing(showsSideKey: true)
         isOpaque = true
         backgroundColor = Self.enamel
         layer.addSublayer(rim)
@@ -64,6 +68,8 @@ private final class SelectricCandidateWell: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    var coversDividers = false { didSet { if oldValue != coversDividers { setNeedsDisplay() } } }
+
     // Match the aperture in the 1170 × 1260 housing pass. Draw the recess
     // below the labels and only when the size changes, never per keystroke.
     override func draw(_ rect: CGRect) {
@@ -71,6 +77,11 @@ private final class SelectricCandidateWell: UIView {
         context.saveGState()
         defer { context.restoreGState() }
         context.scaleBy(x: bounds.width / 390, y: bounds.height / 38)
+        if coversDividers {
+            // Paint the strip's paper over its two printed slot dividers, under the shade.
+            UIColor(red: 225 / 255, green: 220 / 255, blue: 210 / 255, alpha: 1).setFill()
+            for x in [154, 257] as [CGFloat] { context.fill(CGRect(x: x - 2, y: 9, width: 4, height: 20)) }
+        }
         let aperture = CGRect(x: 12.7, y: 4.5, width: 364.6, height: 29)
         let edge = UIBezierPath(roundedRect: aperture, cornerRadius: 6)
         let outside = UIBezierPath(rect: aperture.insetBy(dx: -12, dy: -12))

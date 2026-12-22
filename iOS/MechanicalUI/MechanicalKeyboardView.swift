@@ -7,7 +7,6 @@ public final class MechanicalKeyboardView: UIView {
 
     public var rows: [[(id: String, label: String)]] = [] {
         didSet {
-            flatKeys = rows.flatMap { $0 }
             let nextPage = Self.pageName(for: rows)
             let pageChanged = nextPage != currentPage
             currentPage = nextPage
@@ -15,8 +14,7 @@ public final class MechanicalKeyboardView: UIView {
                 selectricElement.setPage(Self.keyboardPage(for: nextPage), animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
                 if selectricElement.isAnimating { startDisplayLink() }
             }
-            selectric.configure(flatKeys)
-            rebuildAccessibilityElements()
+            configureKeys()
         }
     }
 
@@ -35,12 +33,34 @@ public final class MechanicalKeyboardView: UIView {
     public var confirmsAtImpact = false
     public let inputModeButton = UIButton(type: .custom)
 
-    func setGlobeVisible(_ visible: Bool) {
-        guard selectric.showsGlobe != visible else { return }
-        if !visible { releaseInputMode() }
-        inputModeButton.isHidden = !visible
-        selectric.showsGlobe = visible
+    private var sideKey = SelectricSideKey.globe
+    private var language = InputLanguage.english
+
+    func setSideKey(_ key: SelectricSideKey) {
+        guard sideKey != key else { return }
+        sideKey = key
+        if key != .globe { releaseInputMode() }
+        inputModeButton.isHidden = key != .globe
+        selectric.showsSideKey = key != .hidden
+        configureKeys()
         setNeedsLayout()
+    }
+
+    func setLanguage(_ language: InputLanguage) {
+        guard self.language != language else { return }
+        self.language = language
+        configureKeys()
+    }
+
+    // The language key is an ordinary key standing in the globe's slot, so
+    // hit testing, travel and accessibility need no special case for it.
+    private func configureKeys() {
+        flatKeys = rows.flatMap { $0 }
+        if sideKey == .language, let slot = flatKeys.firstIndex(where: { $0.id == FunctionKeyID.nextKeyboard }) {
+            flatKeys[slot] = (FunctionKeyID.language, language == .chinese ? "中" : "英")
+        }
+        selectric.configure(flatKeys)
+        rebuildAccessibilityElements()
     }
 
     public var hasPendingReplayImpact: Bool {
@@ -529,6 +549,10 @@ public final class MechanicalKeyboardView: UIView {
             elem.accessibilityIdentifier = "mechanical.key.\(key.id)"
             elem.accessibilityLabel = key.label.isEmpty ? key.id : key.label
             elem.accessibilityTraits = .button
+            if key.id == FunctionKeyID.language {
+                elem.accessibilityLabel = "切换中英文"
+                elem.accessibilityValue = language == .chinese ? "中文" : "英文"
+            }
             if key.id == FunctionKeyID.shift, shiftState != .off {
                 elem.accessibilityTraits.insert(.selected)
                 elem.accessibilityValue = shiftState == .locked ? "Caps Lock" : "Shift"

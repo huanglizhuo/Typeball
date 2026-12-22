@@ -19,9 +19,11 @@ public enum FunctionKeyID {
     public static let symbols = "symbols"
     public static let nextKeyboard = "nextKeyboard"
     public static let settings = "settings"
+    /// Takes the globe socket when the system does not need its switch key.
+    public static let language = "language"
 
     public static let allIDs: Set<String> = [
-        shift, delete, space, `return`, numbers, letters, symbols, nextKeyboard, settings,
+        shift, delete, space, `return`, numbers, letters, symbols, nextKeyboard, settings, language,
     ]
 }
 

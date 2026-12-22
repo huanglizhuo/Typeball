@@ -1,6 +1,16 @@
 import Foundation
 import CoreGraphics
 
+/// What occupies the bottom-row socket beside the space bar.
+enum SelectricSideKey: Equatable {
+    case globe, language, hidden
+
+    /// The system switch key wins over the language key.
+    init(showsGlobe: Bool, showsLanguageKey: Bool) {
+        self = showsGlobe ? .globe : showsLanguageKey ? .language : .hidden
+    }
+}
+
 /// Geometry is in points. The keyboard host owns the height, including any
 /// reserved home-indicator area. Only the lengths of the rails and key faces vary.
 struct SelectricLayout: Equatable {
@@ -32,7 +42,7 @@ struct SelectricLayout: Equatable {
         static let globe = 29
         static let space = 30
 
-        init(size: CGSize, showsGlobe: Bool = true) {
+        init(size: CGSize, showsSideKey: Bool = true) {
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
             bay = CGRect(x: 11 * sx, y: 0, width: 368 * sx, height: 56 * sy)
@@ -61,7 +71,7 @@ struct SelectricLayout: Equatable {
             }
             // Preserve slot indices for live touches, the render strips and
             // page changes. The wide cap occupies both sockets and their gap.
-            if !showsGlobe {
+            if !showsSideKey {
                 faces[Self.space] = faces[Self.globe].union(faces[Self.space])
                 faces[Self.globe] = .zero
             }

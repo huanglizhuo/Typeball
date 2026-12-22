@@ -81,7 +81,7 @@ final class SelectricLayoutTests: XCTestCase {
         for size in [CGSize(width: 390, height: 286), CGSize(width: 320, height: 225),
                      CGSize(width: 844, height: 171), CGSize(width: 1024, height: 340)] {
             let regular = SelectricLayout.Keybed(size: size)
-            let wide = SelectricLayout.Keybed(size: size, showsGlobe: false)
+            let wide = SelectricLayout.Keybed(size: size, showsSideKey: false)
             let globe = SelectricLayout.Keybed.globe, space = SelectricLayout.Keybed.space
             for page in KeyboardPage.allCases {
                 let keys = KeyboardLayout.rows(page: page).flatMap { $0 }
@@ -97,6 +97,24 @@ final class SelectricLayoutTests: XCTestCase {
             XCTAssertEqual(regular.hit(CGPoint(x: regular.keys[globe].midX, y: bar.midY)), globe)
             for x in stride(from: bar.minX, through: bar.maxX, by: 1) {
                 XCTAssertEqual(wide.hit(CGPoint(x: x, y: bar.midY)), space)
+            }
+        }
+    }
+
+    func testSideKeySocketStates() {
+        XCTAssertEqual(SelectricSideKey(showsGlobe: true, showsLanguageKey: true), .globe)
+        XCTAssertEqual(SelectricSideKey(showsGlobe: true, showsLanguageKey: false), .globe)
+        XCTAssertEqual(SelectricSideKey(showsGlobe: false, showsLanguageKey: true), .language)
+        XCTAssertEqual(SelectricSideKey(showsGlobe: false, showsLanguageKey: false), .hidden)
+        let globe = SelectricLayout.Keybed.globe, space = SelectricLayout.Keybed.space
+        for size in [CGSize(width: 390, height: 286), CGSize(width: 844, height: 171)] {
+            for key in [SelectricSideKey.globe, .language, .hidden] {
+                let bed = SelectricLayout.Keybed(size: size, showsSideKey: key != .hidden)
+                XCTAssertEqual(bed.keys[globe].isEmpty, key == .hidden)
+                XCTAssertEqual(bed.hit(CGPoint(x: bed.keys[space].midX, y: bed.keys[space].midY)), space)
+                // The socket left of the space bar stays touchable in every state.
+                let socket = SelectricLayout.Keybed(size: size).keys[globe]
+                XCTAssertEqual(bed.hit(CGPoint(x: socket.midX, y: socket.midY)), key == .hidden ? space : globe)
             }
         }
     }

@@ -6,16 +6,86 @@ final class CandidateBarView: UIView {
     var onWord: ((Int) -> Void)?
     private let undo = UIButton(type: .system)
     private let cursorLabel = UILabel()
+    private let pinyinRow = PinyinScrollView()
+    private let preeditLabel = UILabel()
+    private let highlight = UIView()
+    private var pinyinButtons: [PinyinButton] = []
+    private var preedit = ""
+    private var pinyin: [String] = []
+    var onPinyinCandidate: ((Int) -> Void)?
+    /// Candidates scroll across the casting's slot dividers; the housing hides them.
+    var onComposing: ((Bool) -> Void)?
     var onUndo: (() -> Void)?
     var undoTitle: String? { didSet {
         undo.setTitle(undoTitle, for: .normal)
         undo.accessibilityLabel = undoTitle
-        undo.isHidden = undoTitle == nil || !cursorLabel.isHidden
+        updateVisibility()
     } }
     func showCursorMode(_ active: Bool) {
         cursorLabel.isHidden = !active
-        for word in words { word.isHidden = active }
-        undo.isHidden = active || undoTitle == nil
+        updateVisibility()
+    }
+    private func updateVisibility() {
+        let cursor = !cursorLabel.isHidden, composing = !preedit.isEmpty
+        for word in words { word.isHidden = cursor || composing }
+        undo.isHidden = cursor || composing || undoTitle == nil
+        pinyinRow.isHidden = cursor || !composing
+        preeditLabel.isHidden = pinyinRow.isHidden
+        onComposing?(!pinyinRow.isHidden)
+    }
+    func setPinyin(preedit: String, candidates: [String]) {
+        guard preedit != self.preedit || candidates != pinyin else { return }
+        self.preedit = preedit
+        pinyin = preedit.isEmpty ? [] : candidates
+        preeditLabel.text = preedit
+        while pinyinButtons.count < pinyin.count {
+            let button = PinyinButton(type: .custom)
+            button.tag = pinyinButtons.count
+            button.accessibilityIdentifier = "pinyin.candidate.\(button.tag)"
+            button.setTitleColor(words[0].titleColor(for: .normal), for: .normal)
+            button.addTarget(self, action: #selector(choosePinyin(_:)), for: .touchUpInside)
+            pinyinRow.addSubview(button)
+            pinyinButtons.append(button)
+        }
+        for (i, button) in pinyinButtons.enumerated() {
+            button.isHidden = i >= pinyin.count
+            button.setTitle(button.isHidden ? nil : pinyin[i], for: .normal)
+        }
+        updateVisibility()
+        layoutPinyin()
+        pinyinRow.contentOffset = .zero
+    }
+    private func layoutPinyin() {
+        let unit = bounds.width / 390, line = bounds.height / 38
+        // A phone's landscape bar is too short for two lines; the preedit leads the row.
+        let stacked = bounds.height >= 30
+        preeditLabel.font = .systemFont(ofSize: stacked ? min(13, 10 * line) : 10)
+        var rowStart = 54 * unit
+        if stacked {
+            preeditLabel.frame = CGRect(x: 62 * unit, y: 5 * line, width: 308 * unit, height: 11 * line)
+        } else {
+            let width = min(120 * unit, ceil(preeditLabel.intrinsicContentSize.width))
+            preeditLabel.frame = CGRect(x: 58 * unit, y: 0, width: width, height: bounds.height)
+            rowStart = preeditLabel.frame.maxX + 8
+        }
+        pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, 374 * unit - rowStart), height: bounds.height)
+        let size = stacked ? min(21, 16.5 * line) : 12
+        var x: CGFloat = 0
+        for (i, (button, word)) in zip(pinyinButtons, pinyin).enumerated() {
+            let font = UIFont.systemFont(ofSize: size, weight: i == 0 ? .semibold : .regular)
+            button.titleLabel?.font = font
+            button.textArea = stacked ? (14.5 * line, 18 * line) : (0, bounds.height)
+            let width = max(40, ceil((word as NSString).size(withAttributes: [.font: font]).width) + 16)
+            button.frame = CGRect(x: x, y: 0, width: width, height: bounds.height)
+            x += width
+        }
+        pinyinRow.contentSize = CGSize(width: x, height: bounds.height)
+        highlight.isHidden = pinyin.isEmpty
+        highlight.layer.cornerRadius = 4 * line
+        if !pinyin.isEmpty {
+            highlight.frame = CGRect(x: 2, y: (stacked ? 15.5 : 6) * line, width: pinyinButtons[0].frame.width - 4,
+                                     height: (stacked ? 16.5 : 26) * line)
+        }
     }
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -48,6 +118,18 @@ final class CandidateBarView: UIView {
         }
         addSubview(undo)
         addSubview(cursorLabel)
+
+        pinyinRow.showsHorizontalScrollIndicator = false
+        pinyinRow.showsVerticalScrollIndicator = false
+        highlight.backgroundColor = ink.withAlphaComponent(0.11)
+        highlight.isUserInteractionEnabled = false
+        pinyinRow.addSubview(highlight)
+        preeditLabel.textColor = ink.withAlphaComponent(0.75)
+        preeditLabel.lineBreakMode = .byTruncatingHead
+        preeditLabel.accessibilityIdentifier = "pinyin.preedit"
+        addSubview(pinyinRow)
+        addSubview(preeditLabel)
+        updateVisibility()
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -64,6 +146,7 @@ final class CandidateBarView: UIView {
         undo.frame = words[0].frame
         undo.titleLabel?.font = font
         cursorLabel.frame = words[0].frame.union(words[2].frame)
+        layoutPinyin()
     }
     private var items: [CandidateItem] = []
     private var currentWord: String?
@@ -89,6 +172,24 @@ final class CandidateBarView: UIView {
         displayWords()
     }
     @objc private func choose(_ button: UIButton) { onWord?(button.tag) }
+    @objc private func choosePinyin(_ button: UIButton) { onPinyinCandidate?(button.tag) }
+}
+
+/// A drag that starts on a candidate still scrolls the row.
+private final class PinyinScrollView: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
+}
+
+/// Takes touches over the full bar height but prints below the preedit.
+private final class PinyinButton: UIButton {
+    var textArea: (y: CGFloat, height: CGFloat) = (0, 0) { didSet { setNeedsLayout() } }
+    override func titleRect(forContentRect content: CGRect) -> CGRect {
+        CGRect(x: content.minX, y: textArea.y, width: content.width, height: textArea.height)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        titleLabel?.textAlignment = .center
+    }
 }
 
 public final class TypistKeyboardContainerView: UIView {
@@ -109,14 +210,20 @@ public final class TypistKeyboardContainerView: UIView {
     private let candidateBar = CandidateBarView()
     private let chassis = SelectricChassisView()
     private let dockMask = CAGradientLayer()
-    var showsGlobe = true {
-        didSet {
-            guard oldValue != showsGlobe else { return }
-            chassis.setHousing(showsGlobe: showsGlobe)
-            keyboardView.setGlobeVisible(showsGlobe)
-            setNeedsLayout()
-        }
+    var showsGlobe = true { didSet { updateSideKey() } }
+    var showsLanguageKey = true { didSet { updateSideKey() } }
+    var onPinyinCandidate: ((Int) -> Void)?
+    private var sideKey = SelectricSideKey.globe
+    private func updateSideKey() {
+        let next = SelectricSideKey(showsGlobe: showsGlobe, showsLanguageKey: showsLanguageKey)
+        guard sideKey != next else { return }
+        sideKey = next
+        chassis.setHousing(showsSideKey: next != .hidden)
+        keyboardView.setSideKey(next)
+        setNeedsLayout()
     }
+    func setLanguage(_ language: InputLanguage) { keyboardView.setLanguage(language) }
+    func setPinyin(preedit: String, candidates: [String]) { candidateBar.setPinyin(preedit: preedit, candidates: candidates) }
     var systemDock = false { didSet { setNeedsLayout() } }
     private(set) var panel: MachineSettingsView?
     private var preferences: KeyboardSettings?
@@ -133,6 +240,8 @@ public final class TypistKeyboardContainerView: UIView {
         addSubview(candidateBar)
         candidateBar.settings.addTarget(self, action: #selector(toggleSettings), for: .touchUpInside)
         candidateBar.onWord = { [weak self] in self?.onCandidateSelected?($0) }
+        candidateBar.onComposing = { [weak self] in self?.chassis.coversDividers = $0 }
+        candidateBar.onPinyinCandidate = { [weak self] in self?.onPinyinCandidate?($0) }
     }
     required init?(coder: NSCoder) { fatalError() }
     public override func layoutSubviews() {

@@ -8,11 +8,11 @@ final class SelectricKeybedView: UIView {
     let element: SelectricElement
     private let caps: [SelectricKeycapView]
     private let skin: TypewriterSkin
-    var showsGlobe = true {
+    var showsSideKey = true {
         didSet {
-            guard oldValue != showsGlobe else { return }
-            caps[SelectricLayout.Keybed.globe].isHidden = !showsGlobe
-            caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: !showsGlobe, skin: skin)
+            guard oldValue != showsSideKey else { return }
+            caps[SelectricLayout.Keybed.globe].isHidden = !showsSideKey
+            caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: !showsSideKey, skin: skin)
             setNeedsLayout()
         }
     }
@@ -74,7 +74,7 @@ final class SelectricKeybedView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layout = SelectricLayout.Keybed(size: bounds.size, showsGlobe: showsGlobe)
+        layout = SelectricLayout.Keybed(size: bounds.size, showsSideKey: showsSideKey)
         for (cap, rect) in zip(caps, layout.keys) { cap.frame = rect }
         bay.frame = layout.bay
         carriage.frame = layout.carriage(at: fraction)
