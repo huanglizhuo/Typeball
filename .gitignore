@@ -35,3 +35,6 @@ __pycache__/
 
 
 .ruff_cache/
+
+# Built by iOS/Scripts/build-librime.sh (scratch lives in build/, ignored above)
+iOS/Vendor/librime/librime.xcframework/
