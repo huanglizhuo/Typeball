@@ -98,6 +98,7 @@
 		DDB2EC3CDF46F58A545D0929 /* TypingShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E7AA8DEAB9F59827914A0C /* TypingShortcuts.swift */; };
 		DE6F811A76899C9F291AB2AF /* AutoCapitalize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7081D85ECF441910B78920 /* AutoCapitalize.swift */; };
 		DECE1C86541EC992208062B1 /* librime.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = FF825ED2878BC2CCCC22F7A0 /* librime.xcframework */; };
+		E15CB91E5A09938B7ECAC43D /* SharedVectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9132E24AF75FDF7FB9A68D47 /* SharedVectorTests.swift */; };
 		E21B1583920BFD5224F8A49E /* pinyin-data in Resources */ = {isa = PBXBuildFile; fileRef = 0D548C9FFC8A96211B706041 /* pinyin-data */; };
 		E5D3254E8BA95656096ED207 /* MachineSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F195E88722DD3BE206A2547 /* MachineSettingsView.swift */; };
 		E8ECA00544F3CD4916F95225 /* NOTICES in Resources */ = {isa = PBXBuildFile; fileRef = B11866C2802EBAD14275F057 /* NOTICES */; };
@@ -181,6 +182,7 @@
 		8B62FF449AA77BB3D4176206 /* TypistKeyboardContainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypistKeyboardContainerView.swift; sourceTree = "<group>"; };
 		8C65AD5C2E295B51A1A52F1C /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
 		900C03E48F39D9FD3EE7AEA7 /* EnglishLanguageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnglishLanguageModel.swift; sourceTree = "<group>"; };
+		9132E24AF75FDF7FB9A68D47 /* SharedVectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedVectorTests.swift; sourceTree = "<group>"; };
 		92137DCEEF230C1F2DF1B3B4 /* SelectricLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectricLayout.swift; sourceTree = "<group>"; };
 		9EEBA7C6F4ED8CF9A018FDC8 /* MechanicalKeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanicalKeyboardView.swift; sourceTree = "<group>"; };
 		9F195E88722DD3BE206A2547 /* MachineSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineSettingsView.swift; sourceTree = "<group>"; };
@@ -348,6 +350,7 @@
 				0E12C1C9B02EB98D1B516864 /* PinyinEngineTests.swift */,
 				C096CCACBE41EE61A22F4380 /* SelectricLayoutTests.swift */,
 				B49B04CD07BD48DECBBAF4AD /* SettingsTests.swift */,
+				9132E24AF75FDF7FB9A68D47 /* SharedVectorTests.swift */,
 				89652A4157F017BCAA728662 /* TypingBehaviorTests.swift */,
 				D727328F8F1055D8EC2F06E6 /* TypingSimulator.swift */,
 			);
@@ -665,6 +668,7 @@
 				47EE51C086870CD181691A24 /* SelectricLayout.swift in Sources */,
 				773363F126AA278DF2F423F3 /* SelectricLayoutTests.swift in Sources */,
 				61239564AF18B9EF2FD6D527 /* SettingsTests.swift in Sources */,
+				E15CB91E5A09938B7ECAC43D /* SharedVectorTests.swift in Sources */,
 				B6484556C359ACD4B0279BC3 /* TypingBehaviorTests.swift in Sources */,
 				25C0159656B50ECC70C580B3 /* TypingShortcuts.swift in Sources */,
 				53A79F3FF296A4706E269A1D /* TypingSimulator.swift in Sources */,

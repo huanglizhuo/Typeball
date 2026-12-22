@@ -1,0 +1,700 @@
+package com.clothpath.typeball.core
+
+import java.util.UUID
+
+/**
+ * The rules of iOS TypistKeyboardController: input state machine, candidates, settings and
+ * sound. Main thread only; all waiting goes through [scheduler].
+ */
+class TypingSession(
+    val host: Host,
+    val settings: TypingSettings,
+    private val sounds: KeyboardSounds,
+    private val scheduler: Scheduler,
+    /** Null until the database is installed. */
+    var candidates: CandidateEngine? = null,
+    /** Null until the pinyin data is installed: Chinese then types as English. */
+    var pinyin: PinyinEngine? = null,
+) {
+    enum class Host {
+        /** The input method. */
+        KEYBOARD_EXTENSION,
+        /** The trial page inside the app. */
+        IN_APP_DEMO,
+    }
+
+    val engine = KeyboardInputEngine()
+    var willPerformKey: ((String) -> Unit)? = null
+    var didPerformKey: (() -> Unit)? = null
+    /** 语言变化。 */
+    var onLanguageChanged: ((InputLanguage) -> Unit)? = null
+    /** NotificationCenter `keyboardAppearanceChanged`. */
+    var onAppearanceChanged: (() -> Unit)? = null
+    var isReduceMotionEnabled: () -> Boolean = { false }
+
+    private var predictionTask: Cancellable? = null
+    private var predictionGeneration = 0
+    private var lastNumeric: Boolean? = null
+    private var candidatePage: KeyboardPage? = null
+    private var audioActive = false
+    private val spaceShortcut = SpaceShortcut()
+    private var lastTraits: FieldTraits? = null
+    private var container: TypingContainer? = null
+    private var proxy: TypistTextProxy? = null
+
+    private var completionTimer: Cancellable? = null
+    private var pendingText = ""
+    private var addsSpaceAtEnd = false
+    private var automaticBoundary: Pair<String, UUID?>? = null
+    private var expectedContext: String? = null
+    private var expectedDocument: UUID? = null
+    private var isEditingCandidate = false
+
+    private data class CandidateUndo(
+        val original: String,
+        val inserted: String,
+        val before: String,
+        val after: String?,
+        val document: UUID?,
+    )
+
+    private var undo: CandidateUndo? = null
+    private var undoExpiry: Cancellable? = null
+    private var contact: Pair<String, String?>? = null
+    private val wordContacts = HashMap<Int, String>()
+    private var contactContext: String? = null
+    private var contactDocument: UUID? = null
+    private var candidateItems: List<CandidateItem> = emptyList()
+    /** 只对当前输入框生效的语言；null 时用设置里的选择。 */
+    private var fieldLanguage: InputLanguage? = null
+    private var compositionStart: Pair<String?, UUID?>? = null
+    private var lastCommit = ""
+    private var lastPinyinDeleteRepeat = Double.NEGATIVE_INFINITY
+    /** 候选生成时的上下文快照；点选时再次比对，防止误删选区/前文。 */
+    private var candidateContextSnapshot: String? = null
+
+    private val traits: FieldTraits get() = proxy?.traits ?: FieldTraits()
+
+    /** 连接容器视图与文本代理（可多次调用，例如重新聚焦）。 */
+    fun attach(container: TypingContainer, proxy: TypistTextProxy) {
+        stopCompletion()
+        lastNumeric = null
+        this.container = container
+        this.proxy = proxy
+
+        val keyboard = container.keyboardView
+        keyboard.confirmsAtImpact = host == Host.IN_APP_DEMO
+        container.onAutoSpace = { settings.automaticWordSpace = it }
+        container.onMode = { settings.animatesCompletions = it }
+        keyboard.onManualTouch = { finishPendingCompletion() }
+        clearUndo()
+        keyboard.onLetterContact = { key, neighbor -> contact = key to neighbor }
+        keyboard.onCursorMode = { active ->
+            if (active) {
+                clearUndo()
+                automaticBoundary = null
+                spaceShortcut.reset()
+                contactContext = null
+            }
+            this.container?.showCursorMode(active)
+        }
+        keyboard.onCursorStep = { steps ->
+            this.proxy?.moveCursor(steps)
+            textDidChange()
+        }
+        container.onKey = { handleKey(it) }
+        container.onStrike = { keyID ->
+            val gain = if (keyID.length == 1 && !isReduceMotionEnabled()) 0.46f else 0.62f
+            playStrikeSound(keyID, gain)
+        }
+        keyboard.onMechanism = { playStrikeSound(it.sample, it.gain) }
+        container.onDeleteRepeat = { handleDeleteRepeat() }
+        container.onCandidateSelected = { selectCandidate(it) }
+        container.onPinyinCandidate = { index ->
+            val text = pinyin?.select(index)
+            if (text == null) refreshCandidates() else commitPinyin(text)
+        }
+        container.onLanguage = {
+            // 设置面板改的是长期选择，不只是当前输入框。
+            fieldLanguage = null
+            setLanguage(it)
+        }
+        container.onSettingsTap = { toggleSettingsPanel() }
+        container.onTheme = {
+            settings.theme = it
+            reloadSettings()
+            onAppearanceChanged?.invoke()
+        }
+        container.onSound = { setSoundEnabled(it) }
+        container.setRows(engine.rows())
+        container.setShiftState(engine.shift)
+        synchronizeField()
+        refreshCandidates()
+        reloadSettings()
+    }
+
+    // MARK: - 键事件
+
+    /** 抬起提交（onKey）。 */
+    fun handleKey(keyID: String) {
+        if (keyID == FunctionKeyID.language) {
+            setLanguage(if (language == InputLanguage.CHINESE) InputLanguage.ENGLISH else InputLanguage.CHINESE)
+            return
+        }
+        finishPendingCompletion()
+        clearUndo()
+        val before = proxy?.contextBefore
+        val tapped = contact
+        contact = null
+        if (before != contactContext || proxy?.documentID != contactDocument) wordContacts.clear()
+        willPerformKey?.invoke(keyID)
+        try {
+            perform(keyID, tapped)
+        } finally {
+            didPerformKey?.invoke()
+        }
+    }
+
+    private fun perform(keyID: String, tapped: Pair<String, String?>?) {
+        val autoCapitalize = !isChinese &&
+            AutoCapitalize.shouldCapitalize(proxy?.contextBefore, traits.autocapitalizationType)
+
+        val event = engine.handleKey(keyID, at = scheduler.now(), autoCapitalize = autoCapitalize)
+        if (isChinese && handlePinyin(event, keyID)) {
+            if (event.shiftChanged) container?.setShiftState(engine.shift)
+            return
+        }
+        val boundary = automaticBoundary
+        val proxy = proxy
+        if (boundary != null && proxy != null && (event.insertedText != null || event.deleteCount > 0)) {
+            automaticBoundary = null
+            if (boundary.first == proxy.contextBefore && boundary.second == proxy.documentID) {
+                if (keyID == FunctionKeyID.space) {
+                    // This manual press confirms the existing separator; it can now be
+                    // the first of two actual spacebar presses for the shortcut.
+                    spaceShortcut.shouldInsertPeriod(
+                        boundary.first.dropLastGraphemes(1), scheduler.now(), traits.keyboardType,
+                    )
+                    return
+                }
+                if (event.insertedText in closingPunctuation) proxy.deleteBackward()
+            }
+        }
+        var period = false
+        if (keyID == FunctionKeyID.space && !isChinese && !traits.isPassword) {
+            period = spaceShortcut.shouldInsertPeriod(proxy?.contextBefore, scheduler.now(), traits.keyboardType)
+        } else {
+            spaceShortcut.reset()
+        }
+        if (event.deleteCount > 0 || period) proxy?.deleteBackward()
+        event.insertedText?.let { proxy?.insertText(if (period) ". " else it) }
+        if (keyID == FunctionKeyID.delete && event.deleteCount > 0) {
+            container?.keyboardView?.backspace(proxy?.contextBefore)
+        }
+        val new = if (tapped != null && tapped.first == keyID) proxy?.contextBefore else null
+        val prefix = CandidateEngine.currentWord(new)
+        if (tapped != null && prefix != null) {
+            tapped.second?.let { wordContacts[prefix.graphemeCount() - 1] = it }
+            contactContext = new
+            contactDocument = proxy?.documentID
+            if (wordContacts.isNotEmpty()) candidateContextSnapshot = null
+        } else {
+            contactContext = null
+            wordContacts.clear()
+        }
+        if (event.pageChanged || event.shiftChanged) {
+            container?.setRows(engine.rows())
+            container?.setShiftState(engine.shift)
+        }
+        if (event.openSettings) toggleSettingsPanel()
+        refreshCandidates()
+    }
+
+    // MARK: - 中文
+
+    private val language: InputLanguage
+        get() = if (traits.isPassword) InputLanguage.ENGLISH else fieldLanguage ?: settings.language
+    private val isChinese: Boolean get() = language == InputLanguage.CHINESE && pinyin != null
+    private val mayLearn: Boolean get() = !traits.isPassword && !traits.noPersonalizedLearning
+
+    /** 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。 */
+    private fun setLanguage(new: InputLanguage) {
+        finishPendingCompletion()
+        clearUndo()
+        pinyin?.let { if (it.isComposing) commitPinyin(it.rawInput) }
+        if (fieldLanguage != null) fieldLanguage = new else settings.language = new
+        automaticBoundary = null
+        spaceShortcut.reset()
+        applyLanguage()
+    }
+
+    private fun applyLanguage() {
+        pinyin?.learns = mayLearn
+        if (!isChinese) pinyin?.reset()
+        container?.setLanguage(language)
+        onLanguageChanged?.invoke(language)
+        lastNumeric = null
+        refreshCandidates()
+    }
+
+    /** 拼音组合优先处理按键；返回 false 时走与英文相同的直接输入。 */
+    private fun handlePinyin(event: InputEvent, keyID: String): Boolean {
+        val pinyin = pinyin ?: return false
+        val composing = pinyin.isComposing
+        if (composing && event.deleteCount > 0) {
+            pinyin.deleteBackward()
+            refreshCandidates()
+            return true
+        }
+        val text = event.insertedText ?: return false
+        val character = text.firstGrapheme() ?: return false
+        if (character.isASCII && (character.isLetter || (composing && character == "'")) &&
+            (composing || character.isLowercase)
+        ) {
+            if (!composing) {
+                compositionStart = proxy?.contextBefore to proxy?.documentID
+                pinyin.learns = mayLearn // [pinyin] may have been assigned after the field started.
+            }
+            pinyin.type(character.lowercase()[0])
+            refreshCandidates()
+            return true
+        }
+        if (composing) {
+            when (keyID) {
+                FunctionKeyID.space -> commitPinyin(pinyin.commitFirst())
+                FunctionKeyID.`return` -> commitPinyin(pinyin.rawInput)
+                else -> {
+                    val converted = pinyin.commitFirst()
+                    commitPinyin(converted + ChinesePunctuation.convert(text, converted))
+                }
+            }
+            return true
+        }
+        val punctuation = ChinesePunctuation.convert(text, proxy?.contextBefore)
+        if (punctuation == text) return false
+        commitPinyin(punctuation)
+        return true
+    }
+
+    private fun commitPinyin(text: String) {
+        pinyin?.reset()
+        willPerformKey?.invoke("")
+        isEditingCandidate = true
+        proxy?.insertText(text)
+        isEditingCandidate = false
+        didPerformKey?.invoke()
+        lastCommit = text
+        refreshCandidates()
+    }
+
+    /** 光标移动或换了输入框就放弃组合。宿主可能稍后才报告上一次上屏的文字，那不算移动。 */
+    private fun discardMovedComposition() {
+        val pinyin = pinyin ?: return
+        val start = compositionStart ?: return
+        if (!pinyin.isComposing) return
+        val context = proxy?.contextBefore
+        val sameDocument = proxy?.documentID == start.second
+        // A remote field may report its context only after composing began.
+        if (sameDocument && start.first == null) {
+            compositionStart = context to start.second
+            return
+        }
+        val anchored = sameDocument &&
+            (context == start.first || (lastCommit.isNotEmpty() && context?.endsWith(lastCommit) == true))
+        if (!anchored) pinyin.reset()
+    }
+
+    /** 长按退格连删（onDeleteRepeat）。 */
+    fun handleDeleteRepeat() {
+        clearUndo()
+        val now = scheduler.now()
+        val pinyin = pinyin
+        if (pinyin != null && pinyin.isComposing) {
+            pinyin.deleteBackward()
+            lastPinyinDeleteRepeat = now
+            refreshCandidates()
+            return
+        }
+        // 同一次长按删完拼音后停住，不接着删正文。
+        if (now - lastPinyinDeleteRepeat < 0.3) {
+            lastPinyinDeleteRepeat = now
+            return
+        }
+        if (engine.handleDeleteRepeat(now) > 0) {
+            willPerformKey?.invoke(FunctionKeyID.delete)
+            proxy?.deleteBackward()
+            container?.keyboardView?.backspace(proxy?.contextBefore)
+            refreshCandidates()
+            didPerformKey?.invoke()
+        }
+    }
+
+    /** 输入框变化 → 按其特性重置页面与语言。Pass [force] when a new input session starts. */
+    fun synchronizeField(force: Boolean = false) {
+        val new = traits
+        // Auto-capitalisation may change while typing; it does not make a new field.
+        val field = new.copy(autocapitalizationType = AutocapitalizationType.SENTENCES)
+        if (!force && field == lastTraits) return
+        automaticBoundary = null
+        lastTraits = field
+        val type = new.keyboardType
+        fieldLanguage = if (new.isPassword || type.prefersNumbers || type == KeyboardType.URL ||
+            type == KeyboardType.EMAIL_ADDRESS || type == KeyboardType.ASCII_CAPABLE
+        ) InputLanguage.ENGLISH else null
+        applyLanguage()
+        spaceShortcut.reset()
+        engine.reset()
+        if (type.prefersNumbers) engine.handleKey(FunctionKeyID.numbers, at = scheduler.now())
+        container?.setRows(engine.rows())
+        container?.setShiftState(engine.shift)
+    }
+
+    /** 宿主文本变化（文字、光标、选区）→ 旧候选失效，按新上下文重算。 */
+    fun textDidChange() {
+        if (isEditingCandidate) return
+        if (undo != null && !undoMatches) clearUndo()
+        automaticBoundary?.let {
+            if (proxy?.contextBefore != it.first || proxy?.documentID != it.second) automaticBoundary = null
+        }
+        if (pendingText.isNotEmpty() && !completionContextMatches) stopCompletion()
+        synchronizeField()
+        discardMovedComposition()
+        refreshCandidates()
+    }
+
+    // MARK: - 候选
+
+    private fun cancelPrediction() {
+        predictionTask?.cancel()
+        predictionTask = null
+        predictionGeneration++
+    }
+
+    private fun hideCandidates() {
+        cancelPrediction()
+        candidateItems = emptyList()
+        candidateContextSnapshot = null
+        lastNumeric = null
+        container?.setCandidateItems(emptyList(), null)
+    }
+
+    private fun showFixed(words: List<String>, suffix: String) {
+        candidateItems = words.map { CandidateItem(it, 0, it + suffix) }
+        container?.setCandidateItems(candidateItems, null)
+    }
+
+    private fun refreshCandidates() {
+        val context = proxy?.contextBefore
+        if (host == Host.KEYBOARD_EXTENSION && context != null) {
+            // A keyboard receives text, not the host's caret rectangle.
+            val line = context.substring(context.indexOfLast { it.toString().isNewline } + 1)
+            container?.keyboardView?.followCaret(line.graphemeCount() % 19 / 18f, animated = true)
+        }
+        val composition = pinyin?.state ?: PinyinEngine.State()
+        container?.setPinyin(composition.preedit, composition.candidates)
+        if (traits.isPassword ||
+            (isChinese && (engine.page == KeyboardPage.LETTERS || composition.preedit.isNotEmpty()))
+        ) {
+            hideCandidates()
+            return
+        }
+        val numeric = lastTraits?.keyboardType?.prefersNumbers == true
+        if (lastNumeric == numeric && candidatePage == engine.page && candidateContextSnapshot == context) return
+        candidatePage = engine.page
+        cancelPrediction()
+        lastNumeric = numeric
+        candidateContextSnapshot = context
+        candidateItems = emptyList()
+        val current = CandidateEngine.currentWord(context)
+        if (engine.page != KeyboardPage.LETTERS && !numeric && context != null) {
+            showFixed(if (engine.page == KeyboardPage.NUMBERS) listOf("!", "?", "&") else listOf("!", "?", "·"), "")
+            return
+        }
+        if (!numeric && context != null && (context.isEmpty() || context.lastGrapheme()!!.isNewline)) {
+            showFixed(listOf("I’m", "I", "The"), " ")
+            return
+        }
+        container?.setCandidateItems(candidateItems, current)
+        val candidates = candidates
+        if (numeric || context.isNullOrEmpty() || candidates == null) return
+        val nearbyKeys = if (context == contactContext && proxy?.documentID == contactDocument) {
+            HashMap(wordContacts)
+        } else {
+            emptyMap()
+        }
+        val generation = predictionGeneration
+        predictionTask = scheduler.background({ candidates.candidates(context, nearbyKeys) }) { items ->
+            // Stale results are dropped even if the scheduler could not cancel them.
+            if (generation == predictionGeneration && candidateContextSnapshot == context) {
+                candidateItems = items
+                container?.setCandidateItems(items, current)
+            }
+        }
+    }
+
+    /**
+     * 点选候选：先与生成候选时的上下文快照比对，不一致或宿主已不给上下文时直接丢弃重算。
+     * 一致时只替换当前词前缀。[index] -1 keeps the typed word.
+     */
+    fun selectCandidate(index: Int) {
+        val context = proxy?.contextBefore
+        if (context == null || context != candidateContextSnapshot) {
+            refreshCandidates()
+            return
+        }
+        if (engine.page != KeyboardPage.LETTERS && candidatePage == engine.page && index in candidateItems.indices) {
+            val key = candidateItems[index].word
+            container?.keyboardView?.animateKey(key) {}
+            handleKey(key)
+            return
+        }
+        val word = if (index == -1) CandidateEngine.currentWord(context) else null
+        val item = if (word != null) {
+            CandidateItem(word, word.graphemeCount(), word)
+        } else {
+            candidateItems.getOrNull(index) ?: return
+        }
+        clearUndo()
+        stopCompletion()
+        spaceShortcut.reset()
+        val shared = item.sharedPrefixLength(context)
+        automaticBoundary = null
+        addsSpaceAtEnd = settings.automaticWordSpace &&
+            proxy?.contextAfter?.firstGrapheme()?.isWhitespace != true
+        val text = item.word + if (addsSpaceAtEnd) " " else ""
+        val suffix = text.substring(text.graphemes().take(shared).sumOf { it.length })
+        isEditingCandidate = true
+        repeat(item.deleteCount - shared) { proxy?.deleteBackward() }
+        val before = proxy?.contextBefore
+        if (before != null && (suffix.isNotEmpty() || shared < item.deleteCount)) {
+            val original = context.suffixGraphemes(item.deleteCount)
+            undo = CandidateUndo(
+                original, original.graphemes().take(shared).joinToString(""),
+                before, proxy?.contextAfter, proxy?.documentID,
+            )
+        }
+        if (!settings.animatesCompletions || suffix.isEmpty()) {
+            if (suffix.isNotEmpty()) proxy?.insertText(suffix)
+            updateUndo(suffix)
+            rememberAutomaticBoundary()
+            isEditingCandidate = false
+            refreshCandidates()
+            return
+        }
+        if (engine.page != KeyboardPage.LETTERS) {
+            engine.handleKey(FunctionKeyID.letters, at = scheduler.now())
+            container?.setRows(engine.rows())
+            container?.setShiftState(engine.shift)
+        }
+        expectedContext = proxy?.contextBefore
+        expectedDocument = proxy?.documentID
+        pendingText = suffix
+        isEditingCandidate = false
+        typeNextCharacter()
+        if (pendingText.isNotEmpty()) scheduleCompletion()
+    }
+
+    private fun scheduleCompletion() {
+        completionTimer = scheduler.schedule(0.115) {
+            scheduleCompletion()
+            typeNextCharacter()
+        }
+    }
+
+    private val completionContextMatches: Boolean
+        get() {
+            val expected = expectedContext ?: return false
+            val proxy = proxy ?: return false
+            return proxy.contextBefore == expected && proxy.documentID == expectedDocument
+        }
+
+    private fun typeNextCharacter() {
+        if (!completionContextMatches || pendingText.isEmpty()) {
+            stopCompletion()
+            return
+        }
+        val keyboard = container?.keyboardView
+        if (host == Host.IN_APP_DEMO && keyboard != null) {
+            val ch = pendingText.firstGrapheme()!!
+            keyboard.animateKey(if (ch == " ") FunctionKeyID.space else ch.lowercase(), speed = 1.4) {
+                if (completionContextMatches && pendingText.firstGrapheme() == ch) insertNextCharacter(animate = false)
+            }
+        } else {
+            insertNextCharacter(animate = true)
+        }
+    }
+
+    private fun insertNextCharacter(animate: Boolean) {
+        val character = pendingText.firstGrapheme()!!
+        pendingText = pendingText.substring(character.length)
+        isEditingCandidate = true
+        proxy?.insertText(character)
+        updateUndo(character)
+        expectedContext = proxy?.contextBefore
+        isEditingCandidate = false
+        if (animate) container?.keyboardView?.animateCompletionCharacter(character)
+        if (pendingText.isEmpty()) {
+            rememberAutomaticBoundary()
+            completionTimer?.cancel()
+            completionTimer = null
+        }
+        refreshCandidates()
+    }
+
+    // A new physical keystroke follows the accepted word. If the user moved the
+    // cursor or switched documents, abandon the tail at the old insertion point.
+    private fun rememberAutomaticBoundary() {
+        val context = proxy?.contextBefore
+        if (addsSpaceAtEnd && context != null && context.lastGrapheme() == " ") {
+            automaticBoundary = context to proxy?.documentID
+        }
+        addsSpaceAtEnd = false
+    }
+
+    fun finishPendingCompletion() {
+        if (pendingText.isNotEmpty() && completionContextMatches) {
+            val text = pendingText
+            val withSpace = addsSpaceAtEnd
+            stopCompletion()
+            isEditingCandidate = true
+            proxy?.insertText(text)
+            updateUndo(text)
+            isEditingCandidate = false
+            addsSpaceAtEnd = withSpace
+            rememberAutomaticBoundary()
+            refreshCandidates()
+        } else {
+            stopCompletion()
+        }
+    }
+
+    private val undoMatches: Boolean
+        get() {
+            val undo = undo ?: return false
+            val proxy = proxy ?: return false
+            return proxy.documentID == undo.document && proxy.contextBefore == undo.before &&
+                proxy.contextAfter == undo.after && undo.before.endsWith(undo.inserted)
+        }
+
+    private fun updateUndo(addition: String) {
+        val change = undo
+        val before = proxy?.contextBefore
+        if (change == null || before == null) {
+            clearUndo()
+            return
+        }
+        undo = change.copy(inserted = change.inserted + addition, before = before)
+        if (!undoMatches) {
+            clearUndo()
+            return
+        }
+        val title = if (change.original.isEmpty()) "撤销插入" else "恢复 " + change.original
+        container?.showCandidateUndo(title) { restoreCandidate() }
+        undoExpiry?.cancel()
+        undoExpiry = scheduler.schedule(6.0) { clearUndo() }
+    }
+
+    private fun clearUndo() {
+        if (undo == null && undoExpiry == null) return
+        undoExpiry?.cancel()
+        undoExpiry = null
+        undo = null
+        container?.showCandidateUndo(null) {}
+    }
+
+    fun restoreCandidate() {
+        val change = undo
+        if (change == null || !undoMatches) {
+            clearUndo()
+            return
+        }
+        stopCompletion()
+        clearUndo()
+        automaticBoundary = null
+        spaceShortcut.reset()
+        isEditingCandidate = true
+        val shared = commonPrefixCount(change.inserted, change.original)
+        repeat(change.inserted.graphemeCount() - shared) { proxy?.deleteBackward() }
+        val tail = change.original.graphemes().drop(shared).joinToString("")
+        if (tail.isNotEmpty()) proxy?.insertText(tail)
+        isEditingCandidate = false
+        candidateContextSnapshot = null
+        refreshCandidates()
+    }
+
+    fun stopCompletion() {
+        completionTimer?.cancel()
+        completionTimer = null
+        pendingText = ""
+        addsSpaceAtEnd = false
+        expectedContext = null
+        expectedDocument = null
+        container?.keyboardView?.cancelPlayback()
+    }
+
+    /** 当前候选（测试与调试用）。 */
+    val currentCandidates: List<CandidateItem> get() = candidateItems
+
+    // MARK: - 音效
+
+    private fun playStrikeSound(keyID: String, gain: Float) {
+        if (!audioActive || !settings.soundEnabled) return
+        sounds.play(keyID, gain)
+    }
+
+    fun reloadSettings() {
+        settings.reload()
+        container?.applyAppearance(settings)
+        applyLanguage()
+        soundPreflight()
+    }
+
+    /** 用户选择发声时预热音效；否则停止残余播放。 */
+    fun soundPreflight() {
+        audioActive = settings.soundEnabled
+        if (audioActive) sounds.prepare() else sounds.stop()
+    }
+
+    /** 键盘收起：停止声音并丢弃未完成状态。 */
+    fun keyboardWillDisappear() {
+        audioActive = false
+        clearUndo()
+        pinyin?.reset()
+        container?.setPinyin("", emptyList())
+        contactContext = null
+        automaticBoundary = null
+        cancelPrediction()
+        candidateItems = emptyList()
+        candidateContextSnapshot = null
+        lastNumeric = null
+        spaceShortcut.reset()
+        stopCompletion()
+        sounds.stop()
+        container?.dismissSettingsPanel()
+    }
+
+    // MARK: - 设置面板
+
+    private fun toggleSettingsPanel() {
+        val container = container ?: return
+        if (container.isSettingsPanelVisible) {
+            container.setSettingsPanel(visible = false)
+            return
+        }
+        finishPendingCompletion()
+        container.setSettingsPanel(visible = true, isShared = true)
+    }
+
+    /** 设置面板开关回调。 */
+    fun setSoundEnabled(enabled: Boolean) {
+        settings.setSoundEnabled(enabled)
+        container?.applyAppearance(settings)
+        soundPreflight()
+        // 刷新面板。
+        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+    }
+
+    private companion object {
+        val closingPunctuation = setOf(".", ",", "!", "?", ":", ";", "\n", ")", "]")
+    }
+}

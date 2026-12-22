@@ -1,0 +1,58 @@
+package com.clothpath.typeball.data
+
+import android.content.Context
+import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.core.KeyboardTheme
+import com.clothpath.typeball.core.TypingSettings
+
+/**
+ * 音效等键盘偏好。App and keyboard are one Android app, so one SharedPreferences file
+ * replaces the iOS pair of UserDefaults (and its change timestamps).
+ */
+class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : TypingSettings {
+    private val assets = context.applicationContext.assets
+    private val store = context.applicationContext.getSharedPreferences(suiteName, Context.MODE_PRIVATE)
+
+    /** Always true: both sides see the same store. */
+    val isShared: Boolean get() = true
+
+    override var automaticWordSpace: Boolean
+        get() = store.getBoolean("clothtype.automaticWordSpace", true)
+        set(value) = store.edit().putBoolean("clothtype.automaticWordSpace", value).apply()
+
+    override var animatesCompletions: Boolean
+        get() = store.getBoolean("clothtype.animateCompletions", true)
+        set(value) = store.edit().putBoolean("clothtype.animateCompletions", value).apply()
+
+    override var theme: KeyboardTheme
+        get() = KeyboardTheme(store.getString("clothtype.theme", null)) ?: KeyboardTheme.SYSTEM
+        set(value) = store.edit().putString("clothtype.theme", value.rawValue).apply()
+
+    override var language: InputLanguage
+        get() = InputLanguage(store.getString("clothtype.language", null)) ?: InputLanguage.ENGLISH
+        set(value) = store.edit().putString("clothtype.language", value.rawValue).apply()
+
+    val skin: TypewriterSkin get() = TypewriterSkin.selectric(assets)
+
+    /** 音效开关。默认开启。A snapshot, refreshed by [reload]. */
+    override var soundEnabled: Boolean = true
+        private set
+
+    init {
+        reload()
+    }
+
+    override fun setSoundEnabled(enabled: Boolean) {
+        soundEnabled = enabled
+        store.edit().putBoolean(SOUND_ENABLED_KEY, enabled).apply()
+    }
+
+    override fun reload() {
+        soundEnabled = store.getBoolean(SOUND_ENABLED_KEY, true)
+    }
+
+    companion object {
+        const val SUITE_NAME = "clothtype"
+        const val SOUND_ENABLED_KEY = "clothtype.soundEnabled"
+    }
+}

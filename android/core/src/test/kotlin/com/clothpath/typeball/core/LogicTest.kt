@@ -1,0 +1,298 @@
+package com.clothpath.typeball.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.min
+import kotlin.math.tan
+
+/**
+ * The iOS XCTest logic cases. SettingsTests and theme/skin storage belong to :app; the
+ * height calibration tests have no Android counterpart.
+ */
+class AutoCapitalizeTest {
+    private fun caps(context: String?, type: AutocapitalizationType = AutocapitalizationType.SENTENCES) =
+        AutoCapitalize.shouldCapitalize(context, type)
+
+    @Test
+    fun rules() {
+        for (context in listOf("", "Hello. ", "Wow! ", "Really?\n", "line one\n", "   ")) assertTrue(context, caps(context))
+        for (context in listOf("Hello wor", "Hello ", null)) assertFalse("$context", caps(context))
+        assertTrue(caps("", AutocapitalizationType.WORDS))
+        assertTrue(caps("hello ", AutocapitalizationType.WORDS))
+        assertFalse(caps("hel", AutocapitalizationType.WORDS))
+        assertFalse(caps("Hello. ", AutocapitalizationType.NONE))
+        assertTrue(caps("mid word ", AutocapitalizationType.ALL_CHARACTERS))
+    }
+}
+
+class CandidateEngineTest {
+    private val engine = CandidateEngine(englishStore)
+    private fun items(context: String?, nearby: Map<Int, String> = emptyMap()) = engine.candidates(context, nearby)
+    private fun first(context: String, nearby: Map<Int, String> = emptyMap()) = items(context, nearby).first().word
+
+    @Test
+    fun vocabulary() {
+        assertTrue(engine.vocabularyCount > 30_000)
+        assertTrue(engine.words.containsAll(listOf("pocket", "typewriter", "world")))
+    }
+
+    @Test
+    fun wordListFallbackWithoutADatabase() {
+        val list = CandidateEngine(null, resources.resolve("wordlist.txt").readText())
+        assertTrue(list.words.size > 500 && "pocket" in list.words)
+        assertEquals(CandidateEngine.fallbackWords, CandidateEngine(null).words)
+    }
+
+    @Test
+    fun completionAndReplacement() {
+        val item = items("my pock").first()
+        assertEquals(CandidateItem("pocket", 4, "pocket"), item)
+        assertEquals("my pocket", CandidateEngine.apply(item, "my pock"))
+        assertEquals("a pocket", CandidateEngine.apply(items("a pock").first(), "a pock"))
+        assertTrue(items("my pock").size <= CandidateEngine.maxCompletionCount)
+        assertTrue(items("ty").isNotEmpty() && items("ty").all { it.word.startsWith("ty") && it.word != "ty" })
+        assertEquals("Pocket", first("Pock"))
+        assertEquals("POCKET", first("POCK"))
+        assertTrue(items("hello worl").any { it.word == "world" })
+        val small = CandidateEngine(listOf("pock", "pocket", "pockets", "pocketbook", "poem"))
+        assertEquals(listOf("pocket", "pockets"), small.candidates("my pock").map { it.word })
+        assertEquals(1, CandidateEngine(listOf("pocket", "poem")).candidates("poc").size)
+    }
+
+    @Test
+    fun currentWord() {
+        assertEquals("pock", CandidateEngine.currentWord("my pock"))
+        assertEquals("Pock", CandidateEngine.currentWord("Pock"))
+        assertEquals("worl", CandidateEngine.currentWord("hello worl"))
+        assertEquals("don’t", CandidateEngine.currentWord("I don’t"))
+        for (context in listOf("my ", "hello.", null, "")) assertNull(CandidateEngine.currentWord(context))
+    }
+
+    @Test
+    fun correctionsAndNextWords() {
+        val correction = items("my pockrt").first()
+        assertEquals("my pocket", CandidateEngine.apply(correction, "my pockrt"))
+        assertEquals(6, correction.deleteCount)
+        assertEquals("hello", first("gello"))
+        assertEquals("book", first("vook"))
+        assertEquals("cook", first("vook", mapOf(0 to "c")))
+        assertEquals("look", first("to vook"))
+        assertEquals("for", first("thank you "))
+        assertNotEquals(items("are you "), items("can you "))
+        assertTrue(items("pockte").any { it.word == "pocket" })
+        assertTrue(items("teh").any { it.word == "the" })
+        val next = items("my ")
+        assertEquals(2, next.size)
+        assertTrue(next.any { it.word == "own" })
+        assertTrue(next.all { it.deleteCount == 0 && it.insertText == it.word + " " })
+        for (context in listOf(null, "", "hello.", "zzzzz ", "my\n")) assertTrue("$context", items(context).isEmpty())
+    }
+}
+
+class InputEngineTest {
+    private fun type(
+        keys: List<String>,
+        buffer: FakeProxy = FakeProxy(),
+        engine: KeyboardInputEngine = KeyboardInputEngine(),
+        caps: AutocapitalizationType = AutocapitalizationType.SENTENCES,
+        start: Double = 0.0,
+        interval: Double = 0.05,
+    ): String {
+        var time = start
+        for (key in keys) {
+            val event = engine.handleKey(key, time, AutoCapitalize.shouldCapitalize(buffer.contextBefore, caps))
+            if (event.deleteCount > 0) buffer.deleteBackward()
+            event.insertedText?.let { buffer.insertText(it) }
+            time += interval
+        }
+        return buffer.text
+    }
+
+    private fun letters(text: String) = text.map { if (it == ' ') "space" else it.toString() }
+
+    @Test
+    fun sequences() {
+        val keys = listOf("t", "space", "t", "delete", "t")
+        assertEquals("T t", type(keys))
+        assertEquals("t t", type(keys, caps = AutocapitalizationType.NONE))
+        val line1 = letters("a typewriter in my pocket") + listOf("numbers", ".", "letters", "return")
+        val line2 = letters("it") + listOf("numbers", "'", "letters", "s", "space", "numbers", "1", "0", ":", "4", "2", "!")
+        assertEquals("A typewriter in my pocket.\nIt's 10:42!", type(line1 + line2))
+        assertEquals("Hello", type(listOf("shift") + letters("hello")))
+        assertEquals("HE", type(listOf("shift", "h", "shift", "e")))
+        assertEquals("Hello. World ", type(letters("world "), FakeProxy("Hello. "), start = 100.0))
+        assertEquals("Hello. w", type(listOf("w"), FakeProxy("Hello. "), caps = AutocapitalizationType.NONE))
+        assertEquals("123[]4abc", type(listOf("numbers", "1", "2", "3", "symbols", "[", "]", "numbers", "4", "letters", "a", "b", "c")))
+        assertEquals("type".repeat(60), type(List(60) { letters("type") }.flatten(), caps = AutocapitalizationType.NONE))
+        assertEquals("t".repeat(50), type(List(50) { "t" }, caps = AutocapitalizationType.NONE))
+        assertEquals(" \n", type(listOf("symbols", "space", "return", "letters")))
+    }
+
+    @Test
+    fun shiftLockAndReset() {
+        val engine = KeyboardInputEngine()
+        engine.handleKey("shift", 0.0)
+        engine.handleKey("shift", 0.2)
+        assertEquals(ShiftState.LOCKED, engine.shift)
+        assertEquals("⇪", engine.rows()[2].first().label)
+        assertEquals("E", engine.handleKey("e", 0.25).insertedText)
+        assertEquals(ShiftState.LOCKED, engine.shift)
+        engine.handleKey("numbers", 1.0)
+        assertEquals(ShiftState.OFF, engine.shift)
+        engine.handleKey("letters", 1.1)
+        for (key in listOf(FunctionKeyID.nextKeyboard, "emoji", "😀")) assertNull(engine.handleKey(key).insertedText)
+        assertEquals(1, engine.handleDeleteRepeat())
+    }
+}
+
+class LayoutTest {
+    @Test
+    fun keyIDContract() {
+        for (page in KeyboardPage.entries) {
+            val rows = KeyboardLayout.rows(page)
+            assertEquals(listOf(10, 9, 9, 4), rows.map { it.size })
+            assertEquals(FunctionKeyID.delete, rows[2].last().id)
+            assertEquals(listOf(FunctionKeyID.space, FunctionKeyID.`return`), rows[3].takeLast(2).map { it.id })
+            assertTrue(rows.flatten().all { it.id.length == 1 || it.id in FunctionKeyID.allIDs })
+            val engine = KeyboardInputEngine()
+            rows.flatten().forEach { engine.handleKey(it.id, 1.0); engine.reset() }
+        }
+    }
+}
+
+class SelectricTest {
+    @Test
+    fun soundFollowsContactAndRecoil() {
+        for (fps in listOf(30, 60, 120)) {
+            val cues = SelectricStrikeCues()
+            assertEquals(
+                listOf(SelectricSound.RIBBON, SelectricSound.IMPACT, SelectricSound.SPRING),
+                (-2..fps).mapNotNull { cues.advance(it.toDouble() / fps) },
+            )
+        }
+        assertTrue(SelectricMotion.escapement > SelectricMotion.contact)
+        assertTrue(SelectricMotion.escapement < SelectricMotion.rebound)
+    }
+
+    @Test
+    fun touchGeometryAcrossHostSizes() {
+        fun inside(outer: LayoutSize, r: LayoutRect) =
+            r.minX >= 0 && r.minY >= 0 && r.maxX <= outer.width + 0.001f && r.maxY <= outer.height + 0.001f
+        for ((width, height, safe) in listOf(
+            Triple(320, 216, 0), Triple(375, 291, 0), Triple(390, 336, 34), Triple(393, 320, 34), Triple(430, 355, 34),
+            Triple(440, 370, 34), Triple(844, 190, 12), Triple(320, 360, 20), Triple(768, 360, 20),
+            Triple(1024, 360, 20), Triple(1366, 394, 20),
+        )) {
+            val layout = SelectricLayout(LayoutSize(width.toFloat(), height.toFloat()), safe.toFloat())
+            assertTrue(layout.bed.maxY <= height - safe + 0.001f)
+            val bed = SelectricLayout.Keybed(layout.bed.size)
+            assertNull(bed.hit(LayoutPoint(bed.bay.midX, bed.bay.midY)))
+            assertEquals(32, bed.keys.size)
+            bed.keys.forEachIndexed { index, key ->
+                assertTrue(inside(layout.bed.size, key))
+                assertTrue(key.minY > bed.bay.maxY)
+                assertFalse(bed.keys.take(index).any {
+                    min(it.maxX, key.maxX) > maxOf(it.minX, key.minX) && min(it.maxY, key.maxY) > maxOf(it.minY, key.minY)
+                })
+                for (offset in listOf(0.05f, 0.5f, 0.95f)) {
+                    assertEquals(index, bed.hit(LayoutPoint(key.minX + offset * key.width, key.midY)))
+                }
+            }
+            val left = bed.carriage(0f)
+            val right = bed.carriage(1f)
+            assertEquals(left, bed.carriage(-1f))
+            assertEquals(right, bed.carriage(2f))
+            assertTrue(left.minX >= 0 && right.maxX <= bed.bay.width)
+            assertTrue(left.midX < right.midX)
+            assertTrue(inside(left.size, bed.elementFrame))
+        }
+    }
+
+    @Test
+    fun globeSocketAndSideKeys() {
+        assertEquals(SelectricSideKey.GLOBE, SelectricSideKey(showsGlobe = true, showsLanguageKey = true))
+        assertEquals(SelectricSideKey.LANGUAGE, SelectricSideKey(showsGlobe = false, showsLanguageKey = true))
+        assertEquals(SelectricSideKey.HIDDEN, SelectricSideKey(showsGlobe = false, showsLanguageKey = false))
+        val globe = SelectricLayout.Keybed.globe
+        val space = SelectricLayout.Keybed.space
+        for (size in listOf(LayoutSize(390f, 286f), LayoutSize(320f, 225f), LayoutSize(844f, 171f), LayoutSize(1024f, 340f))) {
+            val regular = SelectricLayout.Keybed(size)
+            val wide = SelectricLayout.Keybed(size, showsSideKey = false)
+            assertTrue(wide.keys[globe].isEmpty)
+            assertEquals(regular.keys[globe].union(regular.keys[space]), wide.keys[space])
+            val bar = wide.keys[space]
+            assertEquals(globe, regular.hit(LayoutPoint(regular.keys[globe].midX, bar.midY)))
+            var x = bar.minX
+            while (x < bar.maxX) {
+                assertEquals(space, wide.hit(LayoutPoint(x, bar.midY)))
+                x += 1
+            }
+        }
+    }
+
+    @Test
+    fun charactersAndInk() {
+        for (page in KeyboardPage.entries) {
+            val cells = KeyboardLayout.rows(page).flatten().mapNotNull { key ->
+                val cell = SelectricCharacterMap(key.id, page)
+                assertEquals(key.id.length == 1, cell != null)
+                cell?.also {
+                    val angle = (it.column - 6.5f) * (2 * Math.PI.toFloat() / 14)
+                    val latitude = Math.toRadians(listOf(29.5815625, -7.0625, -43.7065625)[it.row])
+                    assertEquals(0f, angle + it.yaw, 0.0001f)
+                    assertTrue(abs(it.tilt - atan(0.975 * tan(latitude))) < 0.0001)
+                }
+            }
+            assertEquals(26, cells.map { it.slot }.toSet().size)
+            val first = SelectricCharacterMap(SelectricCharacterMap.initialGlyph(page), page)!!
+            assertEquals(6 to 0, first.column to first.row)
+        }
+        assertEquals(listOf(6, 7, 23, 5), "type".map { SelectricCharacterMap(it.toString(), KeyboardPage.LETTERS)!!.slot })
+        val ink = SelectricInk()
+        assertNull(ink.cell(KeyboardPage.LETTERS))
+        ink.select("t", KeyboardPage.LETTERS)
+        assertNull(ink.select("space", KeyboardPage.LETTERS))
+        assertEquals("T", ink.cell(KeyboardPage.LETTERS)?.glyph)
+        assertNull(ink.restore("word ", KeyboardPage.LETTERS))
+        assertNull(ink.restore("T5", KeyboardPage.LETTERS))
+        assertEquals("5", ink.cell(KeyboardPage.NUMBERS)?.glyph)
+    }
+}
+
+class PinyinEngineTest {
+    private val engine = PinyinEngine(FakeRime())
+    private fun type(text: String) = text.forEach { assertTrue(engine.type(it)) }
+
+    // Conversion quality needs real librime (PinyinEngineTests.swift); these cover our own logic.
+    @Test
+    fun selectionDeletionAndUnconvertibleInput() {
+        type("nihao")
+        assertNull(engine.select(1))
+        assertTrue(engine.state.preedit.startsWith("你"))
+        assertEquals("你好", engine.select(0))
+        assertEquals(PinyinEngine.State(), engine.state)
+        type("ni")
+        engine.deleteBackward()
+        assertEquals("n", engine.rawInput)
+        engine.deleteBackward()
+        assertFalse(engine.isComposing)
+        type("vvv")
+        assertEquals("vvv", engine.commitFirst())
+        assertFalse(engine.isComposing)
+    }
+}
+
+class GraphemeTest {
+    @Test
+    fun countsLikeSwiftCharacters() {
+        assertEquals(3, "a👨‍👩‍👧e\u0301".graphemeCount())
+        assertEquals("a", "ae\u0301".dropLastGraphemes(1))
+        assertEquals("\r\n", "a\r\n".lastGrapheme())
+    }
+}

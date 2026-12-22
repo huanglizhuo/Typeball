@@ -1,0 +1,573 @@
+package com.clothpath.typeball.host
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.drawable.PaintDrawable
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.RectShape
+import android.icu.text.BreakIterator
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.InputFilter
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.PopupWindow
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.clothpath.typeball.R
+import com.clothpath.typeball.audio.KeyboardSoundBank
+import com.clothpath.typeball.core.FunctionKeyID
+import com.clothpath.typeball.core.KeyboardLayout
+import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.TypingSession
+import com.clothpath.typeball.core.TypistTextProxy
+import com.clothpath.typeball.core.dropLastGraphemes
+import com.clothpath.typeball.core.graphemes
+import com.clothpath.typeball.data.Engines
+import com.clothpath.typeball.data.KeyboardSettings
+import com.clothpath.typeball.data.MainScheduler
+import com.clothpath.typeball.data.TypewriterSkin
+import com.clothpath.typeball.ime.KeyboardFrame
+import com.clothpath.typeball.keyboard.TypistKeyboardContainerView
+import com.clothpath.typeball.keyboard.reduceMotion
+import kotlin.math.max
+
+/**
+ * 试打页：工作台纸面 + 与扩展同一套键盘（候选栏 + 机械键阵 + 音效）。
+ * The keyboard is part of the page; the editor opens the system IME only on request.
+ */
+class TrialActivity : WorkbenchActivity() {
+    internal lateinit var editor: TrialTextView
+    internal lateinit var paper: TrialPaperView
+    internal lateinit var container: TypistKeyboardContainerView
+    internal lateinit var toolbar: TrialToolbar
+    internal lateinit var undoClearButton: TextView
+    private lateinit var keyboard: KeyboardFrame
+    private lateinit var stage: Stage
+    private lateinit var sounds: KeyboardSoundBank
+    internal lateinit var controller: TypingSession
+    private val main = Handler(Looper.getMainLooper())
+    private var draftStore: TrialDraftStore? = null
+    private var performingKey = false
+    private var wantsMechanical = true
+    private var keyboardShown = true
+    private var didFocus = false
+    private var menu: PopupWindow? = null
+
+    private var clearedDraft: TrialDraft? = null
+    private val undoTimeout = Runnable { dismissClearUndo() }
+
+    /** Non-null while replaying; holds the selection to give back. */
+    private var playback: IntRange? = null
+    private var replayPage = KeyboardPage.LETTERS
+    private var generation = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        wantsMechanical = savedInstanceState?.getBoolean(MECHANICAL) ?: true
+        keyboardShown = savedInstanceState?.getBoolean(SHOWN) ?: true
+        // The stage keeps dark bar icons off its navy foot.
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = false
+
+        editor = TrialTextView(this)
+        editor.id = View.generateViewId()
+        paper = TrialPaperView(this, editor)
+        toolbar = TrialToolbar(this, TypewriterSkin.selectric(assets).model ?: "IBM Selectric")
+        toolbar.back.setOnClickListener { finish() }
+        toolbar.play.setOnClickListener { togglePlayback() }
+        toolbar.more.setOnClickListener { showOptions() }
+        undoClearButton = makeUndoButton()
+
+        sounds = KeyboardSoundBank(this)
+        controller = TypingSession(TypingSession.Host.IN_APP_DEMO, KeyboardSettings(this), sounds, MainScheduler)
+        controller.isReduceMotionEnabled = { reduceMotion }
+        container = TypistKeyboardContainerView(this)
+        // 系统键盘从右上角菜单切换，这个键位留给中/英键。
+        container.showsGlobe = false
+        paper.onCaretPosition = { fraction, animated -> container.keyboardView.followCaret(fraction, animated) }
+        keyboard = KeyboardFrame(this, container)
+
+        stage = Stage(this)
+        for (view in listOf(paper, keyboard, toolbar, undoClearButton)) stage.addView(view)
+        setContentView(stage)
+
+        try {
+            val store = TrialDraftStore.open(this, intent.getStringExtra(DRAFT) ?: "trial-draft.sqlite")
+            val saved = store.load()
+            val text = saved?.text ?: ""
+            paper.loadDraft(text, saved?.location ?: text.length, saved?.length ?: 0)
+            draftStore = store
+            if (saved == null) saveDraft()
+        } catch (e: android.database.sqlite.SQLiteException) {
+            toolbar.prompt = "未能读取草稿"
+        }
+        editor.filters = arrayOf(InputFilter { _, _, _, dest, from, to ->
+            if (playback == null) null else dest.subSequence(from, to)
+        })
+        editor.setOnClickListener { showKeyboard() }
+        // The first tap on an unfocused editor focuses it without a click.
+        editor.setOnFocusChangeListener { _, focused -> if (focused && !keyboardShown) showKeyboard() }
+        editor.onSelection = {
+            if (playback == null) {
+                controller.textDidChange()
+                if (!performingKey) {
+                    paper.position(animated = true)
+                    saveDraft()
+                }
+            }
+        }
+        editor.onEdit = {
+            if (playback == null) {
+                if (!performingKey) {
+                    if (!wantsMechanical) paper.finishFeedBeforeSystemInput()
+                    documentChanged()
+                }
+                controller.textDidChange()
+            }
+        }
+        controller.willPerformKey = { performingKey = true }
+        controller.didPerformKey = {
+            performingKey = false
+            documentChanged()
+        }
+        controller.attach(container, EditorProxy(editor))
+        container.keyboardView.onStrokeBegan = { paper.prepareStroke(it) }
+        val soundAtImpact = container.onStrike
+        container.onStrike = { key ->
+            paper.strike(key)
+            soundAtImpact?.invoke(key)
+        }
+        updateDocumentActions()
+        loadEngines()
+    }
+
+    private fun loadEngines() {
+        Engines.load(this) {
+            if (isDestroyed) return@load
+            controller.candidates = Engines.candidates
+            val gainedPinyin = controller.pinyin == null && Engines.pinyin != null
+            controller.pinyin = Engines.pinyin
+            if (gainedPinyin) controller.reloadSettings()
+        }
+        controller.candidates = Engines.candidates
+    }
+
+    override fun onResume() {
+        super.onResume()
+        controller.reloadSettings()
+        controller.textDidChange()
+        if (!didFocus) {
+            didFocus = true
+            if (keyboardShown) editor.post { showKeyboard() } else hideKeyboard(animated = false)
+        }
+    }
+
+    override fun onPause() {
+        stopPlayback()
+        menu?.dismiss()
+        saveDraft()
+        controller.keyboardWillDisappear()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(MECHANICAL, wantsMechanical)
+        outState.putBoolean(SHOWN, keyboardShown)
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        sounds.release()
+        draftStore?.close()
+        super.onDestroy()
+    }
+
+    // MARK: Keyboard
+
+    private val imm get() = getSystemService(InputMethodManager::class.java)
+
+    private fun showKeyboard() {
+        keyboardShown = true
+        editor.showSoftInputOnFocus = !wantsMechanical
+        editor.requestFocus()
+        if (!wantsMechanical) {
+            keyboard.visibility = View.GONE
+        } else if (keyboard.visibility != View.VISIBLE) {
+            slide(keyboard, up = true)
+        }
+        syncSystemKeyboard()
+        stage.requestLayout()
+    }
+
+    private fun hideKeyboard(animated: Boolean = true) {
+        keyboardShown = false
+        stage.requestFocus()
+        syncSystemKeyboard()
+        if (keyboard.visibility == View.VISIBLE) {
+            if (animated) slide(keyboard, up = false) else keyboard.visibility = View.GONE
+        }
+        stage.requestLayout()
+    }
+
+    /** The IME ignores requests while the menu has the window focus; repeated once it is back. */
+    private fun syncSystemKeyboard() {
+        if (keyboardShown && !wantsMechanical) {
+            imm.showSoftInput(editor, 0)
+        } else {
+            imm.hideSoftInputFromWindow(editor.windowToken, 0)
+        }
+    }
+
+    private var menuClosing = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && menuClosing) {
+            menuClosing = false
+            editor.post { syncSystemKeyboard() }
+        }
+    }
+
+    private fun slide(view: View, up: Boolean) {
+        view.animate().cancel()
+        view.visibility = View.VISIBLE
+        val away = if (view.height > 0) view.height.toFloat() else dp(360f)
+        if (up) view.translationY = away
+        view.animate().translationY(if (up) 0f else away).setDuration(if (reduceMotion) 0 else 250)
+            .withEndAction { if (!up) view.visibility = View.GONE }
+    }
+
+    private fun useSystemKeyboard() {
+        wantsMechanical = false
+        controller.keyboardWillDisappear()
+        editor.showSoftInputOnFocus = true
+        imm.restartInput(editor)
+        showKeyboard()
+    }
+
+    private fun returnToMechanicalKeyboard() {
+        controller.reloadSettings()
+        wantsMechanical = true
+        showKeyboard()
+    }
+
+    private fun showOptions() {
+        menuClosing = true
+        val visible = if (wantsMechanical) keyboardShown else stage.imeHeight > 0
+        val idle = playback == null
+        menu = toolbar.showMenu(listOf(
+            TrialToolbar.Item(
+                if (visible) "收起键盘" else "显示键盘",
+                if (visible) R.drawable.ic_keyboard_chevron_compact_down else R.drawable.ic_keyboard, idle,
+            ) { if (visible) hideKeyboard() else showKeyboard() },
+            TrialToolbar.Item(if (wantsMechanical) "切换系统键盘" else "返回打字机键盘", R.drawable.ic_globe, idle) {
+                if (wantsMechanical) useSystemKeyboard() else returnToMechanicalKeyboard()
+            },
+            TrialToolbar.Item("清空文稿", R.drawable.ic_trash, editor.text.isNotEmpty(), destructive = true) { clearManuscript() },
+        ), focusable = stage.imeHeight == 0)
+    }
+
+    // MARK: Document
+
+    private fun updateDocumentActions() {
+        val hasText = editor.text.isNotEmpty()
+        ViewCompat.setStateDescription(editor, if (hasText) null else "敲一个键，开始试打")
+        toolbar.setPlayEnabled(hasText)
+    }
+
+    private fun documentChanged() {
+        if (editor.text.isNotEmpty() && clearedDraft != null) dismissClearUndo()
+        saveDraft()
+        paper.position(animated = true, edited = true)
+        updateDocumentActions()
+    }
+
+    internal fun clearManuscript() {
+        stopPlayback()
+        val manuscript = editor.text.toString()
+        if (manuscript.isEmpty()) return
+        val previous = TrialDraft(manuscript, editor.selectionStart, editor.selectionEnd - editor.selectionStart)
+        controller.keyboardWillDisappear()
+        paper.loadDraft("", 0, 0)
+        controller.textDidChange()
+        documentChanged()
+        showKeyboard()
+        dismissClearUndo()
+        clearedDraft = previous
+        undoClearButton.visibility = View.VISIBLE
+        if (getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
+            undoClearButton.announceForAccessibility("文稿已清空，可以撤销")
+        } else {
+            main.postDelayed(undoTimeout, 6000)
+        }
+    }
+
+    private fun undoClear() {
+        val cleared = clearedDraft ?: return
+        if (editor.text.isNotEmpty()) return
+        dismissClearUndo()
+        paper.loadDraft(cleared.text, cleared.location, cleared.length)
+        controller.textDidChange()
+        documentChanged()
+    }
+
+    private fun dismissClearUndo() {
+        main.removeCallbacks(undoTimeout)
+        clearedDraft = null
+        undoClearButton.visibility = View.GONE
+    }
+
+    private fun makeUndoButton() = TextView(this).apply {
+        text = "已清空 · 撤销"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        setTextColor(-1)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        minHeight = dp(44)
+        setPadding(dp(12), 0, dp(12), 0)
+        background = PaintDrawable(WorkbenchStyle.Trial.stageBottom).apply { setCornerRadius(dp(22f)) }
+        contentDescription = "撤销清空"
+        visibility = View.GONE
+        setOnClickListener { undoClear() }
+    }
+
+    private fun saveDraft() {
+        val store = draftStore ?: return
+        try {
+            val from = max(0, minOf(editor.selectionStart, editor.selectionEnd))
+            val to = max(0, maxOf(editor.selectionStart, editor.selectionEnd))
+            store.save(editor.text.toString(), from, to - from)
+            if (toolbar.prompt == "草稿尚未保存") toolbar.prompt = null
+        } catch (e: android.database.sqlite.SQLiteException) {
+            toolbar.prompt = "草稿尚未保存"
+        }
+    }
+
+    // MARK: Replay
+
+    internal val isReplaying get() = playback != null
+
+    internal fun togglePlayback() {
+        if (playback != null) return stopPlayback()
+        controller.stopCompletion()
+        val manuscript = editor.text.toString()
+        if (manuscript.isEmpty()) return
+        if (!wantsMechanical) wantsMechanical = true
+        showKeyboard()
+        playback = editor.selectionStart..editor.selectionEnd
+        container.dismissSettingsPanel()
+        container.replaying = true
+        replayPage = KeyboardPage.LETTERS
+        container.setRows(KeyboardLayout.rows(replayPage))
+        toolbar.setReplayButton(playing = true)
+        val rewind = if (reduceMotion) 0.0 else 0.52
+        paper.rewind(rewind)
+        replay(manuscript.graphemes(), 0, SystemClock.uptimeMillis() + (rewind * 1000).toLong(), ++generation)
+    }
+
+    private fun replay(characters: List<String>, index: Int, next: Long, run: Int) {
+        if (index >= characters.size) {
+            main.postAtTime({ if (run == generation) stopPlayback() }, next + 150)
+            return
+        }
+        main.postAtTime(object : Runnable {
+            var beat = next
+            override fun run() {
+                if (run != generation) return
+                // Let the platen reach its detent before starting the next stroke.
+                if (paper.isFeeding) {
+                    beat = SystemClock.uptimeMillis() + 5
+                    main.postAtTime(this, beat)
+                    return
+                }
+                press(characters, index, beat, run)
+            }
+        }, next)
+    }
+
+    private fun press(characters: List<String>, index: Int, next: Long, run: Int) {
+        val character = characters[index]
+        val key = trialReplayKey(character)
+        val started = SystemClock.uptimeMillis()
+        prepareReplayKey(key)
+        var landed = false
+        val printCharacter = {
+            if (run == generation && playback != null && !landed) {
+                paper.type(character)
+                landed = true
+            }
+        }
+        container.keyboardView.animateKey(key, impact = printCharacter)
+        // Changing pages can retire the previous key's animation.
+        // Wait for its ink before advancing, even if rendering runs late.
+        object : Runnable {
+            override fun run() {
+                if (run != generation) return
+                if (!landed) {
+                    if (!container.keyboardView.hasPendingReplayImpact) {
+                        // A layout or appearance change may discard an in-flight stroke.
+                        container.onStrike?.invoke(key)
+                        printCharacter()
+                    }
+                    if (!landed) {
+                        main.postDelayed(this, 12)
+                        return
+                    }
+                }
+                // Keep a fixed beat across rendering work and page changes.
+                // After a long interruption restart from now instead of bursting.
+                val beat = if (started - next > 120) started else next
+                replay(characters, index + 1, beat + 120, run)
+            }
+        }.run()
+    }
+
+    private fun prepareReplayKey(id: String) {
+        fun has(page: KeyboardPage) = KeyboardLayout.rows(page).any { row -> row.any { it.id == id } }
+        if (has(replayPage)) return
+        val page = KeyboardPage.values().firstOrNull(::has) ?: return
+        replayPage = page
+        container.setRows(KeyboardLayout.rows(page))
+    }
+
+    internal fun stopPlayback() {
+        val selection = playback ?: return
+        generation++
+        playback = null
+        container.keyboardView.cancelPlayback()
+        container.replaying = false
+        container.setRows(controller.engine.rows())
+        container.setShiftState(controller.engine.shift)
+        editor.setSelection(selection.first.coerceIn(0, editor.text.length), selection.last.coerceIn(0, editor.text.length))
+        paper.restore()
+        toolbar.setReplayButton(playing = false)
+    }
+
+    /** UIKit's keyboard layout guide: toolbar, paper down to the keyboard, keyboard. */
+    private inner class Stage(context: Context) : ViewGroup(context) {
+        private var safe = androidx.core.graphics.Insets.NONE
+        var imeHeight = 0
+            private set
+        private val colors = WorkbenchStyle.Trial.stageTop(context).let {
+            intArrayOf(it, it, WorkbenchStyle.Trial.stageBottom)
+        }
+
+        init {
+            isFocusableInTouchMode = true
+            defaultFocusHighlightEnabled = false
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                imeHeight = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                // An IME can show itself over a live input connection (a hardware keyboard going
+                // away, for one). A full keyboard never belongs over the built-in one; a hardware
+                // keyboard's small toolbar may stay.
+                if (wantsMechanical && imeHeight > 200 * resources.displayMetrics.density) {
+                    imm.hideSoftInputFromWindow(windowToken, 0)
+                }
+                requestLayout()
+                // The keyboard frame still reads the navigation bar inset itself.
+                insets
+            }
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            background = ShapeDrawable(RectShape()).apply {
+                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors, floatArrayOf(0f, 0.12f, 0.36f), Shader.TileMode.CLAMP)
+                paint.flags = paint.flags or Paint.DITHER_FLAG
+            }
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            setMeasuredDimension(width, MeasureSpec.getSize(heightMeasureSpec))
+            val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            keyboard.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), any)
+            undoClearButton.measure(any, MeasureSpec.makeMeasureSpec(dp(44), MeasureSpec.EXACTLY))
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val width = r - l
+            val height = b - t
+            val bar = safe.top + dp(54)
+            // Items centre in the 44 points below the status bar.
+            toolbar.setPadding(safe.left, safe.top, safe.right, dp(10))
+            toolbar.measure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bar, MeasureSpec.EXACTLY),
+            )
+            toolbar.layout(0, 0, width, bar)
+            val keys = keyboard.measuredHeight
+            keyboard.layout(0, height - keys, width, height)
+            val top = bar + dp(9)
+            val bottom = when {
+                wantsMechanical && keyboardShown -> height - keys
+                imeHeight > 0 -> height - max(imeHeight, safe.bottom)
+                else -> height - safe.bottom
+            }
+            val right = width - safe.right
+            paper.measure(
+                MeasureSpec.makeMeasureSpec(right - safe.left, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(max(0, bottom - top), MeasureSpec.EXACTLY),
+            )
+            paper.setStage(height, top, colors)
+            paper.layout(safe.left, top, right, max(top, bottom))
+            val undoRight = right - dp(24)
+            val undoTop = top + dp(10)
+            undoClearButton.layout(undoRight - undoClearButton.measuredWidth, undoTop, undoRight, undoTop + dp(44))
+        }
+    }
+
+    companion object {
+        /** Intent extra: the draft database, for tests. */
+        const val DRAFT = "draft"
+        private const val MECHANICAL = "mechanical"
+        private const val SHOWN = "shown"
+    }
+}
+
+/** TextViewProxy: the editor as the typing session's document. */
+private class EditorProxy(private val editor: TrialTextView) : TypistTextProxy {
+    private val from get() = minOf(editor.selectionStart, editor.selectionEnd)
+    private val to get() = maxOf(editor.selectionStart, editor.selectionEnd)
+
+    override val contextBefore get() = if (from == to) editor.text.substring(0, from) else null
+    override val contextAfter get() = editor.text.substring(to)
+
+    override fun moveCursor(steps: Int) {
+        if (steps == 0) return
+        val clusters = BreakIterator.getCharacterInstance()
+        clusters.setText(editor.text.toString())
+        var position = if (steps < 0) from else to
+        repeat(kotlin.math.abs(steps)) {
+            val next = if (steps < 0) clusters.preceding(position) else clusters.following(position)
+            if (next != BreakIterator.DONE) position = next
+        }
+        editor.setSelection(position)
+    }
+
+    override fun insertText(text: String) {
+        val start = from
+        editor.text.replace(start, to, text)
+        editor.setSelection(start + text.length)
+    }
+
+    override fun deleteBackward() {
+        if (from != to) {
+            editor.text.delete(from, to)
+        } else if (from > 0) {
+            val tail = editor.text.substring(max(0, from - 64), from)
+            editor.text.delete(from - (tail.length - tail.dropLastGraphemes(1).length), from)
+        }
+    }
+}

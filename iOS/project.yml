@@ -144,6 +144,7 @@ targets:
       - path: Tests/PinyinEngineTests.swift
       - path: Tests/SelectricLayoutTests.swift
       - path: Tests/SettingsTests.swift
+      - path: Tests/SharedVectorTests.swift
       - path: Tests/TypingBehaviorTests.swift
       - path: Tests/TypingSimulator.swift
       - path: Shared/Core/AutoCapitalize.swift

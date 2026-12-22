@@ -1,0 +1,243 @@
+package com.clothpath.typeball.keyboard
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.TextUtils
+import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import com.clothpath.typeball.core.CandidateItem
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+/** The four recessed menu studs are part of the casting; this is the strip printed over it. */
+internal class CandidateBarView(context: Context) : ViewGroup(context) {
+    private val density = resources.displayMetrics.density
+    private val ink = rgb(0x192932)
+
+    val settings = LabelView(context)
+    val words = List(3) { LabelView(context) }
+    var onWord: ((Int) -> Unit)? = null
+    private val undo = LabelView(context)
+    private val cursorLabel = LabelView(context)
+    private val pinyinRow = HorizontalScrollView(context)
+    private val pinyinContent = PinyinContent(context)
+    private val preeditLabel = LabelView(context)
+    private val pinyinButtons = ArrayList<LabelView>()
+    private var preedit = ""
+    private var pinyin: List<String> = emptyList()
+    var onPinyinCandidate: ((Int) -> Unit)? = null
+
+    /** Candidates scroll across the casting's slot dividers; the housing hides them. */
+    var onComposing: ((Boolean) -> Unit)? = null
+    var onUndo: (() -> Unit)? = null
+    private var cursorShown = false
+    private var undoTitle: String? = null
+    private val wordTags = intArrayOf(0, 1, 2)
+
+    init {
+        settings.contentDescription = "键盘设置"
+        settings.isClickable = true
+        addView(settings)
+
+        for ((i, button) in words.withIndex()) {
+            button.color = ink
+            button.minimumScale = 0.75f
+            button.setOnClickListener { onWord?.invoke(wordTags[i]) }
+            addView(button)
+        }
+
+        undo.color = ink
+        undo.dimsWhenPressed = true
+        undo.minimumScale = 0.75f
+        undo.setOnClickListener { onUndo?.invoke() }
+        addView(undo)
+
+        cursorLabel.text = "左右滑动移动光标"
+        cursorLabel.color = ink
+        addView(cursorLabel)
+
+        pinyinRow.isHorizontalScrollBarEnabled = false
+        pinyinRow.overScrollMode = View.OVER_SCROLL_NEVER
+        pinyinRow.addView(pinyinContent)
+        preeditLabel.color = (ink and 0xffffff) or (191 shl 24)
+        preeditLabel.truncation = TextUtils.TruncateAt.START
+        preeditLabel.centered = false
+        preeditLabel.font = IosFont.preedit
+        preeditLabel.resourceId = "pinyin.preedit"
+        addView(pinyinRow)
+        addView(preeditLabel)
+        updateVisibility()
+    }
+
+    fun showCursorMode(active: Boolean) {
+        cursorShown = active
+        updateVisibility()
+    }
+
+    private fun updateVisibility() {
+        val composing = preedit.isNotEmpty()
+        fun show(view: View, visible: Boolean) {
+            view.visibility = if (visible) VISIBLE else INVISIBLE
+        }
+        for (word in words) show(word, !cursorShown && !composing)
+        // Under the undo button the first word is transparent (alpha 0 also drops its touches).
+        if (undoTitle != null) show(words[0], false)
+        show(undo, !cursorShown && !composing && undoTitle != null)
+        show(cursorLabel, cursorShown)
+        show(pinyinRow, !cursorShown && composing)
+        show(preeditLabel, !cursorShown && composing)
+        onComposing?.invoke(!cursorShown && composing)
+    }
+
+    fun setPinyin(preedit: String, candidates: List<String>) {
+        if (preedit == this.preedit && candidates == pinyin) return
+        this.preedit = preedit
+        pinyin = if (preedit.isEmpty()) emptyList() else candidates.toList()
+        preeditLabel.text = preedit
+        while (pinyinButtons.size < pinyin.size) {
+            val button = LabelView(context)
+            val tag = pinyinButtons.size
+            button.resourceId = "pinyin.candidate.$tag"
+            button.color = ink
+            button.isClickable = true
+            button.setOnClickListener { onPinyinCandidate?.invoke(tag) }
+            pinyinContent.addView(button)
+            pinyinButtons.add(button)
+        }
+        pinyinButtons.forEachIndexed { i, button ->
+            button.visibility = if (i >= pinyin.size) GONE else VISIBLE
+            button.text = pinyin.getOrElse(i) { "" }
+        }
+        updateVisibility()
+        layoutPinyin()
+        pinyinRow.scrollTo(0, 0)
+    }
+
+    private fun layoutPinyin() {
+        if (width == 0) return
+        val unit = width / 390f
+        val line = height / 38f
+        // A phone's landscape bar is too short for two lines; the preedit leads the row.
+        val stacked = height >= 30 * density
+        preeditLabel.textSize = if (stacked) min(13 * density, 10 * line) else 10 * density
+        var rowStart = 54 * unit
+        if (stacked) {
+            preeditLabel.place(62 * unit, 5 * line, 308 * unit, 11 * line)
+        } else {
+            val labelWidth = min(120 * unit, ceil(preeditLabel.measureText() / density) * density)
+            preeditLabel.place(58 * unit, 0f, labelWidth, height.toFloat())
+            rowStart = 58 * unit + labelWidth + 8 * density
+        }
+        val size = if (stacked) min(21 * density, 16.5f * line) else 12 * density
+        var x = 0
+        pinyinButtons.take(pinyin.size).forEachIndexed { i, button ->
+            button.font = if (i == 0) IosFont.semibold else IosFont.regular
+            button.textSize = size
+            button.textArea = if (stacked) 14.5f * line to 18 * line else 0f to height.toFloat()
+            val buttonWidth = ceil(max(40 * density, ceil(button.measureText() / density) * density + 16 * density)).toInt()
+            button.layoutParams.width = buttonWidth
+            x += buttonWidth
+        }
+        pinyinContent.contentWidth = x
+        pinyinContent.highlight = if (pinyin.isEmpty()) null else {
+            val top = (if (stacked) 15.5f else 6f) * line
+            RectF(2 * density, top, pinyinButtons[0].layoutParams.width - 2 * density, top + (if (stacked) 16.5f else 26f) * line)
+        }
+        pinyinContent.radius = 4 * line
+        // forceLayout, not requestLayout: this also runs inside a layout pass.
+        pinyinContent.forceLayout()
+        pinyinRow.forceLayout()
+        pinyinRow.place(rowStart, 0f, max(0f, 374 * unit - rowStart), height.toFloat())
+        pinyinContent.invalidate()
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = (r - l).toFloat()
+        val h = (b - t).toFloat()
+        val unit = w / 390
+        settings.place(0f, 0f, 51 * unit, h)
+        val size = min(19f, max(11f, h / density * 0.392f)) * density
+        words.forEachIndexed { i, button ->
+            button.textSize = size
+            button.place((51 + 103 * i) * unit, 0f, 103 * unit, h)
+        }
+        undo.textSize = size
+        undo.place(51 * unit, 0f, 103 * unit, h)
+        cursorLabel.textSize = 13 * resources.configuration.fontScale * density
+        cursorLabel.place(51 * unit, 0f, 309 * unit, h)
+        layoutPinyin()
+    }
+
+    private var items: List<CandidateItem> = emptyList()
+    private var currentWord: String? = null
+
+    fun setItems(items: List<CandidateItem>, currentWord: String?) {
+        this.items = items
+        this.currentWord = currentWord
+        displayWords()
+    }
+
+    private fun displayWords() {
+        val reserved = if (undoTitle == null) 0 else 1
+        words.forEachIndexed { i, button ->
+            val index = i - reserved - if (currentWord == null) 0 else 1
+            val item = items.getOrNull(index)
+            button.text = (if (index < 0) currentWord else item?.word) ?: ""
+            wordTags[i] = index
+            val enabled = index < 0 || item != null
+            button.isEnabled = enabled
+            button.isClickable = enabled
+            button.color = if (enabled) ink else (ink and 0xffffff) or (166 shl 24)
+        }
+    }
+
+    fun updateUndo(title: String?) {
+        undoTitle = title
+        undo.text = title ?: ""
+        updateVisibility()
+        displayWords()
+    }
+
+    /** The scrolling row: buttons side by side, the first candidate's highlight under them. */
+    private class PinyinContent(context: Context) : ViewGroup(context) {
+        var contentWidth = 0
+        var highlight: RectF? = null
+        var radius = 0f
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = rgb(0x192932, 0.11f) }
+
+        init {
+            setWillNotDraw(false)
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val h = MeasureSpec.getSize(heightMeasureSpec)
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                child.measure(
+                    MeasureSpec.makeMeasureSpec(child.layoutParams.width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                )
+            }
+            setMeasuredDimension(contentWidth, h)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            var x = 0
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                child.layout(x, 0, x + child.measuredWidth, b - t)
+                x += child.measuredWidth
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            highlight?.let { canvas.drawRoundRect(it, radius, radius, paint) }
+        }
+    }
+}

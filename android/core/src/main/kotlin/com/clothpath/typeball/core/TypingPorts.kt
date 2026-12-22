@@ -1,0 +1,88 @@
+package com.clothpath.typeball.core
+
+// What TypingSession needs from the platform.
+
+fun interface Cancellable {
+    fun cancel()
+}
+
+interface Scheduler {
+    /** Monotonic seconds. */
+    fun now(): Double
+
+    /** Runs [action] once on the main thread after [delay] seconds, unless cancelled. */
+    fun schedule(delay: Double, action: () -> Unit): Cancellable
+
+    /**
+     * Runs [work] off the main thread (one serial thread: CandidateEngine is not
+     * thread-safe), then [done] with its result on the main thread, unless cancelled.
+     */
+    fun background(work: () -> List<CandidateItem>, done: (List<CandidateItem>) -> Unit): Cancellable
+}
+
+/** The parts of KeyboardSettings the typing rules and the settings panel use. */
+interface TypingSettings {
+    var language: InputLanguage
+    var automaticWordSpace: Boolean
+    var animatesCompletions: Boolean
+    var theme: KeyboardTheme
+    val soundEnabled: Boolean
+
+    fun setSoundEnabled(enabled: Boolean)
+
+    /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
+    fun reload()
+}
+
+/** KeyboardSoundBank. */
+interface KeyboardSounds {
+    fun prepare()
+    fun play(keyID: String, gain: Float)
+    fun stop()
+}
+
+/** The members of MechanicalKeyboardView that the controller touches. */
+interface TypingKeyboardView {
+    var confirmsAtImpact: Boolean
+    var onManualTouch: (() -> Unit)?
+    var onLetterContact: ((String, String?) -> Unit)?
+    var onCursorMode: ((Boolean) -> Unit)?
+    var onCursorStep: ((Int) -> Unit)?
+    var onMechanism: ((SelectricSound) -> Unit)?
+
+    fun backspace(context: String?)
+    fun followCaret(fraction: Float, animated: Boolean)
+    fun animateKey(id: String, speed: Double = 1.0, impact: () -> Unit)
+    /** [character] is one grapheme cluster. */
+    fun animateCompletionCharacter(character: String)
+    fun cancelPlayback()
+}
+
+/** The members of TypistKeyboardContainerView that the controller touches. */
+interface TypingContainer {
+    val keyboardView: TypingKeyboardView
+    val isSettingsPanelVisible: Boolean
+
+    var onKey: ((String) -> Unit)?
+    var onStrike: ((String) -> Unit)?
+    var onDeleteRepeat: (() -> Unit)?
+    var onCandidateSelected: ((Int) -> Unit)?
+    var onPinyinCandidate: ((Int) -> Unit)?
+    var onLanguage: ((InputLanguage) -> Unit)?
+    var onSettingsTap: (() -> Unit)?
+    var onTheme: ((KeyboardTheme) -> Unit)?
+    var onAutoSpace: ((Boolean) -> Unit)?
+    var onMode: ((Boolean) -> Unit)?
+    var onSound: ((Boolean) -> Unit)?
+
+    fun setRows(rows: List<KeyRow>)
+    fun setShiftState(state: ShiftState)
+    fun setCandidateItems(items: List<CandidateItem>, currentWord: String?)
+    fun setPinyin(preedit: String, candidates: List<String>)
+    fun setLanguage(language: InputLanguage)
+    fun showCandidateUndo(title: String?, perform: () -> Unit)
+    fun showCursorMode(active: Boolean)
+    fun applyAppearance(settings: TypingSettings)
+    fun setSettingsPanel(visible: Boolean, isShared: Boolean = false, fullAccess: Boolean? = null)
+    fun dismissSettingsPanel()
+}

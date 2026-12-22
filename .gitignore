@@ -40,3 +40,11 @@ __pycache__/
 iOS/Vendor/librime/librime.xcframework/
 # Generated pinyin data (iOS/Scripts/build-pinyin-data.sh)
 iOS/Vendor/pinyin-data/
+
+# Android (build/ is ignored above)
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/app/.cxx/
+# Built by android/scripts/build-librime.sh
+android/vendor/

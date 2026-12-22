@@ -1,0 +1,143 @@
+package com.clothpath.typeball.host
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TrialPageTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val scenarios = ArrayList<ActivityScenario<TrialActivity>>()
+
+    @Before
+    @After
+    fun deleteDraft() {
+        scenarios.forEach { it.close() }
+        scenarios.clear()
+        context.deleteDatabase(DRAFT)
+    }
+
+    private fun open(): ActivityScenario<TrialActivity> {
+        val intent = Intent(context, TrialActivity::class.java).putExtra(TrialActivity.DRAFT, DRAFT)
+        return ActivityScenario.launch<TrialActivity>(intent).also {
+            scenarios.add(it)
+            Thread.sleep(800)
+        }
+    }
+
+    private fun ActivityScenario<TrialActivity>.on(action: TrialActivity.() -> Unit) {
+        onActivity { it.action() }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    /** The lines and columns iOS produces for the same text. */
+    @Test
+    fun wrapsByCharacterAndHangsSpaces() {
+        val page = open()
+        page.on { paper.loadDraft(WRAPPING, 0, 0) }
+        page.on {
+            val layout = editor.layout
+            val lines = (0 until layout.lineCount).map { editor.text.substring(layout.getLineStart(it), layout.getLineEnd(it)) }
+            assertEquals(
+                listOf(
+                    "The quick brown fox ", "jumps\n", "abcdefghijklmnopqrs   ", "tu\n",
+                    "well-known  (ab/cd) ", "12?x yy-zz-wwwwwwww", "wwww\n", "中文换行测试：打字机纸上",
+                    "的中文",
+                ),
+                lines,
+            )
+            val advance = TrialTextView.ADVANCE * resources.displayMetrics.density
+            for (line in listOf(0, 2, 5)) {
+                val start = layout.getLineStart(line)
+                for (column in 0 until 19) {
+                    assertEquals("line $line column $column", column * advance, layout.getPrimaryHorizontal(start + column), 1f)
+                }
+            }
+            val wide = layout.getLineStart(7)
+            val step = layout.getPrimaryHorizontal(wide + 2) - layout.getPrimaryHorizontal(wide + 1)
+            for (column in 0 until 12) {
+                assertEquals("wide column $column", column * step, layout.getPrimaryHorizontal(wide + column), 1f)
+            }
+        }
+    }
+
+    @Test
+    fun keepsTheLineHeightAcrossClearAndUndo() {
+        val page = open()
+        page.on { paper.loadDraft("one\ntwo\nthree", 0, 0) }
+        page.on { assertPitch() }
+        page.on { clearManuscript() }
+        page.on {
+            assertEquals("", editor.text.toString())
+            undoClearButton.performClick()
+        }
+        page.on {
+            assertEquals("one\ntwo\nthree", editor.text.toString())
+            assertPitch()
+        }
+    }
+
+    @Test
+    fun savesTheDraftWhenLeaving() {
+        open().also { page -> page.on { paper.loadDraft("kept 中文", 2, 3) } }.close()
+        val page = open()
+        page.on {
+            assertEquals("kept 中文", editor.text.toString())
+            assertEquals(2 to 5, editor.selectionStart to editor.selectionEnd)
+        }
+    }
+
+    @Test
+    fun pastesAndCopiesRealText() {
+        val page = open()
+        page.on {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newHtmlText(null, "bold\n中文", "<b>bold</b><br>中文"))
+            paper.loadDraft("a b", 2, 0)
+            editor.onTextContextMenuItem(android.R.id.paste)
+            assertEquals("a bold\n中文b", editor.text.toString())
+            editor.setSelection(2, editor.text.length)
+            editor.onTextContextMenuItem(android.R.id.copy)
+            assertEquals("bold\n中文b", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+        }
+    }
+
+    /** A key on a long draft must stay well inside a frame or two. */
+    @Test
+    fun typesQuicklyIntoALongDraft() {
+        val page = open()
+        page.on { paper.loadDraft("The quick brown fox jumps over the lazy dog.\n".repeat(250), 45 * 250, 0) }
+        page.on {
+            val started = System.nanoTime()
+            repeat(20) { editor.type("a") }
+            val millis = (System.nanoTime() - started) / 20e6
+            Log.i("TrialPageTest", "type on 11k characters: $millis ms")
+            assertTrue("$millis ms a key", millis < 32)
+        }
+    }
+
+    private fun TrialActivity.assertPitch() {
+        val layout = editor.layout
+        val pitch = TrialTextView.LINE * resources.displayMetrics.density
+        for (line in 1 until layout.lineCount) {
+            assertEquals("line $line", pitch, (layout.getLineBaseline(line) - layout.getLineBaseline(line - 1)).toFloat(), 1f)
+        }
+    }
+
+    private companion object {
+        const val DRAFT = "trial-test.sqlite"
+        const val WRAPPING = "The quick brown fox jumps\nabcdefghijklmnopqrs   tu\n" +
+            "well-known  (ab/cd) 12?x yy-zz-wwwwwwwwwwww\n中文换行测试：打字机纸上的中文"
+    }
+}

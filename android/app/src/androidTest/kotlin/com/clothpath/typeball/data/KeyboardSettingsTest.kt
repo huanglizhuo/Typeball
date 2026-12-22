@@ -1,0 +1,44 @@
+package com.clothpath.typeball.data
+
+import android.content.Context
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.core.KeyboardTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class KeyboardSettingsTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val suite = "clothtype.test"
+
+    @Test
+    fun defaultsAndPersistence() {
+        context.getSharedPreferences(suite, Context.MODE_PRIVATE).edit().clear().commit()
+        val settings = KeyboardSettings(context, suite)
+        assertTrue(settings.soundEnabled)
+        assertTrue(settings.automaticWordSpace)
+        assertTrue(settings.animatesCompletions)
+        assertEquals(KeyboardTheme.SYSTEM, settings.theme)
+        assertEquals(InputLanguage.ENGLISH, settings.language)
+        assertEquals("selectric", settings.skin.id)
+        assertEquals(366f, settings.skin.referenceWidth)
+
+        val other = KeyboardSettings(context, suite)
+        settings.setSoundEnabled(false)
+        settings.automaticWordSpace = false
+        settings.animatesCompletions = false
+        settings.theme = KeyboardTheme.DARK
+        settings.language = InputLanguage.CHINESE
+        assertFalse(other.automaticWordSpace)
+        assertFalse(other.animatesCompletions)
+        assertEquals(KeyboardTheme.DARK, other.theme)
+        assertEquals(InputLanguage.CHINESE, other.language)
+        other.reload()
+        assertFalse(other.soundEnabled)
+    }
+}

@@ -1,0 +1,283 @@
+import XCTest
+
+/// testdata/ 里的向量由 Swift 实现生成，Android 的 :core 测试读同一批文件。
+/// 默认只校验；设 UPDATE_VECTORS=1（经 xcodebuild 时写作 TEST_RUNNER_UPDATE_VECTORS=1）重写。
+final class SharedVectorTests: XCTestCase {
+
+    private static let tolerance = 0.001
+    private static let directory = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().appendingPathComponent("../../testdata").standardized
+
+    func testLayoutVectors() throws { try check("layout", layoutVectors()) }
+    func testSelectricVectors() throws { try check("selectric", selectricVectors()) }
+    func testCandidateVectors() throws { try check("candidates", candidateVectors()) }
+    func testRuleVectors() throws { try check("rules", ruleVectors()) }
+
+    // MARK: - 布局
+
+    private func rect(_ r: CGRect) -> [Double] {
+        [r.minX, r.minY, r.width, r.height].map { Double($0) }
+    }
+
+    private func layoutVectors() -> [String: [Any]] {
+        var rows: [Any] = []
+        for page in KeyboardPage.allCases {
+            for locked in [false, true] {
+                rows.append(["page": page.rawValue, "shiftLocked": locked,
+                             "rows": KeyboardLayout.rows(page: page, shiftLocked: locked).map { $0.map { [$0.id, $0.label] } }])
+            }
+        }
+        var layouts: [Any] = [], beds: [Any] = []
+        for (width, height, safe) in [(320.0, 216.0, 0.0), (375, 291, 0), (390, 336, 34), (390, 358, 34),
+                                      (430, 355, 34), (844, 190, 12), (320, 360, 20), (1024, 360, 20), (390, 300, 200)] {
+            let layout = SelectricLayout(size: CGSize(width: width, height: height), clearance: safe)
+            layouts.append(["width": width, "height": height, "clearance": safe,
+                            "casting": rect(layout.casting), "bar": rect(layout.bar), "bed": rect(layout.bed),
+                            "phoneHeight": Double(SelectricLayout.phoneHeight(width: width, screenHeight: height * 2.5))])
+            for side in [true, false] {
+                let size = layout.bed.size
+                let bed = SelectricLayout.Keybed(size: size, showsSideKey: side)
+                // 采样点避开正中线，免得两键距离相等时由舍入决定。
+                var hits: [Any] = []
+                for row in 0..<9 {
+                    for column in 0..<13 {
+                        let x = ((Double(column) + 0.37) / 13 * Double(size.width) * 100).rounded() / 100
+                        let y = ((Double(row) + 0.53) / 9 * Double(size.height) * 100).rounded() / 100
+                        hits.append([x, y, bed.hit(CGPoint(x: x, y: y)) ?? -1] as [Any])
+                    }
+                }
+                beds.append(["width": Double(size.width), "height": Double(size.height), "showsSideKey": side,
+                             "bay": rect(bed.bay), "keys": bed.keys.map(rect), "rows": bed.rows.map(rect),
+                             "carriage": [-1, 0, 1.0 / 18, 0.5, 1, 2].map { [$0, rect(bed.carriage(at: $0))] as [Any] },
+                             "elementFrame": rect(bed.elementFrame), "hits": hits])
+            }
+        }
+        return ["rows": rows, "layouts": layouts, "keybeds": beds]
+    }
+
+    // MARK: - 字球
+
+    private func cell(_ cell: SelectricCharacterMap?) -> Any {
+        guard let cell else { return NSNull() }
+        return ["row": cell.row, "column": cell.column, "glyph": cell.glyph, "slot": cell.slot,
+                "yaw": Double(cell.yaw), "tilt": Double(cell.tilt)] as [String: Any]
+    }
+
+    private func selectricVectors() -> [String: [Any]] {
+        var pages: [Any] = [], cells: [Any] = []
+        for page in KeyboardPage.allCases {
+            pages.append(["page": page.rawValue, "rows": SelectricCharacterMap.rows(on: page),
+                          "wheelRows": SelectricCharacterMap.wheelRows(on: page),
+                          "initialGlyph": SelectricCharacterMap.initialGlyph(on: page)])
+            let ids = KeyboardLayout.rows(page: page).flatMap { $0.map(\.id) }
+            for key in ids + ["A", "z", "5", "ß", "é", "🙂", ""] {
+                cells.append(["key": key, "page": page.rawValue, "cell": cell(SelectricCharacterMap(key, page: page))])
+            }
+        }
+        var ink = SelectricInk()
+        var inkSteps: [Any] = []
+        func record(_ op: String, _ text: String?, _ page: KeyboardPage, _ result: SelectricCharacterMap?) {
+            inkSteps.append(["op": op, "text": text ?? NSNull(), "page": page.rawValue, "cell": cell(result)] as [String: Any])
+        }
+        for (op, text, page) in [("cell", nil, KeyboardPage.letters), ("select", "t", .letters), ("select", "space", .letters),
+                                 ("cell", nil, .numbers), ("cell", nil, .letters), ("select", "5", .numbers),
+                                 ("cell", nil, .letters), ("restore", "Typ", .letters), ("restore", "", .letters),
+                                 ("restore", nil, .letters), ("restore", "word ", .letters), ("restore", "T5", .letters),
+                                 ("cell", nil, .numbers), ("restore", "a🙂", .letters), ("restore", "x#", .numbers),
+                                 ("cell", nil, .symbols)] as [(String, String?, KeyboardPage)] {
+            switch op {
+            case "select": record(op, text, page, ink.select(text!, on: page))
+            case "restore": record(op, text, page, ink.restore(before: text, on: page))
+            default: record(op, text, page, ink.cell(on: page))
+            }
+        }
+        var motion: [Any] = []
+        for i in -10...260 {
+            let t = Double(i) / 200
+            let elapsed = Double(i) / 1000
+            motion.append(["t": t, "elapsed": elapsed,
+                           "ease": SelectricMotion.ease(t), "release": SelectricMotion.release(t),
+                           "carriage": SelectricMotion.carriage(t), "turn": SelectricMotion.turn(t),
+                           "ribbon": SelectricMotion.ribbon(elapsed), "ink": SelectricMotion.ink(elapsed),
+                           "strike": SelectricMotion.strike(elapsed)])
+        }
+        let timelines: [[Double]] = [
+            (-2...30).map { Double($0) / 30 }, (-2...60).map { Double($0) / 60 }, (-2...24).map { Double($0) / 120 },
+            [-0.01, 0.043, 0.044, 0.044, 0.027, 0.096], [0.101, 0.125], [0.215], [0, 0.14],
+        ]
+        let cues: [Any] = timelines.map { times in
+            var cues = SelectricStrikeCues()
+            return times.map { [$0, cues.advance(to: $0)?.rawValue ?? NSNull()] as [Any] }
+        }
+        let rotations: [Any] = [(0, 0), (0.049, 0), (0.05, 0), (0, -0.32), (1.09, 0), (1.1, 0), (-2.4, 0.1)].map {
+            (yaw: Float, tilt: Float) -> Any in
+            [Double(yaw), Double(tilt), SelectricSound.rotation(yaw: yaw, tilt: tilt)?.rawValue ?? NSNull()] as [Any]
+        }
+        let sounds: [Any] = SelectricSound.allCases.map { [$0.rawValue, $0.sample, Double($0.gain)] as [Any] }
+        return ["pages": pages, "cells": cells, "ink": inkSteps, "motion": motion, "cues": cues,
+                "rotations": rotations, "sounds": sounds]
+    }
+
+    // MARK: - 候选
+
+    private func items(_ items: [CandidateItem]) -> [Any] {
+        items.map { [$0.word, $0.deleteCount, $0.insertText] as [Any] }
+    }
+
+    private func candidateVectors() -> [String: [Any]] {
+        let contexts = [
+            "", "my pock", "Pock", "POCK", "a pock", "ty", "my pockrt", "hello worl", "my ", "a ", "I ", "i", "i'", "I’m ",
+            "gello", "vook", "to vook", "thank you ", "are you ", "can you ", "Thank You  ", "pockte", "teh", "Teh", "TEH",
+            "hello.", "hello. ", "zzzzz ", "zzzzz", "my\n", "line one\nthe", "word\t", "I don’t", "don't ", "it's a",
+            "one, two ", "x", "qw", "wrold", "recieve", "definately", "the quick brown f", "I want to ", "how are ",
+            "see you ", "你好", "café", "cafe\u{301} ", "🙂", "🙂 ", "abc123", "123 ", "'", "’ ", "  ",
+            "antidisestablishmentarianismxx", String(repeating: "ab", count: 20), String(repeating: "word ", count: 60) + "go",
+        ]
+        let engine = CandidateEngine()
+        var cases: [Any] = contexts.map { context -> Any in
+            ["context": context, "nearby": [String: String](), "currentWord": CandidateEngine.currentWord(in: context) ?? NSNull(),
+             "items": items(engine.candidates(contextBefore: context))] as [String: Any]
+        }
+        for (context, nearby) in [("vook", [0: "c"]), ("vook", [0: "b"]), ("gello", [0: "h"]), ("cst", [1: "a"]),
+                                  ("the", [0: "r"]), ("to vook", [0: "c"]), ("pockrt", [4: "e"])] {
+            cases.append(["context": context,
+                          "nearby": Dictionary(uniqueKeysWithValues: nearby.map { (String($0.key), $0.value) }),
+                          "currentWord": CandidateEngine.currentWord(in: context) ?? NSNull(),
+                          "items": items(engine.candidates(contextBefore: context, nearbyKeys: nearby))] as [String: Any])
+        }
+        // 无数据库时的词表路径。
+        let words = ["pock", "pocket", "pockets", "pocketbook", "poem", "cat", "cot", "cut", "I'm", "i"]
+        let next = ["my": ["pocket", "typewriter", "own"]]
+        let small = CandidateEngine(words: words, nextWords: next)
+        let fallback: [Any] = [("my pock", [:]), ("poc", [:]), ("Po", [:]), ("PO", [:]), ("cst", [:]), ("cst", [1: "u"]),
+                               ("my ", [:]), ("My\nmy ", [:]), ("i", [:]), ("zz", [:]), ("pocekt", [:])]
+            .map { (context: String, nearby: [Int: String]) -> Any in
+                ["context": context, "nearby": Dictionary(uniqueKeysWithValues: nearby.map { (String($0.key), $0.value) }),
+                 "items": items(small.candidates(contextBefore: context, nearbyKeys: nearby))] as [String: Any]
+            }
+        return ["model": cases,
+                "vocabularyCount": [engine.vocabularyCount],
+                "wordList": [["words": words, "nextWords": next] as [String: Any]],
+                "fallback": fallback]
+    }
+
+    // MARK: - 输入规则
+
+    private func ruleVectors() -> [String: [Any]] {
+        let contexts: [String?] = [nil, "", "   ", "Hello. ", "Wow! ", "Really?\n", "line one\n", "Hello wor", "Hello ",
+                                   "hello\t", "a.", "a.\t ", "a, ", "a\r\n", "a\u{A0}", "。", "3. ", "e\u{301}"]
+        let types: [(String, UITextAutocapitalizationType)] = [("none", .none), ("words", .words),
+                                                             ("sentences", .sentences), ("allCharacters", .allCharacters)]
+        var autocap: [Any] = []
+        for context in contexts {
+            for (name, type) in types {
+                autocap.append([context ?? NSNull(), name,
+                                AutoCapitalize.shouldCapitalize(contextBefore: context, type: type)] as [Any])
+            }
+        }
+        var punctuation: [Any] = []
+        for text in [",", ".", "?", "!", ":", ";", "(", ")", "<", ">", "[", "]", "\\", "\"", "'", "’", "@", "a", " "] {
+            for context: String? in [nil, "", "你好", "3", "３", "三", "他说“好", "他说“好”", "他说‘好"] {
+                punctuation.append([text, context ?? NSNull(), ChinesePunctuation.convert(text, after: context)] as [Any])
+            }
+        }
+        let keyboards: [(String, UIKeyboardType)] = [
+            ("default", .default), ("asciiCapable", .asciiCapable), ("numbersAndPunctuation", .numbersAndPunctuation),
+            ("url", .URL), ("numberPad", .numberPad), ("phonePad", .phonePad), ("namePhonePad", .namePhonePad),
+            ("emailAddress", .emailAddress), ("decimalPad", .decimalPad), ("twitter", .twitter),
+            ("webSearch", .webSearch), ("asciiCapableNumberPad", .asciiCapableNumberPad),
+        ]
+        var shortcuts: [Any] = []
+        for (name, type) in keyboards {
+            for (first, second, gap) in [("Hi", "Hi ", 0.18), ("Hi", "Hi ", 0.44), ("Hi", "Hi ", 0.46), ("Hi", "other ", 0.1),
+                                         ("Hi!", "Hi! ", 0.1), ("42", "42 ", 0.1), ("好", "好 ", 0.1), ("a ", "a  ", 0.1)] {
+                var rule = SpaceShortcut()
+                let a = rule.shouldInsertPeriod(before: first, at: 1, type: type)
+                let b = rule.shouldInsertPeriod(before: second, at: 1 + gap, type: type)
+                shortcuts.append(["type": name, "prefersNumbers": type.prefersNumbers,
+                                  "presses": [[first, 1.0, a] as [Any], [second, 1 + gap, b]]] as [String: Any])
+            }
+        }
+        let shared: [Any] = [("pocket", 4, "pocket", "My pock"), ("pocket", 4, "pocket", "My Pock"), ("I", 0, "I ", ""),
+                             ("pocket", 6, "pocket", "pocket"), ("don’t", 3, "don’t", "don"), ("café", 3, "café", "caf")]
+            .map { (word, count, insert, context) -> Any in
+                let item = CandidateItem(word: word, deleteCount: count, insertText: insert)
+                return [word, count, insert, context, item.sharedPrefixLength(in: context)] as [Any]
+            }
+        return ["autoCapitalize": autocap, "punctuation": punctuation, "shortcuts": shortcuts,
+                "sharedPrefix": shared, "engine": engineSequences()]
+    }
+
+    /// 输入状态机：每一步的事件与按键后的页面、shift。
+    private func engineSequences() -> [Any] {
+        let sequences: [[(String, Double, Bool)]] = [
+            ["t", "space", "t", "delete", "t", "return"].enumerated().map { ($0.element, Double($0.offset), $0.offset == 0) },
+            [("shift", 0, false), ("h", 0.1, false), ("e", 0.2, false), ("shift", 0.3, false), ("shift", 0.5, false),
+             ("e", 0.6, true), ("l", 0.7, false), ("shift", 2, false), ("h", 2.1, false)],
+            [("shift", 0, false), ("shift", 0.31, false), ("shift", 0.5, false), ("shift", 0.7, false)],
+            [("shift", 0, false), ("shift", 0.1, false), ("numbers", 0.2, false), ("1", 0.3, false), ("shift", 0.4, false),
+             ("symbols", 0.5, false), ("[", 0.6, false), ("numbers", 0.7, false), ("’", 0.8, false),
+             ("letters", 0.9, false), ("letters", 1, false), ("a", 1.1, false)],
+            ["nextKeyboard", "settings", "language", "emoji", "😀", "A", "€", "·", "5"].map { ($0, 1, false) },
+        ]
+        return sequences.map { sequence -> Any in
+            let engine = KeyboardInputEngine()
+            return sequence.map { key, time, autoCapitalize -> Any in
+                let event = engine.handleKey(key, at: time, autoCapitalize: autoCapitalize)
+                return ["key": key, "time": time, "autoCapitalize": autoCapitalize,
+                        "insertedText": event.insertedText ?? NSNull(), "deleteCount": event.deleteCount,
+                        "pageChanged": event.pageChanged, "shiftChanged": event.shiftChanged,
+                        "openSettings": event.openSettings, "page": engine.page.rawValue,
+                        "shift": "\(engine.shift)"] as [String: Any]
+            }
+        }
+    }
+
+    // MARK: - 读写与比较
+
+    /// 每个用例占一行，便于查看差异。
+    private func encode(_ vectors: [String: [Any]]) throws -> Data {
+        let sections = try vectors.keys.sorted().map { key -> String in
+            let lines = try vectors[key]!.map { value -> String in
+                let data = try JSONSerialization.data(withJSONObject: value,
+                                                      options: [.sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes])
+                return String(decoding: data, as: UTF8.self)
+            }
+            return "\"\(key)\": [\n" + lines.joined(separator: ",\n") + "\n]"
+        }
+        return Data(("{\n" + sections.joined(separator: ",\n") + "\n}\n").utf8)
+    }
+
+    private func check(_ name: String, _ vectors: [String: [Any]]) throws {
+        let url = Self.directory.appendingPathComponent(name + ".json")
+        let generated = try encode(vectors)
+        if ProcessInfo.processInfo.environment["UPDATE_VECTORS"] == "1" {
+            try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+            try generated.write(to: url)
+            return
+        }
+        compare(try JSONSerialization.jsonObject(with: generated),
+                try JSONSerialization.jsonObject(with: Data(contentsOf: url)), name)
+    }
+
+    /// 浮点数按绝对误差 0.001 比较，其余须相等。只报第一处。
+    @discardableResult
+    private func compare(_ actual: Any, _ expected: Any, _ path: String) -> Bool {
+        if let a = actual as? [String: Any], let e = expected as? [String: Any] {
+            guard Set(a.keys) == Set(e.keys) else { XCTFail("\(path): 字段不同"); return false }
+            return a.keys.sorted().allSatisfy { compare(a[$0]!, e[$0]!, path + "." + $0) }
+        }
+        if let a = actual as? [Any], let e = expected as? [Any] {
+            guard a.count == e.count else { XCTFail("\(path): 长度 \(a.count) ≠ \(e.count)"); return false }
+            return a.indices.allSatisfy { compare(a[$0], e[$0], "\(path)[\($0)]") }
+        }
+        let equal: Bool
+        if let a = actual as? NSNumber, let e = expected as? NSNumber {
+            equal = abs(a.doubleValue - e.doubleValue) <= Self.tolerance
+        } else {
+            equal = (actual as? NSObject) == (expected as? NSObject)
+        }
+        if !equal { XCTFail("\(path): \(actual) ≠ \(expected)") }
+        return equal
+    }
+}

@@ -1,0 +1,191 @@
+package com.clothpath.typeball.keyboard
+
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.MotionEvent.PointerCoords
+import android.view.MotionEvent.PointerProperties
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.clothpath.typeball.core.FunctionKeyID
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Injected touches against the real view: multi-touch, slide, cancel, repeat, cursor mode. */
+@RunWith(AndroidJUnit4::class)
+class KeyboardTouchTest {
+    private lateinit var host: KeyboardHost
+    private lateinit var keyboard: MechanicalKeyboardView
+    private val events = ArrayList<String>()
+    private var downTime = 0L
+    private val points = LinkedHashMap<Int, Pair<Float, Float>>()
+
+    @Before
+    fun setUp() {
+        host = KeyboardHost()
+        keyboard = host.container().keyboardView
+        host.run {
+            keyboard.onKey = { events.add("key $it") }
+            keyboard.onStrike = { events.add("strike $it") }
+            keyboard.onLetterContact = { key, neighbor -> events.add("contact $key $neighbor") }
+            keyboard.onDeleteRepeat = { events.add("repeat") }
+            keyboard.onCursorMode = { events.add("cursor $it") }
+            keyboard.onCursorStep = { events.add("step $it") }
+        }
+    }
+
+    @After
+    fun tearDown() = host.close()
+
+    private fun center(id: String) = keyboard.keyFrame(id)!!.let { it.exactCenterX() to it.exactCenterY() }
+
+    private fun send(action: Int, pointer: Int) = host.run {
+        val ids = points.keys.toList()
+        val properties = ids.map { id -> PointerProperties().apply { this.id = id; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        val coords = ids.map { id -> PointerCoords().apply { x = points.getValue(id).first; y = points.getValue(id).second } }
+        val code = action or (ids.indexOf(pointer) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        val event = MotionEvent.obtain(
+            downTime, SystemClock.uptimeMillis(), code, ids.size, properties.toTypedArray(), coords.toTypedArray(),
+            0, 0, 1f, 1f, 0, 0, 0, 0
+        )
+        keyboard.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    private fun down(pointer: Int, at: Pair<Float, Float>) {
+        if (points.isEmpty()) downTime = SystemClock.uptimeMillis()
+        points[pointer] = at
+        send(if (points.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, pointer)
+    }
+
+    private fun move(pointer: Int, to: Pair<Float, Float>) {
+        points[pointer] = to
+        send(MotionEvent.ACTION_MOVE, points.keys.first())
+    }
+
+    private fun up(pointer: Int) {
+        send(if (points.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, pointer)
+        points.remove(pointer)
+    }
+
+    private fun keys() = events.filter { it.startsWith("key ") }.map { it.removePrefix("key ") }
+
+    /** Waits for every key to come back up; the headless emulator renders few frames. */
+    private fun settle() {
+        val end = SystemClock.uptimeMillis() + 5_000
+        do host.idle(100) while (keyboard.strokeDepths.isNotEmpty() && SystemClock.uptimeMillis() < end)
+    }
+
+    @Test
+    fun aShortTapStrikesThenReportsContactBeforeTheKey() {
+        down(0, center("q"))
+        up(0)
+        assertEquals(listOf("strike q", "contact q null", "key q"), events)
+    }
+
+    @Test
+    fun overlappingFingersBothCommitInReleaseOrder() {
+        down(0, center("q"))
+        down(1, center("p"))
+        up(0)
+        up(1)
+        assertEquals(listOf("q", "p"), keys())
+        down(0, center("a"))
+        down(1, center("l"))
+        up(1)
+        up(0)
+        assertEquals(listOf("q", "p", "l", "a"), keys())
+    }
+
+    @Test
+    fun slidingRetargetsAndLeavingTheKeybedCancels() {
+        down(0, center("q"))
+        move(0, center("w"))
+        up(0)
+        assertEquals(listOf("w"), keys())
+        events.clear()
+        down(0, center("q"))
+        move(0, center("q").first to 1f)
+        up(0)
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    @Test
+    fun offCentreTouchNamesTheNeighbour() {
+        val frame = keyboard.keyFrame("w")!!
+        down(0, frame.right - 2f to frame.exactCenterY())
+        up(0)
+        assertTrue(events.toString(), "contact w e" in events)
+    }
+
+    @Test
+    fun cancelCommitsNothing() {
+        down(0, center("q"))
+        send(MotionEvent.ACTION_CANCEL, 0)
+        points.clear()
+        settle()
+        assertEquals(emptyList<String>(), keys())
+        assertEquals(emptyList<Pair<String, Float>>(), keyboard.strokeDepths)
+    }
+
+    @Test
+    fun heldDeleteRepeatsAndDoesNotDeleteAgainOnRelease() {
+        down(0, center(FunctionKeyID.delete))
+        Thread.sleep(800)
+        up(0)
+        host.idle(200)
+        val repeats = events.count { it == "repeat" }
+        assertTrue("$events", repeats in 4..7)
+        assertEquals(emptyList<String>(), keys())
+        assertEquals(repeats, events.count { it == "repeat" })
+    }
+
+    @Test
+    fun heldSpaceMovesTheCursorInTwelvePointStops() {
+        val (x, y) = center(FunctionKeyID.space)
+        down(0, x to y)
+        Thread.sleep(500)
+        host.idle(50)
+        val density = keyboard.resources.displayMetrics.density
+        for (i in 1..8) move(0, x + 4 * i * density to y)
+        move(0, x to y)
+        up(0)
+        assertTrue("$events", "cursor true" in events && "cursor false" in events)
+        val steps = events.filter { it.startsWith("step ") }.map { it.removePrefix("step ").toInt() }
+        assertEquals("$events", 3, steps.filter { it > 0 }.sum())
+        assertEquals("$events", 0, steps.sum())
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    @Test
+    fun confirmsAtImpactCommitsWhileHeld() {
+        host.run { keyboard.confirmsAtImpact = true }
+        down(0, center("q"))
+        val end = SystemClock.uptimeMillis() + 5_000
+        do host.idle(100) while (keys().isEmpty() && SystemClock.uptimeMillis() < end)
+        assertEquals(listOf("q"), keys())
+        // The commit fires at impact (depth 0.96); the cap is still travelling to its stop.
+        while (keyboard.strokeDepths != listOf("q" to 1f) && SystemClock.uptimeMillis() < end) host.idle(20)
+        assertEquals(listOf("q" to 1f), keyboard.strokeDepths)
+        up(0)
+        settle()
+        assertEquals(listOf("q"), keys())
+        assertEquals(emptyList<Pair<String, Float>>(), keyboard.strokeDepths)
+    }
+
+    @Test
+    fun accessibilityExposesEveryKeyAndClicksIt() {
+        val provider = keyboard.accessibilityNodeProvider!!
+        host.run {
+            val ids = (0 until 32).mapNotNull { provider.createAccessibilityNodeInfo(it)?.viewIdResourceName }
+                .filter { it.startsWith("mechanical.key.") }
+            // The globe is its own view, so the host can hand it to the system.
+            assertEquals(31, ids.size)
+            assertEquals("mechanical.key.nextKeyboard", keyboard.inputModeButton.createAccessibilityNodeInfo().viewIdResourceName)
+            provider.performAction(0, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null)
+        }
+        assertEquals(listOf("q"), keys())
+    }
+}

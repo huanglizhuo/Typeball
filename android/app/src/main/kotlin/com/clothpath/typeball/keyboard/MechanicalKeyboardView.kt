@@ -1,0 +1,636 @@
+package com.clothpath.typeball.keyboard
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.customview.widget.ExploreByTouchHelper
+import com.clothpath.typeball.core.FunctionKeyID
+import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.core.Key
+import com.clothpath.typeball.core.KeyRow
+import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.LayoutPoint
+import com.clothpath.typeball.core.LayoutRect
+import com.clothpath.typeball.core.SelectricLayout
+import com.clothpath.typeball.core.SelectricMotion
+import com.clothpath.typeball.core.SelectricSideKey
+import com.clothpath.typeball.core.SelectricSound
+import com.clothpath.typeball.core.ShiftState
+import com.clothpath.typeball.core.TypingKeyboardView
+import com.clothpath.typeball.data.TypewriterSkin
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+import kotlin.math.roundToInt
+
+/** Modular IBM Selectric mechanical typewriter keybed with a moving type element. */
+class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = TypewriterSkin.selectric(context.assets)) :
+    ViewGroup(context), TypingKeyboardView {
+
+    // Public API
+
+    var rows: List<KeyRow> = emptyList()
+        set(value) {
+            field = value
+            val nextPage = pageName(value)
+            val pageChanged = nextPage != currentPage
+            currentPage = nextPage
+            if (pageChanged) {
+                selectricElement.setPage(nextPage, animated = isAttachedToWindow && !reduceMotion)
+                if (selectricElement.isAnimating) startDisplayLink()
+            }
+            configureKeys()
+        }
+
+    var onKey: ((String) -> Unit)? = null
+    var onStrike: ((String) -> Unit)? = null
+    var onDeleteRepeat: (() -> Unit)? = null
+    var onStrokeBegan: ((String) -> Unit)? = null
+    override var onMechanism: ((SelectricSound) -> Unit)? = null
+        set(value) {
+            field = value
+            selectricElement.onSound = value
+        }
+    override var onManualTouch: (() -> Unit)? = null
+    override var onLetterContact: ((String, String?) -> Unit)? = null
+    override var onCursorMode: ((Boolean) -> Unit)? = null
+    override var onCursorStep: ((Int) -> Unit)? = null
+    override var confirmsAtImpact = false
+
+    /** The system switch key. The host handles the switch; only the cap moves here. */
+    val inputModeButton = View(context)
+
+    /** UIView.isUserInteractionEnabled; off while a draft replays. */
+    var isUserInteractionEnabled = true
+
+    private var sideKey = SelectricSideKey.GLOBE
+    private var language = InputLanguage.ENGLISH
+
+    fun setSideKey(key: SelectricSideKey) {
+        if (sideKey == key) return
+        sideKey = key
+        if (key != SelectricSideKey.GLOBE) releaseInputMode()
+        inputModeButton.visibility = if (key == SelectricSideKey.GLOBE) VISIBLE else GONE
+        selectric.showsSideKey = key != SelectricSideKey.HIDDEN
+        configureKeys()
+        requestLayout()
+    }
+
+    fun setLanguage(language: InputLanguage) {
+        if (this.language == language) return
+        this.language = language
+        configureKeys()
+    }
+
+    // The language key is an ordinary key standing in the globe's slot, so
+    // hit testing, travel and accessibility need no special case for it.
+    private fun configureKeys() {
+        var keys = rows.flatten()
+        if (sideKey == SelectricSideKey.LANGUAGE) {
+            keys = keys.map {
+                if (it.id != FunctionKeyID.nextKeyboard) it
+                else Key(FunctionKeyID.language, if (language == InputLanguage.CHINESE) "中" else "英")
+            }
+        }
+        flatKeys = keys
+        selectric.configure(keys)
+        accessibility.invalidateRoot()
+    }
+
+    val hasPendingReplayImpact: Boolean
+        get() = activeStrokes.any { it.impact != null && !it.strikeFired }
+
+    // Rendering state
+
+    private var currentPage = KeyboardPage.LETTERS
+    private var flatKeys: List<Key> = emptyList()
+
+    private val selectric = SelectricKeybedView(context, skin)
+    private val selectricElement get() = selectric.element
+    private var caretFraction = 0f
+    private var shiftState = ShiftState.OFF
+    private val density = resources.displayMetrics.density
+
+    fun setShiftState(state: ShiftState) {
+        shiftState = state
+        selectric.setShiftState(state)
+        accessibility.invalidateRoot()
+    }
+
+    // Interaction and animation state
+
+    private class KeyStroke(val slot: Int, val keyID: String) {
+        var depth = 0f
+        var travelProgress = 0.0
+        var releaseOrigin: Float? = null
+        var target = 1f
+        var released = false
+        var strikeFired = false
+        var keyCommitted = false
+        var repeatFired = false
+        var isProgrammatic = false
+        var speed = 1.0
+        var impact: (() -> Unit)? = null
+        var repeatTimer: Runnable? = null
+        var cursorTimer: Runnable? = null
+        var inCursorMode = false
+        var lastCursorX = 0f
+        var cursorRemainder = 0f
+        var neighborID: String? = null
+    }
+
+    private val activeStrokes = ArrayList<KeyStroke>()
+    private var inputModeStroke: KeyStroke? = null
+    private val touchStrokes = HashMap<Int, KeyStroke>()
+    private val timers = Handler(Looper.getMainLooper())
+    private var linked = false
+    private var lastTick = 0.0
+    private val frame = Choreographer.FrameCallback { tick(it / 1e9) }
+
+    private val accessibility = Keys()
+
+    init {
+        isMotionEventSplittingEnabled = true
+        selectricElement.setPage(KeyboardPage.LETTERS, animated = false)
+        selectric.followCaret(caretFraction, animated = false)
+        addView(selectric)
+
+        inputModeButton.contentDescription = "切换键盘"
+        inputModeButton.isClickable = true
+        inputModeButton.accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.viewIdResourceName = "mechanical.key.nextKeyboard"
+            }
+        }
+        @SuppressLint("ClickableViewAccessibility")
+        val listener = OnTouchListener { view, event ->
+            val inside = event.x >= 0 && event.y >= 0 && event.x < view.width && event.y < view.height
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> pressInputMode()
+                MotionEvent.ACTION_MOVE -> if (inside) pressInputMode() else releaseInputMode()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> releaseInputMode()
+            }
+            false
+        }
+        inputModeButton.setOnTouchListener(listener)
+        addView(inputModeButton)
+
+        selectric.configure(flatKeys)
+        ViewCompat.setAccessibilityDelegate(this, accessibility)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        stopDisplayLink()
+        for (s in activeStrokes) cancelTimers(s)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (activeStrokes.isNotEmpty() || selectric.isAnimating) startDisplayLink()
+    }
+
+    // Layout
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        selectric.place(0f, 0f, (r - l).toFloat(), (b - t).toFloat())
+        slotRect(SelectricLayout.Keybed.globe)?.let {
+            inputModeButton.place(it.minX * density, it.minY * density, it.width * density, it.height * density)
+        }
+        accessibility.invalidateRoot()
+    }
+
+    override fun followCaret(fraction: Float, animated: Boolean) {
+        caretFraction = min(1f, max(0f, fraction))
+        selectric.followCaret(caretFraction, animated)
+        if (selectric.isAnimating) startDisplayLink()
+    }
+
+    override fun backspace(context: String?) {
+        selectricElement.backspace(context, at = mediaTime())
+        startDisplayLink()
+    }
+
+    // Coordinate mapping
+
+    private fun rowRange(slot: Int) = SelectricLayout.Keybed.slotRanges.first { slot in it }
+
+    private fun slotRect(slot: Int): LayoutRect? = selectric.keybed.keys.getOrNull(slot)
+
+    /** [x] and [y] in points. */
+    private fun hitTestSlot(x: Float, y: Float): Pair<Int, String?>? {
+        val slot = selectric.keybed.hit(LayoutPoint(x, y)) ?: return null
+        return slot to neighbor(slot, x)
+    }
+
+    private fun isLetter(id: String) = id.length == 1 && id[0].isLetter()
+
+    private fun neighbor(slot: Int, x: Float): String? {
+        val key = flatKeys.getOrNull(slot) ?: return null
+        val face = slotRect(slot) ?: return null
+        if (!isLetter(key.id)) return null
+        val offset = (x - face.midX) / max(1f, face.width / 2)
+        val adjacent = slot + if (offset < 0) -1 else 1
+        if (abs(offset) <= 0.45f || adjacent !in rowRange(slot)) return null
+        return flatKeys.getOrNull(adjacent)?.id?.takeIf(::isLetter)
+    }
+
+    // Programmatic playback and completion
+
+    override fun animateCompletionCharacter(character: String) {
+        val keyID = when {
+            character == "\n" || character == "\r\n" || character == "\r" -> FunctionKeyID.`return`
+            character == " " -> FunctionKeyID.space
+            else -> character.lowercase()
+        }
+        animateKey(keyID) {}
+    }
+
+    override fun animateKey(id: String, speed: Double, impact: () -> Unit) {
+        val slot = flatKeys.indexOfFirst { it.id == id }
+        if (slot < 0) {
+            onStrokeBegan?.invoke(id)
+            onStrike?.invoke(id)
+            impact()
+            return
+        }
+        val stroke = KeyStroke(slot, id)
+        stroke.isProgrammatic = true
+        stroke.speed = max(0.25, speed)
+        stroke.impact = impact
+        beginStroke(stroke)
+    }
+
+    private fun beginStroke(stroke: KeyStroke) {
+        activeStrokes.add(stroke)
+        onStrokeBegan?.invoke(stroke.keyID)
+        val spin = if (reduceMotion) 0.0 else SPIN_DURATION / stroke.speed
+        selectricElement.select(stroke.keyID, at = mediaTime(), duration = spin)
+        if (!stroke.isProgrammatic) {
+            if (stroke.keyID == FunctionKeyID.delete) scheduleDeleteRepeat(stroke)
+            if (stroke.keyID == FunctionKeyID.space) scheduleCursorMode(stroke)
+        }
+        startDisplayLink()
+    }
+
+    override fun cancelPlayback() {
+        var changed = false
+        for (stroke in activeStrokes) if (stroke.isProgrammatic) {
+            stroke.impact = null
+            stroke.target = 0f
+            stroke.released = true
+            changed = true
+        }
+        if (changed) startDisplayLink()
+    }
+
+    // Touch handling
+
+    private fun pressInputMode() {
+        if (inputModeStroke != null) return
+        val slot = flatKeys.indexOfFirst { it.id == FunctionKeyID.nextKeyboard }
+        if (slot < 0) return
+        val stroke = KeyStroke(slot, FunctionKeyID.nextKeyboard)
+        stroke.keyCommitted = true
+        stroke.strikeFired = true
+        inputModeStroke = stroke
+        activeStrokes.add(stroke)
+        startDisplayLink()
+    }
+
+    private fun releaseInputMode() {
+        val stroke = inputModeStroke ?: return
+        inputModeStroke = null
+        releaseStroke(stroke, commit = false)
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = false
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isUserInteractionEnabled && touchStrokes.isEmpty()) return false
+        val index = event.actionIndex
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onManualTouch?.invoke()
+                touchBegan(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density)
+            }
+            MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
+                touchMoved(event.getPointerId(i), event.getX(i) / density, event.getY(i) / density)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                touchMoved(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density)
+                touchEnded(event.getPointerId(index), cancelled = false)
+            }
+            MotionEvent.ACTION_CANCEL -> for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
+        }
+        return true
+    }
+
+    private fun touchBegan(pointer: Int, x: Float, y: Float) {
+        val (slot, neighbor) = hitTestSlot(x, y) ?: return
+        val key = flatKeys.getOrNull(slot) ?: return
+        if (key.id == FunctionKeyID.nextKeyboard) return
+        val stroke = KeyStroke(slot, key.id)
+        stroke.neighborID = neighbor
+        stroke.lastCursorX = x
+        touchStrokes[pointer] = stroke
+        beginStroke(stroke)
+    }
+
+    private fun touchMoved(pointer: Int, x: Float, y: Float) {
+        val stroke = touchStrokes[pointer] ?: return
+        if (stroke.inCursorMode) {
+            val dx = x - stroke.lastCursorX
+            stroke.lastCursorX = x
+            stroke.cursorRemainder += dx
+            // Keep the fractional displacement so a 32 pt drag snaps to the
+            // nearest of the 12 pt caret stops, regardless of event frequency.
+            val steps = round((stroke.cursorRemainder / CURSOR_STEP).toDouble()).toInt()
+            if (steps != 0) {
+                stroke.cursorRemainder -= steps * CURSOR_STEP
+                onCursorStep?.invoke(steps)
+            }
+            return
+        }
+        val hit = hitTestSlot(x, y)
+        val key = hit?.let { flatKeys.getOrNull(it.first) }
+        if (hit == null || key == null) {
+            // Slid outside keybed: cancel without committing
+            releaseStroke(stroke, commit = false)
+            touchStrokes.remove(pointer)
+            return
+        }
+        if (hit.first != stroke.slot && !stroke.keyCommitted) {
+            // Retarget to neighbor key
+            releaseStroke(stroke, commit = false)
+            if (key.id == FunctionKeyID.nextKeyboard) {
+                touchStrokes.remove(pointer)
+                return
+            }
+            val next = KeyStroke(hit.first, key.id)
+            next.neighborID = hit.second
+            next.lastCursorX = x
+            touchStrokes[pointer] = next
+            beginStroke(next)
+        }
+    }
+
+    private fun touchEnded(pointer: Int, cancelled: Boolean) {
+        val stroke = touchStrokes.remove(pointer) ?: return
+        val cursor = stroke.inCursorMode
+        if (cursor) {
+            stroke.inCursorMode = false
+            onCursorMode?.invoke(false)
+        }
+        releaseStroke(stroke, commit = !cancelled && !cursor && !stroke.repeatFired)
+    }
+
+    private fun fireStrike(stroke: KeyStroke, now: Double) {
+        stroke.strikeFired = true
+        selectric.prepareFeed(stroke.keyID)
+        onStrike?.invoke(stroke.keyID)
+        if (stroke.keyID.length == 1) selectricElement.strike(at = now)
+    }
+
+    private fun commitKey(stroke: KeyStroke) {
+        stroke.keyCommitted = true
+        if (isLetter(stroke.keyID)) onLetterContact?.invoke(stroke.keyID, stroke.neighborID)
+        onKey?.invoke(stroke.keyID)
+    }
+
+    private fun cancelTimers(stroke: KeyStroke) {
+        stroke.repeatTimer?.let(timers::removeCallbacks)
+        stroke.repeatTimer = null
+        stroke.cursorTimer?.let(timers::removeCallbacks)
+        stroke.cursorTimer = null
+    }
+
+    private fun releaseStroke(stroke: KeyStroke, commit: Boolean) {
+        cancelTimers(stroke)
+        stroke.released = true
+        stroke.target = 0f
+
+        if (commit) {
+            // A tap shorter than one display interval still depresses the face.
+            if (!stroke.strikeFired) {
+                stroke.depth = 1f
+                fireStrike(stroke, mediaTime())
+            }
+            if (!stroke.keyCommitted) commitKey(stroke)
+        }
+        startDisplayLink()
+    }
+
+    private fun scheduleDeleteRepeat(stroke: KeyStroke) {
+        val repeat = object : Runnable {
+            override fun run() {
+                if (stroke.released) return
+                stroke.repeatFired = true
+                timers.postDelayed(this, DELETE_REPEAT_INTERVAL)
+                onDeleteRepeat?.invoke()
+            }
+        }
+        stroke.repeatTimer = repeat
+        timers.postDelayed(repeat, DELETE_REPEAT_DELAY)
+    }
+
+    private fun scheduleCursorMode(stroke: KeyStroke) {
+        val timer = Runnable {
+            if (!stroke.released) {
+                stroke.inCursorMode = true
+                onCursorMode?.invoke(true)
+            }
+        }
+        stroke.cursorTimer = timer
+        timers.postDelayed(timer, CURSOR_HOLD_DELAY)
+    }
+
+    // Frame loop
+
+    private fun startDisplayLink() {
+        if (linked) return
+        linked = true
+        lastTick = mediaTime()
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    private fun stopDisplayLink() {
+        linked = false
+        Choreographer.getInstance().removeFrameCallback(frame)
+    }
+
+    private fun tick(now: Double) {
+        if (!linked) return
+        val dt = min(max(now - lastTick, 1.0 / 240.0), 1.0 / 20.0)
+        lastTick = now
+
+        val reduceMotion = reduceMotion
+        val pressDur = if (reduceMotion) 0.02 else PRESS_DURATION
+        val releaseDur = if (reduceMotion) 0.03 else RELEASE_DURATION
+
+        // Callbacks below may add or remove strokes; iterate a snapshot, as Swift does.
+        for (stroke in activeStrokes.toList()) {
+            if (!reduceMotion) {
+                if (stroke.released) {
+                    // Slide-off and cancelled touches can return from part travel.
+                    if (stroke.releaseOrigin == null) {
+                        stroke.releaseOrigin = stroke.depth
+                        stroke.travelProgress = 0.0
+                    }
+                    val duration = if (stroke.keyID == FunctionKeyID.`return`) 0.23 else RETURN_DURATION
+                    stroke.travelProgress += dt * stroke.speed / duration
+                    stroke.depth = (stroke.releaseOrigin ?: 0f) * SelectricMotion.release(stroke.travelProgress).toFloat()
+                } else {
+                    stroke.travelProgress = min(1.0, stroke.travelProgress + dt * stroke.speed / pressDur)
+                    stroke.depth = SelectricMotion.ease(stroke.travelProgress).toFloat()
+                }
+            } else {
+                val dur = (if (stroke.target > stroke.depth) pressDur else releaseDur) / stroke.speed
+                val step = (dt / dur).toFloat()
+                if (stroke.depth < stroke.target) stroke.depth = min(stroke.target, stroke.depth + step)
+                else if (stroke.depth > stroke.target) stroke.depth = max(stroke.target, stroke.depth - step)
+            }
+
+            if (stroke.depth >= 0.96f && !stroke.strikeFired) {
+                fireStrike(stroke, now)
+                stroke.impact?.let {
+                    stroke.impact = null
+                    it()
+                }
+                if (confirmsAtImpact && !stroke.isProgrammatic && !stroke.keyCommitted && !stroke.inCursorMode &&
+                    !stroke.repeatFired && stroke.keyID != FunctionKeyID.space
+                ) {
+                    commitKey(stroke)
+                }
+                if (stroke.isProgrammatic) {
+                    stroke.released = true
+                    stroke.target = 0f
+                }
+            }
+        }
+
+        val spring = !reduceMotion
+        activeStrokes.removeAll {
+            it.released && if (spring) it.releaseOrigin != null && it.travelProgress >= 1 else it.depth <= 0.001f
+        }
+
+        renderActiveMotion(now)
+
+        // Held keys stay at the lower stop. Release, repeat and caret events
+        // wake the loop again when there is something to draw.
+        val traveling = activeStrokes.any { it.released || it.depth < 1 }
+        if (!traveling && !selectric.isAnimating) stopDisplayLink()
+        else Choreographer.getInstance().let {
+            it.removeFrameCallback(frame)
+            it.postFrameCallback(frame)
+        }
+    }
+
+    private fun renderActiveMotion(now: Double) {
+        val slotDepths = HashMap<Int, Float>()
+        for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)
+        selectric.render(slotDepths, now)
+    }
+
+    /** Holds keys at [depth] of their travel; for tests and screenshots. */
+    internal fun renderDepths(depths: Map<Int, Float>) = selectric.render(depths, mediaTime())
+
+    /** Depth of each live stroke by key ID; for tests. */
+    internal val strokeDepths: List<Pair<String, Float>> get() = activeStrokes.map { it.keyID to it.depth }
+
+    /** Frame of [slot] in this view, in pixels; for tests. */
+    internal fun keyFrame(id: String): Rect? = flatKeys.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let(::pixelRect)
+
+    private fun pixelRect(slot: Int): Rect? = slotRect(slot)?.let {
+        Rect(
+            floor(it.minX * density).toInt(), floor(it.minY * density).toInt(),
+            (it.maxX * density).roundToInt(), (it.maxY * density).roundToInt()
+        )
+    }
+
+    // Accessibility
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+        accessibility.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
+
+    private inner class Keys : ExploreByTouchHelper(this@MechanicalKeyboardView) {
+        private fun isKey(slot: Int): Boolean {
+            val key = flatKeys.getOrNull(slot) ?: return false
+            return slot < 32 && key.id != FunctionKeyID.nextKeyboard && slotRect(slot)?.isEmpty == false
+        }
+
+        override fun getVirtualViewAt(x: Float, y: Float): Int =
+            selectric.keybed.hit(LayoutPoint(x / density, y / density))?.takeIf(::isKey) ?: INVALID_ID
+
+        override fun getVisibleVirtualViews(virtualViewIds: MutableList<Int>) {
+            for (slot in flatKeys.indices) if (isKey(slot)) virtualViewIds.add(slot)
+        }
+
+        @Suppress("DEPRECATION")
+        override fun onPopulateNodeForVirtualView(virtualViewId: Int, node: AccessibilityNodeInfoCompat) {
+            val key = flatKeys.getOrNull(virtualViewId)
+            val rect = pixelRect(virtualViewId)
+            if (key == null || rect == null || !isKey(virtualViewId)) {
+                node.contentDescription = ""
+                node.setBoundsInParent(Rect(0, 0, 1, 1))
+                return
+            }
+            node.setBoundsInParent(rect)
+            node.viewIdResourceName = "mechanical.key.${key.id}"
+            node.contentDescription = key.label.ifEmpty { key.id }
+            node.className = "android.widget.Button"
+            node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK)
+            node.isClickable = true
+            if (key.id == FunctionKeyID.language) {
+                node.contentDescription = "切换中英文"
+                node.stateDescription = if (language == InputLanguage.CHINESE) "中文" else "英文"
+            }
+            if (key.id == FunctionKeyID.shift && shiftState != ShiftState.OFF) {
+                node.isSelected = true
+                node.stateDescription = if (shiftState == ShiftState.LOCKED) "Caps Lock" else "Shift"
+            }
+        }
+
+        override fun onPerformActionForVirtualView(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
+            val key = flatKeys.getOrNull(virtualViewId) ?: return false
+            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK || !isUserInteractionEnabled) return false
+            onManualTouch?.invoke()
+            val stroke = KeyStroke(virtualViewId, key.id)
+            beginStroke(stroke)
+            releaseStroke(stroke, commit = true)
+            return true
+        }
+    }
+
+    private companion object {
+        const val PRESS_DURATION = 0.055
+        const val RELEASE_DURATION = 0.075
+        const val SPIN_DURATION = 0.108
+        const val RETURN_DURATION = 0.166
+        const val DELETE_REPEAT_DELAY = 420L
+        const val DELETE_REPEAT_INTERVAL = 85L
+        const val CURSOR_HOLD_DELAY = 340L
+        const val CURSOR_STEP = 12f
+
+        fun pageName(rows: List<KeyRow>) = when (rows.firstOrNull()?.firstOrNull()?.id) {
+            null, "q" -> KeyboardPage.LETTERS
+            "1" -> KeyboardPage.NUMBERS
+            else -> KeyboardPage.SYMBOLS
+        }
+    }
+}
