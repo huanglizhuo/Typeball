@@ -1,0 +1,35 @@
+# ClothType full pinyin. The app handles punctuation, language switching and selection,
+# so there is no punctuator, key_binder, simplifier or ascii mode here.
+schema:
+  schema_id: clothtype_pinyin
+  name: 拼音
+  version: "1"
+
+engine:
+  processors:
+    - speller         # a-z and apostrophe
+    - express_editor  # BackSpace, space, Return
+  segmentors:
+    - abc_segmentor
+    - fallback_segmentor
+  translators:
+    - script_translator
+  filters:
+    - uniquifier
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+  algebra:
+    - derive/^([nl])ve$/$1ue/          # lue, nue
+    - abbrev/^([a-z]).+$/$1/           # 简拼: nh -> 你好
+    - abbrev/^([zcs]h).+$/$1/          # zh ch sh as one initial
+
+translator:
+  dictionary: clothtype_pinyin
+  enable_sentence: true
+  enable_completion: true
+  enable_user_dict: true
+
+menu:
+  page_size: 50
