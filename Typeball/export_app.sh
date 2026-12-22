@@ -3,20 +3,21 @@
 set -eu
 cd "$(dirname "$0")"
 blender="${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}"
-export_keys() {
-  "$blender" -b Phone/Keyboard.blend --python-exit-code 1 -P Phone/key_travel.py
-}
-export_window() {
-  "$blender" -b Phone/Keyboard.blend --python-exit-code 1 -P studio.py
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export_ivory() {
+  local cradle=Phone/Ivory/Cradle
+  "$blender" -b "$cradle/Ivory.blend" --python-exit-code 1 -P "$cradle/wide.py"
+  "$blender" -b "$cradle/Ivory-System.blend" --python-exit-code 1 -P "$cradle/export_ios.py" -- "$tmp/wide"
+  uv run --with pillow "$cradle/export_ios.py" "$tmp/wide" ../MechanicalUI/selectric
+  "$blender" -b "$cradle/Ivory.blend" --python-exit-code 1 -P "$cradle/export_ios.py" -- "$tmp/layers"
+  uv run --with pillow "$cradle/export_ios.py" "$tmp/layers" ../MechanicalUI/selectric
 }
 case "${1:-}" in
-  --keys) export_keys; exit ;;
-  --window) export_window; exit ;;
+  --keys|--window) export_ivory; exit ;;
   ""|--wheels) ;;
   *) echo "Usage: bash Typeball/export_app.sh [--window|--keys|--wheels]" >&2; exit 2 ;;
 esac
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/main.swift" <<'SWIFT'
 import Foundation
 let pages = Dictionary(uniqueKeysWithValues: KeyboardPage.allCases.map {
@@ -30,6 +31,5 @@ PYTHONDONTWRITEBYTECODE=1 uv run --python 3.11 --with fonttools,numpy,shapely,tr
 "$blender" -b --factory-startup \
   --python-exit-code 1 -P build.py -- 0 mobile "$tmp/mobile.json"
 if [[ "${1:-}" != --wheels ]]; then
-  export_window
-  export_keys
+  export_ivory
 fi

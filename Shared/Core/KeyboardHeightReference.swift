@@ -54,6 +54,16 @@ struct KeyboardHeightProfile {
         }
     }
 
+    func mechanicalHeight(width: CGFloat, screenHeight: CGFloat, compact: Bool) -> CGFloat? {
+        if compact || defaults.object(forKey: key) != nil { return height }
+        return SelectricLayout.phoneHeight(width: width, screenHeight: screenHeight)
+    }
+
+    func trialHeight(size: CGSize, safe: CGFloat, compact: Bool) -> CGFloat? {
+        if compact || defaults.object(forKey: occupiedKey) != nil { return occupied }
+        return SelectricLayout.phoneHeight(width: size.width, screenHeight: size.height) + safe
+    }
+
     var height: CGFloat? {
         (defaults.object(forKey: key) as? NSNumber).map { CGFloat($0.doubleValue) } ?? preset?.body
     }

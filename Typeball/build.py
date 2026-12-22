@@ -106,7 +106,7 @@ def shell(a,t,h):
     p,x,y,z=frame(a,t)
     return p+z*h
 # The spherical core forms the broad floor of each shallow groove.
-groove_depth=.0073
+groove_depth=.0073 * (.8 if mobile else 1)
 core=1-groove_depth
 lathe('Inner barrel  /  grooves', body,[(core*cos(t),core*H*sin(t)) for t in [radians(-79+i*137.8/192) for i in range(193)]],channel,n=336)
 lathe('Crown  /  gasket',cap,[(.493,.795),(.512,.805),(.525,.819),(.525,.826),(.519,.832),(.503,.837),(.46,.841)],gasket)
@@ -141,6 +141,10 @@ for i,u in enumerate([-.193,.297]):
 # Rounded, crowned spherical panels. The inner rings control the roll into the seam.
 pitch=2*pi/14
 bounds=list(map(radians,[58.6,35.85,8.95,-18.1,-44,-78.7]))
+# Match the reduced shoulder and heel of the Ivory / Low cradle assembly.
+old_bounds=bounds
+if mobile:
+    bounds=list(map(radians,[58.6,47.225,11.938125,-26.063125,-61.35,-78.7]))
 def panel(row,col,collection):
     t0,t1=bounds[row+1],bounds[row]
     a0=(col+.5)*pitch
@@ -182,6 +186,7 @@ def panel(row,col,collection):
         # where the two curved meshes have different angular subdivisions.
         roll[:3]=[(.0085,-.015,1.56),(.0086,-.009,.19),(.009,-.0063,.13)]
         roll[3]=(.012,-.006,.22)
+        roll=[(d*.8,h*.8,angle) for d,h,angle in roll]
     for d,h,ang in roll:n=ring(d,h,ang)
     # Fill the spherical patch with a regular grid, bridged to the rounded boundary.
     off=len(vs)-n
@@ -226,6 +231,15 @@ def place(verts,norm,row,j):
     for (u,v,w),(nx,ny,nz) in zip(verts,norm):
         t=beta+v*h/H
         a=alpha+u*h/(cos(t)**.77*cos(beta)**.23)
+        if mobile:
+            original=(old_bounds[row+1]+old_bounds[row+2])/2
+            latitude=original+v*h/H
+            t=beta+1.22*v*h/H
+            a=alpha+1.08*u*h/(cos(latitude)**.77*cos(original)**.23)
+            nx/=1.08*cos(t)/cos(latitude)
+            ny/=1.22
+            nz/=1.10
+            w*=1.10
         p,x,y,z=frame(a,t)
         vs.append(p+z*w*h)
         ns.append((nx*x+(ny-.77*nx*u*h*math.tan(t))*y+nz*z).normalized())
@@ -235,7 +249,7 @@ if mobile:
     sys.path.insert(0,str(root))
     from mobile import export
     export(model,{nickel:-1,channel:-2,blue:-3,gasket:-4,emboss:-5},json.loads(Path(args[-1]).read_text()),
-           place,bounds,die_heights,H)
+           place,bounds,old_bounds,die_heights,H)
     sys.exit(0)
 glyphs=json.loads(Path('/tmp/typeball-glyphs.json').read_text())
 rows=['1234RETYZUQW56','7890FGHIJPOX&+','?!#@VALKMNBCDS']

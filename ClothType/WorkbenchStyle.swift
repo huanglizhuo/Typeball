@@ -19,13 +19,13 @@ enum WorkbenchStyle {
     static let paperInk = color(0x29221D, dark: 0xFAF0DF)
 
     enum Trial {
-        static let stageTop = color(0xF2ECFA, dark: 0x292136)
-        static let stageBottom = color(0xDCCDEC, dark: 0x17121F)
-        static let title = color(0x242030, dark: 0xF4EDFC)
-        static let model = color(0x5E526F, dark: 0xC7B8D8)
-        static let paper = color(0xFAF0DC, dark: 0x342C30)
-        static let hint = color(0x74634F, dark: 0xC1AA9B)
-        static let caret = color(0xAD4937, dark: 0xFA917E)
+        static let stageTop = color(0xEFEAE1, dark: 0x172831)
+        static let stageBottom = UIColor(skinHex: "14242D")!
+        static let title = color(0x172832, dark: 0xF8F4EE)
+        static let model = color(0x52636A, dark: 0xC8D3D7)
+        static let paper = UIColor(skinHex: "E9E6DF")!
+        static let hint = UIColor(skinHex: "62625D")!
+        static let caret = UIColor(skinHex: "CB4829")!
     }
 
     private static func color(_ light: UInt32, dark: UInt32) -> UIColor {

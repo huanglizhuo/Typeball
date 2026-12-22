@@ -28,10 +28,12 @@ public final class TypistKeyboardController: NSObject {
     var willPerformKey: ((String) -> Void)?
     var didPerformKey: (() -> Void)?
     private var lastNumeric: Bool?
+    private var candidatePage: KeyboardPage?
     public private(set) var settings: KeyboardSettings
 
     /// 音效引擎（KeyboardAudio 交付，按约定接口使用）。
     private let soundBank: KeyboardSoundBank
+    private var audioActive = false
     private var spaceShortcut = SpaceShortcut()
     private var lastKeyboardType: UIKeyboardType?
     private weak var container: TypistKeyboardContainerView?
@@ -102,7 +104,13 @@ public final class TypistKeyboardController: NSObject {
             self?.textDidChange()
         }
         container.onKey = { [weak self] keyID in self?.handleKey(keyID) }
-        container.onStrike = { [weak self] keyID in self?.playStrikeSound(keyID) }
+        container.onStrike = { [weak self] keyID in
+            let gain: Float = keyID.count == 1 && !UIAccessibility.isReduceMotionEnabled ? 0.46 : 0.62
+            self?.playStrikeSound(keyID, gain: gain)
+        }
+        container.keyboardView.onMechanism = { [weak self] sound in
+            self?.playStrikeSound(sound.sample, gain: sound.gain)
+        }
         container.onDeleteRepeat = { [weak self] in self?.handleDeleteRepeat() }
         container.onCandidateSelected = { [weak self] index in self?.selectCandidate(at: index) }
         container.onSettingsTap = { [weak self] in self?.toggleSettingsPanel() }
@@ -233,17 +241,26 @@ public final class TypistKeyboardController: NSObject {
         if host == .keyboardExtension, let context {
             // A keyboard extension receives text, not the host's caret rectangle.
             let column = context.reversed().prefix(while: { !$0.isNewline }).count
-            container?.keyboardView.followCaret(CGFloat(column % 36) / 35, animated: true)
+            container?.keyboardView.followCaret(CGFloat(column % 19) / 18, animated: true)
         }
         let numeric = lastKeyboardType?.prefersNumbers == true
-        guard lastNumeric != numeric || candidateContextSnapshot != context else { return }
+        guard lastNumeric != numeric || candidatePage != engine.page || candidateContextSnapshot != context else { return }
+        candidatePage = engine.page
         predictionTask?.cancel()
         lastNumeric = numeric
         candidateContextSnapshot = context
         candidateItems = []
         let current = CandidateEngine.currentWord(in: context)
-        if context == "", !numeric {
+        if engine.page != .letters, !numeric, context != nil {
+            let shortcuts = engine.page == .numbers ? ["!", "?", "&"] : ["!", "?", "·"]
+            candidateItems = shortcuts.map { CandidateItem(word: $0, deleteCount: 0, insertText: $0) }
+            container?.setCandidateItems(candidateItems, currentWord: nil)
+            return
+        }
+        if !numeric, let context, context.isEmpty || context.last?.isNewline == true {
             candidateItems = ["I’m", "I", "The"].map { CandidateItem(word: $0, deleteCount: 0, insertText: $0 + " ") }
+            container?.setCandidateItems(candidateItems, currentWord: nil)
+            return
         }
         container?.setCandidateItems(candidateItems, currentWord: current)
         guard !numeric, let context, !context.isEmpty else { return }
@@ -264,6 +281,12 @@ public final class TypistKeyboardController: NSObject {
 
         guard let context = proxy?.contextBefore, context == candidateContextSnapshot else {
             refreshCandidates()
+            return
+        }
+        if engine.page != .letters, candidatePage == engine.page, candidateItems.indices.contains(index) {
+            let key = candidateItems[index].word
+            container?.keyboardView.animateKey(key) {}
+            handleKey(key)
             return
         }
         let item: CandidateItem
@@ -421,10 +444,10 @@ public final class TypistKeyboardController: NSObject {
     // MARK: - 音效
 
     /// 触底音效：仅当音效开启且（扩展场景）已获完全访问权限时播放。
-    private func playStrikeSound(_ keyID: String) {
-        guard settings.soundEnabled else { return }
+    private func playStrikeSound(_ keyID: String, gain: Float) {
+        guard audioActive, settings.soundEnabled else { return }
         if let fullAccessProvider, !fullAccessProvider() { return }
-        soundBank.play(keyID: keyID)
+        soundBank.play(keyID: keyID, gain: gain)
     }
 
     /// 音效预启（键盘唤起、用户打开开关后调用）：
@@ -435,7 +458,8 @@ public final class TypistKeyboardController: NSObject {
         soundPreflight()
     }
     public func soundPreflight() {
-        if settings.soundEnabled, fullAccessProvider?() ?? true {
+        audioActive = settings.soundEnabled && (fullAccessProvider?() ?? true)
+        if audioActive {
             soundBank.prepare()
         } else {
             soundBank.stop()
@@ -444,6 +468,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 键盘收起：停止声音（计划要求收起后无循环声）。
     public func keyboardWillDisappear() {
+        audioActive = false
         clearUndo()
         contactContext = nil
         automaticBoundary = nil

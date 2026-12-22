@@ -15,8 +15,11 @@ final class KeyboardViewController: UIInputViewController {
         controller = TypistKeyboardController(host: .keyboardExtension)
         controller.fullAccessProvider = { false }
         container = TypistKeyboardContainerView()
+        container.systemDock = true
         view.backgroundColor = .clear
+        view.isOpaque = false
         inputView?.backgroundColor = .clear
+        inputView?.isOpaque = false
         container.keyboardView.inputModeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         container.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(container)
@@ -46,13 +49,18 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        // UIKit may change its switch key when the keyboard is re-docked.
+        container.showsGlobe = needsInputModeSwitchKey
         let profile = heightProfile
         let fit = calibrationFit.flatMap { fit -> CGFloat? in
             guard fit.document == textDocumentProxy.documentIdentifier, fit.profile == profile?.key,
                   KeyboardHeightReference(textDocumentProxy.documentContextBeforeInput) != nil else { return nil }
             return fit.height
         }
-        guard let height = fit ?? profile?.height else {
+        guard let height = fit ?? profile?.mechanicalHeight(
+            width: view.bounds.width, screenHeight: view.window?.screen.bounds.height ?? 0,
+            compact: traitCollection.verticalSizeClass == .compact
+        ) else {
             bodyHeight?.isActive = false
             return
         }
@@ -108,6 +116,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        container.showsGlobe = needsInputModeSwitchKey
         let audioAllowed = hasFullAccess
         controller.fullAccessProvider = { audioAllowed }
         controller.synchronizeField(force: true)
@@ -150,8 +159,10 @@ final class DocumentProxy: TypistTextProxy {
     }
 
     var contextBefore: String? {
-        guard controller?.textDocumentProxy.selectedText?.isEmpty != false else { return nil }
-        return controller?.textDocumentProxy.documentContextBeforeInput
+        guard let document = controller?.textDocumentProxy, document.selectedText?.isEmpty != false else { return nil }
+        // UIKit can return nil at the start of an empty document. Keep withheld
+        // context distinct from a confirmed empty field.
+        return document.documentContextBeforeInput ?? (document.hasText ? nil : "")
     }
 
     var contextAfter: String? { controller?.textDocumentProxy.documentContextAfterInput }

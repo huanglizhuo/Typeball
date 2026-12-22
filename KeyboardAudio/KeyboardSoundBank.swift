@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 import Dispatch
 
-/// Four reusable voices with an on-demand PCM cache. All AVAudioEngine
+/// Reusable voices with an on-demand PCM cache. All AVAudioEngine
 /// operations run on one audio queue; touch handlers only submit commands.
 public final class KeyboardSoundBank: @unchecked Sendable {
 
@@ -25,7 +25,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         }
     }
 
-    public func play(keyID: String) {
+    public func play(keyID: String, gain: Float = 1) {
         let generation = currentGeneration
         queue.async { [weak self] in
             guard let self, generation == self.currentGeneration,
@@ -33,13 +33,13 @@ public final class KeyboardSoundBank: @unchecked Sendable {
                   self.ensurePrepared() else { return }
             self.startEngine()
             guard self.engine?.isRunning == true, generation == self.currentGeneration else { return }
-            self.schedule(buffer)
+            self.schedule(buffer, gain: gain)
         }
     }
 
-    private func schedule(_ buffer: AVAudioPCMBuffer) {
+    private func schedule(_ buffer: AVAudioPCMBuffer, gain: Float) {
         // 选声部：优先正在播放同一样本的声部（同键切断重触发），
-        // 其次空闲声部，否则接管最早使用的声部（固定 4 声部的上界语义）。
+        // 其次空闲声部，否则接管最早使用的声部（固定 8 声部的上界语义）。
         let voice: VoiceBox
         if let v = voices.first(where: { $0.node.isPlaying && $0.lastBuffer === buffer }) {
             voice = v
@@ -50,7 +50,8 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         } else {
             return
         }
-        voice.node.volume = volume
+        // Leave headroom for overlapping transients during fast typing.
+        voice.node.volume = 0.82 * volume * min(1, max(0, gain))
         voice.node.scheduleBuffer(buffer, at: nil, options: .interrupts)
         if !voice.node.isPlaying { voice.node.play() }
         voice.lastBuffer = buffer
@@ -77,8 +78,8 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         set { stateLock.withLock { level = newValue } }
     }
 
-    /// 播放声部数（固定，对应计划第 6 节“先以 4 个可复用播放声部试打”）。
-    public let voiceCount = 4
+    /// 预留并发声部给选字、击打、进位和上一键的余音。
+    public let voiceCount = 8
 
     deinit {
         warnSource?.cancel()
@@ -89,7 +90,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         #endif
     }
 
-    // MARK: - Key → sample mapping（83 个，顺序即预解码顺序）
+    // MARK: - Key → sample mapping（顺序即预解码顺序）
 
     private let soundFileNames: [String: String] = {
         var map: [String: String] = [:]
@@ -98,7 +99,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     }()
 
     /// (keyID, Samples/<name>.wav 资源名)。来源与母带切片见 SOUND-MANIFEST.md。
-    private static let keySamples: [(String, String)] = [
+    private static let keySamples: [(String, String)] = SelectricSound.allCases.map { ($0.sample, $0.sample) } + [
         ("a", "a"),
         ("b", "b"),
         ("c", "c"),
@@ -186,7 +187,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
 
     // MARK: - Internals
 
-    /// 一个回放声部：固定 4 个，记录最近调度的样本与时间用于同键切断/ LRU。
+    /// 一个回放声部：固定 8 个，记录最近调度的样本与时间用于同键切断/ LRU。
     private final class VoiceBox {
         let node = AVAudioPlayerNode()
         var lastBuffer: AVAudioPCMBuffer?
@@ -247,7 +248,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         wantsRunning = true
     }
 
-    /// 构建 1 引擎 + 固定 4 声部，声部以 PCM 格式接入主混音器。
+    /// 构建 1 引擎 + 固定 8 声部，声部以 PCM 格式接入主混音器。
     private func buildEngine() {
         let eng = AVAudioEngine()
         var boxes: [VoiceBox] = []

@@ -22,6 +22,9 @@ public final class MechanicalKeyboardView: UIView {
 
     public var onKey: ((String) -> Void)?
     public var onStrike: ((String) -> Void)?
+    var onMechanism: ((SelectricSound) -> Void)? {
+        didSet { selectricElement.onSound = onMechanism }
+    }
     public var onDeleteRepeat: (() -> Void)?
     public var onStrokeBegan: ((String) -> Void)?
     public var onManualTouch: (() -> Void)?
@@ -31,6 +34,14 @@ public final class MechanicalKeyboardView: UIView {
 
     public var confirmsAtImpact = false
     public let inputModeButton = UIButton(type: .custom)
+
+    func setGlobeVisible(_ visible: Bool) {
+        guard selectric.showsGlobe != visible else { return }
+        if !visible { releaseInputMode() }
+        inputModeButton.isHidden = !visible
+        selectric.showsGlobe = visible
+        setNeedsLayout()
+    }
 
     public var hasPendingReplayImpact: Bool {
         activeStrokes.contains { $0.impact != nil && !$0.strikeFired }
@@ -43,7 +54,14 @@ public final class MechanicalKeyboardView: UIView {
 
     private let selectric = SelectricKeybedView(skin: .selectric)
     private var selectricElement: SelectricElement { selectric.element }
-    private var caretFraction: CGFloat = 0.5
+    private var caretFraction: CGFloat = 0
+    private var shiftState: ShiftState = .off
+
+    func setShiftState(_ state: ShiftState) {
+        shiftState = state
+        selectric.setShiftState(state)
+        rebuildAccessibilityElements()
+    }
 
     // MARK: - Interaction & Animation State
 
@@ -82,8 +100,8 @@ public final class MechanicalKeyboardView: UIView {
 
     private static let pressDuration: CFTimeInterval = 0.055
     private static let releaseDuration: CFTimeInterval = 0.075
-    private static let selectricSpinDuration: CFTimeInterval = 0.076
-    private static let selectricReturnDuration: CFTimeInterval = 0.125
+    private static let selectricSpinDuration: CFTimeInterval = 0.108
+    private static let selectricReturnDuration: CFTimeInterval = 0.166
     private static let deleteRepeatDelay: TimeInterval = 0.42
     private static let deleteRepeatInterval: TimeInterval = 0.085
     private static let cursorHoldDelay: TimeInterval = 0.34
@@ -137,7 +155,7 @@ public final class MechanicalKeyboardView: UIView {
         selectric.frame = bounds
         selectric.layoutIfNeeded()
 
-        if let globeRect = slotRect(at: 29) {
+        if let globeRect = slotRect(at: SelectricLayout.Keybed.globe) {
             inputModeButton.frame = globeRect
         }
         rebuildAccessibilityElements()
@@ -339,6 +357,13 @@ public final class MechanicalKeyboardView: UIView {
         }
     }
 
+    private func fireStrike(_ stroke: KeyStroke, at now: CFTimeInterval) {
+        stroke.strikeFired = true
+        selectric.prepareFeed(for: stroke.keyID)
+        onStrike?(stroke.keyID)
+        if stroke.keyID.count == 1 { selectricElement.strike(at: now) }
+    }
+
     private func releaseStroke(_ stroke: KeyStroke, commit: Bool) {
         stroke.repeatTimer?.invalidate()
         stroke.repeatTimer = nil
@@ -351,11 +376,7 @@ public final class MechanicalKeyboardView: UIView {
             // A tap shorter than one display interval still depresses the face.
             if !stroke.strikeFired {
                 stroke.depth = 1
-                stroke.strikeFired = true
-                onStrike?(stroke.keyID)
-                if stroke.keyID.count == 1 {
-                    selectricElement.strike(at: CACurrentMediaTime())
-                }
+                fireStrike(stroke, at: CACurrentMediaTime())
             }
             if !stroke.keyCommitted {
                 stroke.keyCommitted = true
@@ -426,7 +447,8 @@ public final class MechanicalKeyboardView: UIView {
                         stroke.releaseOrigin = stroke.depth
                         stroke.travelProgress = 0
                     }
-                    stroke.travelProgress += dt * stroke.speed / Self.selectricReturnDuration
+                    let duration = stroke.keyID == FunctionKeyID.return ? 0.23 : Self.selectricReturnDuration
+                    stroke.travelProgress += dt * stroke.speed / duration
                     stroke.depth = (stroke.releaseOrigin ?? 0) * SelectricMotion.release(stroke.travelProgress)
                 } else {
                     stroke.travelProgress = min(1, stroke.travelProgress + dt * stroke.speed / pressDur)
@@ -443,11 +465,7 @@ public final class MechanicalKeyboardView: UIView {
             }
 
             if stroke.depth >= 0.96, !stroke.strikeFired {
-                stroke.strikeFired = true
-                onStrike?(stroke.keyID)
-                if stroke.keyID.count == 1 {
-                    selectricElement.strike(at: now)
-                }
+                fireStrike(stroke, at: now)
                 if let impact = stroke.impact {
                     stroke.impact = nil
                     impact()
@@ -502,7 +520,7 @@ public final class MechanicalKeyboardView: UIView {
         for slot in 0..<min(flatKeys.count, 32) {
             let key = flatKeys[slot]
             if key.id == FunctionKeyID.nextKeyboard {
-                elements.append(inputModeButton)
+                if !inputModeButton.isHidden { elements.append(inputModeButton) }
                 continue
             }
             guard let rect = slotRect(at: slot) else { continue }
@@ -511,6 +529,10 @@ public final class MechanicalKeyboardView: UIView {
             elem.accessibilityIdentifier = "mechanical.key.\(key.id)"
             elem.accessibilityLabel = key.label.isEmpty ? key.id : key.label
             elem.accessibilityTraits = .button
+            if key.id == FunctionKeyID.shift, shiftState != .off {
+                elem.accessibilityTraits.insert(.selected)
+                elem.accessibilityValue = shiftState == .locked ? "Caps Lock" : "Shift"
+            }
             elements.append(elem)
         }
         accessibilityElements = elements

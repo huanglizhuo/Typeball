@@ -8,13 +8,17 @@ final class TrialPaperView: UIView {
     private let surface = UIView()
     private let hint = WorkbenchStyle.text("敲一个键，开始试打", style: .body, size: 16,
                                            color: WorkbenchStyle.Trial.hint)
-    private static let lineHeight: CGFloat = 23
+    static let sideInset: CGFloat = 13
+    static let lineHeight: CGFloat = 37
     private let ink: [NSAttributedString.Key: Any] = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byCharWrapping
         paragraph.minimumLineHeight = TrialPaperView.lineHeight
-        return [.font: UIFont.monospacedSystemFont(ofSize: 17, weight: .regular),
-                .foregroundColor: WorkbenchStyle.paperInk, .paragraphStyle: paragraph]
+        paragraph.maximumLineHeight = TrialPaperView.lineHeight
+        let font = UIFont(name: "CourierNewPS-BoldMT", size: 19) ?? .monospacedSystemFont(ofSize: 19, weight: .bold)
+        let advance = ("M" as NSString).size(withAttributes: [.font: font]).width
+        return [.font: font, .kern: 14 - advance, .baselineOffset: 5,
+                .foregroundColor: UIColor(skinHex: "13232C")!, .paragraphStyle: paragraph]
     }()
     private let roll = TrialPaperRoll()
     private var feedClock: CADisplayLink?
@@ -36,7 +40,8 @@ final class TrialPaperView: UIView {
         self.editor = editor
         super.init(frame: .zero)
         clipsToBounds = true
-        surface.layer.cornerRadius = 17
+        surface.overrideUserInterfaceStyle = .light
+        surface.layer.cornerRadius = 12
         surface.layer.cornerCurve = .continuous
         surface.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         surface.clipsToBounds = true
@@ -71,16 +76,17 @@ final class TrialPaperView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.size != previousSize else {
-            if roll.configure(size: surface.bounds.size, traits: traitCollection) {
+            if roll.configure(size: surface.bounds.size, traits: surface.traitCollection) {
                 refreshRoll(inkChanged: true)
             }
             return
         }
         settleFeed()
         previousSize = bounds.size
-        surface.frame = bounds.insetBy(dx: 13, dy: 0)
-        let textInset = UIEdgeInsets(top: max(0, surface.bounds.height - Self.lineHeight - 14),
-                                     left: 20, bottom: 14, right: 16)
+        surface.frame = bounds.insetBy(dx: Self.sideInset, dy: 0)
+        let margin = min(49, surface.bounds.width * 0.135)
+        let textInset = UIEdgeInsets(top: max(0, surface.bounds.height - Self.lineHeight - 16),
+                                     left: margin, bottom: 16, right: margin)
         for sheet in [editor, copy] {
             sheet.frame = surface.bounds
             sheet.textContainerInset = textInset
@@ -89,7 +95,7 @@ final class TrialPaperView: UIView {
         hint.frame = CGRect(x: hintLeading, y: textInset.top,
                             width: max(0, surface.bounds.width - hintLeading - textInset.right),
                             height: Self.lineHeight)
-        roll.configure(size: surface.bounds.size, traits: traitCollection)
+        roll.configure(size: surface.bounds.size, traits: surface.traitCollection)
         position(animated: false)
     }
 
@@ -144,7 +150,7 @@ final class TrialPaperView: UIView {
         sheet.layoutManager.ensureLayout(for: sheet.textContainer)
         let caret = sheet.caretRect(for: position)
         let inset = sheet.textContainerInset
-        let usableWidth = sheet.bounds.width - inset.left - inset.right
+        let usableWidth = sheet.bounds.width - inset.left - inset.right - 14
         if usableWidth > 0, caret.midX.isFinite {
             onCaretPosition?(min(1,max(0,(caret.midX-inset.left)/usableWidth)), animated)
         }

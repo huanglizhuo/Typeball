@@ -23,17 +23,19 @@ class Mesh:
         out.write_bytes(struct.pack('<I',count)+self.vertices+self.indices)
         print(out.name,count,'vertices,',len(self.indices)//6,'triangles')
 
-def panel_uv(p,slot,bounds,heights,aspect):
+def panel_uv(p,slot,bounds,old_bounds,heights,aspect):
     # Invert build.place so that the occlusion under each die tracks its outline.
     row,col=divmod(slot,14)
     mid=(bounds[row+1]+bounds[row+2])/2
     t=atan2(p.z/aspect,hypot(p.x,p.y))
     da=remainder(atan2(p.x,-p.y)-(col-6.5)*pi/7,2*pi)
-    x=da*cos(t)**.77*cos(mid)**.23/heights[row]
-    y=(t-mid)*aspect/heights[row]
+    original=(old_bounds[row+1]+old_bounds[row+2])/2
+    latitude=original+(t-mid)/1.22
+    x=da*cos(latitude)**.77*cos(original)**.23/(1.08*heights[row])
+    y=(latitude-original)*aspect/heights[row]
     return (-10+(col+.5+x/2)/14,(row+.5-y/2)/3)
 
-def export(model,tags,source,place,bounds,heights,aspect):
+def export(model,tags,source,place,bounds,old_bounds,heights,aspect):
     housing=Mesh()
     for ob in model.all_objects:
         if ob.type!='MESH':continue
@@ -48,7 +50,7 @@ def export(model,tags,source,place,bounds,heights,aspect):
                 normals[loop.vertex_index]=normal.vector
         faces=[t.vertices[:] for t in m.loop_triangles if not (mat==-1 and t.polygon_index==0)]
         if 'slot' in ob:
-            coords=[panel_uv(p,ob['slot'],bounds,heights,aspect) for p in points]
+            coords=[panel_uv(p,ob['slot'],bounds,old_bounds,heights,aspect) for p in points]
         else:
             coords=[(mat,0)]*len(points)
         housing.append(points,normals,faces,coords)

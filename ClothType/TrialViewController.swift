@@ -11,6 +11,14 @@ private final class TrialTextView: UITextView {
 }
 
 private final class MeasuredInputView: UIInputView {
+    init(frame: CGRect) {
+        super.init(frame: frame, inputViewStyle: .default)
+        isOpaque = false
+        backgroundColor = .clear
+        autoresizingMask = [.flexibleWidth]
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
     var keyboardHeight: CGFloat? {
         didSet {
             allowsSelfSizing = keyboardHeight != nil
@@ -46,6 +54,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private var container: TypistKeyboardContainerView!
     private var paper: TrialPaperView!
     private let stage = CAGradientLayer()
+    private let dock = UIView()
+    private let paperUnderDock = UIView()
     private let model = WorkbenchStyle.text("", style: .caption2, size: 11, weight: .medium,
                                             color: WorkbenchStyle.Trial.model)
     private var draftStore: TrialDraftStore?
@@ -61,7 +71,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         var configuration = UIButton.Configuration.filled()
         configuration.title = "已清空 · 撤销"
         configuration.baseBackgroundColor = WorkbenchStyle.Trial.stageBottom
-        configuration.baseForegroundColor = WorkbenchStyle.Trial.title
+        configuration.baseForegroundColor = .white
         configuration.cornerStyle = .capsule
         let button = UIButton(configuration: configuration)
         button.accessibilityLabel = "撤销清空"
@@ -162,6 +172,36 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         textView.autocapitalizationType = .sentences
         paper = TrialPaperView(editor: textView)
         paper.translatesAutoresizingMaskIntoConstraints = false
+        // The system draws its translucent keyboard controls over the host.
+        // A warm backing under the dock keeps the paper stage out of the glass.
+        textView.keyboardAppearance = .light
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        dock.isHidden = true
+        dock.backgroundColor = SelectricChassisView.edge
+        if #available(iOS 26, *) {
+            dock.layer.maskedCorners = SelectricChassisView.topCorners
+            dock.layer.cornerRadius = SelectricChassisView.dockRadius
+            dock.clipsToBounds = true
+        }
+        let tint = UIView(frame: dock.bounds)
+        tint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        tint.backgroundColor = UIColor(skinHex: "945800")
+        tint.layer.cornerRadius = 56
+        tint.layer.cornerCurve = .continuous
+        dock.addSubview(tint)
+        dock.isUserInteractionEnabled = false
+        // The system arc is wider than the paper margin. Let the stock
+        // continue behind it without shifting the editor or its printing line.
+        paperUnderDock.backgroundColor = WorkbenchStyle.Trial.paper
+        paperUnderDock.isUserInteractionEnabled = false
+        view.addSubview(paperUnderDock)
+        view.addSubview(dock)
+        NSLayoutConstraint.activate([
+            dock.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            dock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            dock.topAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            dock.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
         view.addSubview(paper)
         view.addSubview(undoClearButton)
 
@@ -173,8 +213,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         container.frame = inputSurface.bounds
         container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         inputSurface.addSubview(container)
-        inputSurface.isOpaque = false
-        inputSurface.autoresizingMask = [.flexibleWidth]
         do {
             let store = try TrialDraftStore.open()
             let saved = try store?.load()
@@ -221,7 +259,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         ])
     }
 
-    private var inputSurface = MeasuredInputView(frame: .zero, inputViewStyle: .keyboard)
+    private var inputSurface = MeasuredInputView(frame: .zero)
     private var wantsMechanical = true
     private static var lastDocked: (size: CGSize, language: String?, height: CGFloat)?
     static func invalidateDockedHeight() { lastDocked = nil }
@@ -231,12 +269,18 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         stage.frame = view.bounds
+        let docked = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 90
+        dock.isHidden = wantsMechanical || !docked || UIAccessibility.isReduceTransparencyEnabled
+            || traitCollection.userInterfaceIdiom != .phone || traitCollection.verticalSizeClass == .compact
+        paperUnderDock.isHidden = dock.isHidden || dock.layer.cornerRadius == 0
+        paperUnderDock.frame = CGRect(x: paper.frame.minX + TrialPaperView.sideInset, y: paper.frame.maxY,
+            width: max(0, paper.bounds.width - 2 * TrialPaperView.sideInset), height: dock.layer.cornerRadius)
     }
 
     private func updateStageColors() {
         stage.colors = [WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageBottom]
             .map { $0.resolvedColor(with: traitCollection).cgColor }
-        stage.locations = [0, 0.10, 0.64]
+        stage.locations = [0, 0.12, 0.36]
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -251,7 +295,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         controller.reloadSettings()
         if !didFocus {
             didFocus = true
-            if let known = japaneseHeight {
+            if let known = preferredDockHeight {
                 measuredHeight = known
                 showMechanical()
             } else if let last = Self.lastDocked, last.size == view.window?.bounds.size,
@@ -300,16 +344,18 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             }
         }
     }
-    private var japaneseHeight: CGFloat? {
+    private var preferredDockHeight: CGFloat? {
         guard let window = view.window, traitCollection.userInterfaceIdiom == .phone else { return nil }
         return KeyboardHeightProfile(screen: window.screen.bounds.size, width: window.bounds.width,
             compactHeight: traitCollection.verticalSizeClass == .compact,
-            system: ProcessInfo.processInfo.operatingSystemVersion).occupied
+            system: ProcessInfo.processInfo.operatingSystemVersion)
+            .trialHeight(size: window.bounds.size, safe: window.safeAreaInsets.bottom,
+                         compact: traitCollection.verticalSizeClass == .compact)
     }
     private func showMechanical() {
         wantsMechanical = true
         inputSurface.frame.size.width = view.bounds.width
-        measuredHeight = japaneseHeight ?? measuredHeight
+        measuredHeight = preferredDockHeight ?? measuredHeight
         textView.measuringJapanese = false
         inputSurface.keyboardHeight = measuredHeight
         container.bottomClearance = view.window?.safeAreaInsets.bottom ?? 0
@@ -345,11 +391,9 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             let fallback = min(compact ? 214 : 334, window.bounds.height * 0.53)
             let previous = Self.lastDocked
             let matches = previous?.size == window.bounds.size && previous?.language == self.textView.textInputMode?.primaryLanguage
-            let height = self.japaneseHeight ?? (matches ? previous?.height : nil) ?? fallback
+            let height = self.preferredDockHeight ?? (matches ? previous?.height : nil) ?? fallback
             let frame = CGRect(x: 0, y: 0, width: window.bounds.width, height: height)
-            self.inputSurface = MeasuredInputView(frame: frame, inputViewStyle: .keyboard)
-            self.inputSurface.isOpaque = false
-            self.inputSurface.autoresizingMask = [.flexibleWidth]
+            self.inputSurface = MeasuredInputView(frame: frame)
             self.container.frame = self.inputSurface.bounds
             self.inputSurface.addSubview(self.container)
             self.measuredHeight = height

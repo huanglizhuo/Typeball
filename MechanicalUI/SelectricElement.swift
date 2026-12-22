@@ -38,8 +38,15 @@ final class SelectricElement: UIView {
 
     private var strikeStart: CFTimeInterval = 0
     private var strikeActive = false
+    private var inkAmount: Float = 0
     private(set) var strikeDepth: CGFloat = 0
-    private static let strikeForwardDuration: CFTimeInterval = 0.022
+    private(set) var ribbonLift: CGFloat = 0
+    var onSound: ((SelectricSound) -> Void)?
+    var escapementTime: CFTimeInterval? {
+        guard strikeActive, strikeStrength == 1 else { return nil }
+        return strikeStart + SelectricMotion.escapement
+    }
+    private var cues = SelectricStrikeCues()
     private var strikeStrength: CGFloat = 1
 
     var isAnimating: Bool { exchange != nil || travelTime > 0 || strikeActive }
@@ -136,6 +143,7 @@ final class SelectricElement: UIView {
     texture2d<float> dieVisibility;
     texture2d<float> grainField;
     float selectedSlot;
+    float inkAmount;
     float4 pose;
     #pragma body
     constexpr sampler studio(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -175,7 +183,7 @@ final class SelectricElement: UIView {
         float3 wall = mix(bevel, fill, 0.42) * (0.63 + 0.37 * smoothstep(0.08, 0.84, die.y));
         float selected = 1.0 - step(0.5, abs(die.x - selectedSlot));
         float3 ink = float3(0.012, 0.010, 0.009) + 0.009 * frost;
-        color = mix(wall, mix(frost, ink, selected), face);
+        color = mix(wall, mix(frost, ink, selected * inkAmount), face);
     } else if (die.x < -6.0) {
         float3 vis = dieVisibility.sample(relief, die + float2(10, 0)).rgb;
         float3 east = normalize(cross(north,n));
@@ -191,12 +199,16 @@ final class SelectricElement: UIView {
         color = die.x < -1.5 ? recessStudio.sample(studio, uv).rgb * 0.65
                              : satinStudio.sample(studio, uv).rgb;
     }
+    // Satin nickel is darker than the raised type, including the blank bands.
+    if (die.x < -6.0 || (die.x > -1.5 && die.x < 0.0)) {
+        color *= mix(0.62, 0.56, smoothstep(-0.48, 0.4, p.y));
+    }
     // The lower seat and fork hide part of the light. Stay in carriage
     // space while the engraved panels rotate through the contact area.
     float2 seat = _surface.position.xy;
     float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
     float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
-    _surface.diffuse.rgb = color * (1.0 - 0.27 * rim - 0.35 * base) * (1.0 + grain * 2.3 * grit.z);
+    _surface.diffuse.rgb = color * (1.0 - 0.18 * rim - 0.19 * base) * (1.0 + grain * 2.3 * grit.z);
     """
 
     private func setupScene() {
@@ -238,6 +250,8 @@ final class SelectricElement: UIView {
         advance(to: now)
         strikeActive = false
         strikeDepth = 0
+        ribbonLift = 0
+        inkAmount = 0
         pendingPage = page
         if !animated {
             settle()
@@ -287,17 +301,27 @@ final class SelectricElement: UIView {
         fallback.text = cell.glyph
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
+        ballMaterial.setValue(NSNumber(value: Float(0)), forKey: "inkAmount")
         ballMaterial.setValue(NSNumber(value: Float(inked ? cell.slot : -1)), forKey: "selectedSlot")
         SCNTransaction.commit()
     }
 
     func select(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval) {
-        guard let angles = ink.select(key, on: pendingPage ?? activePage) else { return }
-        aim(at: angles, inked: true, now: now, duration: duration)
+        let page = pendingPage ?? activePage
+        if key == FunctionKeyID.return {
+            ink = SelectricInk()
+            if let home = SelectricCharacterMap(SelectricCharacterMap.initialGlyph(on: page), page: page) {
+                aim(at: home, inked: false, now: now, duration: duration * 2.6)
+            }
+            return
+        }
+        guard let angles = ink.select(key, on: page) else { return }
+        aim(at: angles, inked: true, now: now, duration: duration, audible: true)
     }
 
     func backspace(context: String?, at now: CFTimeInterval) {
         let page = pendingPage ?? activePage
+        onSound?(.reverse)
         let restored = ink.restore(before: context, on: page)
         guard let angles = restored ?? SelectricCharacterMap(SelectricCharacterMap.initialGlyph(on: page), page: page) else { return }
         let reduced = UIAccessibility.isReduceMotionEnabled
@@ -310,7 +334,7 @@ final class SelectricElement: UIView {
         }
     }
 
-    private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval) {
+    private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval, audible: Bool = false) {
         advance(to: now)
         if let exchange {
             if duration <= 0 { settle() }
@@ -319,6 +343,8 @@ final class SelectricElement: UIView {
         }
         strikeActive = false
         strikeDepth = 0
+        ribbonLift = 0
+        inkAmount = 0
         highlight(angles, inked: inked)
         initialYaw = yaw
         initialTilt = tilt
@@ -327,8 +353,10 @@ final class SelectricElement: UIView {
         let wrapped = atan2(sin(delta), cos(delta))
         destinationYaw = yaw + wrapped
         destinationTilt = angles.tilt
-        sameKeyKick = (abs(wrapped) < 0.05 && abs(destinationTilt - initialTilt) < 0.05) ? 0.16 : 0
-        // Finish rotation before impact. Only the axial stroke rebounds.
+        let turn = SelectricSound.rotation(yaw: wrapped, tilt: destinationTilt - initialTilt)
+        sameKeyKick = turn == nil ? 0.16 : 0
+        if audible, duration > 0, let turn { onSound?(turn) }
+        // Allow the selector to pass its detent slightly, then settle at impact.
         travelTime = duration
         startTime = now
         if duration == 0 {
@@ -340,13 +368,15 @@ final class SelectricElement: UIView {
 
     func strike(at now: CFTimeInterval) {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
-        // Keep input and sound immediate, but let the die come into view
-        // before the mechanical impact peaks. Never queue a second stroke.
+        // Input stays immediate. The die must be aligned at contact.
         let alignment = startTime + travelTime
         strikeStrength = 1
-        strikeStart = max(now, max(alignment, exchange?.end ?? now) - Self.strikeForwardDuration)
+        strikeStart = max(now, max(alignment, exchange?.end ?? now) - SelectricMotion.contact)
+        cues = SelectricStrikeCues()
         strikeActive = true
         strikeDepth = 0
+        ribbonLift = 0
+        inkAmount = 0
     }
 
     func advance(to time: CFTimeInterval) {
@@ -376,14 +406,17 @@ final class SelectricElement: UIView {
 
         if strikeActive {
             let elapsed = time - strikeStart
+            if strikeStrength == 1, let sound = cues.advance(to: elapsed) { onSound?(sound) }
             strikeDepth = strikeStrength * SelectricMotion.strike(elapsed)
-            if elapsed >= 0.096 { strikeActive = false }
+            ribbonLift = strikeStrength == 1 ? SelectricMotion.ribbon(elapsed) : 0
+            inkAmount = strikeStrength == 1 ? Float(SelectricMotion.ink(elapsed)) : 0
+            if elapsed >= 0.212 { strikeActive = false }
             needsRender = true
         }
 
         if travelTime > 0 {
             let t = Float(min(1, max(0, (time - startTime) / travelTime)))
-            let k = t * t * (3 - 2 * t)
+            let k = Float(SelectricMotion.turn(Double(t)))
             let kick = sameKeyKick * sin(.pi * t) * (1 - t)
             yaw = initialYaw + (destinationYaw - initialYaw) * k + kick
             tilt = initialTilt + (destinationTilt - initialTilt) * k
@@ -404,14 +437,18 @@ final class SelectricElement: UIView {
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
         // Orthographic projection needs a visible lift towards the ribbon at impact.
-        let offset = SCNVector3(0, strike * 0.088 - dropDepth * 2.2, -strike * 0.18)
+        let offset = SCNVector3(0, strike * 0.048 + Float(ribbonLift) * 0.038 - dropDepth * 0.07, -strike * 0.207)
         carriagePivot.position = offset
-        let pitch = tilt - 0.070 * strike
-        let pose = SCNVector4(yaw, pitch, -offset.y, Self.cameraDistance - offset.z)
+        let pitch = tilt - 0.089 * strike
+        // Rotate the symbol bank through the rear of the wheel, swapping dies
+        // at the halfway detent while keeping the ball inside its saddle.
+        let spin = yaw + (pendingPage == nil ? -1 : 1) * dropDepth * .pi / 2
+        let pose = SCNVector4(spin, pitch, -offset.y, Self.cameraDistance - offset.z)
+        ballMaterial.setValue(NSNumber(value: inkAmount), forKey: "inkAmount")
         ballMaterial.setValue(NSValue(scnVector4: pose), forKey: "pose")
         carriagePivot.eulerAngles = SCNVector3(pitch, 0, 0)
         // Ball spins cleanly around its local polar axis (Y)
-        ballNode.eulerAngles = SCNVector3(0, yaw, 0)
+        ballNode.eulerAngles = SCNVector3(0, spin, 0)
         SCNTransaction.commit()
         scnView.setNeedsDisplay()
     }

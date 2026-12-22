@@ -1,73 +1,37 @@
 import UIKit
 
-/// A single camera pass carries the scale, platen and shaft. On a wide host
-/// extend only bare metal between the end stops and the printed scale.
-private final class SelectricTrack: UIView {
-    private let plate: UIImage
-
-    init(plate: UIImage) {
-        self.plate = plate
-        super.init(frame: .zero)
-        contentMode = .redraw
-        isOpaque = false
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func draw(_ rect: CGRect) {
-        guard bounds.height > 0 else { return }
-        let scale = bounds.height / 53
-        let width = bounds.width / scale
-        guard width > 414, let cg = plate.cgImage else {
-            plate.draw(in: bounds)
-            return
-        }
-        // Each of the 81 ticks is four design points apart. Keep labels
-        // at their native aspect ratio, distributing only the empty gaps.
-        let rulerHeight = 14
-        let step = (width - 48) / 80
-        func strip(x: Int, size: Int, to left: CGFloat, end: CGFloat, ruler: Bool) {
-            let y = ruler ? 0 : rulerHeight
-            let bottom = ruler ? rulerHeight : 53
-            let region = CGRect(x: x * 4, y: y * 4, width: size * 4, height: (bottom - y) * 4)
-            guard let slice = cg.cropping(to: region) else { return }
-            func pixel(_ x: CGFloat) -> CGFloat {
-                (x * scale * contentScaleFactor).rounded() / contentScaleFactor
-            }
-            let target = CGRect(x: pixel(left), y: pixel(CGFloat(y)),
-                                width: pixel(end) - pixel(left),
-                                height: pixel(CGFloat(bottom)) - pixel(CGFloat(y)))
-            UIImage(cgImage: slice).draw(in: target)
-        }
-        strip(x: 0, size: 21, to: 0, end: 21, ruler: true)
-        strip(x: 30, size: 1, to: 21, end: width - 21, ruler: true)
-        for i in 0...80 {
-            let tick = 24 + 4 * i
-            let at = 24 + CGFloat(i) * step
-            let half = i.isMultiple(of: 5) ? 3 : 1
-            strip(x: tick - half, size: 2 * half, to: at - CGFloat(half), end: at + CGFloat(half), ruler: true)
-        }
-        strip(x: 347, size: 21, to: width - 21, end: width, ruler: true)
-        strip(x: 0, size: 85, to: 0, end: 85, ruler: false)
-        strip(x: 85, size: 198, to: 85, end: width - 85, ruler: false)
-        strip(x: 283, size: 85, to: width - 85, end: width, ruler: false)
-    }
-}
-
 final class SelectricKeybedView: UIView {
     private let bay = UIView()
     private let carriage = UIView()
-    private let rails: SelectricTrack
-    private let cast: UIImageView
     private let support: UIImageView
-    private let contact: UIImageView
     private let ribbon: UIImageView
-    private let fork: UIImageView
     let element: SelectricElement
     private let caps: [SelectricKeycapView]
+    private let skin: TypewriterSkin
+    var showsGlobe = true {
+        didSet {
+            guard oldValue != showsGlobe else { return }
+            caps[SelectricLayout.Keybed.globe].isHidden = !showsGlobe
+            caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: !showsGlobe, skin: skin)
+            setNeedsLayout()
+        }
+    }
     private(set) var layout = SelectricLayout.Keybed(size: .zero)
-    private var fraction: CGFloat = 0.5
-    private var move: (from: CGFloat, to: CGFloat, start: CFTimeInterval)?
+    private var fraction: CGFloat = 0
+    private var move: (from: CGFloat, to: CGFloat, start: CFTimeInterval, cue: SelectricSound?)?
+    private var feed: (cue: SelectricSound, expires: CFTimeInterval)?
+
+    // Caret restoration and dragging can also move the carriage. Only a
+    // recent printing or spacing key can arm its escapement.
+    func prepareFeed(for key: String) {
+        feed = nil
+        if key == FunctionKeyID.return {
+            feed = (.platen, CACurrentMediaTime() + 0.25)
+        } else if key.count == 1 || key == FunctionKeyID.space {
+            feed = (.feed, CACurrentMediaTime() + 0.25)
+        }
+    }
+
     var isAnimating: Bool { move != nil || element.isAnimating }
 
     init(skin: TypewriterSkin) {
@@ -79,28 +43,27 @@ final class SelectricKeybedView: UIView {
             }
             return image
         }
-        rails = SelectricTrack(plate: plate("track"))
-        cast = UIImageView(image: plate("cast"))
+        self.skin = skin
         support = UIImageView(image: plate("carrier"))
-        contact = UIImageView(image: plate("contact"))
         ribbon = UIImageView(image: plate("ribbon"))
-        fork = UIImageView(image: plate("fork"))
         caps = SelectricKeycapView.keybed(skin: skin)
         element = SelectricElement(skin: skin)
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
         bay.clipsToBounds = true
-        bay.backgroundColor = UIColor(white: 0.09, alpha: 1)
         addSubview(bay)
-        bay.addSubview(rails)
         bay.addSubview(carriage)
-        // The shaft receives the assembly shadow. The socket receives only
-        // the ball shadow. Both fork arms occlude the real-time die edges.
-        [cast, support, contact, ribbon, element, fork].forEach(carriage.addSubview)
+        carriage.addSubview(support)
+        carriage.addSubview(ribbon)
+        carriage.addSubview(element)
         caps.forEach(addSubview)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    func setShiftState(_ state: ShiftState) {
+        caps[19].setLatch(state != .off)
+    }
 
     func configure(_ keys: KeyRow) {
         let labels = keys.isEmpty ? KeyboardLayout.rows(page: .letters).flatMap { $0 } : keys
@@ -111,27 +74,29 @@ final class SelectricKeybedView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layout = SelectricLayout.Keybed(size: bounds.size)
+        layout = SelectricLayout.Keybed(size: bounds.size, showsGlobe: showsGlobe)
         for (cap, rect) in zip(caps, layout.keys) { cap.frame = rect }
         bay.frame = layout.bay
-        bay.layer.cornerRadius = bay.bounds.height * 9.5 / 53
-        rails.frame = bay.bounds
         carriage.frame = layout.carriage(at: fraction)
-        for layer in [cast, support, contact, ribbon, fork] {
-            layer.bounds = carriage.bounds
-            layer.center = CGPoint(x: carriage.bounds.midX, y: carriage.bounds.midY)
-        }
+        support.bounds = carriage.bounds
+        support.center = CGPoint(x: carriage.bounds.midX, y: carriage.bounds.midY)
+        ribbon.bounds = carriage.bounds
+        ribbon.center = support.center
         element.frame = layout.elementFrame
-        updateShadows()
     }
 
     func followCaret(_ value: CGFloat, animated: Bool) {
         let target = min(1, max(0, value))
         if animated && !UIAccessibility.isReduceMotionEnabled && window != nil {
             guard target != (move?.to ?? fraction) else { return }
-            move = (fraction, target, CACurrentMediaTime())
+            let now = CACurrentMediaTime()
+            let cue = feed.flatMap { now < $0.expires ? $0.cue : nil }
+            let earliest = cue == .feed ? element.escapementTime : nil
+            move = (fraction, target, max(now + 0.032, earliest ?? now), cue)
+            feed = nil
         } else {
             move = nil
+            feed = nil
             fraction = target
             carriage.frame = layout.carriage(at: target)
         }
@@ -139,7 +104,12 @@ final class SelectricKeybedView: UIView {
 
     private func advanceCarriage(at now: CFTimeInterval) {
         guard let motion = move else { return }
-        let t = (now - motion.start) / 0.108
+        let duration = min(0.38, 0.105 + 0.275 * abs(motion.to - motion.from))
+        let t = (now - motion.start) / duration
+        if t >= 0, let cue = motion.cue {
+            move?.cue = nil
+            if t < 1 { element.onSound?(cue) }
+        }
         fraction = motion.from + (motion.to - motion.from) * SelectricMotion.carriage(t)
         if t >= 1 {
             fraction = motion.to
@@ -148,21 +118,11 @@ final class SelectricKeybedView: UIView {
         carriage.frame = layout.carriage(at: fraction)
     }
 
-    private func updateShadows() {
-        let seat = 1 - min(1, CGFloat(element.dropDepth) * 1.8)
-        let impulse = element.strikeDepth
-        let unit = bay.bounds.height / 53
-        ribbon.transform = CGAffineTransform(translationX: 0, y: -2.6 * unit * max(0, impulse))
-        contact.alpha = seat * (1 - 0.16 * impulse)
-        contact.transform = CGAffineTransform(translationX: 0.34 * unit * impulse,
-                                              y: -1.1 * unit * impulse)
-        cast.alpha = 0.83 + 0.17 * seat
-    }
-
     func render(depths: [Int: CGFloat], at now: CFTimeInterval) {
-        advanceCarriage(at: now)
         element.advance(to: now)
-        updateShadows()
+        advanceCarriage(at: now)
+        let unit = carriage.bounds.height / 56
+        ribbon.transform = CGAffineTransform(translationX: 0, y: -3.85 * unit * element.ribbonLift)
         for (index, cap) in caps.enumerated() { cap.press(depths[index] ?? 0) }
     }
 }
