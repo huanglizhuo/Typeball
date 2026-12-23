@@ -1,4 +1,4 @@
-<img src="Design/Typeball/Icon/icon.svg" width="96" alt="Typeball 图标">
+<img src="Design/Typeball/Icon/appicon.jpg" width="96" alt="Typeball 图标">
 
 # Typeball
 
@@ -51,7 +51,7 @@ iOS 的“完全访问”是可选的，用于在其他 App 里播放按键音�
 | `android/` | Android App 与输入法，设计说明见 `android/PLAN.md` |
 | `testdata/` | 两端共用的测试向量，由 iOS 测试生成 |
 | `Design/Typeball/` | 字球、键帽与机械窗口的 Blender 源文件及导出脚本 |
-| `Design/Typeball/Icon/` | 图标与首页标志的 SVG；`export.sh` 写出两端的 PNG |
+| `Design/Typeball/Icon/` | 应用图标原图与首页标志的 SVG；`export.sh` 写出两端的 PNG |
 | `Design/Previews/` | 预览图与视频；`Screenshots/` 是上面的 App 截图 |
 
 `.blend` 文件由 Git LFS 管理，克隆前先运行 `git lfs install`。
