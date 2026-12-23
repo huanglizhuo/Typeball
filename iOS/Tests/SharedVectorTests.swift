@@ -12,6 +12,7 @@ final class SharedVectorTests: XCTestCase {
     func testSelectricVectors() throws { try check("selectric", selectricVectors()) }
     func testCandidateVectors() throws { try check("candidates", candidateVectors()) }
     func testRuleVectors() throws { try check("rules", ruleVectors()) }
+    func testKeyPreviewVectors() throws { try check("key-preview", keyPreviewVectors()) }
 
     // MARK: - 布局
 
@@ -58,6 +59,35 @@ final class SharedVectorTests: XCTestCase {
             }
         }
         return ["rows": rows, "layouts": layouts, "keybeds": beds]
+    }
+
+    // MARK: - 按键预览
+
+    private func keyPreviewVectors() -> [String: [Any]] {
+        var frames: [Any] = []
+        func record(_ key: CGRect, _ containerWidth: CGFloat, _ barBottom: CGFloat) {
+            let frame = SelectricLayout.keyPreviewFrame(key: key, containerWidth: containerWidth, barBottom: barBottom)
+            frames.append(["key": rect(key), "containerWidth": Double(containerWidth),
+                           "barBottom": Double(barBottom), "frame": rect(frame)] as [String: Any])
+        }
+        // 真实键面（容器坐标）：各行两端与中间的键。
+        for (width, height, safe) in [(320.0, 216.0, 0.0), (360, 300, 0), (375, 291, 0), (390, 336, 34),
+                                      (430, 355, 34), (844, 190, 12), (1024, 360, 20)] {
+            let layout = SelectricLayout(size: CGSize(width: width, height: height), clearance: safe)
+            let bed = SelectricLayout.Keybed(size: layout.bed.size)
+            for slot in [0, 4, 9, 10, 18, 20, 26] {
+                record(bed.keys[slot].offsetBy(dx: 0, dy: layout.bar.maxY), width, layout.bar.maxY)
+            }
+        }
+        // 边界：间距收窄、缩高、到 32 为止盖住本键、本来就矮于 32、左右贴边。
+        for room in [60.0, 56, 54, 52, 40, 32, 20, 0] {
+            record(CGRect(x: 100, y: 40 + room, width: 34, height: 46), 390, 40)
+        }
+        record(CGRect(x: 100, y: 50, width: 20, height: 24), 390, 40)
+        record(CGRect(x: 0, y: 200, width: 34, height: 46), 390, 40)
+        record(CGRect(x: 356, y: 200, width: 34, height: 46), 390, 40)
+        record(CGRect(x: 60, y: 200, width: 80, height: 40), 390, 40)
+        return ["frames": frames]
     }
 
     // MARK: - 字球

@@ -67,14 +67,25 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         store.edit().putBoolean(HAPTICS_ENABLED_KEY, enabled).apply()
     }
 
+    /** 按键预览开关。默认开启。A snapshot, refreshed by [reload]. */
+    override var keyPreviewEnabled: Boolean = true
+        private set
+
+    override fun setKeyPreviewEnabled(enabled: Boolean) {
+        keyPreviewEnabled = enabled
+        store.edit().putBoolean(KEY_PREVIEW_ENABLED_KEY, enabled).apply()
+    }
+
     override fun reload() {
         soundEnabled = store.getBoolean(SOUND_ENABLED_KEY, true)
         hapticsEnabled = store.getBoolean(HAPTICS_ENABLED_KEY, true)
+        keyPreviewEnabled = store.getBoolean(KEY_PREVIEW_ENABLED_KEY, true)
     }
 
     companion object {
         const val SUITE_NAME = "clothtype"
         const val SOUND_ENABLED_KEY = "clothtype.soundEnabled"
         const val HAPTICS_ENABLED_KEY = "clothtype.hapticsEnabled"
+        const val KEY_PREVIEW_ENABLED_KEY = "clothtype.keyPreviewEnabled"
     }
 }

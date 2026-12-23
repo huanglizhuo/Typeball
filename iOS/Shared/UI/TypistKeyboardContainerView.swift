@@ -339,6 +339,7 @@ public final class TypistKeyboardContainerView: UIView {
     var onMode: ((Bool) -> Void)?
     var onSound: ((Bool) -> Void)?
     var onHaptics: ((Bool) -> Void)?
+    var onKeyPreview: ((Bool) -> Void)?
     var onCalibrate: (() -> Void)?
     var canCalibrate: (() -> Bool)?
     var bottomClearance: CGFloat = 0 { didSet { setNeedsLayout() } }
@@ -521,6 +522,7 @@ public final class TypistKeyboardContainerView: UIView {
                 controls.onMode = { [weak self] in self?.onMode?($0) }
                 controls.onSound = { [weak self] in self?.onSound?($0) }
                 controls.onHaptics = { [weak self] in self?.onHaptics?($0) }
+                controls.onKeyPreview = { [weak self] in self?.onKeyPreview?($0) }
                 controls.onLearnsWords = { [weak self] in self?.onLearnsWords?($0) }
                 controls.onFuzzy = { [weak self] in self?.onFuzzy?($0) }
                 controls.onClearWords = { [weak self] in self?.onClearWords?() == true }
@@ -539,6 +541,7 @@ public final class TypistKeyboardContainerView: UIView {
         }
         let changed = isSettingsPanelVisible != visible
         isSettingsPanelVisible = visible
+        if visible { keyboardView.hideKeyPreviews() }
         keyboardView.isHidden = visible
         candidateBar.isHidden = visible || replaying
         panel?.isHidden = !visible

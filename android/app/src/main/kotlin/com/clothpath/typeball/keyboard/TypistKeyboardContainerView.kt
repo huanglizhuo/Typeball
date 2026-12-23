@@ -19,6 +19,7 @@ import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyRow
 import com.clothpath.typeball.core.KeyboardTheme
+import com.clothpath.typeball.core.LayoutRect
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.SelectricSideKey
@@ -60,6 +61,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
     override var onHaptics: ((Boolean) -> Unit)? = null
+    override var onKeyPreview: ((Boolean) -> Unit)? = null
     override var onLearnsWords: ((Boolean) -> Unit)? = null
     override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     override var onClearLearnedWords: (() -> Boolean)? = null
@@ -73,6 +75,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     private val candidateBar = CandidateBarView(context)
     private val chassis = SelectricChassis(context)
     private val grid = CandidateGridView(context)
+    private val preview = KeyPreviewView(context)
     private var isGridVisible = false
     private var pinyin = Triple("", emptyList<String>(), false)
     private var metrics: SelectricLayout? = null
@@ -129,6 +132,9 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         setWillNotDraw(false)
         setBackgroundColor(SelectricChassis.ENAMEL)
         addView(keyboardView)
+        // Above the ball, keys and bay; below the grid, the bar and the settings panel.
+        addView(preview)
+        keyboardView.onPreviewsChanged = ::showPreviews
         addView(grid)
         grid.visibility = GONE
         grid.onSelect = { onPinyinCandidate?.invoke(it) }
@@ -154,6 +160,14 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
             }
         }
         clipToOutline = true
+    }
+
+    private fun showPreviews() {
+        val m = metrics ?: return
+        preview.plates = keyboardView.previews.map { (key, text) ->
+            val face = LayoutRect(key.minX + m.bed.minX, key.minY + m.bed.minY, key.width, key.height)
+            KeyPreviewView.Plate(SelectricLayout.keyPreviewFrame(face, m.casting.width, m.bar.maxY), text)
+        }
     }
 
     private fun updateSideKey() {
@@ -211,6 +225,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         cornerRadius = min(13f, next.bar.height * 0.4f) * density
         invalidateOutline()
         placeCandidateBar(next)
+        preview.place(0f, 0f, w, h)
         keyboardView.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
         grid.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
         panel?.let {
@@ -249,6 +264,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
 
     override fun applyAppearance(settings: TypingSettings) {
         preferences = settings
+        keyboardView.showsPreviews = settings.keyPreviewEnabled
         panel?.dark = isDark()
         if (isSettingsPanelVisible) panel?.display(settings)
         onPanelDarkChanged?.invoke()
@@ -276,6 +292,10 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
 
     override fun setReturnFace(face: String) = keyboardView.setReturnFace(face)
 
+    override fun setSecureField(secure: Boolean) {
+        keyboardView.isSecureField = secure
+    }
+
     override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?) =
         candidateBar.setItems(items, currentWord)
 
@@ -289,6 +309,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
                 created.onMode = { onMode?.invoke(it) }
                 created.onSound = { onSound?.invoke(it) }
                 created.onHaptics = { onHaptics?.invoke(it) }
+                created.onKeyPreview = { onKeyPreview?.invoke(it) }
                 addView(created)
                 panel = created
             }

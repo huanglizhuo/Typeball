@@ -528,6 +528,26 @@ class TypingSessionTest {
     }
 
     @Test
+    fun theKeyPreviewSwitchIsStored() {
+        start()
+        assertTrue(settings.keyPreviewEnabled)
+        container.onKeyPreview!!(false)
+        assertFalse(settings.keyPreviewEnabled)
+    }
+
+    @Test
+    fun theContainerHearsWhetherTheFieldIsAPassword() {
+        start()
+        assertFalse(container.fieldIsSecure)
+        proxy.traits = FieldTraits(isPassword = true)
+        session.textDidChange()
+        assertTrue(container.fieldIsSecure)
+        proxy.traits = FieldTraits()
+        session.textDidChange()
+        assertFalse(container.fieldIsSecure)
+    }
+
+    @Test
     fun hapticsFollowContactSwitchAndRepeatedDelete() {
         start("abcd")
         assertTrue(settings.hapticsEnabled)

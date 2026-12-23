@@ -25,6 +25,19 @@ struct SelectricLayout: Equatable {
         min(width * 324 / 390, screenHeight * 0.42)
     }
 
+    /// R20 按键预览板的位置。`key` 与结果同一坐标系，x 从容器左缘量起；
+    /// `barBottom` 是候选栏下沿，板的顶不越过它。
+    /// 放不下时依次：4 pt 间距收到 0；高度缩小（不低于 32）；再不行就盖住本键上部。
+    static func keyPreviewFrame(key: CGRect, containerWidth: CGFloat, barBottom: CGFloat) -> CGRect {
+        let width = max(1.3 * key.width, 40)
+        var height = min(52, 1.15 * key.height)
+        let x = min(max(key.midX - width / 2, 3), containerWidth - 3 - width)
+        let room = key.minY - barBottom
+        if height + 4 <= room { return CGRect(x: x, y: key.minY - 4 - height, width: width, height: height) }
+        height = min(height, max(32, room))
+        return CGRect(x: x, y: barBottom, width: width, height: height)
+    }
+
     init(size: CGSize, clearance: CGFloat) {
         let w = max(0, size.width), h = max(0, size.height)
         let safe = min(max(0, clearance), h * 0.32)

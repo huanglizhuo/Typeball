@@ -41,6 +41,7 @@ class SettingsActivity : WorkbenchActivity() {
         controls.onMode = { settings.animatesCompletions = it }
         controls.onSound = { settings.setSoundEnabled(it) }
         controls.onHaptics = { settings.setHapticsEnabled(it) }
+        controls.onKeyPreview = { settings.setKeyPreviewEnabled(it) }
         controls.onLearnsWords = { settings.learnsWords = it }
         controls.onFuzzyPinyin = { settings.fuzzyPinyin = it }
         // The keyboard applies both when it next appears; clearing needs the engine now.

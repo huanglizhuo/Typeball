@@ -83,6 +83,8 @@ internal class FakeSettings(override var theme: KeyboardTheme = KeyboardTheme.LI
         private set
     override var hapticsEnabled = true
         private set
+    override var keyPreviewEnabled = true
+        private set
     override var learnsWords = true
     override var fuzzyPinyin = emptySet<FuzzyPinyin>()
 
@@ -92,6 +94,10 @@ internal class FakeSettings(override var theme: KeyboardTheme = KeyboardTheme.LI
 
     override fun setHapticsEnabled(enabled: Boolean) {
         hapticsEnabled = enabled
+    }
+
+    override fun setKeyPreviewEnabled(enabled: Boolean) {
+        keyPreviewEnabled = enabled
     }
 
     override fun reload() = Unit

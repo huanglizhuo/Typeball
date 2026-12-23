@@ -73,6 +73,18 @@ class SharedVectorTest {
         }
     }
 
+    @Test
+    fun keyPreview() {
+        val frames = load("key-preview").cases("frames")
+        assertEquals(true, frames.isNotEmpty())
+        frames.forEachIndexed { i, case ->
+            val k = case.getJSONArray("key")
+            val key = LayoutRect(k.getDouble(0).toFloat(), k.getDouble(1).toFloat(), k.getDouble(2).toFloat(), k.getDouble(3).toFloat())
+            val frame = SelectricLayout.keyPreviewFrame(key, case.getFloat("containerWidth"), case.getFloat("barBottom"))
+            same(case.get("frame"), rect(frame), "key preview $i")
+        }
+    }
+
     private fun page(name: String) = KeyboardPage.valueOf(name.uppercase())
 
     private fun cell(cell: SelectricCharacterMap?) = cell?.let {

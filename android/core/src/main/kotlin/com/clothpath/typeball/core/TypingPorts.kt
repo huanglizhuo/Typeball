@@ -28,11 +28,13 @@ interface TypingSettings {
     var theme: KeyboardTheme
     val soundEnabled: Boolean
     val hapticsEnabled: Boolean
+    val keyPreviewEnabled: Boolean
     var learnsWords: Boolean
     var fuzzyPinyin: Set<FuzzyPinyin>
 
     fun setSoundEnabled(enabled: Boolean)
     fun setHapticsEnabled(enabled: Boolean)
+    fun setKeyPreviewEnabled(enabled: Boolean)
 
     /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
     fun reload()
@@ -85,6 +87,7 @@ interface TypingContainer {
     var onMode: ((Boolean) -> Unit)?
     var onSound: ((Boolean) -> Unit)?
     var onHaptics: ((Boolean) -> Unit)?
+    var onKeyPreview: ((Boolean) -> Unit)?
     var onLearnsWords: ((Boolean) -> Unit)?
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)?
     /** False if the words could not be cleared. */
@@ -96,6 +99,8 @@ interface TypingContainer {
     fun setRows(rows: List<KeyRow>)
     fun setShiftState(state: ShiftState)
     fun setReturnFace(face: String)
+    /** A password field: no key preview. */
+    fun setSecureField(secure: Boolean)
     fun setCandidateItems(items: List<CandidateItem>, currentWord: String?)
     fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean)
     /** Null hides the message. */

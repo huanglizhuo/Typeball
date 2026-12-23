@@ -2,11 +2,14 @@ package com.clothpath.typeball.keyboard
 
 import android.graphics.Rect
 import android.os.SystemClock
+import android.text.InputType
 import android.view.MotionEvent
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.InputLanguage
@@ -17,6 +20,7 @@ import com.clothpath.typeball.core.KeyboardTheme
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.ShiftState
+import com.clothpath.typeball.ime.InputConnectionProxy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +34,7 @@ import org.junit.runner.RunWith
 class KeyboardTouchTest {
     private lateinit var host: KeyboardHost
     private lateinit var keyboard: MechanicalKeyboardView
+    private lateinit var container: TypistKeyboardContainerView
     private val events = ArrayList<String>()
     private val engine = KeyboardInputEngine()
     private var downTime = 0L
@@ -38,7 +43,8 @@ class KeyboardTouchTest {
     @Before
     fun setUp() {
         host = KeyboardHost()
-        keyboard = host.container().keyboardView
+        container = host.container()
+        keyboard = container.keyboardView
         host.run {
             keyboard.onKey = { events.add("key $it") }
             keyboard.onStrike = { key, _ -> events.add("strike $key") }
@@ -460,6 +466,144 @@ class KeyboardTouchTest {
         }
         assertEquals(false, soundValue)
         assertEquals(false, hapticValue)
+
+        val preview = find(panel) { it.contentDescription == "按键预览" && it.isClickable }!!
+        assertTrue(bounds(haptics).bottom <= bounds(preview).top + 2)
+        var previewValue: Boolean? = null
+        host.run {
+            view.onKeyPreview = { previewValue = it }
+            preview.performClick()
+        }
+        assertEquals(false, previewValue)
+    }
+
+    // Key preview (R20). The tests below use [container], the one [keyboard] belongs to.
+
+    private fun preview() = find(container) { it is KeyPreviewView } as KeyPreviewView
+
+    private fun shown() = preview().plates.map { it.text }
+
+
+    @Test
+    fun aPreviewShowsAtContactFollowsTheSlideAndGoesOnLift() {
+        down(0, center("q"))
+        assertEquals(listOf("Q"), shown())
+        assertFalse(container.isLayoutRequested)
+        val density = container.resources.displayMetrics.density
+        val frame = preview().plates.single().frame
+        val key = keyboard.keyFrame("q")!!
+        // Above its key, inside the container and under the candidate strip.
+        assertTrue("$frame over $key", frame.maxY * density <= keyboard.top + key.top + 1)
+        assertTrue("$frame", frame.minX >= 3 && frame.minY * density >= keyboard.top - 1)
+
+        move(0, center("w"))
+        assertEquals(listOf("W"), shown())
+        move(0, center("g"))
+        assertEquals(listOf("G"), shown())
+        up(0)
+        assertEquals(emptyList<String>(), shown())
+    }
+
+    @Test
+    fun functionKeysTheBayAndCancelHideThePreview() {
+        for (id in listOf(FunctionKeyID.shift, FunctionKeyID.delete, FunctionKeyID.space, FunctionKeyID.`return`, FunctionKeyID.numbers)) {
+            down(0, center("g"))
+            assertEquals(listOf("G"), shown())
+            move(0, center(id))
+            assertEquals(id, emptyList<String>(), shown())
+            send(MotionEvent.ACTION_CANCEL, 0)
+            points.clear()
+            down(0, center(id))
+            assertEquals(id, emptyList<String>(), shown())
+            send(MotionEvent.ACTION_CANCEL, 0)
+            points.clear()
+            settle()
+        }
+        down(0, center("t"))
+        move(0, center("t").first to 2f)
+        assertEquals(emptyList<String>(), shown())
+        up(0)
+        down(0, center("m"))
+        assertEquals(listOf("M"), shown())
+        send(MotionEvent.ACTION_CANCEL, 0)
+        assertEquals(emptyList<String>(), shown())
+    }
+
+    @Test
+    fun twoFingersShowTwoPreviewsWithTheFaceLegends() {
+        down(0, center("q"))
+        down(1, center("m"))
+        assertEquals(listOf("Q", "M"), shown())
+        up(0)
+        assertEquals(listOf("M"), shown())
+        up(1)
+        assertEquals(emptyList<String>(), shown())
+    }
+
+    @Test
+    fun aPageChangeAndAHiddenKeyboardTakeThePreviewAway() {
+        down(0, center("g"))
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS) }
+        assertEquals(emptyList<String>(), shown())
+        send(MotionEvent.ACTION_CANCEL, 0)
+        points.clear()
+        host.idle()
+        down(0, center("1"))
+        assertEquals(listOf("1"), shown())
+        host.run { container.setSettingsPanel(visible = true) }
+        host.idle()
+        assertEquals(emptyList<String>(), shown())
+        up(0)
+        host.run { container.setSettingsPanel(visible = false) }
+        host.idle()
+        down(0, center("2"))
+        assertEquals(listOf("2"), shown())
+        host.run { host.root.removeAllViews() }
+        assertEquals(emptyList<String>(), shown())
+    }
+
+    @Test
+    fun theSwitchAndPasswordFieldsKeepPreviewsOff() {
+        val settings = FakeSettings(KeyboardTheme.LIGHT)
+        settings.setKeyPreviewEnabled(false)
+        host.run { container.applyAppearance(settings) }
+        host.idle()
+        down(0, center("q"))
+        assertEquals(emptyList<String>(), shown())
+        up(0)
+        settings.setKeyPreviewEnabled(true)
+        host.run { container.applyAppearance(settings) }
+        host.idle()
+
+        val passwords = listOf(
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+        )
+        for (type in passwords + InputType.TYPE_CLASS_TEXT) {
+            val field = InputConnectionProxy { null }
+            field.start(EditorInfo().apply { inputType = type }, false)
+            val traits = field.traits
+            host.run { container.setSecureField(traits.isPassword) }
+            down(0, center("q"))
+            assertEquals("$type", if (type in passwords) emptyList() else listOf("Q"), shown())
+            up(0)
+        }
+    }
+
+    @Test
+    fun automaticStrikesAndScreenReaderClicksShowNoPreview() {
+        host.run {
+            keyboard.animateCompletionCharacter("a")
+            keyboard.animateKey("b") {}
+            assertEquals(emptyList<String>(), shown())
+            keyboard.accessibilityNodeProvider!!.performAction(0, AccessibilityNodeInfo.ACTION_CLICK, null)
+            assertEquals(emptyList<String>(), shown())
+        }
+        // Neither takes a touch nor speaks.
+        assertFalse(preview().isClickable)
+        assertFalse(preview().isImportantForAccessibility)
     }
 
     @Test

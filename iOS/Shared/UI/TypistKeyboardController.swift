@@ -120,6 +120,10 @@ public final class TypistKeyboardController: NSObject {
         container.onAutoSpace = { [weak self] in self?.settings.automaticWordSpace = $0 }
         container.onMode = { [weak self] in self?.settings.animatesCompletions = $0 }
         container.keyboardView.onManualTouch = { [weak self] in self?.finishPendingCompletion() }
+        container.keyboardView.allowsKeyPreview = { [weak self] in
+            guard let self else { return false }
+            return settings.keyPreviewEnabled && self.proxy?.isSecureTextEntry != true
+        }
         clearUndo()
         container.keyboardView.onLetterContact = { [weak self] in self?.contact = ($0, $1) }
         container.keyboardView.onCursorMode = { [weak self] active in
@@ -176,6 +180,7 @@ public final class TypistKeyboardController: NSObject {
             self?.setSoundEnabled(enabled)
         }
         container.onHaptics = { [weak self] in self?.settings.hapticsEnabled = $0 }
+        container.onKeyPreview = { [weak self] in self?.settings.keyPreviewEnabled = $0 }
         container.setRows(engine.rows())
         container.setShiftState(engine.shift)
         synchronizeField()
@@ -846,6 +851,7 @@ public final class TypistKeyboardController: NSObject {
         spaceShortcut.reset()
         resetDeleteRepeatHold()
         stopCompletion()
+        container?.keyboardView.hideKeyPreviews()
         soundBank.stop()
         container?.dismissSettingsPanel()
     }

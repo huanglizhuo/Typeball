@@ -127,6 +127,7 @@ class FakeContainer : TypingContainer {
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
     override var onHaptics: ((Boolean) -> Unit)? = null
+    override var onKeyPreview: ((Boolean) -> Unit)? = null
     override var onLearnsWords: ((Boolean) -> Unit)? = null
     override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     override var onClearLearnedWords: (() -> Boolean)? = null
@@ -151,6 +152,10 @@ class FakeContainer : TypingContainer {
     var shownReturnFace = "⏎"
     override fun setReturnFace(face: String) {
         shownReturnFace = face
+    }
+    var fieldIsSecure = false
+    override fun setSecureField(secure: Boolean) {
+        fieldIsSecure = secure
     }
     override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?) {
         this.items = items
@@ -201,12 +206,18 @@ class FakeSettings : TypingSettings {
         private set
     override var hapticsEnabled = true
         private set
+    override var keyPreviewEnabled = true
+        private set
     override fun setSoundEnabled(enabled: Boolean) {
         soundEnabled = enabled
     }
 
     override fun setHapticsEnabled(enabled: Boolean) {
         hapticsEnabled = enabled
+    }
+
+    override fun setKeyPreviewEnabled(enabled: Boolean) {
+        keyPreviewEnabled = enabled
     }
 
     override fun reload() {}

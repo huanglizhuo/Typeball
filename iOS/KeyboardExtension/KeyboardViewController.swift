@@ -184,6 +184,7 @@ final class DocumentProxy: TypistTextProxy {
     var documentID: UUID? { controller?.textDocumentProxy.currentDocumentID }
     var keyboardType: UIKeyboardType { controller?.textDocumentProxy.keyboardType ?? .default }
     var returnKeyType: UIReturnKeyType { controller?.textDocumentProxy.returnKeyType ?? .default }
+    var isSecureTextEntry: Bool { controller?.textDocumentProxy.isSecureTextEntry == true }
 
     func moveCursor(by steps: Int) {
         controller?.textDocumentProxy.adjustTextPosition(byCharacterOffset: steps)

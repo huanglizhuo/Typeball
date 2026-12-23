@@ -23,6 +23,7 @@ class KeyboardSettingsTest {
         val settings = KeyboardSettings(context, suite)
         assertTrue(settings.soundEnabled)
         assertTrue(settings.hapticsEnabled)
+        assertTrue(settings.keyPreviewEnabled)
         assertTrue(settings.automaticWordSpace)
         assertTrue(settings.animatesCompletions)
         assertEquals(KeyboardTheme.SYSTEM, settings.theme)
@@ -52,5 +53,12 @@ class KeyboardSettingsTest {
         other.reload()
         assertTrue(other.hapticsEnabled)
         assertFalse(other.soundEnabled)
+
+        // 按键预览：保存后键盘一侧在 reload 时读到。
+        settings.setKeyPreviewEnabled(false)
+        assertTrue(other.keyPreviewEnabled)
+        other.reload()
+        assertFalse(other.keyPreviewEnabled)
+        assertFalse(context.getSharedPreferences(suite, Context.MODE_PRIVATE).getBoolean("clothtype.keyPreviewEnabled", true))
     }
 }

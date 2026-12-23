@@ -24,6 +24,7 @@ public struct KeyboardSettings {
     public static let appGroupID = "group.com.clothtype.shared"
     public static let soundEnabledKey = "clothtype.soundEnabled"
     public static let hapticsEnabledKey = "clothtype.hapticsEnabled"
+    public static let keyPreviewEnabledKey = "clothtype.keyPreviewEnabled"
     static let hadFullAccessKey = "clothtype.keyboardHadFullAccess"
 
     /// 实际使用的 suite；nil 表示本地模式（standard）。
@@ -50,6 +51,12 @@ public struct KeyboardSettings {
     public var hapticsEnabled: Bool {
         get { flag(Self.hapticsEnabledKey) ?? true }
         nonmutating set { write(newValue, Self.hapticsEnabledKey) }
+    }
+
+    /// 按键预览开关（R20），默认开启；同步方式与震动相同。
+    public var keyPreviewEnabled: Bool {
+        get { flag(Self.keyPreviewEnabledKey) ?? true }
+        nonmutating set { write(newValue, Self.keyPreviewEnabledKey) }
     }
 
     var fuzzyPinyin: Set<FuzzyPinyin> {

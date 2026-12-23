@@ -64,6 +64,28 @@ class SettingsChineseTest {
     }
 
     @Test
+    fun keyPreviewRowSitsBelowHapticsAndIsStored() {
+        val settings = KeyboardSettings(context)
+        val saved = settings.keyPreviewEnabled
+        try {
+            settings.setKeyPreviewEnabled(true)
+            ActivityScenario.launch(SettingsActivity::class.java).use { page ->
+                page.shows("按键预览")
+                page.onActivity { activity ->
+                    val h = android.graphics.Rect().also(find(activity.window.decorView, "按键震动")!!::getGlobalVisibleRect)
+                    val p = android.graphics.Rect().also(find(activity.window.decorView, "按键预览")!!::getGlobalVisibleRect)
+                    org.junit.Assert.assertTrue("$h above $p", h.bottom <= p.top + 2 && p.top - h.bottom < h.height())
+                }
+                page.click("按键预览")
+            }
+            settings.reload()
+            assertEquals(false, settings.keyPreviewEnabled)
+        } finally {
+            settings.setKeyPreviewEnabled(saved)
+        }
+    }
+
+    @Test
     fun soundAndHapticsRowsAreAdjacentAndStored() {
         val prefs = context.getSharedPreferences(KeyboardSettings.SUITE_NAME, Context.MODE_PRIVATE)
         val settings = KeyboardSettings(context)

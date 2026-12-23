@@ -175,6 +175,20 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             )
         }
 
+        /**
+         * R20: the preview plate above a pressed key, in container points. [face] is the key
+         * face, [barBottom] the lower edge of the candidate bar. Short of room, first the gap
+         * goes, then height down to 32, then the plate covers the top of its own key.
+         */
+        fun keyPreviewFrame(face: LayoutRect, containerWidth: Float, barBottom: Float): LayoutRect {
+            val width = max(1.3f * face.width, 40f)
+            val room = face.minY - barBottom
+            val height = min(min(52f, 1.15f * face.height), max(32f, room))
+            val gap = min(4f, max(0f, room - height))
+            val x = min(max(face.midX - width / 2, 3f), containerWidth - 3 - width)
+            return LayoutRect(x, max(barBottom, face.minY - gap - height), width, height)
+        }
+
         /** Coordinates are measured from the 390 × 324 pt Low cradle camera. */
         fun phoneHeight(width: Float, screenHeight: Float): Float = min(width * 324 / 390, screenHeight * 0.42f)
     }

@@ -10,7 +10,8 @@ final class SettingsTests: XCTestCase {
         super.tearDown()
         UserDefaults(suiteName: testSuite)?.removePersistentDomain(forName: testSuite)
         for key in [KeyboardSettings.soundEnabledKey, KeyboardSettings.soundEnabledKey + ".changedAt",
-                    KeyboardSettings.hapticsEnabledKey, KeyboardSettings.hapticsEnabledKey + ".changedAt"] {
+                    KeyboardSettings.hapticsEnabledKey, KeyboardSettings.hapticsEnabledKey + ".changedAt",
+                    KeyboardSettings.keyPreviewEnabledKey, KeyboardSettings.keyPreviewEnabledKey + ".changedAt"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         UserDefaults.standard.removePersistentDomain(forName: localSuite)
@@ -186,6 +187,48 @@ final class SettingsTests: XCTestCase {
         settings.reload()
         XCTAssertFalse(settings.hapticsEnabled, "reload 读到另一侧的新改动")
         UserDefaults.standard.removeObject(forKey: KeyboardSettings.hapticsEnabledKey)
+    }
+
+    func testKeyPreviewDefaultsOnAndIsReadByTheOtherSide() {
+        let (local, shared) = stores()
+        let settings = KeyboardSettings(local: local, shared: shared)
+        XCTAssertTrue(settings.keyPreviewEnabled, "缺省值为开")
+        settings.keyPreviewEnabled = false
+        XCTAssertEqual(shared.object(forKey: "clothtype.keyPreviewEnabled") as? Bool, false)
+        let suite = "clothtype.tests.other.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        XCTAssertFalse(KeyboardSettings(local: UserDefaults(suiteName: suite)!, shared: shared).keyPreviewEnabled,
+                       "键盘一侧读到 App 的改动")
+    }
+
+    func testSettingsRowsPutKeyPreviewBelowHaptics() {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        for inApp in [false, true] {
+            let view = MachineSettingsView(inApp: inApp, appearance: inApp ? .init(
+                page: .white, paper: .white, ink: .black, muted: .gray, rule: .lightGray,
+                action: .blue, accent: .red, keyFace: .white, keyInk: .black) : nil)
+            guard let table = view.subviews.compactMap({ $0 as? UITableView }).first else { return XCTFail("设置列表缺失") }
+            func findSwitch(_ node: UIView) -> UISwitch? {
+                node as? UISwitch ?? node.subviews.lazy.compactMap { findSwitch($0) }.first
+            }
+            let toggles = (0..<view.numberOfSections(in: table)).flatMap { section in
+                (0..<view.tableView(table, numberOfRowsInSection: section)).compactMap {
+                    findSwitch(view.tableView(table, cellForRowAt: IndexPath(row: $0, section: section)))
+                }
+            }
+            let titles = toggles.map { $0.accessibilityLabel ?? "" }
+            guard let index = titles.firstIndex(of: "按键预览") else { return XCTFail("缺少按键预览行") }
+            XCTAssertEqual(titles[index - 1], isPad ? "按键音" : "按键震动")
+            var received: [Bool] = []
+            view.onKeyPreview = { received.append($0) }
+            let suite = "clothtype.tests.preview.\(UUID().uuidString)"
+            defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+            view.display(KeyboardSettings(suiteName: suite))
+            XCTAssertTrue(toggles[index].isOn)
+            toggles[index].isOn = false
+            toggles[index].sendActions(for: .valueChanged)
+            XCTAssertEqual(received, [false])
+        }
     }
 
     func testSettingsRowsShowSoundThenHapticsWithOldNameGone() {

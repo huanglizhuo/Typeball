@@ -9,6 +9,8 @@ public protocol TypistTextProxy: AnyObject {
     var documentID: UUID? { get }
     var keyboardType: UIKeyboardType { get }
     var returnKeyType: UIReturnKeyType { get }
+    /// 密码框：不出按键预览。
+    var isSecureTextEntry: Bool { get }
     func moveCursor(by steps: Int)
     func insertText(_ text: String)
     func deleteBackward()
@@ -20,6 +22,7 @@ extension TypistTextProxy {
     public var contextAfter: String? { nil }
     public var keyboardType: UIKeyboardType { .default }
     public var returnKeyType: UIReturnKeyType { .default }
+    public var isSecureTextEntry: Bool { false }
 }
 
 /// UITextView 适配（主 App 试打页）。
@@ -46,6 +49,7 @@ public final class TextViewProxy: NSObject, TypistTextProxy {
     }
     public var keyboardType: UIKeyboardType { textView.keyboardType }
     public var returnKeyType: UIReturnKeyType { textView.returnKeyType }
+    public var isSecureTextEntry: Bool { textView.isSecureTextEntry }
 
     public func moveCursor(by steps: Int) {
         guard steps != 0, let range = textView.selectedTextRange else { return }

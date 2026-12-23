@@ -11,6 +11,7 @@ public final class MechanicalKeyboardView: UIView {
             let pageChanged = nextPage != currentPage
             currentPage = nextPage
             if pageChanged {
+                hideKeyPreviews()
                 selectricElement.setPage(Self.keyboardPage(for: nextPage), animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
                 if selectricElement.isAnimating { startDisplayLink() }
             }
@@ -36,6 +37,13 @@ public final class MechanicalKeyboardView: UIView {
     public var onLetterContact: ((String, String?) -> Void)?
     public var onCursorMode: ((Bool) -> Void)?
     public var onCursorStep: ((Int) -> Void)?
+
+    /// 按键预览（R20）是否可以出现：设置开关与密码框，接触时询问。
+    var allowsKeyPreview: () -> Bool = { true }
+    /// 读屏激活会合成一次触摸，那时不出预览。
+    var assistiveTouchRunning: () -> Bool = { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }
+    /// 复用的预览板；两根拇指两块，更多手指时才再添。
+    private(set) var keyPreviews: [KeyPreviewView] = []
 
     public var confirmsAtImpact = false
     public let inputModeButton = UIButton(type: .custom)
@@ -137,6 +145,7 @@ public final class MechanicalKeyboardView: UIView {
         /// This finger has already pressed Shift; sliding back must not press it again.
         var pressedShift = false
         var holdsShift = false
+        var preview: KeyPreviewView?
         /// A held Shift may still slide to another key until a second finger lands.
         var slidable = false
 
@@ -191,6 +200,9 @@ public final class MechanicalKeyboardView: UIView {
         inputModeButton.addTarget(self, action: #selector(releaseInputMode),
                                   for: [.touchUpInside, .touchUpOutside, .touchDragExit, .touchCancel])
         addSubview(inputModeButton)
+        // 在字球、键帽之上；候选网格和设置面板盖在整个键区之上。
+        keyPreviews = [KeyPreviewView(), KeyPreviewView()]
+        keyPreviews.forEach(addSubview)
 
         selectric.configure(flatKeys)
     }
@@ -290,6 +302,7 @@ public final class MechanicalKeyboardView: UIView {
         let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration / stroke.speed
         selectricElement.select(stroke.keyID, at: CACurrentMediaTime(), duration: spin)
         if !stroke.isProgrammatic {
+            showKeyPreview(stroke)
             if stroke.keyID == FunctionKeyID.delete { scheduleDeleteRepeat(for: stroke) }
             if stroke.keyID == FunctionKeyID.space { scheduleCursorMode(for: stroke) }
         }
@@ -305,6 +318,41 @@ public final class MechanicalKeyboardView: UIView {
             changed = true
         }
         if changed { startDisplayLink() }
+    }
+
+    // MARK: - 按键预览（R20）
+
+    /// 只给打出一个可见字符的键；内容就是此刻键面上的字。
+    private func showKeyPreview(_ stroke: KeyStroke) {
+        guard stroke.keyID.count == 1, flatKeys.indices.contains(stroke.slot),
+              let face = slotRect(at: stroke.slot), allowsKeyPreview(), !assistiveTouchRunning() else { return }
+        let preview: KeyPreviewView
+        if let free = keyPreviews.first(where: \.isHidden) {
+            preview = free
+        } else {
+            preview = KeyPreviewView()
+            keyPreviews.append(preview)
+            addSubview(preview)
+        }
+        // 键区与容器同宽，顶边就是候选栏下沿。
+        preview.show(flatKeys[stroke.slot].label,
+                     in: SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0))
+        stroke.preview = preview
+    }
+
+    private func hideKeyPreview(_ stroke: KeyStroke) {
+        stroke.preview?.isHidden = true
+        stroke.preview = nil
+    }
+
+    /// 键盘收起、换页、键区被盖住时。手指仍按着，抬起照常处理。
+    func hideKeyPreviews() {
+        activeStrokes.forEach(hideKeyPreview)
+    }
+
+    public override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil { hideKeyPreviews() }
     }
 
     // MARK: - Touch Handling
@@ -503,6 +551,7 @@ public final class MechanicalKeyboardView: UIView {
 
     private func releaseStroke(_ stroke: KeyStroke, commit: Bool, slidToLetter: Bool = false) {
         cancelTimers(stroke)
+        hideKeyPreview(stroke)
         stroke.released = true
         stroke.target = 0
 
@@ -699,5 +748,44 @@ public final class MechanicalKeyboardView: UIView {
         case "plain": return .symbols
         default: return .letters
         }
+    }
+}
+
+/// 手指上方的象牙色小板（R20）。不收触摸，读屏看不到；深浅外观相同。
+final class KeyPreviewView: UIView {
+    let label = UILabel()
+
+    init() {
+        super.init(frame: .zero)
+        isHidden = true
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        layer.backgroundColor = UIColor(red: 0xef / 255, green: 0xe9 / 255, blue: 0xdc / 255, alpha: 1).cgColor
+        layer.borderColor = UIColor(red: 0x2a / 255, green: 0x30 / 255, blue: 0x38 / 255, alpha: 0.35).cgColor
+        layer.borderWidth = 0.75
+        layer.cornerRadius = 8
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.28
+        layer.shadowOffset = CGSize(width: 0, height: 1.5)
+        layer.shadowRadius = 2
+        label.textAlignment = .center
+        label.textColor = UIColor(red: 0x1b / 255, green: 0x2a / 255, blue: 0x33 / 255, alpha: 1)
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.5
+        label.baselineAdjustment = .alignCenters
+        addSubview(label)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ text: String, in rect: CGRect) {
+        if bounds.size != rect.size {
+            let size = rect.height * 0.58
+            label.font = UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+            label.frame = CGRect(origin: .zero, size: rect.size).insetBy(dx: 3, dy: 0)
+            layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: rect.size), cornerRadius: 8).cgPath
+        }
+        frame = rect
+        label.text = text
+        isHidden = false
     }
 }

@@ -169,6 +169,7 @@ class TypingSession(
         }
         container.onSound = { setSoundEnabled(it) }
         container.onHaptics = { setHapticsEnabled(it) }
+        container.onKeyPreview = { setKeyPreviewEnabled(it) }
         container.onLearnsWords = {
             settings.learnsWords = it
             applyLanguage()
@@ -475,6 +476,7 @@ class TypingSession(
     fun synchronizeField(force: Boolean = false) {
         container?.setReturnFace(proxy?.returnFace ?: "⏎")
         val new = traits
+        container?.setSecureField(new.isPassword)
         // Auto-capitalisation may change while typing; it does not make a new field.
         val field = new.copy(autocapitalizationType = AutocapitalizationType.SENTENCES)
         if (!force && field == lastTraits) return
@@ -909,6 +911,12 @@ class TypingSession(
 
     fun setHapticsEnabled(enabled: Boolean) {
         settings.setHapticsEnabled(enabled)
+        container?.applyAppearance(settings)
+        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+    }
+
+    fun setKeyPreviewEnabled(enabled: Boolean) {
+        settings.setKeyPreviewEnabled(enabled)
         container?.applyAppearance(settings)
         container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
     }

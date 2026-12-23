@@ -440,6 +440,142 @@ final class KeyboardTouchTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    // MARK: - 按键预览（R20）
+
+    private var previews: [String] { view.keyPreviews.filter { !$0.isHidden }.map { $0.label.text ?? "" }.sorted() }
+
+    func testPreviewAppearsOnContactAboveTheKeyAndHidesOnLiftAndCancel() {
+        let q = down("q")
+        XCTAssertEqual(previews, [keyLabel("q")])
+        let plate = view.keyPreviews.first { !$0.isHidden }!
+        XCTAssertEqual(plate.frame, SelectricLayout.keyPreviewFrame(
+            key: keyFrame("q"), containerWidth: view.bounds.width, barBottom: 0))
+        XCTAssertFalse(plate.isUserInteractionEnabled)
+        XCTAssertTrue(plate.accessibilityElementsHidden)
+        up(q)
+        XCTAssertEqual(previews, [])
+        let w = down("w"); cancel(w)
+        XCTAssertEqual(previews, [])
+        _ = down("e"); view.cancelTouches()
+        XCTAssertEqual(previews, [])
+        XCTAssertEqual(view.keyPreviews.count, 2, "视图复用")
+    }
+
+    func testPreviewShowsTheFaceCapitalOrNotAndChinesePunctuation() {
+        up(down("shift"))
+        let a = down("a")
+        XCTAssertEqual(previews, ["A"])
+        up(a)
+        let b = down("b")
+        XCTAssertEqual(previews, [keyLabel("b")])
+        up(b)
+        view.setLanguage(.chinese)
+        up(down("numbers")); up(down("symbols"))
+        let caret = down("^")
+        XCTAssertEqual(previews, ["…"])
+        up(caret)
+    }
+
+    func testPreviewFollowsSlidingAndHidesOnFunctionKeysAndTheBay() {
+        let finger = down("a")
+        move(finger, to: "s")
+        XCTAssertEqual(previews, [keyLabel("s")])
+        XCTAssertEqual(view.keyPreviews.first { !$0.isHidden }!.frame.midX, keyFrame("s").midX, accuracy: 0.5)
+        move(finger, to: "space")
+        XCTAssertEqual(previews, [])
+        move(finger, to: "g")
+        XCTAssertEqual(previews, [keyLabel("g")])
+        finger.point = CGPoint(x: keyFrame("g").midX, y: -20)
+        view.touchesMoved([finger], with: nil)
+        XCTAssertEqual(previews, [])
+        up(finger)
+    }
+
+    func testFunctionKeysHaveNoPreviewAndTwoFingersHaveTwo() {
+        for id in ["shift", "delete", "numbers", "space", "return"] {
+            let finger = down(id)
+            XCTAssertEqual(previews, [], id)
+            // 换页键抬起才换页。
+            if id == "numbers" { up(finger); up(down("letters")) } else { cancel(finger) }
+        }
+        let q = down("q"), p = down("p")
+        XCTAssertEqual(previews.count, 2)
+        up(q)
+        XCTAssertEqual(previews.count, 1)
+        up(p)
+        XCTAssertEqual(previews, [])
+    }
+
+    func testPreviewHidesWhenThePageChangesOrTheViewLeaves() {
+        let a = down("a")
+        view.rows = KeyboardLayout.rows(page: .numbers)
+        XCTAssertEqual(previews, [])
+        cancel(a)
+        _ = down("1")
+        view.willMove(toWindow: nil)
+        XCTAssertEqual(previews, [])
+    }
+
+    func testNoPreviewForAutomaticStrikesOrScreenReader() {
+        view.animateKey("g") {}
+        view.animateCompletionCharacter("h")
+        XCTAssertEqual(previews, [])
+        view.assistiveTouchRunning = { true }
+        let finger = down("a")
+        XCTAssertEqual(previews, [])
+        up(finger)
+    }
+
+    func testControllerHidesPreviewWhenOffInPasswordFieldsAndWhenDismissed() {
+        let suite = "clothtype.tests.preview.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        var settings = KeyboardSettings(suiteName: suite)
+        settings.language = .english
+        let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+        let field = UITextView()
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { nil })
+        controller.attach(container: container, proxy: TextViewProxy(textView: field))
+        container.layoutIfNeeded()
+        let keyboard = container.keyboardView
+        func press() -> (finger: FakeTouch, shown: Int) {
+            let finger = FakeTouch()
+            finger.point = centerOn(keyboard, "a")
+            keyboard.touchesBegan([finger], with: nil)
+            return (finger, keyboard.keyPreviews.filter { !$0.isHidden }.count)
+        }
+        var result = press()
+        XCTAssertEqual(result.shown, 1)
+        controller.keyboardWillDisappear()
+        XCTAssertTrue(keyboard.keyPreviews.allSatisfy(\.isHidden), "键盘收起")
+        keyboard.touchesCancelled([result.finger], with: nil)
+
+        result = press()
+        container.setSettingsPanel(visible: true)
+        XCTAssertTrue(keyboard.keyPreviews.allSatisfy(\.isHidden), "设置面板")
+        keyboard.touchesCancelled([result.finger], with: nil)
+        container.setSettingsPanel(visible: false)
+
+        field.isSecureTextEntry = true
+        result = press()
+        XCTAssertEqual(result.shown, 0, "密码框")
+        keyboard.touchesCancelled([result.finger], with: nil)
+        field.isSecureTextEntry = false
+
+        container.onKeyPreview?(false)
+        result = press()
+        XCTAssertEqual(result.shown, 0, "设置里关闭")
+        keyboard.touchesCancelled([result.finger], with: nil)
+        container.onKeyPreview?(true)
+        result = press()
+        XCTAssertEqual(result.shown, 1)
+        keyboard.touchesEnded([result.finger], with: nil)
+    }
+
+    private func keyLabel(_ id: String) -> String {
+        view.accessibilityElements?.compactMap { $0 as? UIAccessibilityElement }
+            .first { $0.accessibilityIdentifier == "mechanical.key.\(id)" }?.accessibilityLabel ?? ""
+    }
+
     private func keyFrame(_ id: String) -> CGRect {
         let element = view.accessibilityElements?.compactMap { $0 as? UIAccessibilityElement }
             .first { $0.accessibilityIdentifier == "mechanical.key.\(id)" }

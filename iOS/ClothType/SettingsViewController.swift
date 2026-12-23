@@ -29,6 +29,7 @@ final class SettingsViewController: UIViewController {
         controls.onMode = { [weak self] in self?.settings.animatesCompletions = $0 }
         controls.onSound = { [weak self] in self?.settings.setSoundEnabled($0) }
         controls.onHaptics = { [weak self] in self?.settings.hapticsEnabled = $0 }
+        controls.onKeyPreview = { [weak self] in self?.settings.keyPreviewEnabled = $0 }
         // 试打页每次出现都重读设置并配置引擎，这里只需写入。
         controls.onLearnsWords = { [weak self] in self?.settings.learnsWords = $0 }
         controls.onFuzzy = { [weak self] in self?.settings.fuzzyPinyin = $0 }

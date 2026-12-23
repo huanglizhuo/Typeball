@@ -48,6 +48,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             val pageChanged = nextPage != currentPage
             currentPage = nextPage
             if (pageChanged) {
+                for (stroke in activeStrokes) stroke.previews = false
                 selectricElement.setPage(nextPage, animated = isAttachedToWindow && !reduceMotion)
                 if (selectricElement.isAnimating) startDisplayLink()
             }
@@ -70,6 +71,37 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     override var onCursorMode: ((Boolean) -> Unit)? = null
     override var onCursorStep: ((Int) -> Unit)? = null
     override var confirmsAtImpact = false
+
+    // MARK: - Key preview (R20)
+
+    /** [previews] may have changed. */
+    var onPreviewsChanged: (() -> Unit)? = null
+
+    /** The 按键预览 setting. */
+    var showsPreviews = true
+        set(value) {
+            field = value
+            onPreviewsChanged?.invoke()
+        }
+
+    /** A password field shows none. */
+    var isSecureField = false
+        set(value) {
+            field = value
+            onPreviewsChanged?.invoke()
+        }
+
+    /** Key face (points, in this view) and legend under each finger on a character key. */
+    val previews: List<Pair<LayoutRect, String>>
+        get() {
+            if (!showsPreviews || isSecureField) return emptyList()
+            return activeStrokes.mapNotNull { stroke ->
+                // Function keys have word IDs; a character key's ID is the one character.
+                if (!stroke.previews || stroke.released || stroke.keyID.length != 1) return@mapNotNull null
+                val key = flatKeys.getOrNull(stroke.slot) ?: return@mapNotNull null
+                slotRect(stroke.slot)?.let { it to key.label }
+            }
+        }
 
     /** The system switch key. The host handles the switch; only the cap moves here. */
     val inputModeButton = View(context)
@@ -127,6 +159,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         flatKeys = keys
         selectric.configure(keys)
         accessibility.invalidateRoot()
+        onPreviewsChanged?.invoke()
     }
 
     val hasPendingReplayImpact: Boolean
@@ -172,6 +205,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         /** This finger has already pressed Shift; sliding back must not press it again. */
         var pressedShift = false
         var holdsShift = false
+        /** A finger is on this key and the keyboard has stayed on this page. */
+        var previews = false
         /** A held Shift may still slide to another key until a second finger lands. */
         var slidable = false
     }
@@ -225,6 +260,14 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         for (s in activeStrokes) cancelTimers(s)
     }
 
+    /** Hidden (keyboard closed, grid or settings over the keys): the plates go at once. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible) return
+        for (stroke in activeStrokes) stroke.previews = false
+        onPreviewsChanged?.invoke()
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (activeStrokes.isNotEmpty() || selectric.isAnimating) startDisplayLink()
@@ -238,6 +281,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             inputModeButton.place(it.minX * density, it.minY * density, it.width * density, it.height * density)
         }
         accessibility.invalidateRoot()
+        onPreviewsChanged?.invoke()
     }
 
     override fun followCaret(fraction: Float, animated: Boolean) {
@@ -387,7 +431,9 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         stroke.lastCursorX = x
         touchStrokes[pointer] = stroke
         onKeyContact?.invoke(stroke.keyID)
+        stroke.previews = true
         beginStroke(stroke)
+        onPreviewsChanged?.invoke()
         if (stroke.keyID == FunctionKeyID.shift) {
             stroke.slidable = true
             pressShift(stroke)
@@ -433,7 +479,9 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             next.neighborID = hit.second
             next.lastCursorX = x
             touchStrokes[pointer] = next
+            next.previews = true
             beginStroke(next)
+            onPreviewsChanged?.invoke()
             next.pressedShift = stroke.pressedShift
             if (next.pressedShift && next.keyID == FunctionKeyID.shift) {
                 next.keyCommitted = true
@@ -505,6 +553,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         cancelTimers(stroke)
         stroke.released = true
         stroke.target = 0f
+        onPreviewsChanged?.invoke()
 
         if (commit) {
             // A tap shorter than one display interval still depresses the face.

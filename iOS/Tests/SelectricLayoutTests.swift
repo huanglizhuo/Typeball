@@ -495,4 +495,40 @@ final class SelectricLayoutTests: XCTestCase {
             }
         }
     }
+
+    func testKeyPreviewStaysInsideTheContainerAndBelowTheBar() {
+        for (width, height) in [(320.0, 216.0), (360, 299), (375, 312), (390, 324), (430, 357), (844, 190)] {
+            let layout = SelectricLayout(size: CGSize(width: width, height: height), clearance: 0)
+            let bed = SelectricLayout.Keybed(size: layout.bed.size)
+            for slot in 0..<28 where slot != 19 {
+                let face = bed.keys[slot].offsetBy(dx: 0, dy: layout.bar.maxY)
+                let frame = SelectricLayout.keyPreviewFrame(key: face, containerWidth: width, barBottom: layout.bar.maxY)
+                let name = "\(width)×\(height) slot \(slot)"
+                XCTAssertGreaterThanOrEqual(frame.minX, 3 - 0.001, name)
+                XCTAssertLessThanOrEqual(frame.maxX, width - 3 + 0.001, name)
+                XCTAssertGreaterThanOrEqual(frame.minY, layout.bar.maxY - 0.001, name)
+                XCTAssertLessThanOrEqual(frame.maxY, height, name)
+                XCTAssertEqual(frame.width, max(1.3 * face.width, 40), accuracy: 0.001, name)
+                XCTAssertGreaterThanOrEqual(frame.height, min(32, 1.15 * face.height) - 0.001, name)
+                // 上方放得下时不盖住自己的键。
+                if face.minY - layout.bar.maxY >= 32 { XCTAssertLessThanOrEqual(frame.maxY, face.minY + 0.001, name) }
+            }
+        }
+    }
+
+    func testKeyPreviewGivesUpGapThenHeightThenCoversItsKey() {
+        func frame(room: CGFloat) -> CGRect {
+            SelectricLayout.keyPreviewFrame(key: CGRect(x: 100, y: 40 + room, width: 34, height: 46),
+                                            containerWidth: 390, barBottom: 40)
+        }
+        // 高 min(52, 1.15 × 46) = 52。
+        XCTAssertEqual(frame(room: 60).minX, 94.9, accuracy: 0.001)
+        XCTAssertEqual(frame(room: 60).minY, 44, "间距 4")
+        XCTAssertEqual(frame(room: 60).height, 52)
+        XCTAssertEqual(frame(room: 54).minY, 40)
+        XCTAssertEqual(frame(room: 54).height, 52, "只收间距")
+        XCTAssertEqual(frame(room: 40).height, 40, "间距收完再缩高")
+        XCTAssertEqual(frame(room: 20).height, 32, "最低 32，盖住本键")
+        XCTAssertEqual(frame(room: 20).minY, 40)
+    }
 }
