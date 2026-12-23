@@ -17,7 +17,6 @@ import com.clothpath.typeball.core.KeyboardTheme
 import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
-import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.data.isDark
 import com.clothpath.typeball.keyboard.Art
 import com.clothpath.typeball.keyboard.CandidateGridView
@@ -147,7 +146,7 @@ class KeyboardDarkTest {
             assertTrue(it.container.colors.dark)
             it.container.onSettingsTap!!.invoke()
             for ((theme, dark) in listOf(KeyboardTheme.LIGHT to false, KeyboardTheme.DARK to true, KeyboardTheme.SYSTEM to false)) {
-                it.container.onTheme!!.invoke(theme)
+                it.container.actions.onTheme!!.invoke(theme)
                 assertEquals(theme.name, dark, it.container.colors.dark)
                 assertEquals(theme.name, dark, it.container.panel!!.dark)
                 // A new colour must not take the grid's lines away.
@@ -160,7 +159,7 @@ class KeyboardDarkTest {
 
     @Test
     fun everyLightPieceHasADarkOneOfTheSameSize() {
-        val directory = TypewriterSkin.selectric(context.assets).artDirectory
+        val directory = Art.DIRECTORY
         fun size(path: String) = BitmapFactory.Options().let { options ->
             options.inJustDecodeBounds = true
             context.assets.open(path).use { BitmapFactory.decodeStream(it, null, options) }
@@ -177,10 +176,10 @@ class KeyboardDarkTest {
         val page = open(KeyboardTheme.LIGHT)
         fun held() = (Art.cached + SelectricKeycap.cached).filter { "/window-" !in it }
         waitFor(page, "light art") { held().any { "/key-ivory" in it } }
-        page.onActivity { it.container.onTheme!!.invoke(KeyboardTheme.DARK) }
+        page.onActivity { it.container.actions.onTheme!!.invoke(KeyboardTheme.DARK) }
         waitFor(page, "dark art") { held().any { "/dark/key-ivory" in it } && held().any { "/dark/housing" in it } }
         page.onActivity { assertTrue(held().toString(), held().all { "/dark/" in it }) }
-        page.onActivity { it.container.onTheme!!.invoke(KeyboardTheme.LIGHT) }
+        page.onActivity { it.container.actions.onTheme!!.invoke(KeyboardTheme.LIGHT) }
         waitFor(page, "light art again") { held().any { "/key-ivory" in it } }
         page.onActivity { assertTrue(held().toString(), held().none { "/dark/" in it }) }
     }

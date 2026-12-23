@@ -2,7 +2,7 @@ import Foundation
 
 /// R31 打拼音时给出的英文词。词表 mixed-words.txt 的写法优先；其余来自英文模型的词汇，照打出的字母显示。
 struct EnglishMix {
-    static let shared = EnglishMix(bundle: Bundle(for: CandidateEngine.self))
+    static let shared = EnglishMix(bundle: .keyboardResources)
 
     /// 只凭模型词汇给出的词，至少要有这么常见（log10 概率）。
     static let minLogFrequency = -5.0

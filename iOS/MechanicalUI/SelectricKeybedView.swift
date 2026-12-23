@@ -7,7 +7,6 @@ final class SelectricKeybedView: UIView {
     private let ribbon: UIImageView
     let element: SelectricElement
     private let caps: [SelectricKeycapView]
-    private let skin: TypewriterSkin
     var sideKey = SelectricSideKey.globe {
         didSet {
             guard oldValue != sideKey else { return }
@@ -33,20 +32,19 @@ final class SelectricKeybedView: UIView {
 
     var isAnimating: Bool { move != nil || element.isAnimating }
 
-    init(skin: TypewriterSkin) {
+    init() {
         func plate(_ part: String) -> UIImage {
-            guard let url = skin.artwork("window-" + part, extension: "png"),
+            guard let url = TypewriterSkin.artwork("window-" + part, extension: "png"),
                   let image = UIImage(contentsOfFile: url.path) else {
                 assertionFailure("Missing Selectric window pass " + part)
                 return UIImage()
             }
             return image
         }
-        self.skin = skin
         support = UIImageView(image: plate("carrier"))
         ribbon = UIImageView(image: plate("ribbon"))
-        caps = SelectricKeycapView.keybed(skin: skin)
-        element = SelectricElement(skin: skin)
+        caps = SelectricKeycapView.keybed()
+        element = SelectricElement()
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
@@ -68,12 +66,12 @@ final class SelectricKeybedView: UIView {
         let dark = traitCollection.userInterfaceStyle == .dark
         guard dark != isDark else { return }
         isDark = dark
-        SelectricKeycapView.reload(caps, skin: skin, dark: dark)
+        SelectricKeycapView.reload(caps, dark: dark)
     }
 
     private func applySideKey() {
         caps[SelectricLayout.Keybed.globe].isHidden = sideKey == .hidden
-        caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: sideKey == .hidden, skin: skin, dark: isDark)
+        caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: sideKey == .hidden, dark: isDark)
     }
 
     func setShiftState(_ state: ShiftState) {

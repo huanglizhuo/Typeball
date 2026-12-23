@@ -70,7 +70,7 @@ final class TrialPaperRoll: UIView {
             bands.append((band, CGRect(x: 0, y: top, width: 1, height: projectedSourceY(next) - top)))
         }
         shade.frame = bounds
-        let shadow = dark ? UIColor.black : UIColor(skinHex: "695D4B")!
+        let shadow = dark ? UIColor.black : UIColor(rgb: 0x695D4B)
         shade.colors = [shadow.withAlphaComponent(dark ? 0.55 : 0.37).cgColor,
                         shadow.withAlphaComponent(dark ? 0.21 : 0.15).cgColor,
                         shadow.withAlphaComponent(0).cgColor]
@@ -93,11 +93,11 @@ final class TrialPaperRoll: UIView {
             c.fill(CGRect(origin: .zero,size: size))
             // Move the ruling with the stock, including the strip rolled over the platen.
             let pitch = TrialPaperView.lineHeight
-            UIColor(skinHex: "737A80")!.withAlphaComponent(0.19).setFill()
+            UIColor(rgb: 0x737A80).withAlphaComponent(0.19).setFill()
             for line in 0..<5 {
                 c.fill(CGRect(x: 0, y: first + CGFloat(line) * pitch, width: size.width, height: 0.43))
             }
-            UIColor(skinHex: "B76446")!.withAlphaComponent(0.36).setFill()
+            UIColor(rgb: 0xB76446).withAlphaComponent(0.36).setFill()
             let margin = min(34, size.width * 0.093)
             for (offset, width) in [(CGFloat(0), CGFloat(0.74)), (2, 0.29)] {
                 c.fill(CGRect(x: margin + offset, y: 0, width: width, height: period))

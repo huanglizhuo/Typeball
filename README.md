@@ -22,7 +22,7 @@ bash iOS/Scripts/build-librime.sh        # 从源码编译 librime
 bash iOS/Scripts/build-pinyin-data.sh    # 裁剪并预编译万象词库；加 --check 检查质量
 ```
 
-`iOS/project.yml` 由脚本生成，请修改脚本而不是 yml：
+工程配置写在 `iOS/project.yml`，直接修改它；增删源文件或改配置后运行脚本重新生成工程：
 
 ```sh
 bash iOS/Scripts/generate-project.sh   # 需要 xcodegen

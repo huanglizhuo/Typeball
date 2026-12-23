@@ -7,7 +7,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
-import com.clothpath.typeball.data.TypewriterSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,7 +21,6 @@ class HousingSeamTest {
     @Test
     fun compressedGapBandsHaveNoEnamelSeam() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val skin = TypewriterSkin.selectric(context.assets)
         val density = 3f
         // 375x667 hides the badge; 375x812 keeps it at a reduced gap.
         for ((screenHeight, safe, badge) in listOf(Triple(667f, 0f, false), Triple(812f, 34f, true))) {
@@ -35,7 +33,7 @@ class HousingSeamTest {
             val bitmap = Bitmap.createBitmap(
                 (375 * density).toInt(), (metrics.casting.height * density).roundToInt(), Bitmap.Config.ARGB_8888
             )
-            chassis.draw(Canvas(bitmap), skin, metrics.casting, metrics.bed.maxY, safe > 0, density)
+            chassis.draw(Canvas(bitmap), metrics.casting, metrics.bed.maxY, safe > 0, density)
             val bayBottom = (metrics.bar.height + kb.bay.height) * density
             val topCut = (metrics.bar.height + kb.keys[0].minY - 1.6f * metrics.bar.height / 38) * density
             val rows = (ceil(bayBottom).toInt() until ceil(topCut).toInt()).filter { it + 0.5f < topCut }

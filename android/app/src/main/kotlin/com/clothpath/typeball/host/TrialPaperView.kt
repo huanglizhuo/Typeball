@@ -1,5 +1,7 @@
 package com.clothpath.typeball.host
 
+import com.clothpath.typeball.keyboard.IosFont
+import android.widget.TextView
 import com.clothpath.typeball.R
 import android.content.Context
 import android.graphics.Bitmap
@@ -34,7 +36,14 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     private val density = resources.displayMetrics.density
     private val copy = TrialTextView(context)
     private val roll = TrialPaperRoll(context)
-    private val hint = WorkbenchStyle.text(context, context.getString(R.string.trial_hint), 16f, color = WorkbenchStyle.Trial.hint)
+    private val hint = TextView(context).apply {
+        text = context.getString(R.string.trial_hint)
+        typeface = IosFont.regular.typeface
+        textScaleX = IosFont.regular.widthScale
+        textSize = 16f
+        setTextColor(WorkbenchStyle.Trial.hint)
+        includeFontPadding = false
+    }
     private val surface = Surface(context)
     private var feed: Choreographer.FrameCallback? = null
     private var feedStart = 0L
@@ -277,7 +286,7 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     }
 
     /** The width the shared image is laid out at. */
-    val sheetWidthDp get() = surface.width / density
+    internal val sheetWidthDp get() = surface.width / density
 
     private fun textMargin(width: Int) = min(49 * density, width * 0.135f).roundToInt()
 
@@ -311,9 +320,6 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         page.drawGlyphs(canvas, TrialTextView.INK, 0, height)
         return bitmap
     }
-
-    /** What the replay has printed so far. */
-    val replayText: String get() = copy.text.toString()
 
     companion object {
         const val SIDE_INSET = 13f

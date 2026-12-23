@@ -9,8 +9,8 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     // MARK: - Public API
 
     /// 轻量构造：仅定位样本资源。会话/引擎/解码推迟到 `prepare()` 或首次 `play`。
-    public init(sampleDirectory: String = "Samples") {
-        resolveSampleURLs(in: sampleDirectory)
+    public init() {
+        resolveSampleURLs()
     }
 
     public func prepare() {
@@ -51,7 +51,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
             return
         }
         // Leave headroom for overlapping transients during fast typing.
-        voice.node.volume = 0.82 * volume * min(1, max(0, gain))
+        voice.node.volume = 0.82 * min(1, max(0, gain))
         voice.node.scheduleBuffer(buffer, at: nil, options: .interrupts)
         if !voice.node.isPlaying { voice.node.play() }
         voice.lastBuffer = buffer
@@ -68,122 +68,39 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         }
     }
 
-    /// Samples 目录是否成功定位（false = 当前 target 未打包 Samples）。
-    public var isAvailable: Bool { !sampleURLs.isEmpty }
-
-    /// 总音量 0…1，默认 1。逐键切片已在制作期统一峰值到 −3 dBFS。
-    private var level: Float = 1
-    public var volume: Float {
-        get { stateLock.withLock { level } }
-        set { stateLock.withLock { level = newValue } }
-    }
-
     /// 预留并发声部给选字、击打、进位和上一键的余音。
     public let voiceCount = 8
 
     deinit {
         warnSource?.cancel()
         criticalSource?.cancel()
-        #if !os(macOS)
         if let o = interruptionObserver { NotificationCenter.default.removeObserver(o) }
         if let o = routeObserver { NotificationCenter.default.removeObserver(o) }
-        #endif
     }
 
     // MARK: - Key → sample mapping（顺序即预解码顺序）
 
-    private let soundFileNames: [String: String] = {
-        var map: [String: String] = [:]
-        for (id, name) in KeyboardSoundBank.keySamples { map[id.lowercased()] = name }
-        return map
-    }()
+    private let soundFileNames = Dictionary(
+        KeyboardSoundBank.keySamples.map { ($0.0.lowercased(), $0.1) }, uniquingKeysWith: { $1 })
 
     /// (keyID, Samples/<name>.wav 资源名)。来源与母带切片见 SOUND-MANIFEST.md。
-    private static let keySamples: [(String, String)] = SelectricSound.allCases.map { ($0.sample, $0.sample) } + [
-        ("a", "a"),
-        ("b", "b"),
-        ("c", "c"),
-        ("d", "d"),
-        ("e", "e"),
-        ("f", "f"),
-        ("g", "g"),
-        ("h", "h"),
-        ("i", "i"),
-        ("j", "j"),
-        ("k", "k"),
-        ("l", "l"),
-        ("m", "m"),
-        ("n", "n"),
-        ("o", "o"),
-        ("p", "p"),
-        ("q", "q"),
-        ("r", "r"),
-        ("s", "s"),
-        ("t", "t"),
-        ("u", "u"),
-        ("v", "v"),
-        ("w", "w"),
-        ("x", "x"),
-        ("y", "y"),
-        ("z", "z"),
-        ("space", "space"),
-        ("shift", "shift"),
-        ("delete", "delete"),
-        ("return", "return"),
-        ("0", "0"),
-        ("1", "1"),
-        ("2", "2"),
-        ("3", "3"),
-        ("4", "4"),
-        ("5", "5"),
-        ("6", "6"),
-        ("7", "7"),
-        ("8", "8"),
-        ("9", "9"),
-        ("-", "hyphen"),
-        ("/", "slash"),
-        (":", "colon"),
-        (";", "semicolon"),
-        ("(", "paren-left"),
-        (")", "paren-right"),
-        ("$", "dollar"),
-        ("@", "at"),
-        ("\"", "quote"),
-        (".", "period"),
-        (",", "comma"),
-        ("&", "ampersand"),
-        ("?", "question"),
-        ("!", "exclamation"),
-        ("'", "apostrophe"),
-        ("’", "curly-apostrophe"),
-        ("[", "bracket-left"),
-        ("]", "bracket-right"),
-        ("{", "brace-left"),
-        ("}", "brace-right"),
-        ("#", "hash"),
-        ("%", "percent"),
-        ("^", "caret"),
-        ("*", "asterisk"),
-        ("+", "plus"),
-        ("=", "equal"),
-        ("_", "underscore"),
-        ("\\", "backslash"),
-        ("|", "bar"),
-        ("~", "tilde"),
-        ("<", "less"),
-        (">", "greater"),
-        ("€", "euro"),
-        ("£", "sterling"),
-        ("¥", "yen"),
-        ("·", "middot"),
-        ("•", "bullet"),
-        ("numbers", "numbers"),
-        ("letters", "letters"),
-        ("symbols", "symbols"),
-        ("nextKeyboard", "nextKeyboard"),
-        ("settings", "settings"),
-        ("bell", "bell")
-    ]
+    private static let keySamples: [(String, String)] = sameName(
+        SelectricSound.allCases.map(\.sample) + "abcdefghijklmnopqrstuvwxyz".map(String.init)
+            + ["space", "shift", "delete", "return"] + "0123456789".map(String.init))
+        + [
+            ("-", "hyphen"), ("/", "slash"), (":", "colon"), (";", "semicolon"),
+            ("(", "paren-left"), (")", "paren-right"), ("$", "dollar"), ("@", "at"),
+            ("\"", "quote"), (".", "period"), (",", "comma"), ("&", "ampersand"),
+            ("?", "question"), ("!", "exclamation"), ("'", "apostrophe"), ("’", "curly-apostrophe"),
+            ("[", "bracket-left"), ("]", "bracket-right"), ("{", "brace-left"), ("}", "brace-right"),
+            ("#", "hash"), ("%", "percent"), ("^", "caret"), ("*", "asterisk"),
+            ("+", "plus"), ("=", "equal"), ("_", "underscore"), ("\\", "backslash"),
+            ("|", "bar"), ("~", "tilde"), ("<", "less"), (">", "greater"),
+            ("€", "euro"), ("£", "sterling"), ("¥", "yen"), ("·", "middot"), ("•", "bullet")
+        ]
+        + sameName(["numbers", "letters", "symbols", "nextKeyboard", "settings", "bell"])
+
+    private static func sameName(_ ids: [String]) -> [(String, String)] { ids.map { ($0, $0) } }
 
     // MARK: - Internals
 
@@ -214,15 +131,12 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     private var observersRegistered = false
     private var warnSource: DispatchSourceMemoryPressure?
     private var criticalSource: DispatchSourceMemoryPressure?
-    #if !os(macOS)
     private var interruptionObserver: NSObjectProtocol?
     private var routeObserver: NSObjectProtocol?
-    #endif
 
-    /// 两个 target 分别打包皮肤音库，一次枚举目录得到所有样本。
-    private func resolveSampleURLs(in directory: String) {
-        let bundle = Bundle(for: KeyboardSoundBank.self)
-        for url in bundle.urls(forResourcesWithExtension: "wav", subdirectory: directory) ?? [] {
+    /// 一次枚举目录得到所有样本。
+    private func resolveSampleURLs() {
+        for url in Bundle.keyboardResources.urls(forResourcesWithExtension: "wav", subdirectory: "Samples") ?? [] {
             sampleURLs[url.deletingPathExtension().lastPathComponent] = url
         }
     }
@@ -265,7 +179,6 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     /// .ambient + .mixWithOthers：跟随静音开关、不打断宿主音频；
     /// 尽力调小 IO 缓冲以降低击键播出延迟（失败不影响功能）。
     private func configureSession() {
-        #if !os(macOS)
         guard !sessionConfigured else { return }
         sessionConfigured = true
         let session = AVAudioSession.sharedInstance()
@@ -275,7 +188,6 @@ public final class KeyboardSoundBank: @unchecked Sendable {
             return // 无声环境（如未授权扩展）下属预期，保持静默
         }
         try? session.setPreferredIOBufferDuration(0.006)
-        #endif
     }
 
     // MARK: PCM 解码（有界缓存）
@@ -333,7 +245,6 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     private func registerObservers() {
         guard !observersRegistered else { return }
         observersRegistered = true
-        #if !os(macOS)
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: nil
         ) { [weak self] note in
@@ -354,7 +265,6 @@ public final class KeyboardSoundBank: @unchecked Sendable {
                 if self.wantsRunning { self.startEngine() }
             }
         }
-        #endif
     }
 
     private func startMemoryPressureSources() {

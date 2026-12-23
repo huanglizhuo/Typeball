@@ -15,7 +15,6 @@ import android.os.Build
 import android.view.View
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.LayoutRect
-import com.clothpath.typeball.data.TypewriterSkin
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -25,14 +24,17 @@ internal fun rgb(value: Int, alpha: Float = 1f): Int = (value and 0xffffff) or (
 
 /** The shared artwork. Decoded once per process, at its own pixel size. */
 internal object Art {
+    /** The one typewriter's folder in the assets. */
+    const val DIRECTORY = "selectric"
+
     private val cache = ConcurrentHashMap<String, Bitmap>()
 
     /** R25: the dark set is in `dark/`; the carriage window is the same art in both. */
-    fun path(skin: TypewriterSkin, name: String, dark: Boolean): String =
-        skin.artwork(if (dark && !name.startsWith("window-")) "dark/$name" else name, "png")
+    fun path(name: String, dark: Boolean): String =
+        "$DIRECTORY/${if (dark && !name.startsWith("window-")) "dark/$name" else name}.png"
 
-    fun load(context: Context, skin: TypewriterSkin, name: String, dark: Boolean = false): Bitmap {
-        val path = path(skin, name, dark)
+    fun load(context: Context, name: String, dark: Boolean = false): Bitmap {
+        val path = path(name, dark)
         return cache.computeIfAbsent(path) {
             context.assets.open(path).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inScaled = false })!! }
         }
@@ -57,8 +59,7 @@ internal object Art {
     fun preload(context: Context, dark: Boolean) {
         Thread({
             Paint().measureText("中") // the CJK font file, read on first use
-            val skin = TypewriterSkin.selectric(context.assets)
-            for (name in FIRST_FRAME) load(context, skin, name, dark).prepareToDraw()
+            for (name in FIRST_FRAME) load(context, name, dark).prepareToDraw()
         }, "keyboard-art").start()
     }
 

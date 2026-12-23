@@ -17,7 +17,6 @@ import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.LayoutRect
 import com.clothpath.typeball.core.SelectricLayout
-import com.clothpath.typeball.data.TypewriterSkin
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -204,10 +203,10 @@ internal class SelectricChassis(private val context: Context) {
     }
 
     /** [casting] and [bedMaxY] are in points; [width] is the container's, in points. */
-    fun draw(canvas: Canvas, skin: TypewriterSkin, casting: LayoutRect, bedMaxY: Float, extendsBelowKeys: Boolean, density: Float) {
+    fun draw(canvas: Canvas, casting: LayoutRect, bedMaxY: Float, extendsBelowKeys: Boolean, density: Float) {
         rect.set(casting, density)
         if (rect.isEmpty) return
-        val image = Art.load(context, skin, housing, colors.dark)
+        val image = Art.load(context, housing, colors.dark)
         if (bands.isEmpty()) canvas.drawArt(image, rect, paint)
         for (band in bands) {
             if (band.cross != null) drawSeam(canvas, image, band, barHeight, density)
@@ -283,14 +282,10 @@ internal class SelectricChassis(private val context: Context) {
         canvas.restoreToCount(layer)
         return bitmap
     }
-
-    companion object {
-        const val DOCK_RADIUS = 27f
-    }
 }
 
 /** One key cap: the ten rendered travel frames with its legend, symbol and latch lamp. */
-internal class SelectricKeycap(private val context: Context, private var shape: Shape, private val skin: TypewriterSkin) {
+internal class SelectricKeycap(private val context: Context, private var shape: Shape) {
     internal enum class Shape(val art: String) {
         IVORY("ivory"), HOME("home"), SHIFT("shift"), MODE("mode"), GLOBE("globe"), SPACE("space"),
         ENTER("return"), WIDE_SPACE("space-wide");
@@ -313,7 +308,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
 
     /** Sliced on the first draw, so only the set of the mode in use is ever decoded. */
     private var strip: List<Bitmap>? = null
-    private val frames get() = strip ?: frames(context, skin, shape, colors.dark).also { strip = it }
+    private val frames get() = strip ?: frames(context, shape, colors.dark).also { strip = it }
     var colors = KeyboardColors.LIGHT
         set(value) {
             field = value
@@ -485,16 +480,16 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
 
         val cached: Set<String> get() = synchronized(cache) { cache.keys.toSet() }
 
-        private fun frames(context: Context, skin: TypewriterSkin, shape: Shape, dark: Boolean): List<Bitmap> = synchronized(cache) {
-            cache.getOrPut(Art.path(skin, "key-" + shape.art, dark)) {
-                val strip = Art.load(context, skin, "key-" + shape.art, dark)
+        private fun frames(context: Context, shape: Shape, dark: Boolean): List<Bitmap> = synchronized(cache) {
+            cache.getOrPut(Art.path("key-" + shape.art, dark)) {
+                val strip = Art.load(context, "key-" + shape.art, dark)
                 check(strip.height % 10 == 0) { "Missing Selectric key strip ${shape.art}" }
                 val h = strip.height / 10
                 List(10) { Bitmap.createBitmap(strip, 0, h * it, strip.width, h) }
             }
         }
 
-        fun keybed(context: Context, skin: TypewriterSkin) = List(SelectricLayout.Keybed.slotCount) { SelectricKeycap(context, Shape(it), skin) }
+        fun keybed(context: Context) = List(SelectricLayout.Keybed.slotCount) { SelectricKeycap(context, Shape(it)) }
 
         private val SHIFT = Symbol(R.drawable.ic_shift, 21.67f, 18.33f, RectF(1.7f, 1.3f, 20.1f, 16.9f), RectF(2.1f, 2.6f, 21.9f, 20.9f))
         private val CAPSLOCK = Symbol(R.drawable.ic_capslock_fill, 21.33f, 20.67f, RectF(1.7f, 1.3f, 19.7f, 19.3f), RectF(2.6f, 1.9f, 21.4f, 21.9f))

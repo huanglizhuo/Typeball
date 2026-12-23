@@ -7,7 +7,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
-import com.clothpath.typeball.data.TypewriterSkin
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +17,7 @@ class ReturnLegendTest {
     @Test
     fun everyLegendFitsAt320Dp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val cap = SelectricKeycap(context, SelectricKeycap.Shape.ENTER, TypewriterSkin.selectric(context.assets))
+        val cap = SelectricKeycap(context, SelectricKeycap.Shape.ENTER)
         val density = context.resources.displayMetrics.density
         val canvas = Canvas(Bitmap.createBitmap((320 * density).toInt(), (300 * density).toInt(), Bitmap.Config.ARGB_8888))
         for (screenHeight in listOf(568f, 640f)) {

@@ -82,7 +82,7 @@ object FunctionKeyID {
     /** Takes the globe socket when the system does not need its switch key. */
     const val language = "language"
 
-    val allIDs: Set<String> = setOf(
+    internal val allIDs: Set<String> = setOf(
         shift, delete, space, `return`, numbers, letters, symbols, nextKeyboard, settings, language,
     )
 }
@@ -112,12 +112,6 @@ data class LayoutRect(val x: Float, val y: Float, val width: Float, val height: 
 
     /** CGRect.contains: the max edges are outside. */
     fun contains(point: LayoutPoint) = point.x >= minX && point.x < maxX && point.y >= minY && point.y < maxY
-
-    fun union(other: LayoutRect): LayoutRect {
-        val left = minOf(minX, other.minX)
-        val top = minOf(minY, other.minY)
-        return LayoutRect(left, top, maxOf(maxX, other.maxX) - left, maxOf(maxY, other.maxY) - top)
-    }
 
     companion object {
         val zero = LayoutRect(0f, 0f, 0f, 0f)

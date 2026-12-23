@@ -29,11 +29,7 @@ final class CandidateBarView: UIView {
     /// Candidates scroll across the casting's slot dividers; the housing hides them.
     var onComposing: ((Bool) -> Void)?
     var onUndo: (() -> Void)?
-    var undoTitle: String? { didSet {
-        undo.setTitle(undoTitle, for: .normal)
-        undo.accessibilityLabel = undoTitle
-        updateVisibility()
-    } }
+    private(set) var undoTitle: String?
     /// R32.1 系统的粘贴按钮：点它不弹系统询问，键盘在点之前读不到内容。
     private(set) var pasteControl: UIPasteControl?
     var onPasteProviders: (([NSItemProvider]) -> Void)?
@@ -241,6 +237,9 @@ final class CandidateBarView: UIView {
     }
     func updateUndo(_ title: String?) {
         undoTitle = title
+        undo.setTitle(title, for: .normal)
+        undo.accessibilityLabel = title
+        updateVisibility()
         words[0].alpha = title == nil ? 1 : 0
         displayWords()
     }
@@ -390,21 +389,11 @@ final class PinyinButton: UIButton {
 }
 
 public final class TypistKeyboardContainerView: UIView {
-    public var onKey: ((String) -> Void)? { didSet { keyboardView.onKey = onKey } }
-    public var onStrike: ((String) -> Void)? { didSet { keyboardView.onStrike = onStrike } }
-    public var onDeleteRepeat: ((TimeInterval) -> Void)? { didSet { keyboardView.onDeleteRepeat = onDeleteRepeat } }
     public var onCandidateSelected: ((Int) -> Void)?
     public var onSettingsTap: (() -> Void)?
     public private(set) var isSettingsPanelVisible = false
     public let keyboardView = MechanicalKeyboardView()
-    var onTheme: ((KeyboardTheme) -> Void)?
-    var onAutoSpace: ((Bool) -> Void)?
-    var onAutoCorrect: ((Bool) -> Void)?
-    var onMode: ((Bool) -> Void)?
-    var onSound: ((Bool) -> Void)?
-    var onHaptics: ((Bool) -> Void)?
-    var onKeyPreview: ((Bool) -> Void)?
-    var onHoldForSymbols: ((Bool) -> Void)?
+    let actions = SettingsActions()
     var onCalibrate: (() -> Void)?
     var canCalibrate: (() -> Bool)?
     var bottomClearance: CGFloat = 0 { didSet { setNeedsLayout() } }
@@ -414,20 +403,14 @@ public final class TypistKeyboardContainerView: UIView {
     var showsGlobe = true { didSet { updateSideKey() } }
     var showsLanguageKey = true { didSet { updateSideKey() } }
     var onPinyinCandidate: ((Int) -> Void)?
-    var onLanguage: ((InputLanguage) -> Void)?
     var onLoadMore: (() -> Void)?
     var onRetryPinyin: (() -> Void)?
-    var onLearnsWords: ((Bool) -> Void)?
-    var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
-    var onClearWords: (() -> Bool)?
     /// 展开的候选网格，盖在键区上。
     let grid = CandidateList(grid: true)
     private(set) var isExpanded = false
     /// 网格的纸底，一直接到候选栏，不露出中间的字球槽。
     private let gridPaper = UIView()
     var onPasteProviders: (([NSItemProvider]) -> Void)?
-    var onClipboardHistory: ((Bool) -> Void)?
-    var onOpenClipboard: (() -> Void)?
     let clipboard = ClipboardListView()
     func setClipboard(visible: Bool) {
         if visible {
@@ -453,8 +436,6 @@ public final class TypistKeyboardContainerView: UIView {
         keyboardView.setSideKey(next)
         setNeedsLayout()
     }
-    func setLanguage(_ language: InputLanguage) { keyboardView.setLanguage(language) }
-    func setReturnLegend(_ label: String) { keyboardView.setReturnLegend(label) }
     func setPinyin(preedit: String, candidates: [String]) {
         let old = (preedit: candidateBar.preedit, words: candidateBar.pinyin)
         candidateBar.setPinyin(preedit: preedit, candidates: candidates)
@@ -465,7 +446,6 @@ public final class TypistKeyboardContainerView: UIView {
             grid.show(candidates, restart: preedit != old.preedit || !candidates.starts(with: old.words))
         }
     }
-    func setPinyinUnavailable(_ unavailable: Bool) { candidateBar.isUnavailable = unavailable }
     func setExpanded(_ expanded: Bool) {
         let expanded = expanded && !candidateBar.pinyin.isEmpty && !isSettingsPanelVisible && !replaying
         guard expanded != isExpanded else { return }
@@ -591,38 +571,15 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.updateUndo(title)
         candidateBar.onUndo = perform
     }
-    func showCursorMode(_ active: Bool) { candidateBar.showCursorMode(active) }
-    func showDeletion(_ text: String?) { candidateBar.showDeletion(text) }
-    func setRows(_ rows: [KeyRow]) { keyboardView.rows = rows }
-    func setShiftState(_ state: ShiftState) {
-        keyboardView.setShiftState(state)
-    }
-    func setCandidateItems(_ items: [CandidateItem], currentWord: String?, strong: Int? = nil) {
-        candidateBar.setItems(items, currentWord: currentWord, strong: strong)
-    }
     func setSettingsPanel(visible: Bool, isShared: Bool = false, fullAccess: Bool? = nil) {
         if visible {
             setExpanded(false)
             let controls: MachineSettingsView
             if let panel { controls = panel }
             else {
-                controls = MachineSettingsView(inApp: false)
+                controls = MachineSettingsView(inApp: false, actions: actions)
                 controls.back.addTarget(self, action: #selector(toggleSettings), for: .touchUpInside)
                 controls.calibration.addAction(UIAction { [weak self] _ in self?.onCalibrate?() }, for: .touchUpInside)
-                controls.onLanguage = { [weak self] in self?.onLanguage?($0) }
-                controls.onTheme = { [weak self] in self?.onTheme?($0) }
-                controls.onAutoSpace = { [weak self] in self?.onAutoSpace?($0) }
-                controls.onAutoCorrect = { [weak self] in self?.onAutoCorrect?($0) }
-                controls.onMode = { [weak self] in self?.onMode?($0) }
-                controls.onSound = { [weak self] in self?.onSound?($0) }
-                controls.onHaptics = { [weak self] in self?.onHaptics?($0) }
-                controls.onKeyPreview = { [weak self] in self?.onKeyPreview?($0) }
-                controls.onHoldForSymbols = { [weak self] in self?.onHoldForSymbols?($0) }
-                controls.onLearnsWords = { [weak self] in self?.onLearnsWords?($0) }
-                controls.onFuzzy = { [weak self] in self?.onFuzzy?($0) }
-                controls.onClearWords = { [weak self] in self?.onClearWords?() == true }
-                controls.onClipboardHistory = { [weak self] in self?.onClipboardHistory?($0) }
-                controls.onOpenClipboard = { [weak self] in self?.onOpenClipboard?() }
                 addSubview(controls)
                 panel = controls
             }
@@ -636,7 +593,7 @@ public final class TypistKeyboardContainerView: UIView {
             if !isSettingsPanelVisible { controls.resetScroll() }
             keyboardView.cancelPlayback()
             setClipboard(visible: false)
-            controls.showsClipboard = onOpenClipboard != nil
+            controls.showsClipboard = actions.onOpenClipboard != nil
         }
         let changed = isSettingsPanelVisible != visible
         isSettingsPanelVisible = visible

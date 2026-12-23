@@ -7,12 +7,12 @@ public final class MechanicalKeyboardView: UIView {
 
     public var rows: [[(id: String, label: String)]] = [] {
         didSet {
-            let nextPage = Self.pageName(for: rows)
+            let nextPage = Self.page(for: rows)
             let pageChanged = nextPage != currentPage
             currentPage = nextPage
             if pageChanged {
                 hideKeyPreviews()
-                selectricElement.setPage(Self.keyboardPage(for: nextPage), animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
+                selectricElement.setPage(nextPage, animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
                 if selectricElement.isAnimating { startDisplayLink() }
             }
             configureKeys()
@@ -111,7 +111,7 @@ public final class MechanicalKeyboardView: UIView {
             }
         }
         flatKeys = flatKeys.map { $0.id == FunctionKeyID.return ? ($0.id, returnLegend) : $0 }
-        selectric.hints = holdForSymbols && currentPage == "letters" ? KeyboardLayout.holdSymbols : [:]
+        selectric.hints = holdForSymbols && currentPage == .letters ? KeyboardLayout.holdSymbols : [:]
         selectric.configure(flatKeys)
         rebuildAccessibilityElements()
     }
@@ -122,10 +122,10 @@ public final class MechanicalKeyboardView: UIView {
 
     // MARK: - Rendering State
 
-    private var currentPage = "letters"
+    private var currentPage = KeyboardPage.letters
     private var flatKeys: [(id: String, label: String)] = []
 
-    private let selectric = SelectricKeybedView(skin: .selectric)
+    private let selectric = SelectricKeybedView()
     private var selectricElement: SelectricElement { selectric.element }
     private var caretFraction: CGFloat = 0
     private var shiftState: ShiftState = .off
@@ -201,15 +201,6 @@ public final class MechanicalKeyboardView: UIView {
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
-        commonInit()
-    }
-
-    public required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        commonInit()
-    }
-
-    private func commonInit() {
         isMultipleTouchEnabled = true
         isOpaque = false
         backgroundColor = .clear
@@ -233,6 +224,8 @@ public final class MechanicalKeyboardView: UIView {
 
         selectric.configure(flatKeys)
     }
+
+    public required init?(coder: NSCoder) { fatalError() }
 
     deinit {
         displayLink?.invalidate()
@@ -279,13 +272,6 @@ public final class MechanicalKeyboardView: UIView {
 
     private static let rowRanges: [Range<Int>] = [0..<10, 10..<19, 19..<28, 28..<32]
 
-    private func rowIndex(for slot: Int) -> Int {
-        if slot < 10 { return 0 }
-        if slot < 19 { return 1 }
-        if slot < 28 { return 2 }
-        return 3
-    }
-
     private func slotRect(at slot: Int) -> CGRect? {
         let keys = selectric.layout.keys
         return keys.indices.contains(slot) ? keys[slot] : nil
@@ -301,7 +287,7 @@ public final class MechanicalKeyboardView: UIView {
               flatKeys[slot].id.count == 1, flatKeys[slot].id.first?.isLetter == true else { return nil }
         let offset = (x - face.midX) / max(1, face.width / 2)
         let adjacent = slot + (offset < 0 ? -1 : 1)
-        guard abs(offset) > 0.45, Self.rowRanges[rowIndex(for: slot)].contains(adjacent),
+        guard abs(offset) > 0.45, Self.rowRanges.first(where: { $0.contains(slot) })?.contains(adjacent) == true,
               flatKeys.indices.contains(adjacent) else { return nil }
         let id = flatKeys[adjacent].id
         return id.count == 1 && id.first?.isLetter == true ? id : nil
@@ -342,7 +328,7 @@ public final class MechanicalKeyboardView: UIView {
             if stroke.keyID == FunctionKeyID.delete { scheduleDeleteRepeat(for: stroke) }
             if stroke.keyID == FunctionKeyID.space { scheduleCursorMode(for: stroke) }
             if stroke.keyID == FunctionKeyID.language, onLanguageLongPress != nil { scheduleLanguageHold(for: stroke) }
-            if holdForSymbols, currentPage == "letters", let symbol = KeyboardLayout.holdSymbols[stroke.keyID] {
+            if holdForSymbols, currentPage == .letters, let symbol = KeyboardLayout.holdSymbols[stroke.keyID] {
                 scheduleSymbolHold(symbol, for: stroke)
             }
         }
@@ -399,14 +385,18 @@ public final class MechanicalKeyboardView: UIView {
 
     /// 键区被别的界面盖住：按着的手指作废，之后抬起不再打字。
     func cancelTouches() {
-        for stroke in touchStrokes.values {
-            if stroke.inCursorMode {
-                stroke.inCursorMode = false
-                onCursorMode?(false)
-            }
-            releaseStroke(stroke, commit: false)
-        }
+        for stroke in touchStrokes.values { liftStroke(stroke, commit: false) }
         touchStrokes.removeAll()
+    }
+
+    /// 手指离开或作废：光标模式先退出，且不打字。
+    private func liftStroke(_ stroke: KeyStroke, commit: Bool) {
+        let cursor = stroke.inCursorMode
+        if cursor {
+            stroke.inCursorMode = false
+            onCursorMode?(false)
+        }
+        releaseStroke(stroke, commit: commit && !cursor)
     }
 
     @objc private func contactInputMode() {
@@ -542,27 +532,15 @@ public final class MechanicalKeyboardView: UIView {
 
     public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            let tid = ObjectIdentifier(touch)
-            guard let stroke = touchStrokes.removeValue(forKey: tid) else { continue }
-            if stroke.inCursorMode {
-                stroke.inCursorMode = false
-                onCursorMode?(false)
-                releaseStroke(stroke, commit: false)
-            } else {
-                releaseStroke(stroke, commit: !stroke.repeatFired)
-            }
+            guard let stroke = touchStrokes.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
+            liftStroke(stroke, commit: !stroke.repeatFired)
         }
     }
 
     public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            let tid = ObjectIdentifier(touch)
-            guard let stroke = touchStrokes.removeValue(forKey: tid) else { continue }
-            if stroke.inCursorMode {
-                stroke.inCursorMode = false
-                onCursorMode?(false)
-            }
-            releaseStroke(stroke, commit: false)
+            guard let stroke = touchStrokes.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
+            liftStroke(stroke, commit: false)
         }
     }
 
@@ -620,7 +598,7 @@ public final class MechanicalKeyboardView: UIView {
     }
 
     private func scheduleSymbolHold(_ symbol: String, for stroke: KeyStroke) {
-        let timer = Timer(timeInterval: Self.symbolHoldDelay, repeats: false) { [weak self, weak stroke] _ in
+        stroke.holdTimer = Self.commonTimer(Self.symbolHoldDelay) { [weak self, weak stroke] _ in
             guard let self, let stroke, !stroke.released else { return }
             if let preview = stroke.preview { preview.show(symbol, in: preview.frame) }
             onSymbolHold?()
@@ -631,8 +609,6 @@ public final class MechanicalKeyboardView: UIView {
                 stroke.symbol = symbol
             }
         }
-        stroke.holdTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// Another key is going down: keys still under earlier fingers are typed first,
@@ -674,41 +650,40 @@ public final class MechanicalKeyboardView: UIView {
     }
 
     private func scheduleLanguageHold(for stroke: KeyStroke) {
-        let timer = Timer(timeInterval: Self.languageHoldDelay, repeats: false) { [weak self, weak stroke] _ in
+        stroke.repeatTimer = Self.commonTimer(Self.languageHoldDelay) { [weak self, weak stroke] _ in
             guard let self, let stroke, !stroke.released, !stroke.keyCommitted else { return }
             // 记为已提交：抬起、滑走、另一指落下都不再切中英文。
             stroke.keyCommitted = true
             stroke.slidable = false
             self.onLanguageLongPress?()
         }
-        stroke.repeatTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func scheduleDeleteRepeat(for stroke: KeyStroke) {
-        let timer = Timer(timeInterval: Self.deleteRepeatDelay, repeats: false) { [weak self, weak stroke] _ in
+        stroke.repeatTimer = Self.commonTimer(Self.deleteRepeatDelay) { [weak self, weak stroke] _ in
             guard let self, let stroke, !stroke.released else { return }
             stroke.repeatFired = true
             self.onDeleteRepeat?(CACurrentMediaTime() - stroke.beganAt)
-            let rep = Timer(timeInterval: Self.deleteRepeatInterval, repeats: true) { [weak self, weak stroke] t in
+            stroke.repeatTimer = Self.commonTimer(Self.deleteRepeatInterval, repeats: true) { [weak self, weak stroke] t in
                 guard let self, let stroke, !stroke.released else { t.invalidate(); return }
                 self.onDeleteRepeat?(CACurrentMediaTime() - stroke.beganAt)
             }
-            stroke.repeatTimer = rep
-            RunLoop.main.add(rep, forMode: .common)
         }
-        stroke.repeatTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func scheduleCursorMode(for stroke: KeyStroke) {
-        let timer = Timer(timeInterval: Self.cursorHoldDelay, repeats: false) { [weak self, weak stroke] _ in
+        stroke.cursorTimer = Self.commonTimer(Self.cursorHoldDelay) { [weak self, weak stroke] _ in
             guard let self, let stroke, !stroke.released else { return }
             stroke.inCursorMode = true
             self.onCursorMode?(true)
         }
-        stroke.cursorTimer = timer
+    }
+
+    private static func commonTimer(_ interval: TimeInterval, repeats: Bool = false,
+                                    _ fire: @escaping @Sendable (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: repeats, block: fire)
         RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 
     // MARK: - DisplayLink Animation Loop
@@ -798,12 +773,7 @@ public final class MechanicalKeyboardView: UIView {
     // MARK: - Visual Motion Rendering
 
     private func renderActiveMotion(at now: CFTimeInterval) {
-        var slotDepths: [Int: CGFloat] = [:]
-        for s in activeStrokes {
-            let d = max(slotDepths[s.slot] ?? s.depth, s.depth)
-            slotDepths[s.slot] = d
-        }
-        selectric.render(depths: slotDepths, at: now)
+        selectric.render(depths: Dictionary(activeStrokes.map { ($0.slot, $0.depth) }, uniquingKeysWith: max), at: now)
     }
 
     // MARK: - Accessibility
@@ -844,7 +814,7 @@ public final class MechanicalKeyboardView: UIView {
             default:
                 if key.label == "…" { elem.accessibilityLabel = String(localized: "省略号") }
                 if key.label == "—" { elem.accessibilityLabel = String(localized: "破折号") }
-                if holdForSymbols, currentPage == "letters", let symbol = KeyboardLayout.holdSymbols[key.id] {
+                if holdForSymbols, currentPage == .letters, let symbol = KeyboardLayout.holdSymbols[key.id] {
                     elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "输入 \(symbol)")) { [weak self] _ in
                         self?.onKeyContact?(symbol)
                         self?.strikeSymbol(symbol)
@@ -864,18 +834,11 @@ public final class MechanicalKeyboardView: UIView {
 
     // MARK: - Helpers
 
-    private static func pageName(for rows: [[(id: String, label: String)]]) -> String {
-        guard let first = rows.first?.first?.id else { return "letters" }
-        if first == "q" { return "letters" }
-        if first == "1" { return "numbers" }
-        return "plain"
-    }
-
-    private static func keyboardPage(for pageName: String) -> KeyboardPage {
-        switch pageName {
-        case "numbers": return .numbers
-        case "plain": return .symbols
-        default: return .letters
+    private static func page(for rows: [[(id: String, label: String)]]) -> KeyboardPage {
+        switch rows.first?.first?.id {
+        case "1": return .numbers
+        case "q", nil: return .letters
+        default: return .symbols
         }
     }
 }

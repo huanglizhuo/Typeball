@@ -152,3 +152,11 @@ final class CandidateEngineTests: XCTestCase {
         XCTAssertTrue(engine.candidates(contextBefore: "my\n").isEmpty)
     }
 }
+
+private extension CandidateEngine {
+    /// 把候选应用到文本：先删前缀再插入。
+    static func apply(_ item: CandidateItem, to text: String) -> String {
+        let delete = min(item.deleteCount, text.count)
+        return String(text.dropLast(delete)) + item.insertText
+    }
+}

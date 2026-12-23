@@ -14,7 +14,6 @@ import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.SelectricMotion
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.core.ShiftState
-import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.typeball.SelectricElement
 import kotlin.math.abs
 import kotlin.math.max
@@ -24,10 +23,10 @@ import kotlin.math.min
  * The bay (carrier, ribbon and type element riding the rail, clipped) and the 34 caps.
  * The art is drawn on the canvas; only the element is a child view.
  */
-internal class SelectricKeybedView(context: Context, private val skin: TypewriterSkin) : ViewGroup(context) {
+internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
-    val element = SelectricElement(context, skin)
-    private val caps = SelectricKeycap.keybed(context, skin)
+    val element = SelectricElement(context)
+    private val caps = SelectricKeycap.keybed(context)
     private val paint = bitmapPaint()
     private val rect = RectF()
 
@@ -169,9 +168,9 @@ internal class SelectricKeybedView(context: Context, private val skin: Typewrite
         val x = (bay.minX + carriage.minX) * density
         val y = (bay.minY + carriage.minY) * density
         rect.set(x, y, x + carriage.width * density, y + carriage.height * density)
-        canvas.drawArt(Art.load(context, skin, "window-carrier"), rect, paint)
+        canvas.drawArt(Art.load(context, "window-carrier"), rect, paint)
         rect.offset(0f, -3.85f * carriage.height / 56 * lift * density)
-        canvas.drawArt(Art.load(context, skin, "window-ribbon"), rect, paint)
+        canvas.drawArt(Art.load(context, "window-ribbon"), rect, paint)
         canvas.restore()
     }
 

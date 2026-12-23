@@ -99,7 +99,7 @@ final class SharedVectorTests: XCTestCase {
                             "phoneHeight": Double(SelectricLayout.phoneHeight(width: width, screenHeight: height * 2.5))])
             for side in [true, false] {
                 let size = layout.bed.size
-                let bed = SelectricLayout.Keybed(size: size, showsSideKey: side)
+                let bed = SelectricLayout.Keybed(size: size, sideKey: side ? .globe : .hidden)
                 // 采样点避开正中线，免得两键距离相等时由舍入决定。
                 var hits: [Any] = []
                 for row in 0..<9 {
@@ -406,5 +406,17 @@ final class SharedVectorTests: XCTestCase {
         }
         if !equal { XCTFail("\(path): \(actual) ≠ \(expected)") }
         return equal
+    }
+}
+
+/// 字球上实际的排位：向量与布局测试核对用。
+extension SelectricCharacterMap {
+    static func wheelRows(on page: KeyboardPage) -> [[String]] {
+        guard page != .letters else { return bands }
+        let keys = rows(on: page).flatMap { $0 }
+        let mapping = Dictionary(uniqueKeysWithValues: zip(rows(on: .letters).flatMap { $0 }, keys))
+        return bands.map { row in row.enumerated().map { index, letter in
+            mapping[letter] ?? keys[index]
+        } }
     }
 }

@@ -10,31 +10,26 @@ enum WorkbenchStyle {
     static let deck = color(0x103B40, dark: 0x123C41)
     static let action = color(0x07565D, dark: 0xAEE5DF)
     static let keyFace = color(0xC1E1DD, dark: 0xAEE5DF)
-    static let keyInk = UIColor(skinHex: "103B40")!
-    private static let inactiveKey = UIColor(skinHex: "285154")!
-    private static let inactiveInk = UIColor(skinHex: "C6DADC")!
+    static let keyInk = UIColor(rgb: 0x103B40)
+    private static let inactiveKey = UIColor(rgb: 0x285154)
+    private static let inactiveInk = UIColor(rgb: 0xC6DADC)
     static let tile = color(0xEAE5FA, dark: 0x39364B)
-    static let ribbon = UIColor(skinHex: "E44734")!
+    static let ribbon = UIColor(rgb: 0xE44734)
     static let redInk = color(0xAC3324, dark: 0xFF9A89)
     static let paperInk = color(0x29221D, dark: 0xFAF0DF)
 
     enum Trial {
         static let stageTop = color(0xEFEAE1, dark: 0x172831)
-        static let stageBottom = UIColor(skinHex: "14242D")!
+        static let stageBottom = UIColor(rgb: 0x14242D)
         static let title = color(0x172832, dark: 0xF8F4EE)
         static let model = color(0x52636A, dark: 0xC8D3D7)
-        static let paper = UIColor(skinHex: "E9E6DF")!
-        static let hint = UIColor(skinHex: "62625D")!
-        static let caret = UIColor(skinHex: "CB4829")!
+        static let paper = UIColor(rgb: 0xE9E6DF)
+        static let hint = UIColor(rgb: 0x62625D)
+        static let caret = UIColor(rgb: 0xCB4829)
     }
 
     private static func color(_ light: UInt32, dark: UInt32) -> UIColor {
-        UIColor { traits in
-            let value = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat(value >> 16) / 255,
-                           green: CGFloat((value >> 8) & 255) / 255,
-                           blue: CGFloat(value & 255) / 255, alpha: 1)
-        }
+        UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? dark : light) }
     }
 
     static func title(_ text: String) -> UILabel {

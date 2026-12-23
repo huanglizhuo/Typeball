@@ -11,7 +11,6 @@ final class SelectricElement: UIView {
     private let scene = SCNScene()
     private let carriagePivot = SCNNode()
     private let ballNode = SCNNode()
-    private let skin: TypewriterSkin
     private let diesNode = SCNNode()
     private let ballMaterial = SCNMaterial()
 
@@ -58,8 +57,7 @@ final class SelectricElement: UIView {
 
     // MARK: - Init
 
-    init(skin: TypewriterSkin) {
-        self.skin = skin
+    init() {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         isOpaque = false
@@ -103,7 +101,7 @@ final class SelectricElement: UIView {
     // The shell and each page are a single indexed draw. The Blender exporter
     // packs position, normal and either a shadow UV or (slot, height) per vertex.
     private func mesh(_ name: String) -> SCNGeometry? {
-        guard let url = skin.artwork("typeball-" + name, extension: "bin"),
+        guard let url = TypewriterSkin.artwork("typeball-" + name, extension: "bin"),
               let data = try? Data(contentsOf: url, options: .mappedIfSafe),
               data.count >= 4 else { return nil }
         let count = Int(data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian)
@@ -129,7 +127,7 @@ final class SelectricElement: UIView {
     // preview. The occlusion atlas stores linear visibility data, not colors.
     private func loadMap(_ name: String, as key: String, color: Bool) -> Bool {
         guard let loader = textureLoader,
-              let url = skin.artwork("typeball-" + name, extension: "png"),
+              let url = TypewriterSkin.artwork("typeball-" + name, extension: "png"),
               let map = try? loader.newTexture(URL: url, options: [
                   .SRGB: color, .origin: MTKTextureLoader.Origin.topLeft,
                   .generateMipmaps: !color

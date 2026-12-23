@@ -75,7 +75,6 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
         "Shared/Resources/english.sqlite",
         "Shared/Resources/wordlist.txt",
         "Shared/Resources/mixed-words.txt",
-        "Shared/Resources/skins.json",
     ).map(ios::resolve)
     inputs.files(files, folders.values.map { fileTree(it) }).withPathSensitivity(PathSensitivity.RELATIVE)
     required = (files + (folders.values - pinyinData)).associateWith { "It is part of the iOS tree." } +

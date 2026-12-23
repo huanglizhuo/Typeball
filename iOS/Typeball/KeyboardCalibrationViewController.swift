@@ -7,7 +7,7 @@ final class KeyboardCalibrationViewController: UIViewController {
     private let instruction = WorkbenchStyle.text("", style: .subheadline, size: 14, color: WorkbenchStyle.muted)
     private let reading = UILabel()
     private let record = WorkbenchStyle.primary(String(localized: "记录日文键盘高度"), icon: "ruler")
-    private var guideProbe: UIView!
+    private let guideProbe = UIView()
     private var occupiedHeight: CGFloat?
     private var reference: CGFloat?
     private var referenceWidth: CGFloat?
@@ -18,7 +18,6 @@ final class KeyboardCalibrationViewController: UIViewController {
         view.backgroundColor = WorkbenchStyle.page
         // Track the actual occlusion after the extension and any accessory
         // have settled, even if UIKit coalesces its keyboard frame notifications.
-        guideProbe = UIView()
         guideProbe.isUserInteractionEnabled = false
         guideProbe.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(guideProbe)

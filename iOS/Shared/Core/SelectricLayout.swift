@@ -69,11 +69,7 @@ struct SelectricLayout: Equatable {
         let usesVerticalBands: Bool
         let showsBadge: Bool
 
-        init(size: CGSize, showsSideKey: Bool = true) {
-            self.init(size: size, sideKey: showsSideKey ? .globe : .hidden)
-        }
-
-        init(size: CGSize, sideKey: SelectricSideKey) {
+        init(size: CGSize, sideKey: SelectricSideKey = .globe) {
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
             let rowGap = 7.1 * sy
@@ -208,17 +204,8 @@ struct SelectricCharacterMap {
 
     // Physical bands in Keyboard.blend. Logical QWERTY rows stay unchanged.
     // Alternate wheels use the same detents for matching touch positions.
-    private static let bands = ["1234RETYZUQW56", "7890FGHIJPOX&+", "?!#@VALKMNBCDS"]
+    static let bands = ["1234RETYZUQW56", "7890FGHIJPOX&+", "?!#@VALKMNBCDS"]
         .map { $0.map(String.init) }
-
-    static func wheelRows(on page: KeyboardPage) -> [[String]] {
-        guard page != .letters else { return bands }
-        let keys = rows(on: page).flatMap { $0 }
-        let mapping = Dictionary(uniqueKeysWithValues: zip(rows(on: .letters).flatMap { $0 }, keys))
-        return bands.map { row in row.enumerated().map { index, letter in
-            mapping[letter] ?? keys[index]
-        } }
-    }
 
     static func initialGlyph(on page: KeyboardPage) -> String {
         switch page {

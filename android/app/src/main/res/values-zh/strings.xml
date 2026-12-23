@@ -75,7 +75,6 @@
     <string name="fuzzy_retroflex">平翘舌 z/zh c/ch s/sh</string>
     <string name="fuzzy_nasal">前后鼻音 an/ang en/eng in/ing</string>
     <string name="fuzzy_nl">n / l 不分</string>
-    <string name="sound_needs_full_access">播放按键音需要在系统键盘设置中开启完全访问。</string>
     <string name="language_chinese">中文</string>
     <string name="language_english">英文</string>
     <string name="return_go">前往</string>

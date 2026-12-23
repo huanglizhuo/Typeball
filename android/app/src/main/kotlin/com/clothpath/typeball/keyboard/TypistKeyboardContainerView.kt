@@ -18,7 +18,6 @@ import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityEvent
 import com.clothpath.typeball.core.CandidateItem
 import com.clothpath.typeball.core.DictionaryStatus
-import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyRow
 import com.clothpath.typeball.core.KeyboardTheme
@@ -26,19 +25,19 @@ import com.clothpath.typeball.core.LayoutRect
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.SelectricSideKey
+import com.clothpath.typeball.core.SettingsActions
 import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.core.TypingContainer
 import com.clothpath.typeball.core.TypingSettings
-import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.data.isDark
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-class TypistKeyboardContainerView(context: Context, private val skin: TypewriterSkin = TypewriterSkin.selectric(context.assets)) :
+class TypistKeyboardContainerView(context: Context) :
     ViewGroup(context), TypingContainer {
 
-    override val keyboardView = MechanicalKeyboardView(context, skin)
+    override val keyboardView = MechanicalKeyboardView(context)
 
     override var onKey: ((String) -> Unit)? = null
         set(value) {
@@ -57,19 +56,8 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         }
     override var onCandidateSelected: ((Int) -> Unit)? = null
     override var onPinyinCandidate: ((Int) -> Unit)? = null
-    override var onLanguage: ((InputLanguage) -> Unit)? = null
+    override val actions = SettingsActions()
     override var onSettingsTap: (() -> Unit)? = null
-    override var onTheme: ((KeyboardTheme) -> Unit)? = null
-    override var onAutoSpace: ((Boolean) -> Unit)? = null
-    override var onAutoCorrect: ((Boolean) -> Unit)? = null
-    override var onMode: ((Boolean) -> Unit)? = null
-    override var onSound: ((Boolean) -> Unit)? = null
-    override var onHaptics: ((Boolean) -> Unit)? = null
-    override var onKeyPreview: ((Boolean) -> Unit)? = null
-    override var onHoldForSymbols: ((Boolean) -> Unit)? = null
-    override var onLearnsWords: ((Boolean) -> Unit)? = null
-    override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
-    override var onClearLearnedWords: (() -> Boolean)? = null
     override var onRetryDictionary: (() -> Unit)? = null
     override var onMorePinyin: (() -> Unit)? = null
     override var onToggleCandidateGrid: (() -> Unit)? = null
@@ -302,7 +290,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
 
     override fun onDraw(canvas: Canvas) {
         val m = metrics ?: return
-        chassis.draw(canvas, skin, m.casting, m.bed.maxY, bottomClearance > 0, density)
+        chassis.draw(canvas, m.casting, m.bed.maxY, bottomClearance > 0, density)
     }
 
     /** One frame: every part gets the new colours before the next draw. */
@@ -381,19 +369,10 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?, strong: Int?) =
         candidateBar.setItems(items, currentWord, strong)
 
-    override fun setSettingsPanel(visible: Boolean, isShared: Boolean, fullAccess: Boolean?) {
+    override fun setSettingsPanel(visible: Boolean) {
         if (visible) {
-            val controls = panel ?: MachineSettingsView(context, inApp = false, clipboardList = clipboard != null).also { created ->
+            val controls = panel ?: MachineSettingsView(context, inApp = false, clipboardList = clipboard != null, actions = actions).also { created ->
                 created.back.setOnClickListener { onSettingsTap?.invoke() }
-                created.onLanguage = { onLanguage?.invoke(it) }
-                created.onTheme = { onTheme?.invoke(it) }
-                created.onAutoSpace = { onAutoSpace?.invoke(it) }
-                created.onAutoCorrect = { onAutoCorrect?.invoke(it) }
-                created.onMode = { onMode?.invoke(it) }
-                created.onSound = { onSound?.invoke(it) }
-                created.onHaptics = { onHaptics?.invoke(it) }
-                created.onKeyPreview = { onKeyPreview?.invoke(it) }
-                created.onHoldForSymbols = { onHoldForSymbols?.invoke(it) }
                 created.onOpenClipboard = {
                     onSettingsTap?.invoke()
                     showClipboard(true)
@@ -403,7 +382,6 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
             }
             controls.dark = colors.dark
             controls.bottomClearance = bottomClearance
-            controls.setHint(if (fullAccess == false) context.getString(R.string.sound_needs_full_access) else null)
             preferences?.let(controls::display)
             if (!isSettingsPanelVisible) controls.resetScroll()
             keyboardView.cancelPlayback()
@@ -420,5 +398,5 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         }
     }
 
-    override fun dismissSettingsPanel() = setSettingsPanel(visible = false, isShared = false, fullAccess = null)
+    override fun dismissSettingsPanel() = setSettingsPanel(visible = false)
 }

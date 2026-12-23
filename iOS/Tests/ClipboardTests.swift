@@ -109,7 +109,7 @@ final class ClipboardTests: XCTestCase {
         copySomething()
         XCTAssertNil(button)
         XCTAssertEqual(reads, 0)
-        XCTAssertNil(container.onOpenClipboard)
+        XCTAssertNil(container.actions.onOpenClipboard)
     }
 
     func testPasteIsOneInsertionWithOneUndo() {
@@ -199,7 +199,7 @@ final class ClipboardTests: XCTestCase {
         start(history: true)
         history.add("first", now: clock)
         history.add("second", now: clock + 1)
-        container.onOpenClipboard?()
+        container.actions.onOpenClipboard?()
         let list = container.clipboard
         XCTAssertFalse(list.isHidden)
         XCTAssertTrue(container.keyboardView.isHidden)
@@ -212,7 +212,7 @@ final class ClipboardTests: XCTestCase {
         XCTAssertEqual(buffer.text, "first")
         XCTAssertTrue(list.isHidden)
         XCTAssertFalse(container.keyboardView.isHidden)
-        container.onOpenClipboard?()
+        container.actions.onOpenClipboard?()
         list.clearAll.sendActions(for: .touchUpInside)
         XCTAssertEqual(list.items.count, 1)
         list.clearAll.sendActions(for: .touchUpInside)

@@ -557,7 +557,7 @@ class TypingSessionTest {
     fun theKeyPreviewSwitchIsStored() {
         start()
         assertTrue(settings.keyPreviewEnabled)
-        container.onKeyPreview!!(false)
+        container.actions.onKeyPreview!!(false)
         assertFalse(settings.keyPreviewEnabled)
     }
 
@@ -602,13 +602,13 @@ class TypingSessionTest {
         container.onStrike!!("a", true)
         assertEquals(1, haptics)
 
-        container.onHaptics!!(false)
+        container.actions.onHaptics!!(false)
         container.keyboardView.onKeyContact!!("b")
         session.handleDeleteRepeat()
         assertEquals(1, haptics)
         assertEquals("abcd", proxy.text)
 
-        container.onHaptics!!(true)
+        container.actions.onHaptics!!(true)
         session.handleDeleteRepeat()
         assertEquals(2, haptics)
         assertEquals("abc", proxy.text)
@@ -933,7 +933,7 @@ class TypingSessionTest {
         settings.language = InputLanguage.CHINESE
         composeInChinese("ni")
         session.keyboardWillDisappear()
-        container.onLanguage!!(InputLanguage.ENGLISH)
+        container.actions.onLanguage!!(InputLanguage.ENGLISH)
         scheduler.advance(1.0)
         session.keyboardDidAppear()
         assertEquals("", container.preedit)
@@ -942,7 +942,7 @@ class TypingSessionTest {
         // 收起期间清除已学词语（无论从会话回调还是直接在共享引擎上清除）。
         composeInChinese("ni")
         session.keyboardWillDisappear()
-        container.onClearLearnedWords!!()
+        container.actions.onClearLearnedWords!!()
         scheduler.advance(1.0)
         session.keyboardDidAppear()
         assertEquals("", container.preedit)

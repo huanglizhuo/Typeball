@@ -466,8 +466,8 @@ class KeyboardTouchTest {
         var soundValue: Boolean? = null
         var hapticValue: Boolean? = null
         host.run {
-            view.onSound = { soundValue = it }
-            view.onHaptics = { hapticValue = it }
+            view.actions.onSound = { soundValue = it }
+            view.actions.onHaptics = { hapticValue = it }
             sound.performClick()
             haptics.performClick()
         }
@@ -478,7 +478,7 @@ class KeyboardTouchTest {
         assertTrue(bounds(haptics).bottom <= bounds(preview).top + 2)
         var previewValue: Boolean? = null
         host.run {
-            view.onKeyPreview = { previewValue = it }
+            view.actions.onKeyPreview = { previewValue = it }
             preview.performClick()
         }
         assertEquals(false, previewValue)
@@ -572,13 +572,13 @@ class KeyboardTouchTest {
     @Test
     fun theSwitchAndPasswordFieldsKeepPreviewsOff() {
         val settings = FakeSettings(KeyboardTheme.LIGHT)
-        settings.setKeyPreviewEnabled(false)
+        settings.keyPreviewEnabled = false
         host.run { container.applyAppearance(settings) }
         host.idle()
         down(0, center("q"))
         assertEquals(emptyList<String>(), shown())
         up(0)
-        settings.setKeyPreviewEnabled(true)
+        settings.keyPreviewEnabled = true
         host.run { container.applyAppearance(settings) }
         host.idle()
 

@@ -20,4 +20,5 @@ target_link_libraries(rimejni PRIVATE
   "${RIME_LIBS}/libmarisa.a"
   "${RIME_LIBS}/libleveldb.a"
   "${RIME_LIBS}/libyaml-cpp.a")
-target_link_options(rimejni PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+# Android packed relocations (read by the loader since API 23; minSdk is 26).
+target_link_options(rimejni PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--pack-dyn-relocs=android)

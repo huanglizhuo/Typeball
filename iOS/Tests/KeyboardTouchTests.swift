@@ -234,7 +234,7 @@ final class KeyboardTouchTests: XCTestCase {
         controller.soundPlayer = { key, _ in
             if key.hasPrefix("mech-") { mechanism.append(key) } else { log.append("sound \(key)") }
         }
-        container.onStrike = { key in log.append("strike \(key)") }
+        container.keyboardView.onStrike = { key in log.append("strike \(key)") }
         let keyboard = container.keyboardView
 
         // 真实手指：接触即响，滑动/触底/抬起不重复响。
@@ -386,7 +386,7 @@ final class KeyboardTouchTests: XCTestCase {
         XCTAssertEqual(buffer.text, "")
 
         // 开关关闭后不震，重开恢复。
-        container.onHaptics?(false)
+        container.actions.onHaptics?(false)
         controller.handleKey("a")
         count = 0
         let c = FakeTouch()
@@ -394,7 +394,7 @@ final class KeyboardTouchTests: XCTestCase {
         keyboard.touchesBegan([c], with: nil)
         keyboard.touchesEnded([c], with: nil)
         XCTAssertEqual(count, 0)
-        container.onHaptics?(true)
+        container.actions.onHaptics?(true)
         let g = FakeTouch()
         g.point = centerOn(keyboard, "d")
         keyboard.touchesBegan([g], with: nil)
@@ -523,11 +523,11 @@ final class KeyboardTouchTests: XCTestCase {
         keyboard.touchesCancelled([result.finger], with: nil)
         field.isSecureTextEntry = false
 
-        container.onKeyPreview?(false)
+        container.actions.onKeyPreview?(false)
         result = press()
         XCTAssertEqual(result.shown, 0, "设置里关闭")
         keyboard.touchesCancelled([result.finger], with: nil)
-        container.onKeyPreview?(true)
+        container.actions.onKeyPreview?(true)
         result = press()
         XCTAssertEqual(result.shown, 1)
         keyboard.touchesEnded([result.finger], with: nil)
@@ -948,7 +948,7 @@ final class HoldAndWordDeleteTests: XCTestCase {
     func testSettingDefaultsOnAndSwitchesAtOnce() {
         start()
         XCTAssertTrue(view.holdForSymbols)
-        container.onHoldForSymbols?(false)
+        container.actions.onHoldForSymbols?(false)
         XCTAssertFalse(view.holdForSymbols)
         XCTAssertFalse(KeyboardSettings().holdForSymbols)
     }

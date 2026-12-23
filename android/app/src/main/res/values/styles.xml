@@ -1,7 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window shown before an activity draws; Android 12+ puts the launcher icon on it. -->
-    <style name="Theme.Typeball" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Base.Typeball" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- windowBackground also shows before an activity draws; Android 12+ puts the launcher icon on it. -->
+    <style name="Theme.Typeball" parent="Base.Typeball">
         <item name="android:windowBackground">@color/workbench_page</item>
+        <item name="android:colorBackground">@color/workbench_page</item>
+        <item name="android:colorBackgroundFloating">@color/paper</item>
+        <item name="android:colorPrimary">@color/workbench_page</item>
+        <item name="android:colorAccent">@color/action</item>
+        <item name="android:colorControlNormal">@color/muted</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:textColorHint">@color/muted</item>
+    </style>
+
+    <!-- The trial bar's two lines, in dp: its height is fixed. -->
+    <style name="TrialTitle" parent="android:TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textSize">18dp</item>
+    </style>
+    <style name="TrialSubtitle" parent="android:TextAppearance.Material.Widget.ActionBar.Subtitle">
+        <item name="android:textSize">12dp</item>
     </style>
 </resources>

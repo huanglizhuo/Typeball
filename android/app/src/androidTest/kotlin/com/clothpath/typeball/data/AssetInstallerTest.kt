@@ -62,7 +62,7 @@ class AssetInstallerTest {
 
     @Test
     fun sharedResourcesAreBundled() {
-        listOf("skins.json", "wordlist.txt", "selectric/typeball-shell.bin", "Samples/a.wav", "licenses/arimo.txt").forEach {
+        listOf("wordlist.txt", "selectric/typeball-shell.bin", "Samples/a.wav", "licenses/arimo.txt").forEach {
             context.assets.open(it).use { stream -> assertTrue(it, stream.read() >= 0) }
         }
         // SoundPool needs these stored uncompressed.

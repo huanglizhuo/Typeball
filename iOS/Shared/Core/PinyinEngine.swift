@@ -26,7 +26,7 @@ final class PinyinEngine {
     private static var instance: PinyinEngine?
 
     private static func bundled() -> PinyinEngine? {
-        guard let data = Bundle(for: PinyinEngine.self).url(forResource: "pinyin-data", withExtension: nil),
+        guard let data = Bundle.keyboardResources.url(forResource: "pinyin-data", withExtension: nil),
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         return PinyinEngine(dataDirectory: data, userDirectory: support.appendingPathComponent("Rime"))

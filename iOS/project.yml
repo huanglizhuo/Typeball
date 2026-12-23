@@ -12,57 +12,39 @@ settings:
     # development profile，且账号需能注册 App Group（两个 target 的
     # .entitlements），KeyboardSettings 据此在 App 与键盘间共享偏好。
 
+# 目录即成员：增删源文件后运行 Scripts/generate-project.sh。
+targetTemplates:
+  Keyboard: # App、扩展、单元测试共用
+    sources:
+      - Shared/Core
+      - Shared/UI
+      # includes：wav 来源说明等非源码文件不进 bundle。
+      - { path: MechanicalUI, includes: ["*.swift"] }
+      - { path: KeyboardAudio, includes: ["*.swift"] }
+      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
+    dependencies:
+      - { framework: Vendor/librime/librime.xcframework, embed: false }
+
+  # 引擎数据、贴图和音效。App 里只带扩展那一份，见 Bundle.keyboardResources。
+  # 单元测试没有宿主 App，自己带一份。
+  KeyboardData:
+    sources:
+      - { path: MechanicalUI/selectric, type: folder, buildPhase: resources }
+      - { path: KeyboardAudio/Samples, type: folder, buildPhase: resources }
+      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
+      # 界面文案见各 target。
+      - { path: Shared/Resources, buildPhase: resources, excludes: [Localizable.xcstrings] }
+
 targets:
   Typeball:
     type: application
     platform: iOS
+    templates: [Keyboard]
     sources:
-      - path: Typeball/AppDelegate.swift
-      - path: Typeball/GuideViewController.swift
-      - path: Typeball/KeyboardCalibrationViewController.swift
-      - path: Typeball/RootViewController.swift
-      - path: Typeball/SceneDelegate.swift
-      - path: Typeball/SettingsViewController.swift
-      - path: Typeball/TrialDraftStore.swift
-      - path: Typeball/TrialPaperRoll.swift
-      - path: Typeball/TrialPaperView.swift
-      - path: Typeball/TrialViewController.swift
-      - path: Typeball/WorkbenchStyle.swift
-      - path: Shared/Core/AutoCapitalize.swift
-      - path: Shared/Core/CandidateEngine.swift
-      - path: Shared/Core/Clipboard.swift
-      - path: Shared/Core/EnglishLanguageModel.swift
-      - path: Shared/Core/EnglishMix.swift
-      - path: Shared/Core/KeyboardAppearance.swift
-      - path: Shared/Core/KeyboardHeightReference.swift
-      - path: Shared/Core/KeyboardInputEngine.swift
-      - path: Shared/Core/KeyboardLayout.swift
-      - path: Shared/Core/KeyboardSettings.swift
-      - path: Shared/Core/PinyinEngine.swift
-      - path: Shared/Core/SelectricLayout.swift
-      - path: Shared/Core/TypingShortcuts.swift
-      - path: Shared/Core/TypistTextProxy.swift
-      - path: Shared/UI/ClipboardListView.swift
-      - path: Shared/UI/MachineSettingsView.swift
-      - path: Shared/UI/TypistKeyboardContainerView.swift
-      - path: Shared/UI/TypistKeyboardController.swift
-      - path: MechanicalUI/MechanicalKeyboardView.swift
-      - path: MechanicalUI/SelectricElement.swift
-      - path: MechanicalUI/SelectricFinish.swift
-      - path: MechanicalUI/SelectricKeybedView.swift
-      - path: KeyboardAudio/KeyboardSoundBank.swift
-      - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
-      - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
-      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
-      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
-      - path: Shared/Resources
-        buildPhase: resources
-      - path: Typeball/Assets.xcassets
-      - { path: Typeball/PrivacyInfo.xcprivacy, buildPhase: resources }
-      - { path: Typeball/LaunchScreen.storyboard, buildPhase: resources }
+      - Typeball
+      - { path: Shared/Resources/Localizable.xcstrings, buildPhase: resources }
     dependencies:
       - target: TypeballKeyboard
-      - { framework: Vendor/librime/librime.xcframework, embed: false }
     info:
       path: Typeball/Info.plist
       properties:
@@ -87,40 +69,10 @@ targets:
   TypeballKeyboard:
     type: app-extension
     platform: iOS
+    templates: [Keyboard, KeyboardData]
     sources:
-      - path: KeyboardExtension/KeyboardViewController.swift
-      - path: Shared/Core/AutoCapitalize.swift
-      - path: Shared/Core/CandidateEngine.swift
-      - path: Shared/Core/Clipboard.swift
-      - path: Shared/Core/EnglishLanguageModel.swift
-      - path: Shared/Core/EnglishMix.swift
-      - path: Shared/Core/KeyboardAppearance.swift
-      - path: Shared/Core/KeyboardHeightReference.swift
-      - path: Shared/Core/KeyboardInputEngine.swift
-      - path: Shared/Core/KeyboardLayout.swift
-      - path: Shared/Core/KeyboardSettings.swift
-      - path: Shared/Core/PinyinEngine.swift
-      - path: Shared/Core/SelectricLayout.swift
-      - path: Shared/Core/TypingShortcuts.swift
-      - path: Shared/Core/TypistTextProxy.swift
-      - path: Shared/UI/ClipboardListView.swift
-      - path: Shared/UI/MachineSettingsView.swift
-      - path: Shared/UI/TypistKeyboardContainerView.swift
-      - path: Shared/UI/TypistKeyboardController.swift
-      - path: MechanicalUI/MechanicalKeyboardView.swift
-      - path: MechanicalUI/SelectricElement.swift
-      - path: MechanicalUI/SelectricFinish.swift
-      - path: MechanicalUI/SelectricKeybedView.swift
-      - path: KeyboardAudio/KeyboardSoundBank.swift
-      - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
-      - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
-      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
-      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
-      - path: Shared/Resources
-        buildPhase: resources
-      - { path: KeyboardExtension/PrivacyInfo.xcprivacy, buildPhase: resources }
-    dependencies:
-      - { framework: Vendor/librime/librime.xcframework, embed: false }
+      - KeyboardExtension
+      - { path: Shared/Resources/Localizable.xcstrings, buildPhase: resources }
     info:
       path: KeyboardExtension/Info.plist
       properties:
@@ -142,58 +94,13 @@ targets:
   TypeballTests:
     type: bundle.unit-test
     platform: iOS
+    templates: [Keyboard, KeyboardData]
     sources:
-      - path: Tests/AutoCapitalizeTests.swift
-      - path: Tests/AutoCorrectionTests.swift
-      - path: Tests/CandidateEngineTests.swift
-      - path: Tests/ClipboardTests.swift
-      - path: Tests/ControllerTests.swift
-      - path: Tests/InputEngineTests.swift
-      - path: Tests/KeyboardTouchTests.swift
-      - path: Tests/LayoutTests.swift
-      - path: Tests/LocalizationTests.swift
-      - path: Tests/PinyinEngineTests.swift
-      - path: Tests/PinyinInterfaceTests.swift
-      - path: Tests/SelectricLayoutTests.swift
-      - path: Tests/SettingsTests.swift
-      - path: Tests/SharedVectorTests.swift
-      - path: Tests/TrialShareTests.swift
-      - path: Tests/TypingBehaviorTests.swift
-      - path: Tests/TypingSimulator.swift
-      - path: Shared/Core/AutoCapitalize.swift
-      - path: Shared/Core/CandidateEngine.swift
-      - path: Shared/Core/Clipboard.swift
-      - path: Shared/Core/EnglishLanguageModel.swift
-      - path: Shared/Core/EnglishMix.swift
-      - path: Shared/Core/KeyboardAppearance.swift
-      - path: Shared/Core/KeyboardHeightReference.swift
-      - path: Shared/Core/KeyboardInputEngine.swift
-      - path: Shared/Core/KeyboardLayout.swift
-      - path: Shared/Core/KeyboardSettings.swift
-      - path: Shared/Core/PinyinEngine.swift
-      - path: Shared/Core/SelectricLayout.swift
-      - path: Shared/Core/TypingShortcuts.swift
-      - path: Shared/Core/TypistTextProxy.swift
-      - path: MechanicalUI/MechanicalKeyboardView.swift
-      - path: MechanicalUI/SelectricElement.swift
-      - path: MechanicalUI/SelectricFinish.swift
-      - path: MechanicalUI/SelectricKeybedView.swift
-      - path: Shared/UI/ClipboardListView.swift
-      - path: Shared/UI/MachineSettingsView.swift
-      - path: Shared/UI/TypistKeyboardContainerView.swift
-      - path: Shared/UI/TypistKeyboardController.swift
-      - path: KeyboardAudio/KeyboardSoundBank.swift
+      - Tests
+      - { path: Shared/Resources/Localizable.xcstrings, buildPhase: resources }
       - path: Typeball/TrialPaperView.swift
       - path: Typeball/TrialPaperRoll.swift
       - path: Typeball/WorkbenchStyle.swift
-      - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
-      - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
-      - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
-      - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
-      - path: Shared/Resources
-        buildPhase: resources
-    dependencies:
-      - { framework: Vendor/librime/librime.xcframework, embed: false }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.tests

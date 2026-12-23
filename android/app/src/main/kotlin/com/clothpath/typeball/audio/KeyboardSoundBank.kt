@@ -29,7 +29,6 @@ class KeyboardSoundBank(context: Context) : KeyboardSounds {
     private val samples = HashMap<String, Sample>()
     private val voices = List(VOICE_COUNT) { Voice() }
     /** 总音量 0…1。 */
-    @Volatile var volume = 1f
     /** Bumped by [stop] so that strikes already queued stay silent. */
     @Volatile private var generation = 0
 
@@ -47,7 +46,7 @@ class KeyboardSoundBank(context: Context) : KeyboardSounds {
             val now = SystemClock.uptimeMillis()
             val voice = pick(voices, name, now)
             if (voice.stream != 0) pool.stop(voice.stream)
-            val level = 0.82f * volume * gain.coerceIn(0f, 1f)
+            val level = 0.82f * gain.coerceIn(0f, 1f)
             voice.stream = pool.play(sample.id, level, level, 1, 0, 1f)
             voice.name = name
             voice.started = now

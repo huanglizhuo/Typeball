@@ -1,39 +1,32 @@
 import UIKit
 
-private extension UIColor {
-    convenience init(_ rgb: Int) {
-        self.init(red: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
-                  blue: CGFloat(rgb & 255) / 255, alpha: 1)
-    }
-}
-
 /// R25：键盘的颜色对照表（浅色 / 深色），视图只从这里取色。
 /// `UIColor` 属性随外观自动换色；`CGColor` 要在外观变化时重新解析。
 enum KeyboardColor {
-    static let enamel = pair(UIColor(0xc0b8ac), UIColor(0x212427))
-    static let edge = pair(UIColor(0xd9cdbf), UIColor(0x2a2e31))
+    static let enamel = pair(UIColor(rgb: 0xc0b8ac), UIColor(rgb: 0x212427))
+    static let edge = pair(UIColor(rgb: 0xd9cdbf), UIColor(rgb: 0x2a2e31))
     /// 候选栏纸条与候选网格。
-    static let paper = pair(UIColor(0xe1dcd2), UIColor(0x14171a))
+    static let paper = pair(UIColor(rgb: 0xe1dcd2), UIColor(rgb: 0x14171a))
     static let ink = inkAt(1)
     static let preeditInk = inkAt(0.75)
     static let disabledInk = inkAt(0.65)
-    static let highlight = pair(UIColor(0x192932).withAlphaComponent(0.11), UIColor(0xf3ebdc).withAlphaComponent(0.14))
-    static let lip = pair(UIColor(red: 1, green: 0.98, blue: 0.91, alpha: 0.62), UIColor(0x6b7175).withAlphaComponent(0.35))
+    static let highlight = pair(UIColor(rgb: 0x192932).withAlphaComponent(0.11), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.14))
+    static let lip = pair(UIColor(red: 1, green: 0.98, blue: 0.91, alpha: 0.62), UIColor(rgb: 0x6b7175).withAlphaComponent(0.35))
     static let shade = pair(UIColor(red: 0.23, green: 0.16, blue: 0.09, alpha: 1), .black)
-    static let letterLegend = pair(UIColor(0x19292e), UIColor(0xf3ebdc))
-    static let functionLegend = pair(UIColor(0xf7f3eb), UIColor(0xf3ebdc))
+    static let letterLegend = pair(UIColor(rgb: 0x19292e), UIColor(rgb: 0xf3ebdc))
+    static let functionLegend = pair(UIColor(rgb: 0xf7f3eb), UIColor(rgb: 0xf3ebdc))
     /// 空格键上的语言名：比字母铭文淡，键面上仍 ≥ 4.5:1。
-    static let spaceLegend = pair(UIColor(0x3a464b), UIColor(0xbfbab0))
+    static let spaceLegend = pair(UIColor(rgb: 0x3a464b), UIColor(rgb: 0xbfbab0))
     /// 字母键右上角的长按提示：比字母淡，键面上仍 ≥ 3:1。
-    static let hintLegend = pair(UIColor(0x55646b), UIColor(0xa9a59c))
-    static let latchOn = UIColor(0xff833d)
-    static let latchOff = pair(UIColor(0x172832), UIColor(0x0e161c))
-    static let previewPlate = pair(UIColor(0xefe9dc), UIColor(0x5a6166))
-    static let previewInk = pair(UIColor(0x1b2a33), UIColor(0xf3ebdc))
-    static let previewBorder = pair(UIColor(0x2a3038).withAlphaComponent(0.35), UIColor.black.withAlphaComponent(0.45))
+    static let hintLegend = pair(UIColor(rgb: 0x55646b), UIColor(rgb: 0xa9a59c))
+    static let latchOn = UIColor(rgb: 0xff833d)
+    static let latchOff = pair(UIColor(rgb: 0x172832), UIColor(rgb: 0x0e161c))
+    static let previewPlate = pair(UIColor(rgb: 0xefe9dc), UIColor(rgb: 0x5a6166))
+    static let previewInk = pair(UIColor(rgb: 0x1b2a33), UIColor(rgb: 0xf3ebdc))
+    static let previewBorder = pair(UIColor(rgb: 0x2a3038).withAlphaComponent(0.35), UIColor.black.withAlphaComponent(0.45))
 
     private static func inkAt(_ alpha: CGFloat) -> UIColor {
-        pair(UIColor(0x192932).withAlphaComponent(alpha), UIColor(0xf3ebdc).withAlphaComponent(alpha))
+        pair(UIColor(rgb: 0x192932).withAlphaComponent(alpha), UIColor(rgb: 0xf3ebdc).withAlphaComponent(alpha))
     }
     private static func pair(_ light: UIColor, _ dark: UIColor) -> UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? dark : light }
@@ -232,12 +225,8 @@ final class SelectricChassisView: UIView {
 
     func setHousing(_ sideKey: SelectricSideKey) {
         self.sideKey = sideKey
-        let name: String
-        switch sideKey {
-        case .hidden: name = "housing-wide"
-        default: name = "housing"
-        }
-        housingURL = TypewriterSkin.selectric.artwork(name, extension: "png", dark: isDark)
+        let name = sideKey == .hidden ? "housing-wide" : "housing"
+        housingURL = TypewriterSkin.artwork(name, extension: "png", dark: isDark)
         housingImage = housingURL.flatMap { UIImage(contentsOfFile: $0.path) }
         assert(housingImage != nil, "Missing Selectric housing " + name)
         setNeedsDisplay()
@@ -323,8 +312,8 @@ final class SelectricKeycapView: UIView {
             }
         }
 
-        func frames(skin: TypewriterSkin, dark: Bool = false) -> [UIImage] {
-            guard let url = skin.artwork("key-" + rawValue, extension: "png", dark: dark),
+        func frames(dark: Bool = false) -> [UIImage] {
+            guard let url = TypewriterSkin.artwork("key-" + rawValue, extension: "png", dark: dark),
                   let strip = UIImage(contentsOfFile: url.path)?.cgImage,
                   strip.height.isMultiple(of: 10) else {
                 assertionFailure("Missing Selectric key strip " + rawValue)
@@ -340,20 +329,20 @@ final class SelectricKeycapView: UIView {
         }
     }
 
-    static func keybed(skin: TypewriterSkin) -> [SelectricKeycapView] {
+    static func keybed() -> [SelectricKeycapView] {
         var cache: [Shape: [UIImage]] = [:]
         return (0..<34).map { index in
             let shape = Shape(slot: index)
-            if cache[shape] == nil { cache[shape] = shape.frames(skin: skin) }
+            if cache[shape] == nil { cache[shape] = shape.frames() }
             return SelectricKeycapView(shape: shape, frames: cache[shape] ?? [])
         }
     }
 
     /// 换外观：整套键帽换图，旧的一套随赋值释放。
-    static func reload(_ caps: [SelectricKeycapView], skin: TypewriterSkin, dark: Bool) {
+    static func reload(_ caps: [SelectricKeycapView], dark: Bool) {
         var cache: [Shape: [UIImage]] = [:]
         for cap in caps {
-            if cache[cap.shape] == nil { cache[cap.shape] = cap.shape.frames(skin: skin, dark: dark) }
+            if cache[cap.shape] == nil { cache[cap.shape] = cap.shape.frames(dark: dark) }
             cap.show(cache[cap.shape] ?? [])
         }
     }
@@ -361,9 +350,9 @@ final class SelectricKeycapView: UIView {
     private var shape: Shape
     private(set) var frames: [UIImage]
 
-    func setSpaceWidth(wide: Bool, skin: TypewriterSkin, dark: Bool) {
+    func setSpaceWidth(wide: Bool, dark: Bool) {
         shape = wide ? .wideSpace : .space
-        show(shape.frames(skin: skin, dark: dark))
+        show(shape.frames(dark: dark))
     }
 
     private func show(_ new: [UIImage]) {

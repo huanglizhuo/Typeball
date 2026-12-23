@@ -21,10 +21,6 @@ public enum FunctionKeyID {
     public static let settings = "settings"
     /// Takes the globe socket when the system does not need its switch key.
     public static let language = "language"
-
-    public static let allIDs: Set<String> = [
-        shift, delete, space, `return`, numbers, letters, symbols, nextKeyboard, settings, language,
-    ]
 }
 
 /// 一行按键：id 为输出/功能标识，label 为键帽铭文。
@@ -35,21 +31,21 @@ public typealias KeyRow = [(id: String, label: String)]
 public enum KeyboardLayout {
     static let printableIDs = Set(KeyboardPage.allCases.flatMap { rows(page: $0).flatMap { $0.map(\.id) } }.filter { $0.count == 1 })
 
-
-    private static func letterKey(_ c: Character) -> (id: String, label: String) {
-        (id: String(c), label: String(c).uppercased())
+    private static func letterKeys(_ letters: String) -> KeyRow {
+        letters.map { (id: String($0), label: String($0).uppercased()) }
     }
 
-    private static func letterKey(_ s: String) -> (id: String, label: String) {
-        (id: s, label: s.uppercased())
+    private static func plainKeys(_ symbols: String) -> KeyRow {
+        symbols.map { (id: String($0), label: String($0)) }
     }
 
-    private static func plainKey(_ c: Character) -> (id: String, label: String) {
-        (id: String(c), label: String(c))
-    }
-
-    private static func plainKey(_ s: String) -> (id: String, label: String) {
-        (id: s, label: s)
+    private static func bottomRow(_ pageKey: String, _ label: String) -> KeyRow {
+        [
+            (id: pageKey, label: label),
+            (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
+            (id: FunctionKeyID.space, label: "space"),
+            (id: FunctionKeyID.`return`, label: "⏎"),
+        ] + plainKeys(",.") // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
     }
 
     /// R28：字母页长按给出的字符 = 123 页同一槽位的字符，从两页定义推出，不另写表。
@@ -62,60 +58,39 @@ public enum KeyboardLayout {
         switch page {
         case .letters:
             return [
-                "qwertyuiop".map { letterKey($0) },
-                "asdfghjkl".map { letterKey($0) },
+                letterKeys("qwertyuiop"),
+                letterKeys("asdfghjkl"),
                 [
                     (id: FunctionKeyID.shift, label: shiftLocked ? "⇪" : "⇧"),
-                ] + "zxcvbnm".map { letterKey($0) } + [
+                ] + letterKeys("zxcvbnm") + [
                     (id: FunctionKeyID.delete, label: "⌫"),
                 ],
-                [
-                    (id: FunctionKeyID.numbers, label: "123"),
-                    (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
-                    (id: FunctionKeyID.space, label: "space"),
-                    (id: FunctionKeyID.`return`, label: "⏎"),
-                    // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
-                    plainKey(","), plainKey("."),
-                ],
+                bottomRow(FunctionKeyID.numbers, "123"),
             ]
         case .numbers:
             // 按参考帧：第一排 1–0（10 键）；第二排 9 个符号（含 @ 与双引号）；
             // 第三排 #+= 后依次 . , & ? ! 直撇号 ' 弯撇号 '，尾接退格；
             // 底行 ABC / 笑脸 / 空格 / 回车。行内键数随屏幕宽度由键阵视图自适应。
             return [
-                "1234567890".map { plainKey($0) },
-                ["-", "/", ":", ";", "(", ")", "$", "@", "\""].map { plainKey($0) },
+                plainKeys("1234567890"),
+                plainKeys("-/:;()$@\""),
                 [
                     (id: FunctionKeyID.symbols, label: "#+="),
-                ] + [".", ",", "&", "?", "!", "'", "’"].map { plainKey($0) } + [
+                ] + plainKeys(".,&?!'’") + [
                     (id: FunctionKeyID.delete, label: "⌫"),
                 ],
-                [
-                    (id: FunctionKeyID.letters, label: "ABC"),
-                    (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
-                    (id: FunctionKeyID.space, label: "space"),
-                    (id: FunctionKeyID.`return`, label: "⏎"),
-                    // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
-                    plainKey(","), plainKey("."),
-                ],
+                bottomRow(FunctionKeyID.letters, "ABC"),
             ]
         case .symbols:
             return [
-                ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="].map { plainKey($0) },
-                ["_", "\\", "|", "~", "<", ">", "€", "£", "¥"].map { plainKey($0) },
+                plainKeys("[]{}#%^*+="),
+                plainKeys("_\\|~<>€£¥"),
                 [
                     (id: FunctionKeyID.numbers, label: "123"),
-                ] + ["·", ".", ",", "?", "!", "'", "’"].map { plainKey($0) } + [
+                ] + plainKeys("·.,?!'’") + [
                     (id: FunctionKeyID.delete, label: "⌫"),
                 ],
-                [
-                    (id: FunctionKeyID.letters, label: "ABC"),
-                    (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
-                    (id: FunctionKeyID.space, label: "space"),
-                    (id: FunctionKeyID.`return`, label: "⏎"),
-                    // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
-                    plainKey(","), plainKey("."),
-                ],
+                bottomRow(FunctionKeyID.letters, "ABC"),
             ]
         }
     }

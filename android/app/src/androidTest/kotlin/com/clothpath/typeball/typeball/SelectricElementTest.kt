@@ -14,7 +14,6 @@ import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyboardPage
 import com.clothpath.typeball.core.SelectricCharacterMap
 import com.clothpath.typeball.core.SelectricSound
-import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.host.RootActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,7 +56,7 @@ class SelectricElementTest {
     }
 
     private fun add(x: Int, y: Int, side: Int): SelectricElement = main {
-        val element = SelectricElement(root.context, TypewriterSkin.selectric(root.context.assets))
+        val element = SelectricElement(root.context)
         element.renderer.measure = true
         val params = FrameLayout.LayoutParams((side * density).toInt(), (side * density).toInt())
         params.leftMargin = (x * density).toInt()
@@ -162,8 +161,7 @@ class SelectricElementTest {
     @Test
     fun fallsBackToTextWhenArtCannotLoad() {
         val element = main {
-            val skin = TypewriterSkin.selectric(root.context.assets).copy(artDirectory = "missing")
-            SelectricElement(root.context, skin).also { root.addView(it, FrameLayout.LayoutParams(300, 300)) }
+            SelectricElement(root.context, "missing").also { root.addView(it, FrameLayout.LayoutParams(300, 300)) }
         }
         fun label() = (0 until element.childCount).map(element::getChildAt).filterIsInstance<TextView>().single()
         await("fallback") { main { label().visibility == View.VISIBLE } }

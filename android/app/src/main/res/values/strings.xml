@@ -76,7 +76,6 @@
     <string name="fuzzy_retroflex">z/zh, c/ch, s/sh</string>
     <string name="fuzzy_nasal">an/ang, en/eng, in/ing</string>
     <string name="fuzzy_nl">n / l</string>
-    <string name="sound_needs_full_access">To play key sounds, turn on Full Access in the system keyboard settings.</string>
     <string name="language_chinese">Chinese</string>
     <string name="language_english">English</string>
     <string name="return_go">Go</string>

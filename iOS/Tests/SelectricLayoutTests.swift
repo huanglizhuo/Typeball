@@ -130,7 +130,7 @@ final class SelectricLayoutTests: XCTestCase {
             let layout = SelectricLayout(size: CGSize(width: w, height: h), clearance: safe)
             let size = layout.bed.size, sy = size.height / 286
             for side in [true, false] {
-                let bed = SelectricLayout.Keybed(size: size, showsSideKey: side)
+                let bed = SelectricLayout.Keybed(size: size, sideKey: side ? .globe : .hidden)
                 XCTAssertFalse(bed.usesVerticalBands)
                 XCTAssertEqual(bed.bay.minX, 11 * w / 390, accuracy: 0.0001)
                 XCTAssertEqual(bed.bay.width, 368 * w / 390, accuracy: 0.0001)
@@ -244,7 +244,7 @@ final class SelectricLayoutTests: XCTestCase {
         for size in [CGSize(width: 390, height: 286), CGSize(width: 320, height: 225),
                      CGSize(width: 844, height: 171), CGSize(width: 1024, height: 340)] {
             let regular = SelectricLayout.Keybed(size: size)
-            let wide = SelectricLayout.Keybed(size: size, showsSideKey: false)
+            let wide = SelectricLayout.Keybed(size: size, sideKey: .hidden)
             let globe = SelectricLayout.Keybed.globe, space = SelectricLayout.Keybed.space
             for page in KeyboardPage.allCases {
                 let keys = KeyboardLayout.rows(page: page).flatMap { $0 }
@@ -274,7 +274,7 @@ final class SelectricLayoutTests: XCTestCase {
         let globe = SelectricLayout.Keybed.globe, space = SelectricLayout.Keybed.space
         for size in [CGSize(width: 390, height: 286), CGSize(width: 844, height: 171)] {
             for key in [SelectricSideKey.globe, .language, .hidden] {
-                let bed = SelectricLayout.Keybed(size: size, showsSideKey: key != .hidden)
+                let bed = SelectricLayout.Keybed(size: size, sideKey: key == .hidden ? .hidden : .globe)
                 XCTAssertEqual(bed.keys[globe].isEmpty, key == .hidden)
                 XCTAssertEqual(bed.hit(CGPoint(x: bed.keys[space].midX, y: bed.keys[space].midY)), space)
                 // The socket left of the space bar stays touchable in every state.
@@ -503,7 +503,7 @@ final class SelectricLayoutTests: XCTestCase {
 
 /// R23：最后打出的字留在字球上是黑的。读的是交给渲染器的值。
 final class SelectricInkRenderingTests: XCTestCase {
-    private let element = SelectricElement(skin: .resolve("selectric"))
+    private let element = SelectricElement()
     private var clock: CFTimeInterval = 100
     private let t = 6, h = 20
 
@@ -672,7 +672,7 @@ final class DarkKeyboardTests: XCTestCase {
         XCTAssertFalse(container.candidateBar.preedit.isEmpty)
         for (theme, dark) in [(KeyboardTheme.dark, true), (.light, false)] {
             container.onSettingsTap?()
-            container.onTheme?(theme)
+            container.actions.onTheme?(theme)
             window.layoutIfNeeded()
             container.layoutIfNeeded()
             try assertDark(dark, "面板改为 \(theme)")
@@ -683,8 +683,7 @@ final class DarkKeyboardTests: XCTestCase {
     }
 
     func testEveryLightArtHasADarkFileOfTheSameSize() throws {
-        let skin = TypewriterSkin.selectric
-        let light = try XCTUnwrap(skin.artwork("housing", extension: "png")).deletingLastPathComponent()
+        let light = try XCTUnwrap(TypewriterSkin.artwork("housing", extension: "png")).deletingLastPathComponent()
         let names = try FileManager.default.contentsOfDirectory(atPath: light.path)
             .filter { $0.hasSuffix(".png") && ($0.hasPrefix("key-") || $0.hasPrefix("housing")) }
         XCTAssertEqual(names.count, 11)

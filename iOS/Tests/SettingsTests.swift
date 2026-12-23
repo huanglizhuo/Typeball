@@ -17,14 +17,6 @@ final class SettingsTests: XCTestCase {
         UserDefaults.standard.removePersistentDomain(forName: localSuite)
     }
 
-    func testSkinCatalogAndPersistence() {
-        let settings = KeyboardSettings(suiteName: testSuite)
-        XCTAssertEqual(settings.skin.id, "selectric")
-        XCTAssertEqual(TypewriterSkin.available.map(\.id), ["selectric"])
-        XCTAssertEqual(TypewriterSkin.resolve("selectric").id, "selectric")
-        XCTAssertEqual(TypewriterSkin.resolve("retired").id, "selectric")
-    }
-
     func testAutomaticWordSpaceDefaultsOnAndPersistsWhenDisabled() {
         let settings = KeyboardSettings(suiteName: testSuite)
         XCTAssertTrue(settings.automaticWordSpace)
@@ -220,7 +212,7 @@ final class SettingsTests: XCTestCase {
             guard let index = titles.firstIndex(of: "按键预览") else { return XCTFail("缺少按键预览行") }
             XCTAssertEqual(titles[index - 1], isPad ? "按键音" : "按键震动")
             var received: [Bool] = []
-            view.onKeyPreview = { received.append($0) }
+            view.actions.onKeyPreview = { received.append($0) }
             let suite = "typeball.tests.preview.\(UUID().uuidString)"
             defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
             view.display(KeyboardSettings(suiteName: suite))
@@ -261,7 +253,7 @@ final class SettingsTests: XCTestCase {
                 XCTAssertEqual(titles[soundIndex + 1], "按键震动", "按键震动紧跟按键音")
 
                 var received: [Bool] = []
-                view.onHaptics = { received.append($0) }
+                view.actions.onHaptics = { received.append($0) }
                 let suite = "typeball.tests.rows.\(UUID().uuidString)"
                 let settings = KeyboardSettings(suiteName: suite)
                 defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

@@ -117,7 +117,6 @@ public struct KeyboardSettings {
         }
         nonmutating set { write(newValue.rawValue, "clothtype.language") }
     }
-    var skin: TypewriterSkin { .selectric }
 
     /// 音效开关。默认开启；实际是否发声还要求扩展有完全访问权限。
     public private(set) var soundEnabled: Bool

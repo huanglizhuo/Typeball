@@ -147,16 +147,8 @@ class FakeContainer : TypingContainer {
     override var onDeleteRepeat: (() -> Unit)? = null
     override var onCandidateSelected: ((Int) -> Unit)? = null
     override var onPinyinCandidate: ((Int) -> Unit)? = null
-    override var onLanguage: ((InputLanguage) -> Unit)? = null
+    override val actions = SettingsActions()
     override var onSettingsTap: (() -> Unit)? = null
-    override var onTheme: ((KeyboardTheme) -> Unit)? = null
-    override var onAutoSpace: ((Boolean) -> Unit)? = null
-    override var onAutoCorrect: ((Boolean) -> Unit)? = null
-    override var onMode: ((Boolean) -> Unit)? = null
-    override var onSound: ((Boolean) -> Unit)? = null
-    override var onHaptics: ((Boolean) -> Unit)? = null
-    override var onKeyPreview: ((Boolean) -> Unit)? = null
-    override var onHoldForSymbols: ((Boolean) -> Unit)? = null
     var selection: String? = null
     override fun showPaste(preview: String?, perform: () -> Unit) {
         undoTitle = "paste:$preview"
@@ -166,9 +158,6 @@ class FakeContainer : TypingContainer {
         selection = text
     }
 
-    override var onLearnsWords: ((Boolean) -> Unit)? = null
-    override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
-    override var onClearLearnedWords: (() -> Boolean)? = null
     override var onRetryDictionary: (() -> Unit)? = null
     override var onMorePinyin: (() -> Unit)? = null
     override var onToggleCandidateGrid: (() -> Unit)? = null
@@ -226,7 +215,7 @@ class FakeContainer : TypingContainer {
 
     override fun showCursorMode(active: Boolean) {}
     override fun applyAppearance(settings: TypingSettings) {}
-    override fun setSettingsPanel(visible: Boolean, isShared: Boolean, fullAccess: Boolean?) {
+    override fun setSettingsPanel(visible: Boolean) {
         isSettingsPanelVisible = visible
     }
 
@@ -244,29 +233,9 @@ class FakeSettings : TypingSettings {
     override var learnsWords = true
     override var fuzzyPinyin = emptySet<FuzzyPinyin>()
     override var soundEnabled = true
-        private set
     override var hapticsEnabled = true
-        private set
     override var keyPreviewEnabled = true
-        private set
-    override fun setSoundEnabled(enabled: Boolean) {
-        soundEnabled = enabled
-    }
-
-    override fun setHapticsEnabled(enabled: Boolean) {
-        hapticsEnabled = enabled
-    }
-
-    override fun setKeyPreviewEnabled(enabled: Boolean) {
-        keyPreviewEnabled = enabled
-    }
-
     override var holdForSymbols = true
-        private set
-    override fun setHoldForSymbols(enabled: Boolean) {
-        holdForSymbols = enabled
-    }
-
     override fun reload() {}
 }
 

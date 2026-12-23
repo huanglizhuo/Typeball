@@ -15,7 +15,7 @@ import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val PAPER_INK = 0xFF29221D.toInt() // WorkbenchStyle.paperInk, light: the sheet always is.
+private const val PAPER_INK = 0xFF29221D.toInt() // The sheet is always light.
 
 /**
  * The editable part stays in the text view. Only the portion wrapping behind the platen is

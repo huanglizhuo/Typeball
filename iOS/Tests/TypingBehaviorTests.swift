@@ -64,7 +64,6 @@ final class TypingBehaviorTests: XCTestCase {
         XCTAssertEqual(settings.theme, .system)
         settings.theme = .dark
         XCTAssertEqual(KeyboardSettings(suiteName: suite).theme, .dark)
-        XCTAssertEqual(TypewriterSkin.resolve("missing").id, TypewriterSkin.available[0].id)
         for page in KeyboardPage.allCases {
             XCTAssertEqual(KeyboardLayout.rows(page: page)[3][1].id, FunctionKeyID.nextKeyboard)
         }

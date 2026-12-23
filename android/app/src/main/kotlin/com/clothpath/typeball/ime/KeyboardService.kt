@@ -1,6 +1,5 @@
 package com.clothpath.typeball.ime
 
-import android.animation.ValueAnimator
 import android.content.ClipboardManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -25,6 +24,7 @@ import com.clothpath.typeball.data.MainScheduler
 import com.clothpath.typeball.data.isDark
 import com.clothpath.typeball.keyboard.Art
 import com.clothpath.typeball.keyboard.TypistKeyboardContainerView
+import com.clothpath.typeball.keyboard.reduceMotion
 
 /**
  * Typeball 键盘入口。薄壳：生命周期与系统边界，逻辑都在
@@ -58,7 +58,7 @@ class KeyboardService : InputMethodService() {
         }
         getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipboardChanged)
         session = TypingSession(TypingSession.Host.KEYBOARD_EXTENSION, settings, sounds, MainScheduler)
-        session.isReduceMotionEnabled = { !ValueAnimator.areAnimatorsEnabled() }
+        session.isReduceMotionEnabled = { reduceMotion }
         session.onRetryDictionary = ::loadEngines
         proxy.onEdit = {
             main.removeCallbacks(verify)

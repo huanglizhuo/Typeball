@@ -222,7 +222,7 @@ class SelectricCharacterMap private constructor(val row: Int, val column: Int, v
 
         private val pages = KeyboardPage.entries.associateWith { rows(it) }
 
-        fun wheelRows(page: KeyboardPage): List<List<String>> {
+        internal fun wheelRows(page: KeyboardPage): List<List<String>> {
             if (page == KeyboardPage.LETTERS) return bands
             val keys = rows(page).flatten()
             val mapping = rows(KeyboardPage.LETTERS).flatten().zip(keys).toMap()

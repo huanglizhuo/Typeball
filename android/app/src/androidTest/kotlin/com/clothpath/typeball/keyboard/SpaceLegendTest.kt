@@ -9,7 +9,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
-import com.clothpath.typeball.data.TypewriterSkin
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +23,7 @@ class SpaceLegendTest {
         val face = SelectricLayout.Keybed(LayoutSize(390f, 286f)).keys[SelectricLayout.Keybed.space]
         for (dark in listOf(false, true)) {
             for (depth in listOf(0f, 1f)) {
-                val cap = SelectricKeycap(context, SelectricKeycap.Shape.SPACE, TypewriterSkin.selectric(context.assets))
+                val cap = SelectricKeycap(context, SelectricKeycap.Shape.SPACE)
                 cap.colors = KeyboardColors.of(dark)
                 cap.press(depth)
                 fun pixels(legend: String): IntArray {

@@ -156,8 +156,8 @@ final class PinyinInterfaceTests: XCTestCase {
         start()
         type("ni")
         controller.keyboardWillDisappear()
-        container.onLanguage?(.english)
-        container.onLanguage?(.chinese)
+        container.actions.onLanguage?(.english)
+        container.actions.onLanguage?(.chinese)
         controller.keyboardWillAppear()
         XCTAssertTrue(bar.preedit.isEmpty, "收起期间切过英文则丢弃")
 
@@ -351,7 +351,7 @@ final class PinyinInterfaceTests: XCTestCase {
     func testClearNeedsTwoTapsAndReportsTheResult() {
         let view = MachineSettingsView(inApp: false)
         var calls = 0, succeeds = true
-        view.onClearWords = { calls += 1; return succeeds }
+        view.actions.onClearWords = { calls += 1; return succeeds }
         var title: String? { view.clearWords.title(for: .normal) }
         view.tapClearWords()
         XCTAssertEqual(title, "再点一次确认清除")
@@ -378,7 +378,7 @@ final class PinyinInterfaceTests: XCTestCase {
     func testClearingInTheKeyboardPanelKeepsTypingWorking() {
         start(.keyboardExtension)
         type("ni")
-        XCTAssertEqual(container.onClearWords?(), true)
+        XCTAssertEqual(container.actions.onClearWords?(), true)
         XCTAssertEqual(proxy.text, "ni")
         XCTAssertGreaterThan(mark, 0)
         type("nihao")
@@ -390,14 +390,14 @@ final class PinyinInterfaceTests: XCTestCase {
     func testChangingFuzzyOrLearningAppliesAtOnce() {
         start()
         type("ni")
-        container.onFuzzy?([.zcs])
+        container.actions.onFuzzy?([.zcs])
         XCTAssertEqual(engine.fuzzy, [.zcs])
         XCTAssertEqual(proxy.text, "ni", "组合按字母上屏")
         XCTAssertEqual(bar.pinyin, [])
         XCTAssertTrue(bar.pinyinRow.isHidden)
         type("cifan")
         XCTAssertEqual(bar.pinyin.first, "吃饭")
-        container.onLearnsWords?(false)
+        container.actions.onLearnsWords?(false)
         XCTAssertFalse(engine.learns)
         XCTAssertEqual(proxy.text, "nicifan")
     }

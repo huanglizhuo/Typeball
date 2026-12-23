@@ -137,8 +137,11 @@ final class GuideViewController: UIViewController {
         row.spacing = 12
         return row
     }
+}
 
-    @objc private func openSystemSettings() {
+extension UIViewController {
+    /// 首页和指南共用。
+    @objc func openSystemSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
     }

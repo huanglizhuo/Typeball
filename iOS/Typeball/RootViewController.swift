@@ -109,11 +109,6 @@ final class RootViewController: UIViewController {
         access.isHidden = !KeyboardSettings().suggestsFullAccess
     }
 
-    @objc private func openSystemSettings() {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
-    }
-
     @objc private func openGuide() {
         navigationController?.pushViewController(GuideViewController(), animated: true)
     }

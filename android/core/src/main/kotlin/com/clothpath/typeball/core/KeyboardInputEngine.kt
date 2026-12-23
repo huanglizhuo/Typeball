@@ -10,7 +10,7 @@ data class InputEvent(
 )
 
 /** 纯输入状态机：页面、大小写。时间单位为秒。 */
-class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
+class KeyboardInputEngine {
     var page = KeyboardPage.LETTERS
         private set
     var shift = ShiftState.OFF
@@ -67,7 +67,7 @@ class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
         when (keyID) {
             FunctionKeyID.shift -> if (page == KeyboardPage.LETTERS) {
                 val old = shift
-                val isDoubleTap = at - lastShiftTap <= doubleTapShiftInterval
+                val isDoubleTap = at - lastShiftTap <= DOUBLE_TAP_SHIFT_INTERVAL
                 shift = when (old) {
                     // 刚取消了自动大写又快速按一次，仍是双击锁定。
                     ShiftState.OFF -> if (cancelledAutoShift && isDoubleTap) ShiftState.LOCKED else ShiftState.ONE_SHOT
@@ -169,6 +169,7 @@ class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
     }
 
     companion object {
+        private const val DOUBLE_TAP_SHIFT_INTERVAL = 0.3
         /** 单调时钟（秒）。 */
         fun currentTime(): Double = System.nanoTime() / 1e9
     }

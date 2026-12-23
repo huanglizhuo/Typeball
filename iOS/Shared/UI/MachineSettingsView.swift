@@ -10,15 +10,8 @@ private extension FuzzyPinyin {
     }
 }
 
-/// The app supplies its navigation bar. Inside an input view the toolbar stays
-/// pinned while the same preferences list scrolls, including in landscape.
-final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDelegate {
-    struct Appearance {
-        let page, paper, ink, muted, rule, action, accent, keyFace, keyInk: UIColor
-    }
-
-    let back = UIButton(type: .system)
-    let calibration = UIButton(type: .system)
+/// 设置项改动的出口。键盘里由容器持有，面板直接调用。
+final class SettingsActions {
     var onLanguage: ((InputLanguage) -> Void)?
     var onTheme: ((KeyboardTheme) -> Void)?
     var onAutoSpace: ((Bool) -> Void)?
@@ -34,6 +27,18 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     var onClearWords: (() -> Bool)?
     var onClipboardHistory: ((Bool) -> Void)?
     var onOpenClipboard: (() -> Void)?
+}
+
+/// The app supplies its navigation bar. Inside an input view the toolbar stays
+/// pinned while the same preferences list scrolls, including in landscape.
+final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDelegate {
+    struct Appearance {
+        let page, paper, ink, muted, rule, action, accent, keyFace, keyInk: UIColor
+    }
+
+    let back = UIButton(type: .system)
+    let calibration = UIButton(type: .system)
+    let actions: SettingsActions
     /// 只有键盘扩展里有剪贴板列表。
     var showsClipboard = false {
         didSet { if oldValue != showsClipboard { list.reloadData() } }
@@ -82,7 +87,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
     }
 
-    init(inApp: Bool, appearance: Appearance? = nil) {
+    init(inApp: Bool, appearance: Appearance? = nil, actions: SettingsActions = SettingsActions()) {
+        self.actions = actions
         self.inApp = inApp
         self.appearance = appearance
         super.init(frame: .zero)
@@ -142,51 +148,18 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         ])
         if !inApp { list.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1)) }
 
-        language.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onLanguage?(language.selectedSegmentIndex == 0 ? .chinese : .english)
-        }, for: .valueChanged)
-        mode.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onMode?(mode.selectedSegmentIndex == 1)
-        }, for: .valueChanged)
-        themes.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onTheme?(KeyboardTheme.allCases[themes.selectedSegmentIndex])
-        }, for: .valueChanged)
-        autoSpace.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onAutoSpace?(autoSpace.isOn)
-        }, for: .valueChanged)
-        autoCorrect.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onAutoCorrect?(autoCorrect.isOn)
-        }, for: .valueChanged)
-        sound.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onSound?(sound.isOn)
-        }, for: .valueChanged)
-        haptics.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onHaptics?(haptics.isOn)
-        }, for: .valueChanged)
-        keyPreview.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onKeyPreview?(keyPreview.isOn)
-        }, for: .valueChanged)
-        holdForSymbols.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onHoldForSymbols?(holdForSymbols.isOn)
-        }, for: .valueChanged)
-        learnsWords.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            onLearnsWords?(learnsWords.isOn)
-        }, for: .valueChanged)
+        on(language) { $0.actions.onLanguage?($0.language.selectedSegmentIndex == 0 ? .chinese : .english) }
+        on(mode) { $0.actions.onMode?($0.mode.selectedSegmentIndex == 1) }
+        on(themes) { $0.actions.onTheme?(KeyboardTheme.allCases[$0.themes.selectedSegmentIndex]) }
+        on(autoSpace) { $0.actions.onAutoSpace?($0.autoSpace.isOn) }
+        on(autoCorrect) { $0.actions.onAutoCorrect?($0.autoCorrect.isOn) }
+        on(sound) { $0.actions.onSound?($0.sound.isOn) }
+        on(haptics) { $0.actions.onHaptics?($0.haptics.isOn) }
+        on(keyPreview) { $0.actions.onKeyPreview?($0.keyPreview.isOn) }
+        on(holdForSymbols) { $0.actions.onHoldForSymbols?($0.holdForSymbols.isOn) }
+        on(learnsWords) { $0.actions.onLearnsWords?($0.learnsWords.isOn) }
         for toggle in fuzzy {
-            toggle.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                onFuzzy?(Set(zip(FuzzyPinyin.allCases, fuzzy).filter { $0.1.isOn }.map(\.0)))
-            }, for: .valueChanged)
+            on(toggle) { $0.actions.onFuzzy?(Set(zip(FuzzyPinyin.allCases, $0.fuzzy).filter { $0.1.isOn }.map(\.0))) }
         }
         clearWords.setTitle(Self.clearTitle, for: .normal)
         clearWords.titleLabel?.font = .preferredFont(forTextStyle: .body)
@@ -198,7 +171,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         openClipboard.setTitle(String(localized: "剪贴板"), for: .normal)
         openClipboard.titleLabel?.font = .preferredFont(forTextStyle: .body)
         openClipboard.titleLabel?.adjustsFontForContentSizeCategory = true
-        openClipboard.addAction(UIAction { [weak self] _ in self?.onOpenClipboard?() }, for: .touchUpInside)
+        openClipboard.addAction(UIAction { [weak self] _ in self?.actions.onOpenClipboard?() }, for: .touchUpInside)
         clipboardHistory.addAction(UIAction { [weak self] _ in self?.tapClipboardHistory() }, for: .valueChanged)
         if let appearance { clipboardHistory.onTintColor = appearance.action }
         clipboardRows = [row(String(localized: "剪贴板历史"), clipboardHistory)]
@@ -217,6 +190,12 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         cells.append(calibrationRow)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func on(_ control: UIControl, _ send: @escaping (MachineSettingsView) -> Void) {
+        control.addAction(UIAction { [weak self] _ in
+            if let self { send(self) }
+        }, for: .valueChanged)
+    }
 
     private func row(_ title: String?, _ control: UIView) -> UITableViewCell {
         let cell = UITableViewCell()
@@ -244,23 +223,14 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         control.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         stack.addArrangedSubview(control)
         var content = stack
-        if control === clipboardHistory {
-            clipboardNote.font = .preferredFont(forTextStyle: .footnote)
-            clipboardNote.adjustsFontForContentSizeCategory = true
-            clipboardNote.textColor = appearance?.muted ?? .secondaryLabel
-            clipboardNote.numberOfLines = 0
-            clipboardNote.text = Self.clipboardExplanation
-            content = UIStackView(arrangedSubviews: [stack, clipboardNote])
-            content.axis = .vertical
-            content.spacing = 4
-        }
-        if control === sound {
-            soundNote.font = .preferredFont(forTextStyle: .footnote)
-            soundNote.adjustsFontForContentSizeCategory = true
-            soundNote.textColor = appearance?.muted ?? .secondaryLabel
-            soundNote.numberOfLines = 0
-            soundNote.isHidden = true
-            content = UIStackView(arrangedSubviews: [stack, soundNote])
+        if control === clipboardHistory || control === sound {
+            let note = control === sound ? soundNote : clipboardNote
+            note.font = .preferredFont(forTextStyle: .footnote)
+            note.adjustsFontForContentSizeCategory = true
+            note.textColor = appearance?.muted ?? .secondaryLabel
+            note.numberOfLines = 0
+            if control === sound { note.isHidden = true } else { note.text = Self.clipboardExplanation }
+            content = UIStackView(arrangedSubviews: [stack, note])
             content.axis = .vertical
             content.spacing = 4
         }
@@ -344,8 +314,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
     /// 关掉历史会删掉未置顶的内容，和清除一样要关两次。
     private func tapClipboardHistory() {
-        if clipboardHistory.isOn { cancelClipboardOff(); onClipboardHistory?(true) }
-        else if clipboardTimer != nil { cancelClipboardOff(); onClipboardHistory?(false) }
+        if clipboardHistory.isOn { cancelClipboardOff(); actions.onClipboardHistory?(true) }
+        else if clipboardTimer != nil { cancelClipboardOff(); actions.onClipboardHistory?(false) }
         else {
             clipboardHistory.setOn(true, animated: true)
             clipboardNote.text = String(localized: "再关一次确认：未置顶的记录会删除。")
@@ -371,7 +341,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             showClear(String(localized: "再点一次确认清除"), for: 3)
         } else {
             clearArmed = false
-            showClear(onClearWords?() == true ? String(localized: "已清除") : String(localized: "清除失败，请重试"), for: 2)
+            showClear(actions.onClearWords?() == true ? String(localized: "已清除") : String(localized: "清除失败，请重试"), for: 2)
         }
     }
     /// 离开页面时撤掉待确认状态。

@@ -146,13 +146,13 @@ class TypingSession(
 
         val keyboard = container.keyboardView
         keyboard.confirmsAtImpact = host == Host.IN_APP_DEMO
-        container.onAutoSpace = { settings.automaticWordSpace = it }
-        container.onAutoCorrect = {
+        container.actions.onAutoSpace = { settings.automaticWordSpace = it }
+        container.actions.onAutoCorrect = {
             settings.autoCorrect = it
             candidateContextSnapshot = null
             refreshCandidates()
         }
-        container.onMode = { settings.animatesCompletions = it }
+        container.actions.onMode = { settings.animatesCompletions = it }
         keyboard.onManualTouch = { finishPendingCompletion() }
         clearUndo()
         keyboard.onLetterContact = { key, neighbor -> contact = key to neighbor }
@@ -203,30 +203,30 @@ class TypingSession(
             val text = choice?.let { entry -> if (entry.index == null) entry.word else pinyin?.select(entry.index) }
             if (text == null) refreshCandidates() else commitPinyin(text)
         }
-        container.onLanguage = {
+        container.actions.onLanguage = {
             // 设置面板改的是长期选择，不只是当前输入框。
             fieldLanguage = null
             setLanguage(it)
         }
         container.onSettingsTap = { toggleSettingsPanel() }
-        container.onTheme = {
+        container.actions.onTheme = {
             settings.theme = it
             reloadSettings()
             onAppearanceChanged?.invoke()
         }
-        container.onSound = { setSoundEnabled(it) }
-        container.onHaptics = { setHapticsEnabled(it) }
-        container.onKeyPreview = { setKeyPreviewEnabled(it) }
-        container.onHoldForSymbols = { setHoldForSymbols(it) }
-        container.onLearnsWords = {
+        container.actions.onSound = { setSoundEnabled(it) }
+        container.actions.onHaptics = { setHapticsEnabled(it) }
+        container.actions.onKeyPreview = { setKeyPreviewEnabled(it) }
+        container.actions.onHoldForSymbols = { setHoldForSymbols(it) }
+        container.actions.onLearnsWords = {
             settings.learnsWords = it
             applyLanguage()
         }
-        container.onFuzzyPinyin = {
+        container.actions.onFuzzyPinyin = {
             settings.fuzzyPinyin = it
             applyLanguage()
         }
-        container.onClearLearnedWords = ::clearLearnedWords
+        container.actions.onClearLearnedWords = ::clearLearnedWords
         container.onRetryDictionary = { onRetryDictionary?.invoke() }
         container.onMorePinyin = {
             pinyin?.loadMore()
@@ -1151,9 +1151,6 @@ class TypingSession(
         container?.keyboardView?.cancelPlayback()
     }
 
-    /** 当前候选（测试与调试用）。 */
-    val currentCandidates: List<CandidateItem> get() = candidateItems
-
     // MARK: - 音效
 
     private fun strikeGain(keyID: String): Float =
@@ -1258,34 +1255,35 @@ class TypingSession(
         }
         finishPendingCompletion()
         closeCandidateGrid()
-        container.setSettingsPanel(visible = true, isShared = true)
+        container.setSettingsPanel(visible = true)
     }
 
     /** 设置面板开关回调。 */
     fun setSoundEnabled(enabled: Boolean) {
-        settings.setSoundEnabled(enabled)
-        container?.applyAppearance(settings)
-        soundPreflight()
-        // 刷新面板。
-        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+        settings.soundEnabled = enabled
+        showSetting(::soundPreflight)
     }
 
     fun setHapticsEnabled(enabled: Boolean) {
-        settings.setHapticsEnabled(enabled)
-        container?.applyAppearance(settings)
-        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+        settings.hapticsEnabled = enabled
+        showSetting()
     }
 
     fun setKeyPreviewEnabled(enabled: Boolean) {
-        settings.setKeyPreviewEnabled(enabled)
-        container?.applyAppearance(settings)
-        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+        settings.keyPreviewEnabled = enabled
+        showSetting()
     }
 
     fun setHoldForSymbols(enabled: Boolean) {
-        settings.setHoldForSymbols(enabled)
+        settings.holdForSymbols = enabled
+        showSetting()
+    }
+
+    private fun showSetting(then: () -> Unit = {}) {
         container?.applyAppearance(settings)
-        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+        then()
+        // 刷新面板。
+        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true) }
     }
 
     private companion object {

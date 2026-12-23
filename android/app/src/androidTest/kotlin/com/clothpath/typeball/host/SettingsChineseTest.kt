@@ -68,7 +68,7 @@ class SettingsChineseTest {
         val settings = KeyboardSettings(context)
         val saved = settings.keyPreviewEnabled
         try {
-            settings.setKeyPreviewEnabled(true)
+            settings.keyPreviewEnabled = true
             ActivityScenario.launch(SettingsActivity::class.java).use { page ->
                 page.shows("按键预览")
                 page.onActivity { activity ->
@@ -81,7 +81,7 @@ class SettingsChineseTest {
             settings.reload()
             assertEquals(false, settings.keyPreviewEnabled)
         } finally {
-            settings.setKeyPreviewEnabled(saved)
+            settings.keyPreviewEnabled = saved
         }
     }
 
@@ -92,8 +92,8 @@ class SettingsChineseTest {
         val sound = settings.soundEnabled
         val haptics = settings.hapticsEnabled
         try {
-            settings.setSoundEnabled(true)
-            settings.setHapticsEnabled(true)
+            settings.soundEnabled = true
+            settings.hapticsEnabled = true
             ActivityScenario.launch(SettingsActivity::class.java).use { page ->
                 page.shows("按键音")
                 page.shows("按键震动")
@@ -114,8 +114,8 @@ class SettingsChineseTest {
             assertEquals(false, prefs.getBoolean("clothtype.soundEnabled", true))
             assertEquals(false, prefs.getBoolean("clothtype.hapticsEnabled", true))
         } finally {
-            settings.setSoundEnabled(sound)
-            settings.setHapticsEnabled(haptics)
+            settings.soundEnabled = sound
+            settings.hapticsEnabled = haptics
         }
     }
 

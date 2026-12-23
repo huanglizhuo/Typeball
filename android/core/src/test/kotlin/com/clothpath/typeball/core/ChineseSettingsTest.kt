@@ -49,10 +49,10 @@ class ChineseSettingsTest {
     fun settingsApplyAtOnceAndWhenTheEngineArrives() {
         start()
         type("ni")
-        container.onFuzzyPinyin!!(setOf(FuzzyPinyin.ZCS))
+        container.actions.onFuzzyPinyin!!(setOf(FuzzyPinyin.ZCS))
         assertEquals("clothtype_pinyin_z", rime.schema)
         assertEquals("", container.preedit)
-        container.onLearnsWords!!(false)
+        container.actions.onLearnsWords!!(false)
         assertEquals("clothtype_pinyin_z_private", rime.schema)
         assertFalse(settings.learnsWords)
         assertEquals("", proxy.text)
@@ -66,10 +66,10 @@ class ChineseSettingsTest {
     fun clearingGoesThroughTheEngineAndFailsWithoutOne() {
         start()
         type("ni")
-        assertTrue(container.onClearLearnedWords!!())
+        assertTrue(container.actions.onClearLearnedWords!!())
         assertEquals(1, rime.deletions)
         session.pinyin = null
-        assertFalse(container.onClearLearnedWords!!())
+        assertFalse(container.actions.onClearLearnedWords!!())
     }
 
     @Test
@@ -152,7 +152,7 @@ class ChineseSettingsTest {
 
         session.pinyin = null
         session.dictionary = DictionaryStatus.PREPARING
-        container.onLanguage!!(InputLanguage.ENGLISH)
+        container.actions.onLanguage!!(InputLanguage.ENGLISH)
         assertNull(container.status)
     }
 
@@ -192,9 +192,9 @@ class ChineseSettingsTest {
         container.onSettingsTap!!()
         session.keyboardWillDisappear()
         open()
-        container.onLanguage!!(InputLanguage.ENGLISH)
+        container.actions.onLanguage!!(InputLanguage.ENGLISH)
         assertFalse(container.gridOpen)
-        container.onLanguage!!(InputLanguage.CHINESE)
+        container.actions.onLanguage!!(InputLanguage.CHINESE)
         open()
         session.keyboardWillDisappear()
         assertFalse(container.gridOpen)

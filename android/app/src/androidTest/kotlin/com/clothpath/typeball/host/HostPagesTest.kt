@@ -15,7 +15,6 @@ class HostPagesTest {
     fun pagesShowTheirTitles() {
         assertShows(RootActivity::class.java, "试打台", "中文拼音 · 英文", "启用键盘")
         assertShows(GuideActivity::class.java, "启用指南", "启用键盘", "切换到 Typeball", "试一试")
-        // The section titles are drawn, not TextViews (MachineSettingsView).
         assertShows(SettingsActivity::class.java, "设置")
     }
 

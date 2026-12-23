@@ -2,117 +2,69 @@ package com.clothpath.typeball.host
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.text.TextUtils
 import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.PopupWindow
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ListPopupWindow
 import android.widget.TextView
-import androidx.core.view.ViewCompat
+import android.widget.Toolbar
 import com.clothpath.typeball.R
 
-/** The navigation bar of the trial page: back, "试打" over the model, replay and more. */
-class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
-    val back = NavigationBar(context).glass(R.drawable.ic_chevron_backward, context.getString(R.string.back), 23f, -1.3f) {}
-    private val heading = WorkbenchStyle.text(context, context.getString(R.string.trial), 18f, WorkbenchStyle.Weight.SEMIBOLD,
-        WorkbenchStyle.Trial.title(context))
-    private val modelLabel = WorkbenchStyle.text(context, model, 11f, WorkbenchStyle.Weight.SEMIBOLD,
-        WorkbenchStyle.Trial.model(context))
-    private val modelName = model
-    private val playIcon = ImageView(context)
-    private val playTitle = WorkbenchStyle.text(context, context.getString(R.string.replay), 15f, color = WorkbenchStyle.Trial.title(context))
-    val play = LinearLayout(context)
-    private val column = LinearLayout(context)
-    val more = ImageView(context)
+/** The bar of the trial page: back, "试打" over the model, replay and more. */
+class TrialToolbar(context: Context) : Toolbar(context) {
+    val play = Button(context, null, android.R.attr.borderlessButtonStyle)
+    val more = ImageButton(context, null, android.R.attr.borderlessButtonStyle)
 
     /** A navigation prompt such as "草稿尚未保存", shown in place of the model name. */
     var prompt: String? = null
         set(value) {
             field = value
-            modelLabel.string = value ?: modelName
+            subtitle = value ?: MODEL
         }
 
     init {
-        clipChildren = false
-        (back as ImageView).imageTintList = ColorStateList.valueOf(WorkbenchStyle.Trial.title(context))
-        ViewCompat.setAccessibilityHeading(heading, true)
-        column.orientation = LinearLayout.VERTICAL
-        // The bar's height is fixed: its two lines stop growing at 120% text, as a UIKit navigation bar does.
-        if (resources.configuration.fontScale > 1.2f) for ((label, size) in listOf(heading to 18f, modelLabel to 11f)) {
-            label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size * 1.2f)
-            label.string = label.string
-        }
-        for (label in listOf(heading, modelLabel)) {
-            label.maxLines = 1
-            label.ellipsize = TextUtils.TruncateAt.END
-            column.addView(label, LinearLayout.LayoutParams(wrap, wrap).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                if (label === modelLabel) topMargin = context.dp(1)
-            })
-        }
-        playTitle.maxLines = 1
-        play.gravity = Gravity.CENTER
-        play.minimumHeight = context.dp(44)
-        play.setPadding(context.dp(6), 0, context.dp(6), 0)
-        play.addView(playIcon)
-        play.addView(playTitle, LinearLayout.LayoutParams(wrap, wrap))
-        play.isFocusable = true
-        play.isClickable = true
+        minimumHeight = context.dp(56)
+        setTitleTextAppearance(context, R.style.TrialTitle)
+        setSubtitleTextAppearance(context, R.style.TrialSubtitle)
+        setTitle(R.string.trial)
+        subtitle = MODEL
+        titleIsHeading()
+        setNavigationIcon(R.drawable.ic_chevron_backward)
+        navigationContentDescription = context.getString(R.string.back)
+
         more.setImageResource(R.drawable.ic_ellipsis)
-        more.imageTintList = ColorStateList.valueOf(WorkbenchStyle.Trial.title(context))
-        more.scaleType = ImageView.ScaleType.FIT_CENTER
-        more.setPadding(context.dp(9.5f).toInt(), context.dp(9.5f).toInt(), context.dp(9.5f).toInt(), context.dp(9.5f).toInt())
         more.contentDescription = context.getString(R.string.more)
-        more.isFocusable = true
-        more.isClickable = true
-
-        addView(back, LayoutParams(context.dp(44), context.dp(44), Gravity.START or Gravity.CENTER_VERTICAL).apply {
-            marginStart = context.dp(16)
-        })
-        addView(column, LayoutParams(wrap, wrap, Gravity.CENTER))
-        addView(play, LayoutParams(wrap, context.dp(44), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = context.dp(73)
-        })
-        addView(more, LayoutParams(context.dp(44), context.dp(44), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = context.dp(17)
-        })
+        play.isAllCaps = false
+        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        play.minWidth = context.dp(48)
+        play.minimumWidth = context.dp(48)
+        play.setPadding(context.dp(6), 0, context.dp(6), 0)
+        // At the end of a bar, the first child added is the outermost.
+        addView(more, LayoutParams(context.dp(48), context.dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(play, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
         setReplayButton(playing = false)
+        restyle()
     }
 
-    /** R27: the title is centred, but moves or is cut short rather than running into Replay. */
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        super.onLayout(changed, left, top, right, bottom)
-        val space = play.left - back.right
-        if (column.width > space) {
-            column.measure(
-                MeasureSpec.makeMeasureSpec(space, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(column.height, MeasureSpec.EXACTLY),
-            )
-            column.layout(back.right, column.top, play.left, column.bottom)
-        }
-        column.translationX = minOf(0, play.left - column.right).toFloat()
-    }
-
-    /** After a change of light and dark under an open page. */
+    /** Also after a change of light and dark under an open page. */
     fun restyle() {
         val title = WorkbenchStyle.Trial.title(context)
-        heading.setTextColor(title)
-        modelLabel.setTextColor(WorkbenchStyle.Trial.model(context))
-        playTitle.setTextColor(title)
-        for (icon in listOf(back as ImageView, more, playIcon)) icon.imageTintList = ColorStateList.valueOf(title)
-        back.invalidate()
+        setTitleTextColor(title)
+        setSubtitleTextColor(WorkbenchStyle.Trial.model(context))
+        navigationIcon?.setTint(title)
+        more.imageTintList = ColorStateList.valueOf(title)
+        play.setTextColor(title)
+        play.compoundDrawableTintList = ColorStateList.valueOf(title)
     }
 
     fun setReplayButton(playing: Boolean) {
-        playTitle.string = context.getString(if (playing) R.string.stop else R.string.replay)
-        playIcon.setImageResource(if (playing) R.drawable.ic_stop_fill else R.drawable.ic_play_fill)
-        playIcon.imageTintList = ColorStateList.valueOf(WorkbenchStyle.Trial.title(context))
-        val side = context.dp(15.5f).toInt()
-        playIcon.layoutParams = LinearLayout.LayoutParams(side, side).apply { marginEnd = context.dp(1.3f).toInt() }
+        play.setText(if (playing) R.string.stop else R.string.replay)
+        play.setCompoundDrawablesRelativeWithIntrinsicBounds(if (playing) R.drawable.ic_stop_fill else R.drawable.ic_play_fill, 0, 0, 0)
         play.contentDescription = context.getString(if (playing) R.string.stop_label else R.string.replay_label)
     }
 
@@ -124,65 +76,42 @@ class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
     class Item(val title: String, val icon: Int, val enabled: Boolean, val destructive: Boolean = false, val action: () -> Unit)
 
     /**
-     * The pull-down menu; the last item is its own inline section. [focusable] false keeps a
-     * visible system keyboard up, as a UIMenu does.
+     * The pull-down menu. [focusable] false keeps a visible system keyboard up, as a UIMenu
+     * does; PopupMenu cannot be told that, so this is the list window it is built on.
      */
-    fun showMenu(items: List<Item>, focusable: Boolean = true): PopupWindow {
-        val dark = WorkbenchStyle.isDark(context)
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, context.dp(11.5f).toInt(), 0, context.dp(10.5f).toInt())
-        }
-        val popup = PopupWindow(card, context.dp(250), wrap, focusable)
-        items.forEachIndexed { index, item ->
-            if (index == items.lastIndex) {
-                card.addView(View(context).apply { setBackgroundColor(if (dark) 0x24FFFFFF else 0x1F000000) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(1)).apply {
-                        setMargins(context.dp(24), context.dp(10.5f).toInt(), context.dp(24), context.dp(10.5f).toInt())
-                    })
-            }
-            val color = when {
-                !item.enabled -> if (dark) 0x4DEBEBF5 else 0x4D3C3C43
-                item.destructive -> if (dark) 0xFFFF8A8F.toInt() else 0xFFFF3B30.toInt()
-                dark -> -1
-                else -> 0xFF0D0B0B.toInt()
-            }
-            val row = LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(context.dp(28), 0, context.dp(16), 0)
-                addView(ImageView(context).apply {
-                    setImageResource(item.icon)
-                    imageTintList = ColorStateList.valueOf(color)
-                }, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
-                addView(TextView(context).apply {
+    fun showMenu(items: List<Item>, focusable: Boolean = true): ListPopupWindow {
+        // A new wrapper reads today's light or dark; the page's own theme is from when it opened.
+        val themed = ContextThemeWrapper(context, R.style.Theme_Typeball)
+        val popup = ListPopupWindow(themed)
+        popup.anchorView = more
+        popup.width = context.dp(250)
+        popup.isModal = focusable
+        popup.setDropDownGravity(Gravity.END)
+        popup.setAdapter(object : ArrayAdapter<Item>(themed, android.R.layout.simple_list_item_1, items) {
+            override fun areAllItemsEnabled() = false
+            override fun isEnabled(position: Int) = items[position].enabled
+
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                (super.getView(position, convertView, parent) as TextView).apply {
+                    val item = items[position]
+                    val color = themed.getColor(if (item.destructive) R.color.red_ink else R.color.ink)
                     text = item.title
-                    textSize = 17f
                     setTextColor(color)
-                    includeFontPadding = false
-                }, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = context.dp(12) })
-                contentDescription = item.title
-                isEnabled = item.enabled
-                isFocusable = true
-                setOnClickListener {
-                    popup.dismiss()
-                    item.action()
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(item.icon, 0, 0, 0)
+                    compoundDrawablePadding = context.dp(12)
+                    compoundDrawableTintList = ColorStateList.valueOf(color)
+                    alpha = if (item.enabled) 1f else 0.38f
                 }
-            }
-            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(41)))
+        })
+        popup.setOnItemClickListener { _, _, position, _ ->
+            popup.dismiss()
+            items[position].action()
         }
-        // The popup owns the background, so its shadow follows the card's corners.
-        // No backdrop blur here, so the glass is opaque: a translucent card shows its own shadow.
-        val glass = if (dark) 0xFF3E4648.toInt() else 0xFFFAF7EF.toInt()
-        popup.setBackgroundDrawable(WorkbenchStyle.Rounded(glass, context.dp(32f)))
-        popup.isOutsideTouchable = true
-        popup.elevation = context.dp(16f)
-        popup.animationStyle = android.R.style.Animation_Dialog
-        val at = IntArray(2)
-        getLocationInWindow(at)
-        // 124...374 of a 390 wide bar, from the bar's top.
-        popup.showAtLocation(this, Gravity.TOP or Gravity.END, context.dp(16), at[1] + paddingTop)
+        popup.show()
         return popup
     }
 
-    private val wrap get() = ViewGroup.LayoutParams.WRAP_CONTENT
+    private companion object {
+        const val MODEL = "IBM Selectric"
+    }
 }

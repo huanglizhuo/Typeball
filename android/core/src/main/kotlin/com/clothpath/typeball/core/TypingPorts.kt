@@ -28,18 +28,13 @@ interface TypingSettings {
     var autoCorrect: Boolean
     var animatesCompletions: Boolean
     var theme: KeyboardTheme
-    val soundEnabled: Boolean
-    val hapticsEnabled: Boolean
-    val keyPreviewEnabled: Boolean
+    var soundEnabled: Boolean
+    var hapticsEnabled: Boolean
+    var keyPreviewEnabled: Boolean
     /** R28: holding a letter gives a symbol. */
-    val holdForSymbols: Boolean
+    var holdForSymbols: Boolean
     var learnsWords: Boolean
     var fuzzyPinyin: Set<FuzzyPinyin>
-
-    fun setSoundEnabled(enabled: Boolean)
-    fun setHapticsEnabled(enabled: Boolean)
-    fun setKeyPreviewEnabled(enabled: Boolean)
-    fun setHoldForSymbols(enabled: Boolean)
 
     /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
     fun reload()
@@ -82,6 +77,23 @@ interface TypingKeyboardView {
     fun performKeyHaptic() {}
 }
 
+/** Where a changed setting goes. The container owns it and hands it to the settings panel. */
+class SettingsActions {
+    var onLanguage: ((InputLanguage) -> Unit)? = null
+    var onTheme: ((KeyboardTheme) -> Unit)? = null
+    var onAutoSpace: ((Boolean) -> Unit)? = null
+    var onAutoCorrect: ((Boolean) -> Unit)? = null
+    var onMode: ((Boolean) -> Unit)? = null
+    var onSound: ((Boolean) -> Unit)? = null
+    var onHaptics: ((Boolean) -> Unit)? = null
+    var onKeyPreview: ((Boolean) -> Unit)? = null
+    var onHoldForSymbols: ((Boolean) -> Unit)? = null
+    var onLearnsWords: ((Boolean) -> Unit)? = null
+    var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
+    /** False if the words could not be cleared. */
+    var onClearLearnedWords: (() -> Boolean)? = null
+}
+
 /** The members of TypistKeyboardContainerView that the controller touches. */
 interface TypingContainer {
     val keyboardView: TypingKeyboardView
@@ -93,20 +105,8 @@ interface TypingContainer {
     var onDeleteRepeat: (() -> Unit)?
     var onCandidateSelected: ((Int) -> Unit)?
     var onPinyinCandidate: ((Int) -> Unit)?
-    var onLanguage: ((InputLanguage) -> Unit)?
+    val actions: SettingsActions
     var onSettingsTap: (() -> Unit)?
-    var onTheme: ((KeyboardTheme) -> Unit)?
-    var onAutoSpace: ((Boolean) -> Unit)?
-    var onAutoCorrect: ((Boolean) -> Unit)?
-    var onMode: ((Boolean) -> Unit)?
-    var onSound: ((Boolean) -> Unit)?
-    var onHaptics: ((Boolean) -> Unit)?
-    var onKeyPreview: ((Boolean) -> Unit)?
-    var onHoldForSymbols: ((Boolean) -> Unit)?
-    var onLearnsWords: ((Boolean) -> Unit)?
-    var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)?
-    /** False if the words could not be cleared. */
-    var onClearLearnedWords: (() -> Boolean)?
     var onRetryDictionary: (() -> Unit)?
     var onMorePinyin: (() -> Unit)?
     var onToggleCandidateGrid: (() -> Unit)?
@@ -130,6 +130,6 @@ interface TypingContainer {
     fun showDeleteSelection(text: String?)
     fun showCursorMode(active: Boolean)
     fun applyAppearance(settings: TypingSettings)
-    fun setSettingsPanel(visible: Boolean, isShared: Boolean = false, fullAccess: Boolean? = null)
+    fun setSettingsPanel(visible: Boolean)
     fun dismissSettingsPanel()
 }

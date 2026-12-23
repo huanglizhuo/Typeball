@@ -31,12 +31,10 @@ class KeyboardSettingsTest {
         val system = Resources.getSystem().configuration.locales.toLanguageTags().split(",")
         assertEquals(InputLanguage.preferred(system), settings.language)
         assertFalse(context.getSharedPreferences(suite, Context.MODE_PRIVATE).contains("clothtype.language"))
-        assertEquals("selectric", settings.skin.id)
-        assertEquals(366f, settings.skin.referenceWidth)
 
         val other = KeyboardSettings(context, suite)
-        settings.setSoundEnabled(false)
-        settings.setHapticsEnabled(false)
+        settings.soundEnabled = false
+        settings.hapticsEnabled = false
         settings.automaticWordSpace = false
         settings.autoCorrect = false
         settings.animatesCompletions = false
@@ -52,13 +50,13 @@ class KeyboardSettingsTest {
         assertFalse(other.hapticsEnabled)
 
         // 震动开关与原有按键音键值互不影响。
-        settings.setHapticsEnabled(true)
+        settings.hapticsEnabled = true
         other.reload()
         assertTrue(other.hapticsEnabled)
         assertFalse(other.soundEnabled)
 
         // 按键预览：保存后键盘一侧在 reload 时读到。
-        settings.setKeyPreviewEnabled(false)
+        settings.keyPreviewEnabled = false
         assertTrue(other.keyPreviewEnabled)
         other.reload()
         assertFalse(other.keyPreviewEnabled)

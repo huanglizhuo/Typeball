@@ -19,18 +19,6 @@ public struct InputEvent: Equatable, Sendable {
     public var shiftChanged = false
     /// 请求打开设置面板（键盘内音效开关）。
     public var openSettings = false
-
-    public init(insertedText: String? = nil,
-                deleteCount: Int = 0,
-                pageChanged: Bool = false,
-                shiftChanged: Bool = false,
-                openSettings: Bool = false) {
-        self.insertedText = insertedText
-        self.deleteCount = deleteCount
-        self.pageChanged = pageChanged
-        self.shiftChanged = shiftChanged
-        self.openSettings = openSettings
-    }
 }
 
 /// 纯输入状态机：页面、大小写。不依赖 UIKit，可重复自动测试。
@@ -40,7 +28,7 @@ public struct InputEvent: Equatable, Sendable {
 public final class KeyboardInputEngine {
 
     /// 双击 shift 进入锁定的最大间隔。
-    public let doubleTapShiftInterval: TimeInterval
+    private let doubleTapShiftInterval: TimeInterval = 0.3
 
     public private(set) var page: KeyboardPage = .letters
     public private(set) var shift: ShiftState = .off
@@ -55,9 +43,7 @@ public final class KeyboardInputEngine {
     private var spentPosition: String?
     private var cancelledAutoShift = false
 
-    public init(doubleTapShiftInterval: TimeInterval = 0.3) {
-        self.doubleTapShiftInterval = doubleTapShiftInterval
-    }
+    public init() {}
 
     /// R28 试打页的字母先上屏、长按时间到才换成符号：Shift 要退回打字母之前。
     struct ShiftMemory {

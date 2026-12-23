@@ -27,8 +27,8 @@ public final class CandidateEngine {
     public var vocabularyCount: Int { model?.vocabularyCount ?? fallback.count }
     private let nextWords: [String: [String]]
 
-    /// 词表资源随 App / 扩展 / 测试 bundle 各自打包（wordlist.txt，每行一词，按频率降序）。
-    public init(bundle: Bundle = Bundle(for: CandidateEngine.self)) {
+    /// 词表资源见 Bundle.keyboardResources（wordlist.txt，每行一词，按频率降序）。
+    public init(bundle: Bundle = .keyboardResources) {
         self.model = EnglishLanguageModel(bundle: bundle)
         var loaded: [String] = []
         if model == nil, let url = bundle.url(forResource: "wordlist", withExtension: "txt"),
@@ -168,12 +168,6 @@ public final class CandidateEngine {
         guard let correction else { return (items, nil) }
         if let index = items.firstIndex(where: { $0.word == correction.word }) { return (items, index) }
         return ([correction] + items.dropFirst(), 0)
-    }
-
-    /// 把候选应用到文本（测试与调用方共用的确定性语义：先删前缀再插入）。
-    public static func apply(_ item: CandidateItem, to text: String) -> String {
-        let delete = min(item.deleteCount, text.count)
-        return String(text.dropLast(delete)) + item.insertText
     }
 
     // MARK: - Internals

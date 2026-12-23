@@ -121,7 +121,7 @@ final class AutoCorrectionTests: XCTestCase {
     func testSettingInThePanelSwitchesAtOnce() {
         start("a ")
         XCTAssertTrue(KeyboardSettings(suiteName: "typeball.tests.correction.none").autoCorrect)
-        container.onAutoCorrect?(false)
+        container.actions.onAutoCorrect?(false)
         type("wrold ")
         XCTAssertEqual(buffer.text, "a wrold ")
         XCTAssertFalse(KeyboardSettings(suiteName: suite).autoCorrect)

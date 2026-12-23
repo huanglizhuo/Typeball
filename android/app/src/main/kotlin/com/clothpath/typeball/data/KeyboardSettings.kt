@@ -12,11 +12,7 @@ import com.clothpath.typeball.core.TypingSettings
  * replaces the iOS pair of UserDefaults (and its change timestamps).
  */
 class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : TypingSettings {
-    private val assets = context.applicationContext.assets
     private val store = context.applicationContext.getSharedPreferences(suiteName, Context.MODE_PRIVATE)
-
-    /** Always true: both sides see the same store. */
-    val isShared: Boolean get() = true
 
     override var automaticWordSpace: Boolean
         get() = store.getBoolean("clothtype.automaticWordSpace", true)
@@ -48,53 +44,43 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = FuzzyPinyin.parse(store.getString("clothtype.fuzzyPinyin", null))
         set(value) = store.edit().putString("clothtype.fuzzyPinyin", FuzzyPinyin.letters(value)).apply()
 
-    val skin: TypewriterSkin get() = TypewriterSkin.selectric(assets)
 
-    /** 音效开关。默认开启。A snapshot, refreshed by [reload]. */
-    override var soundEnabled: Boolean = true
-        private set
+    /** The four switches as last read or set: another instance's writes wait for [reload]. */
+    private val switches = HashMap<String, Boolean>()
 
     init {
         reload()
     }
 
-    override fun setSoundEnabled(enabled: Boolean) {
-        soundEnabled = enabled
-        store.edit().putBoolean(SOUND_ENABLED_KEY, enabled).apply()
-    }
+    /** 音效开关。默认开启。A snapshot, refreshed by [reload]. */
+    override var soundEnabled: Boolean
+        get() = switches.getValue(SOUND_ENABLED_KEY)
+        set(value) = keep(SOUND_ENABLED_KEY, value)
 
     /** 震动开关。默认开启。A snapshot, refreshed by [reload]. */
-    override var hapticsEnabled: Boolean = true
-        private set
-
-    override fun setHapticsEnabled(enabled: Boolean) {
-        hapticsEnabled = enabled
-        store.edit().putBoolean(HAPTICS_ENABLED_KEY, enabled).apply()
-    }
+    override var hapticsEnabled: Boolean
+        get() = switches.getValue(HAPTICS_ENABLED_KEY)
+        set(value) = keep(HAPTICS_ENABLED_KEY, value)
 
     /** 按键预览开关。默认开启。A snapshot, refreshed by [reload]. */
-    override var keyPreviewEnabled: Boolean = true
-        private set
-
-    override fun setKeyPreviewEnabled(enabled: Boolean) {
-        keyPreviewEnabled = enabled
-        store.edit().putBoolean(KEY_PREVIEW_ENABLED_KEY, enabled).apply()
-    }
+    override var keyPreviewEnabled: Boolean
+        get() = switches.getValue(KEY_PREVIEW_ENABLED_KEY)
+        set(value) = keep(KEY_PREVIEW_ENABLED_KEY, value)
 
     /** R28: 长按输入符号。默认开启。A snapshot, refreshed by [reload]. */
-    override var holdForSymbols: Boolean = true
-        private set
+    override var holdForSymbols: Boolean
+        get() = switches.getValue(HOLD_FOR_SYMBOLS_KEY)
+        set(value) = keep(HOLD_FOR_SYMBOLS_KEY, value)
 
-    override fun setHoldForSymbols(enabled: Boolean) {
-        holdForSymbols = enabled
-        store.edit().putBoolean(HOLD_FOR_SYMBOLS_KEY, enabled).apply()
+    private fun keep(key: String, value: Boolean) {
+        switches[key] = value
+        store.edit().putBoolean(key, value).apply()
     }
 
     override fun reload() {
-        soundEnabled = store.getBoolean(SOUND_ENABLED_KEY, true)
-        hapticsEnabled = store.getBoolean(HAPTICS_ENABLED_KEY, true)
-        keyPreviewEnabled = store.getBoolean(KEY_PREVIEW_ENABLED_KEY, true)
-        holdForSymbols = store.getBoolean(HOLD_FOR_SYMBOLS_KEY, true)
+        for (key in listOf(SOUND_ENABLED_KEY, HAPTICS_ENABLED_KEY, KEY_PREVIEW_ENABLED_KEY, HOLD_FOR_SYMBOLS_KEY)) {
+            switches[key] = store.getBoolean(key, true)
+        }
     }
 
     companion object {

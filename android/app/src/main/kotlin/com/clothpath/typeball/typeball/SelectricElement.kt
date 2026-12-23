@@ -1,6 +1,5 @@
 package com.clothpath.typeball.typeball
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.SurfaceTexture
@@ -18,7 +17,9 @@ import com.clothpath.typeball.core.SelectricInk
 import com.clothpath.typeball.core.SelectricMotion
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.core.SelectricStrikeCues
-import com.clothpath.typeball.data.TypewriterSkin
+import com.clothpath.typeball.keyboard.Art
+import com.clothpath.typeball.keyboard.mediaTime
+import com.clothpath.typeball.keyboard.reduceMotion
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -32,10 +33,10 @@ import kotlin.math.sin
  *
  * Times are seconds on the `System.nanoTime()` clock (the Choreographer's).
  */
-class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(context) {
+class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLayout(context) {
     private val fallback = TextView(context)
     private val surface = TextureView(context)
-    internal val renderer = TypeballRenderer(context.assets, skin) { post(::showFallback) }
+    internal val renderer = TypeballRenderer(context.assets, art) { post(::showFallback) }
 
     private var activePage = KeyboardPage.LETTERS
     private var pendingPage: KeyboardPage? = null
@@ -140,7 +141,7 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
     fun setPage(page: KeyboardPage, animated: Boolean) {
         val target = pendingPage ?: activePage
         if (page == target) return
-        val now = now()
+        val now = mediaTime()
         advance(now)
         strikeActive = false
         strikeDepth = 0f
@@ -216,7 +217,7 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
         onSound?.invoke(SelectricSound.REVERSE)
         val restored = ink.restore(context, page)
         val angles = restored ?: SelectricCharacterMap(SelectricCharacterMap.initialGlyph(page), page) ?: return
-        val reduced = reduceMotion()
+        val reduced = reduceMotion
         aim(angles, inked = restored != null, now = at, duration = if (reduced) 0.0 else 0.086)
         inksOnArrival = restored != null && inkAmount < 1f
         if (!reduced) {
@@ -265,7 +266,7 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
     }
 
     fun strike(at: Double) {
-        if (reduceMotion()) return
+        if (reduceMotion) return
         // Input stays immediate. The die must be aligned at contact.
         val alignment = startTime + travelTime
         strikeStrength = 1f
@@ -342,9 +343,4 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
         pose = pose.copy(spin = spin, pitch = pitch, offsetY = offsetY, offsetZ = offsetZ, ink = inkAmount)
         renderer.show(pose)
     }
-
-    private fun now() = System.nanoTime() / 1e9
-
-    /** UIAccessibility.isReduceMotionEnabled: the system "remove animations" switch. */
-    private fun reduceMotion() = !ValueAnimator.areAnimatorsEnabled()
 }

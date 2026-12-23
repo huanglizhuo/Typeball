@@ -18,9 +18,8 @@ final class TrialPaperView: UIView {
         let font = UIFont(name: "CourierNewPS-BoldMT", size: 19) ?? .monospacedSystemFont(ofSize: 19, weight: .bold)
         let advance = ("M" as NSString).size(withAttributes: [.font: font]).width
         return [.font: font, .kern: 14 - advance, .baselineOffset: 5,
-                .foregroundColor: UIColor(skinHex: "13232C")!, .paragraphStyle: paragraph]
+                .foregroundColor: UIColor(rgb: 0x13232C), .paragraphStyle: paragraph]
     }()
-    private var ink: [NSAttributedString.Key: Any] { Self.ink }
     private static func textMargin(_ width: CGFloat) -> CGFloat { min(49, width * 0.135) }
     private let roll = TrialPaperRoll()
     private var feedClock: CADisplayLink?
@@ -52,7 +51,7 @@ final class TrialPaperView: UIView {
         surface.addSubview(roll.stock)
         for sheet in [editor, copy] {
             sheet.backgroundColor = .clear
-            sheet.typingAttributes = ink
+            sheet.typingAttributes = Self.ink
             sheet.tintColor = WorkbenchStyle.Trial.caret
             sheet.textContainer.lineFragmentPadding = 0
             sheet.textContainer.lineBreakMode = .byCharWrapping
@@ -232,14 +231,14 @@ final class TrialPaperView: UIView {
     }
 
     func loadDraft(_ text: String, selection: NSRange) {
-        editor.attributedText = NSAttributedString(string: text, attributes: ink)
-        editor.typingAttributes = ink
+        editor.attributedText = NSAttributedString(string: text, attributes: Self.ink)
+        editor.typingAttributes = Self.ink
         editor.selectedRange = selection
         position(animated: false)
     }
 
     func type(_ character: String) {
-        copy.textStorage.append(NSAttributedString(string: character, attributes: ink))
+        copy.textStorage.append(NSAttributedString(string: character, attributes: Self.ink))
         replayCursor = copy.textStorage.length
         copy.selectedRange = NSRange(location: replayCursor, length: 0)
         position(animated: true, edited: true)
@@ -277,7 +276,7 @@ final class TrialPaperView: UIView {
 
     /// The same TextKit measure as the sheet, so lines break where they do on screen.
     static func shareLayout(_ text: String, width: CGFloat) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
-        let storage = NSTextStorage(string: text, attributes: ink)
+        let storage = NSTextStorage(string: text, attributes: Self.ink)
         let manager = NSLayoutManager()
         let container = NSTextContainer(size: CGSize(width: width - 2 * textMargin(width),
                                                      height: .greatestFiniteMagnitude))

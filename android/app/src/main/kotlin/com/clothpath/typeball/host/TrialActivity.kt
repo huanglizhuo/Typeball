@@ -25,7 +25,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
-import android.widget.PopupWindow
+import android.widget.ListPopupWindow
 import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -45,7 +45,6 @@ import com.clothpath.typeball.core.graphemes
 import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import com.clothpath.typeball.data.MainScheduler
-import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.ime.KeyboardFrame
 import com.clothpath.typeball.keyboard.TypistKeyboardContainerView
 import com.clothpath.typeball.keyboard.reduceMotion
@@ -74,7 +73,7 @@ class TrialActivity : WorkbenchActivity() {
     private var wantsMechanical = true
     private var keyboardShown = true
     private var didFocus = false
-    private var menu: PopupWindow? = null
+    private var menu: ListPopupWindow? = null
 
     private var clearedDraft: TrialDraft? = null
     private val undoTimeout = Runnable { dismissClearUndo() }
@@ -94,8 +93,8 @@ class TrialActivity : WorkbenchActivity() {
         editor = TrialTextView(this)
         editor.id = View.generateViewId()
         paper = TrialPaperView(this, editor)
-        toolbar = TrialToolbar(this, TypewriterSkin.selectric(assets).model ?: "IBM Selectric")
-        toolbar.back.setOnClickListener { finish() }
+        toolbar = TrialToolbar(this)
+        toolbar.setNavigationOnClickListener { finish() }
         toolbar.play.setOnClickListener { togglePlayback() }
         toolbar.more.setOnClickListener { showOptions() }
         undoClearButton = makeUndoButton()
@@ -453,8 +452,6 @@ class TrialActivity : WorkbenchActivity() {
 
     // MARK: Replay
 
-    internal val isReplaying get() = playback != null
-
     internal fun togglePlayback() {
         if (playback != null) return stopPlayback()
         controller.stopCompletion()
@@ -608,16 +605,15 @@ class TrialActivity : WorkbenchActivity() {
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val width = r - l
             val height = b - t
-            val bar = safe.top + dp(54)
-            // Items centre in the 44 points below the status bar.
-            toolbar.setPadding(safe.left, safe.top, safe.right, dp(10))
+            val bar = safe.top + dp(56)
+            toolbar.setPadding(safe.left, safe.top, safe.right, 0)
             toolbar.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bar, MeasureSpec.EXACTLY),
             )
             toolbar.layout(0, 0, width, bar)
             val keys = keyboard.measuredHeight
             keyboard.layout(0, height - keys, width, height)
-            val top = bar + dp(9)
+            val top = bar + dp(7)
             val bottom = when {
                 wantsMechanical && keyboardShown -> height - keys
                 imeHeight > 0 -> height - max(imeHeight, safe.bottom)

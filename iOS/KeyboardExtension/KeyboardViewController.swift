@@ -8,7 +8,6 @@ final class KeyboardViewController: UIInputViewController {
     private var container: TypistKeyboardContainerView!
     private var proxy: DocumentProxy!
 
-
     override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -79,7 +78,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private var calibrationTimer: Timer?
-    @objc private func applyCalibration() {
+    private func applyCalibration() {
         guard let initial = KeyboardHeightReference(textDocumentProxy.documentContextBeforeInput),
               let document = textDocumentProxy.currentDocumentID,
               let profile = heightProfile else { return }
@@ -144,10 +143,6 @@ final class KeyboardViewController: UIInputViewController {
         calibrationTimer = nil
         calibrationFit = nil
         controller.keyboardWillDisappear()
-    }
-
-    override func textWillChange(_ textInput: (any UITextInput)?) {
-        super.textWillChange(textInput)
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {

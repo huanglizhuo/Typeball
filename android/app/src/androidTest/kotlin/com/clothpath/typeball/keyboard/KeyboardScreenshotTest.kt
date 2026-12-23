@@ -124,14 +124,7 @@ class KeyboardScreenshotTest {
         for ((name, dark) in listOf("app" to false, "appdark" to true)) {
             host.run {
                 fun c(light: Int, night: Int) = rgb(if (dark) night else light)
-                val view = MachineSettingsView(
-                    host.activity, inApp = true,
-                    appearance = MachineSettingsView.Appearance(
-                        page = c(0xFFF9EB, 0x171F23), paper = c(0xF7EFDC, 0x302C28), ink = c(0x211D2E, 0xFAF0DF),
-                        muted = c(0x52473D, 0xC9BCAB), rule = c(0xDCCCA8, 0x51493F), action = c(0x07565D, 0xAEE5DF),
-                        accent = c(0xAC3324, 0xFF9A89), keyFace = c(0xC1E1DD, 0xAEE5DF), keyInk = rgb(0x103B40)
-                    )
-                )
+                val view = MachineSettingsView(host.activity, inApp = true)
                 view.display(FakeSettings(KeyboardTheme.SYSTEM))
                 view.setHint("这些偏好与键盘扩展共享。\n\n扩展播放音效需要完全访问。中英文联想都在设备上完成。")
                 // Below the 47 pt status bar area, as the iOS reference.

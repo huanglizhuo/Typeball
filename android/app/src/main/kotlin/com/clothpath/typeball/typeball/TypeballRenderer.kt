@@ -14,7 +14,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import com.clothpath.typeball.core.KeyboardPage
-import com.clothpath.typeball.data.TypewriterSkin
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,7 +36,7 @@ internal data class TypeballFrame(
  */
 internal class TypeballRenderer(
     private val assets: AssetManager,
-    private val skin: TypewriterSkin,
+    private val art: String,
     private val onFailure: () -> Unit,
 ) {
     @Volatile private var frame: TypeballFrame? = null
@@ -99,7 +98,7 @@ internal class TypeballRenderer(
     }
 
     /** Test hook: what a lost context looks like to the next draw. */
-    fun loseContextForTest() {
+    internal fun loseContextForTest() {
         Gpu.handler.post {
             Gpu.destroyContextForTest()
             draw()
@@ -141,7 +140,7 @@ internal class TypeballRenderer(
             current = Gpu.Target(width, height)
             target = current
         }
-        Gpu.draw(current, pose, assets, skin)
+        Gpu.draw(current, pose, assets, art)
         if (measure) {
             glFinish()
             lastDrawNanos = System.nanoTime() - start
@@ -271,7 +270,7 @@ private object Gpu {
         glDeleteTextures(1, target.color, 0)
     }
 
-    fun draw(target: Target, pose: TypeballFrame, assets: AssetManager, skin: TypewriterSkin) {
+    fun draw(target: Target, pose: TypeballFrame, assets: AssetManager, art: String) {
         if (scene == 0) {
             scene = program(SCENE_VERTEX, SCENE_FRAGMENT)
             downsample = program(FULLSCREEN_VERTEX, DOWNSAMPLE_FRAGMENT)
@@ -284,10 +283,10 @@ private object Gpu {
             "dieVisibility" to "$page-occlusion",
         ).map { (uniform, name) ->
             val color = name != "grain" && !name.endsWith("occlusion")
-            uniform to texture(assets, skin.artwork("typeball-$name", "png"), color, repeat = name == "grain")
+            uniform to texture(assets, "$art/typeball-$name.png", color, repeat = name == "grain")
         }
-        val shell = mesh(assets, skin.artwork("typeball-shell", "bin"))
-        val dies = mesh(assets, skin.artwork("typeball-$page", "bin"))
+        val shell = mesh(assets, "$art/typeball-shell.bin")
+        val dies = mesh(assets, "$art/typeball-$page.bin")
 
         // carriagePivot: translate, then pitch. ballNode: spin about its own polar axis.
         val model = FloatArray(16)

@@ -89,7 +89,7 @@ class HoldAndSlideTest {
     @Test
     fun theSettingIsStoredAndApplied() {
         start()
-        container.onHoldForSymbols!!(false)
+        container.actions.onHoldForSymbols!!(false)
         assertEquals(false, settings.holdForSymbols)
     }
 

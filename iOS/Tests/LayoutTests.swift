@@ -60,10 +60,15 @@ final class LayoutTests: XCTestCase {
     }
 
     func testAllKeyIDsMatchContract() {
+        let functionIDs: Set<String> = [
+            FunctionKeyID.shift, FunctionKeyID.delete, FunctionKeyID.space, FunctionKeyID.`return`,
+            FunctionKeyID.numbers, FunctionKeyID.letters, FunctionKeyID.symbols, FunctionKeyID.nextKeyboard,
+            FunctionKeyID.settings, FunctionKeyID.language,
+        ]
         for page in KeyboardPage.allCases {
             for row in KeyboardLayout.rows(page: page) {
                 for key in row {
-                    let valid = key.id.count == 1 || FunctionKeyID.allIDs.contains(key.id)
+                    let valid = key.id.count == 1 || functionIDs.contains(key.id)
                     XCTAssertTrue(valid, "页面 \(page) 的键 ID 不符合契约: \(key.id)")
                 }
             }

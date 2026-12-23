@@ -32,7 +32,6 @@ import com.clothpath.typeball.core.SelectricSideKey
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.core.TypingKeyboardView
-import com.clothpath.typeball.data.TypewriterSkin
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -41,7 +40,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 /** Modular IBM Selectric mechanical typewriter keybed with a moving type element. */
-class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = TypewriterSkin.selectric(context.assets)) :
+class MechanicalKeyboardView(context: Context) :
     ViewGroup(context), TypingKeyboardView {
 
     // Public API
@@ -198,7 +197,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     private var currentPage = KeyboardPage.LETTERS
     private var flatKeys: List<Key> = emptyList()
 
-    private val selectric = SelectricKeybedView(context, skin)
+    private val selectric = SelectricKeybedView(context)
     private val selectricElement get() = selectric.element
     internal var colors by selectric::colors
     private var caretFraction = 0f

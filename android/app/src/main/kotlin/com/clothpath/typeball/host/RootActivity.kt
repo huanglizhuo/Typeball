@@ -2,20 +2,23 @@ package com.clothpath.typeball.host
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.InputMethodManager
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toolbar
 import androidx.core.view.ViewCompat
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.data.KeyboardSettings
-import kotlin.math.min
 
 /** Whether the keyboard is enabled, and whether it is the current one. */
 internal enum class KeyboardStatus {
@@ -34,86 +37,74 @@ internal enum class KeyboardStatus {
 
 /** RootViewController: the workbench home. */
 class RootActivity : WorkbenchActivity() {
-    private lateinit var guide: WorkbenchRow
-    private lateinit var preview: WorkbenchStyle.Label
+    private lateinit var guide: View
+    private lateinit var guideDetail: TextView
+    private lateinit var preview: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(home())
-    }
-
-    private fun home(): View {
-        val heading = WorkbenchStyle.title(this, getString(R.string.home_title))
-        val language = WorkbenchStyle.text(this, getString(R.string.home_languages), 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.muted(this))
+        val muted = getColor(R.color.muted)
+        val heading = label(getString(R.string.home_title), 36f, bold = true).apply { heading() }
         val header = LinearLayout(this).apply {
             addView(heading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(language, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(12)
-            })
+            addView(label(getString(R.string.home_languages), 13f, muted, bold = true))
         }
 
-        preview = WorkbenchStyle.text(this, "", 27f).apply {
-            typeface = Typeface.MONOSPACE
-            // SF Mono's advance is a little wider than the Android monospace face.
-            textScaleX = 1.04f
+        preview = label("", 27f).apply { typeface = Typeface.MONOSPACE }
+        val caption = label(getString(R.string.home_sample_caption), 13f, getColor(R.color.red_ink), bold = true)
+        val sheet = column(caption, preview, gap = 16).apply {
+            setPadding(dp(22), dp(22), dp(22), dp(22))
+            minimumHeight = dp(223)
         }
-        val caption = WorkbenchStyle.text(this, getString(R.string.home_sample_caption), 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.redInk(this))
-        val sheet = WorkbenchStyle.column(this, listOf(caption, preview), 16f, floatArrayOf(22f, 23f, 22f, 24f))
-        sheet.setBackgroundColor(WorkbenchStyle.paper(this))
-        sheet.minimumHeight = dp(223)
 
-        val start = WorkbenchStyle.primary(this, getString(R.string.home_start))
+        val start = keyButton(getString(R.string.home_start), R.drawable.ic_arrow_right)
         ViewCompat.setStateDescription(start, getString(R.string.home_start_state))
         start.tag = "home.try"
         start.setOnClickListener { open("TrialActivity") }
-        val chassis = WorkbenchStyle.column(this, listOf(start), padding = floatArrayOf(13f, 13f, 13f, 13f))
-        chassis.setBackgroundColor(WorkbenchStyle.deck(this))
-        val machine = WorkbenchStyle.column(
-            this, listOf(sheet, WorkbenchStyle.rule(this, WorkbenchStyle.ribbon, 6f), chassis), 0f, corner = 20f
-        )
+        val machine = deckSheet(sheet, start, ribbon = 6, radius = 20)
 
-        guide = WorkbenchRow(this, getString(R.string.guide_row), "", R.drawable.ic_keyboard)
-        guide.tag = "home.guide"
-        guide.setOnClickListener { open("GuideActivity") }
-        val routes = WorkbenchStyle.column(this, listOf(WorkbenchStyle.rule(this), guide, WorkbenchStyle.rule(this)), 0f)
-        val stack = WorkbenchStyle.column(this, listOf(header, machine, routes), 18f)
-        (routes.layoutParams as LinearLayout.LayoutParams).topMargin = dp(27)
+        guide = guideRow()
+        val routes = column(rule(), guide, rule())
+        val stack = column(header, machine, routes, gap = 18)
 
-        val body = FrameLayout(this)
-        WorkbenchStyle.place(stack, body)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(navigationHeader())
-            addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            WorkbenchStyle.fitSafeArea(this)
+        val bar = Toolbar(this).apply {
+            title = "Typeball"
+            titleIsHeading()
+            setLogo(R.drawable.brand_mark)
+            menu.add(R.string.settings).apply {
+                setIcon(R.drawable.ic_gearshape)
+                icon?.setTint(getColor(R.color.ink))
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                setOnMenuItemClickListener {
+                    open("SettingsActivity")
+                    true
+                }
+            }
         }
+        showPage(bar, stack)
     }
 
-    private fun navigationHeader(): NavigationBar {
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.brand_mark)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    /** The keyboard icon, then what the row opens over where the keyboard stands. */
+    private fun guideRow(): View {
+        guideDetail = label("", 13f, getColor(R.color.muted))
+        val copy = column(label(getString(R.string.guide_row), 16f, bold = true), guideDetail, gap = 4)
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_keyboard)
+            imageTintList = ColorStateList.valueOf(getColor(R.color.action))
         }
-        val name = WorkbenchStyle.text(this, "Typeball", 25f, WorkbenchStyle.Weight.BOLD).apply {
-            // A bar item: large text grows it only as far as the bar and the settings button allow.
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 25f * min(resources.configuration.fontScale, 1.3f))
-            maxLines = 1
-            ViewCompat.setAccessibilityHeading(this, true)
+        val row = object : LinearLayout(this) {
+            override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
         }
-        val brand = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(logo, LinearLayout.LayoutParams(dp(39), dp(39)))
-            addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(9)
-            })
-        }
-        val bar = NavigationBar(this)
-        bar.add(brand, true)
-        val settings = bar.glass(R.drawable.ic_gearshape, getString(R.string.settings), 25.7f) { open("SettingsActivity") }
-        settings.tag = "home.settings"
-        bar.add(settings, false, dp(44), dp(44))
-        return bar
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(12), 0, dp(12))
+        row.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+        row.addView(copy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        val ripple = TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
+        row.setBackgroundResource(ripple.resourceId)
+        row.isFocusable = true
+        row.tag = "home.guide"
+        row.setOnClickListener { open("GuideActivity") }
+        return row
     }
 
     private fun open(activity: String) =
@@ -123,7 +114,7 @@ class RootActivity : WorkbenchActivity() {
         super.onResume()
         refreshStatus()
         // 设置页可能刚改过语言。
-        preview.string =
+        preview.text =
             if (KeyboardSettings(this).language == InputLanguage.CHINESE) "你好，世界。\n打字机装在\n口袋里。"
             else "Hello, world.\nA typewriter\nin my pocket."
     }
@@ -134,11 +125,14 @@ class RootActivity : WorkbenchActivity() {
         if (hasFocus) refreshStatus()
     }
 
-    private fun refreshStatus() = guide.setDetail(
-        when (KeyboardStatus.of(this)) {
-            KeyboardStatus.DISABLED -> getString(R.string.status_disabled)
-            KeyboardStatus.ENABLED -> getString(R.string.status_enabled)
-            KeyboardStatus.SELECTED -> getString(R.string.status_selected)
-        }
-    )
+    private fun refreshStatus() {
+        guideDetail.setText(
+            when (KeyboardStatus.of(this)) {
+                KeyboardStatus.DISABLED -> R.string.status_disabled
+                KeyboardStatus.ENABLED -> R.string.status_enabled
+                KeyboardStatus.SELECTED -> R.string.status_selected
+            }
+        )
+        guide.contentDescription = "${getString(R.string.guide_row)}, ${guideDetail.text}"
+    }
 }

@@ -86,7 +86,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         let heading = WorkbenchStyle.text(String(localized: "试打"), style: .headline, size: 18, weight: .semibold,
                                            color: WorkbenchStyle.Trial.title)
         heading.accessibilityTraits.insert(.header)
-        model.text = TypewriterSkin.selectric.model ?? "IBM Selectric"
+        model.text = TypewriterSkin.model
         model.numberOfLines = 1
         model.adjustsFontSizeToFitWidth = true
         model.minimumScaleFactor = 0.8
@@ -168,8 +168,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     }
 
     private var controller: TypistKeyboardController!
-    /// 强持有文本代理（控制器虽也强持有，此处显式保留意图）。
-    private var textProxy: TextViewProxy!
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -197,7 +195,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         }
         let tint = UIView(frame: dock.bounds)
         tint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        tint.backgroundColor = UIColor(skinHex: "945800")
+        tint.backgroundColor = UIColor(rgb: 0x945800)
         tint.layer.cornerRadius = 56
         tint.layer.cornerCurve = .continuous
         dock.addSubview(tint)
@@ -251,13 +249,11 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(stopPlayback),
             name: UIApplication.willResignActiveNotification, object: nil)
-        textProxy = TextViewProxy(textView: textView)
-        controller.attach(container: container, proxy: textProxy)
+        controller.attach(container: container, proxy: TextViewProxy(textView: textView))
         container.keyboardView.onStrokeBegan = { [weak self] in self?.paper.prepareStroke($0) }
-        container.onStrike = { [weak self] key in
+        container.keyboardView.onStrike = { [weak self] key in
             self?.paper.strike(key)
         }
-
 
         NSLayoutConstraint.activate([
             paper.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 9),
@@ -324,14 +320,19 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             }
         }
     }
+    /// 通知里停靠在底部的键盘高度；浮动或收起时 nil。
+    private func dockedHeight(_ note: Notification, in window: UIWindow) -> CGFloat? {
+        guard let rect = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return nil }
+        let frame = window.convert(rect, from: window.screen.coordinateSpace)
+        let height = window.bounds.intersection(frame).height
+        guard frame.width >= window.bounds.width-2, frame.maxY >= window.bounds.maxY-1, height > 90 else { return nil }
+        return height
+    }
     // The final docked frame is available before the native presentation
     // animation ends. Install our surface on the next main-loop turn.
     @objc private func nativeWillShow(_ note: Notification) {
         guard wantsMechanical, textView.inputView == nil, textView.isFirstResponder, let window = view.window,
-              let rect = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        let frame = window.convert(rect, from: window.screen.coordinateSpace)
-        let height = window.bounds.intersection(frame).height
-        guard frame.width >= window.bounds.width-2, frame.maxY >= window.bounds.maxY-1, height > 90 else { return }
+              let height = dockedHeight(note, in: window) else { return }
         measuredHeight = height
         Self.lastDocked = (window.bounds.size, textView.textInputMode?.primaryLanguage, height)
         DispatchQueue.main.async { [weak self] in
@@ -341,10 +342,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     }
     @objc private func keyboardChanged(_ note: Notification) {
         guard textView.isFirstResponder, let window = view.window,
-              let rect = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        let frame = window.convert(rect, from: window.screen.coordinateSpace)
-        let height = window.bounds.intersection(frame).height
-        guard frame.width >= window.bounds.width-2, height > 90, frame.maxY >= window.bounds.maxY-1 else { return }
+              let height = dockedHeight(note, in: window) else { return }
         if textView.inputView == nil {
             measuredHeight = height
             Self.lastDocked = (window.bounds.size, textView.textInputMode?.primaryLanguage, height)
@@ -563,8 +561,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         container.dismissSettingsPanel()
         container.replaying = true
         replayPage = .letters
-        container.setRows(KeyboardLayout.rows(page: replayPage))
-        container.setShiftState(.off)
+        container.keyboardView.rows = KeyboardLayout.rows(page: replayPage)
+        container.keyboardView.setShiftState(.off)
         playButton.accessibilityValue = nil
         setReplayButton(playing: true)
         let rewind = UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.52
@@ -600,7 +598,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
                     if !landed, !self.container.keyboardView.hasPendingReplayImpact {
                         // A layout or appearance change may discard an in-flight stroke.
                         self.container.keyboardView.onProgrammaticStrike?(key)
-                        self.container.onStrike?(key)
+                        self.container.keyboardView.onStrike?(key)
                         printCharacter()
                     }
                 }
@@ -623,7 +621,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         if !KeyboardLayout.rows(page: replayPage).joined().contains(where: { $0.id == id }),
            let page = KeyboardPage.allCases.first(where: { KeyboardLayout.rows(page: $0).joined().contains { $0.id == id } }) {
             replayPage = page
-            container.setRows(KeyboardLayout.rows(page: page))
+            container.keyboardView.rows = KeyboardLayout.rows(page: page)
         }
     }
     @objc private func stopPlayback() {
@@ -632,8 +630,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         self.playback = nil
         container.keyboardView.cancelPlayback()
         container.replaying = false
-        container.setRows(controller.engine.rows())
-        container.setShiftState(controller.engine.shift)
+        container.keyboardView.rows = controller.engine.rows()
+        container.keyboardView.setShiftState(controller.engine.shift)
         if let draftSelection { textView.selectedRange = draftSelection }
         draftSelection = nil
         paper.restore()
