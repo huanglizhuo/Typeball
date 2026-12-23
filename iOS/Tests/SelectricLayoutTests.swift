@@ -611,3 +611,147 @@ final class SelectricInkRenderingTests: XCTestCase {
         assertInk(h, 0)
     }
 }
+
+/// R25：深色键盘。外观由窗口传下来，相当于系统设置；「外观」设置经 `applyAppearance` 盖过它。
+final class DarkKeyboardTests: XCTestCase {
+    private let suite = "clothtype.tests.dark.\(UUID().uuidString)"
+    private lazy var settings = KeyboardSettings(suiteName: suite)
+    private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+    private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+
+    override func setUp() {
+        window.addSubview(container)
+        window.isHidden = false
+    }
+    override func tearDown() {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+    }
+
+    private func views<T: UIView>(_ type: T.Type, in root: UIView) -> [T] {
+        root.subviews.flatMap { (($0 as? T).map { [$0] } ?? []) + views(type, in: $0) }
+    }
+    private var chassis: SelectricChassisView { views(SelectricChassisView.self, in: container)[0] }
+    private var caps: [SelectricKeycapView] { views(SelectricKeycapView.self, in: container) }
+
+    private func system(_ style: UIUserInterfaceStyle) {
+        window.overrideUserInterfaceStyle = style
+        window.layoutIfNeeded()
+        container.layoutIfNeeded()
+    }
+
+    /// 象牙键帽中心的亮度，看实际换上的是哪一套图。
+    private func keyBrightness() throws -> CGFloat {
+        let cg = try XCTUnwrap(caps[0].frames.first?.cgImage)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(cg, in: CGRect(x: -cg.width / 2, y: -cg.height / 2, width: cg.width, height: cg.height))
+        return CGFloat(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 765
+    }
+
+    private func assertDark(_ dark: Bool, _ message: String = "", line: UInt = #line) throws {
+        XCTAssertEqual(chassis.housingURL?.path.contains("/dark/"), dark, message, line: line)
+        if dark { XCTAssertLessThan(try keyBrightness(), 0.45, message, line: line) }
+        else { XCTAssertGreaterThan(try keyBrightness(), 0.6, message, line: line) }
+    }
+
+    func testThemeTimesSystemModeDecidesTheArt() throws {
+        for (theme, mode, dark) in [(KeyboardTheme.system, UIUserInterfaceStyle.light, false), (.system, .dark, true),
+                                    (.light, .light, false), (.light, .dark, false),
+                                    (.dark, .light, true), (.dark, .dark, true)] {
+            settings.theme = theme
+            container.applyAppearance(settings)
+            system(mode)
+            try assertDark(dark, "\(theme) × \(mode.rawValue)")
+        }
+    }
+
+    func testSystemChangeWhileOpenSwapsAndDropsTheOtherSet() throws {
+        system(.light)
+        try assertDark(false)
+        weak var light: UIImage?
+        autoreleasepool {
+            light = caps[0].frames.first
+            system(.dark)
+        }
+        XCTAssertNil(light, "浅色键帽图已释放")
+        try assertDark(true)
+        system(.light)
+        try assertDark(false)
+    }
+
+    func testPanelChangeShowsAtOnceAndKeepsTheTypedState() throws {
+        system(.light)
+        settings.language = .chinese
+        PinyinEngineTests.engine?.reset()
+        let buffer = TextBuffer()
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings,
+                                                  pinyin: { PinyinEngineTests.engine })
+        controller.attach(container: container, proxy: buffer)
+        container.layoutIfNeeded()
+        controller.handleKey("n")
+        controller.handleKey("i")
+        controller.handleKey("shift")
+        let element = views(SelectricElement.self, in: container)[0]
+        element.select("t", at: 0, duration: 0)
+        container.layoutIfNeeded()
+        func state() -> [String] {
+            ["\(container.candidateBar.preedit) \(controller.engine.page) \(controller.engine.shift)",
+             "\(element.superview?.frame ?? .zero) \(element.renderedInk.slot) \(element.renderedInk.amount)"]
+        }
+        let before = state()
+        XCTAssertFalse(container.candidateBar.preedit.isEmpty)
+        for (theme, dark) in [(KeyboardTheme.dark, true), (.light, false)] {
+            container.onSettingsTap?()
+            container.onTheme?(theme)
+            window.layoutIfNeeded()
+            container.layoutIfNeeded()
+            try assertDark(dark, "面板改为 \(theme)")
+            container.onSettingsTap?()
+            container.layoutIfNeeded()
+            XCTAssertEqual(state(), before)
+        }
+    }
+
+    func testEveryLightArtHasADarkFileOfTheSameSize() throws {
+        let skin = TypewriterSkin.selectric
+        let light = try XCTUnwrap(skin.artwork("housing", extension: "png")).deletingLastPathComponent()
+        let names = try FileManager.default.contentsOfDirectory(atPath: light.path)
+            .filter { $0.hasSuffix(".png") && ($0.hasPrefix("key-") || $0.hasPrefix("housing")) }
+        XCTAssertEqual(names.count, 12)
+        for name in names {
+            let a = try XCTUnwrap(UIImage(contentsOfFile: light.appendingPathComponent(name).path)?.cgImage)
+            let b = try XCTUnwrap(UIImage(contentsOfFile: light.appendingPathComponent("dark/" + name).path)?.cgImage,
+                                  "缺少深色版 " + name)
+            XCTAssertEqual([a.width, a.height], [b.width, b.height], name)
+        }
+    }
+
+    func testColourTable() {
+        func hex(_ color: UIColor, _ style: UIUserInterfaceStyle) -> String {
+            var (r, g, b, a) = (CGFloat.zero, CGFloat.zero, CGFloat.zero, CGFloat.zero)
+            color.resolvedColor(with: .init(userInterfaceStyle: style)).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return String(format: "%02X%02X%02X/%.2f", Int((r * 255).rounded()), Int((g * 255).rounded()),
+                          Int((b * 255).rounded()), a)
+        }
+        let table: [(UIColor, String, String)] = [
+            (KeyboardColor.enamel, "C0B8AC/1.00", "212427/1.00"), (KeyboardColor.edge, "D9CDBF/1.00", "2A2E31/1.00"),
+            (KeyboardColor.paper, "E1DCD2/1.00", "14171A/1.00"), (KeyboardColor.ink, "192932/1.00", "F3EBDC/1.00"),
+            (KeyboardColor.preeditInk, "192932/0.75", "F3EBDC/0.75"),
+            (KeyboardColor.disabledInk, "192932/0.65", "F3EBDC/0.65"),
+            (KeyboardColor.highlight, "192932/0.11", "F3EBDC/0.14"), (KeyboardColor.lip, "FFFAE8/0.62", "6B7175/0.35"),
+            (KeyboardColor.shade, "3B2917/1.00", "000000/1.00"),
+            (KeyboardColor.letterLegend, "19292E/1.00", "F3EBDC/1.00"),
+            (KeyboardColor.functionLegend, "F7F3EB/1.00", "F3EBDC/1.00"),
+            (KeyboardColor.latchOn, "FF833D/1.00", "FF833D/1.00"), (KeyboardColor.latchOff, "172832/1.00", "0E161C/1.00"),
+            (KeyboardColor.previewPlate, "EFE9DC/1.00", "5A6166/1.00"),
+            (KeyboardColor.previewInk, "1B2A33/1.00", "F3EBDC/1.00"),
+            (KeyboardColor.previewBorder, "2A3038/0.35", "000000/0.45"),
+        ]
+        for (color, light, dark) in table {
+            XCTAssertEqual(hex(color, .light), light)
+            XCTAssertEqual(hex(color, .dark), dark)
+        }
+    }
+}

@@ -7,10 +7,37 @@ private extension UIColor {
     }
 }
 
+/// R25：键盘的颜色对照表（浅色 / 深色），视图只从这里取色。
+/// `UIColor` 属性随外观自动换色；`CGColor` 要在外观变化时重新解析。
+enum KeyboardColor {
+    static let enamel = pair(UIColor(0xc0b8ac), UIColor(0x212427))
+    static let edge = pair(UIColor(0xd9cdbf), UIColor(0x2a2e31))
+    /// 候选栏纸条与候选网格。
+    static let paper = pair(UIColor(0xe1dcd2), UIColor(0x14171a))
+    static let ink = inkAt(1)
+    static let preeditInk = inkAt(0.75)
+    static let disabledInk = inkAt(0.65)
+    static let highlight = pair(UIColor(0x192932).withAlphaComponent(0.11), UIColor(0xf3ebdc).withAlphaComponent(0.14))
+    static let lip = pair(UIColor(red: 1, green: 0.98, blue: 0.91, alpha: 0.62), UIColor(0x6b7175).withAlphaComponent(0.35))
+    static let shade = pair(UIColor(red: 0.23, green: 0.16, blue: 0.09, alpha: 1), .black)
+    static let letterLegend = pair(UIColor(0x19292e), UIColor(0xf3ebdc))
+    static let functionLegend = pair(UIColor(0xf7f3eb), UIColor(0xf3ebdc))
+    static let latchOn = UIColor(0xff833d)
+    static let latchOff = pair(UIColor(0x172832), UIColor(0x0e161c))
+    static let previewPlate = pair(UIColor(0xefe9dc), UIColor(0x5a6166))
+    static let previewInk = pair(UIColor(0x1b2a33), UIColor(0xf3ebdc))
+    static let previewBorder = pair(UIColor(0x2a3038).withAlphaComponent(0.35), UIColor.black.withAlphaComponent(0.45))
+
+    private static func inkAt(_ alpha: CGFloat) -> UIColor {
+        pair(UIColor(0x192932).withAlphaComponent(alpha), UIColor(0xf3ebdc).withAlphaComponent(alpha))
+    }
+    private static func pair(_ light: UIColor, _ dark: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+}
+
 /// The fixed sockets, cast shadows and formed badge share one Cycles pass.
 final class SelectricChassisView: UIView {
-    static let enamel = UIColor(0xc0b8ac)
-    static let edge = UIColor(0xd9cdbf)
     static let dockRadius: CGFloat = 27
     static let topCorners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
 
@@ -18,7 +45,7 @@ final class SelectricChassisView: UIView {
     // switch openings and candidate strip. The app has a continuous lower deck.
     func finishEdges(at height: CGFloat, extendsBelowKeys: Bool) {
         guard height > 0 else { return }
-        let edge = Self.edge
+        let edge = KeyboardColor.edge.resolvedColor(with: traitCollection)
         let bottom = extendsBelowKeys ? edge.withAlphaComponent(0) : edge
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -184,15 +211,31 @@ final class SelectricChassisView: UIView {
         return segs
     }
 
+    /// 当前持有的机壳图及其外观。换外观时旧图随赋值释放。
+    private(set) var housingURL: URL?
+    private var sideKey = SelectricSideKey.globe
+    private var isDark = false
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        let dark = traitCollection.userInterfaceStyle == .dark
+        guard dark != isDark else { return }
+        isDark = dark
+        setHousing(sideKey)
+        well.setNeedsDisplay()
+        superview?.setNeedsLayout() // 金属边的图层色在 finishEdges 里重取
+    }
+
     func setHousing(_ sideKey: SelectricSideKey) {
+        self.sideKey = sideKey
         let name: String
         switch sideKey {
         case .both: name = "housing-both"
         case .hidden: name = "housing-wide"
         default: name = "housing"
         }
-        housingImage = TypewriterSkin.selectric.artwork(name, extension: "png")
-            .flatMap { UIImage(contentsOfFile: $0.path) }
+        housingURL = TypewriterSkin.selectric.artwork(name, extension: "png", dark: isDark)
+        housingImage = housingURL.flatMap { UIImage(contentsOfFile: $0.path) }
         assert(housingImage != nil, "Missing Selectric housing " + name)
         setNeedsDisplay()
     }
@@ -201,7 +244,7 @@ final class SelectricChassisView: UIView {
         super.init(frame: .zero)
         setHousing(.globe)
         isOpaque = true
-        backgroundColor = Self.enamel
+        backgroundColor = KeyboardColor.enamel
         layer.addSublayer(rim)
         addSubview(well)
         accessibilityElementsHidden = true
@@ -231,7 +274,7 @@ private final class SelectricCandidateWell: UIView {
         context.scaleBy(x: bounds.width / 390, y: bounds.height / 38)
         if coversDividers {
             // Paint the strip's paper over its two printed slot dividers, under the shade.
-            UIColor(red: 225 / 255, green: 220 / 255, blue: 210 / 255, alpha: 1).setFill()
+            KeyboardColor.paper.setFill()
             for x in [154, 257] as [CGFloat] { context.fill(CGRect(x: x - 2, y: 9, width: 4, height: 20)) }
         }
         let aperture = CGRect(x: 12.7, y: 4.5, width: 364.6, height: 29)
@@ -241,15 +284,14 @@ private final class SelectricCandidateWell: UIView {
         outside.usesEvenOddFillRule = true
 
         // A narrow illuminated lower lip and an occluded upper wall.
-        let ivory = UIColor(red: 1, green: 0.98, blue: 0.91, alpha: 0.62)
-        ivory.setStroke()
+        KeyboardColor.lip.setStroke()
         context.saveGState()
         context.translateBy(x: 0, y: 0.52)
         edge.lineWidth = 0.72
         edge.stroke()
         context.restoreGState()
         edge.addClip()
-        let shade = UIColor(red: 0.23, green: 0.16, blue: 0.09, alpha: 1)
+        let shade = KeyboardColor.shade.resolvedColor(with: traitCollection)
         shade.setFill()
         context.setShadow(offset: CGSize(width: 0, height: 2.1), blur: 3.5,
                           color: shade.withAlphaComponent(0.43).cgColor)
@@ -278,8 +320,8 @@ final class SelectricKeycapView: UIView {
             }
         }
 
-        func frames(skin: TypewriterSkin) -> [UIImage] {
-            guard let url = skin.artwork("key-" + rawValue, extension: "png"),
+        func frames(skin: TypewriterSkin, dark: Bool = false) -> [UIImage] {
+            guard let url = skin.artwork("key-" + rawValue, extension: "png", dark: dark),
                   let strip = UIImage(contentsOfFile: url.path)?.cgImage,
                   strip.height.isMultiple(of: 10) else {
                 assertionFailure("Missing Selectric key strip " + rawValue)
@@ -304,14 +346,29 @@ final class SelectricKeycapView: UIView {
         }
     }
 
+    /// 换外观：整套键帽换图，旧的一套随赋值释放。
+    static func reload(_ caps: [SelectricKeycapView], skin: TypewriterSkin, dark: Bool) {
+        var cache: [Shape: [UIImage]] = [:]
+        for cap in caps {
+            if cache[cap.shape] == nil { cache[cap.shape] = cap.shape.frames(skin: skin, dark: dark) }
+            cap.show(cache[cap.shape] ?? [])
+        }
+    }
+
     static func languageCap(skin: TypewriterSkin) -> SelectricKeycapView {
         SelectricKeycapView(shape: .mode, frames: Shape.mode.frames(skin: skin))
     }
 
-    private var frames: [UIImage]
+    private var shape: Shape
+    private(set) var frames: [UIImage]
 
-    func setSpaceWidth(wide: Bool, skin: TypewriterSkin) {
-        frames = (wide ? Shape.wideSpace : .space).frames(skin: skin)
+    func setSpaceWidth(wide: Bool, skin: TypewriterSkin, dark: Bool) {
+        shape = wide ? .wideSpace : .space
+        show(shape.frames(skin: skin, dark: dark))
+    }
+
+    private func show(_ new: [UIImage]) {
+        frames = new
         frameIndex = -1
         setNeedsLayout()
         updateTravel()
@@ -325,20 +382,31 @@ final class SelectricKeycapView: UIView {
 
     func setLatch(_ active: Bool) {
         latched = active
-        latch.backgroundColor = UIColor(active ? 0xff833d : 0x172832).cgColor
+        colorLatch()
         updateTravel()
+    }
+
+    private func colorLatch() {
+        let color = latched ? KeyboardColor.latchOn : KeyboardColor.latchOff
+        latch.backgroundColor = color.resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { colorLatch() }
     }
     private var currentDepth: CGFloat = 0
     private var frameIndex = -1
 
     private init(shape: Shape, frames: [UIImage]) {
+        self.shape = shape
         self.frames = frames
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         for view in [lower, upper, label, icon] { addSubview(view) }
         label.textAlignment = .center
         let lightCap = shape == .ivory || shape == .home
-        label.textColor = UIColor(lightCap ? 0x19292e : 0xf7f3eb)
+        label.textColor = lightCap ? KeyboardColor.letterLegend : KeyboardColor.functionLegend
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.6
         icon.tintColor = label.textColor

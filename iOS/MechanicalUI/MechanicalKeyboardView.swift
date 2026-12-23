@@ -777,7 +777,7 @@ public final class MechanicalKeyboardView: UIView {
     }
 }
 
-/// 手指上方的象牙色小板（R20）。不收触摸，读屏看不到；深浅外观相同。
+/// 手指上方的小板（R20），浅色象牙、深色石墨（R25）。不收触摸，读屏看不到。
 final class KeyPreviewView: UIView {
     let label = UILabel()
 
@@ -786,8 +786,7 @@ final class KeyPreviewView: UIView {
         isHidden = true
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
-        layer.backgroundColor = UIColor(red: 0xef / 255, green: 0xe9 / 255, blue: 0xdc / 255, alpha: 1).cgColor
-        layer.borderColor = UIColor(red: 0x2a / 255, green: 0x30 / 255, blue: 0x38 / 255, alpha: 0.35).cgColor
+        colorLayer()
         layer.borderWidth = 0.75
         layer.cornerRadius = 8
         layer.shadowColor = UIColor.black.cgColor
@@ -795,13 +794,23 @@ final class KeyPreviewView: UIView {
         layer.shadowOffset = CGSize(width: 0, height: 1.5)
         layer.shadowRadius = 2
         label.textAlignment = .center
-        label.textColor = UIColor(red: 0x1b / 255, green: 0x2a / 255, blue: 0x33 / 255, alpha: 1)
+        label.textColor = KeyboardColor.previewInk
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.5
         label.baselineAdjustment = .alignCenters
         addSubview(label)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func colorLayer() {
+        layer.backgroundColor = KeyboardColor.previewPlate.resolvedColor(with: traitCollection).cgColor
+        layer.borderColor = KeyboardColor.previewBorder.resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { colorLayer() }
+    }
 
     func show(_ text: String, in rect: CGRect) {
         if bounds.size != rect.size {

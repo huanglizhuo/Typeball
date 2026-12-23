@@ -27,19 +27,38 @@ internal fun rgb(value: Int, alpha: Float = 1f): Int = (value and 0xffffff) or (
 internal object Art {
     private val cache = ConcurrentHashMap<String, Bitmap>()
 
-    fun load(context: Context, skin: TypewriterSkin, name: String): Bitmap {
-        val path = skin.artwork(name, "png")
+    /** R25: the dark set is in `dark/`; the carriage window is the same art in both. */
+    fun path(skin: TypewriterSkin, name: String, dark: Boolean): String =
+        skin.artwork(if (dark && !name.startsWith("window-")) "dark/$name" else name, "png")
+
+    fun load(context: Context, skin: TypewriterSkin, name: String, dark: Boolean = false): Bitmap {
+        val path = path(skin, name, dark)
         return cache.computeIfAbsent(path) {
             context.assets.open(path).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inScaled = false })!! }
         }
     }
 
+    /** The paths in [paths] that belong to the set of the other mode. */
+    fun otherSet(paths: Collection<String>, dark: Boolean) =
+        paths.filter { "/window-" !in it && ("/dark/" in it) != dark }
+
+    /**
+     * R25: only the art of the mode in use stays. Nothing is recycled: a view may still
+     * draw a bitmap it holds.
+     */
+    fun keep(dark: Boolean) {
+        for (path in otherSet(cache.keys.toList(), dark)) cache.remove(path)
+        SelectricKeycap.keep(dark)
+    }
+
+    val cached: Set<String> get() = cache.keys.toSet()
+
     /** Decodes off the main thread what the first frame draws, so that a cold keyboard does not wait for it. */
-    fun preload(context: Context) {
+    fun preload(context: Context, dark: Boolean) {
         Thread({
             Paint().measureText("中") // the CJK font file, read on first use
             val skin = TypewriterSkin.selectric(context.assets)
-            for (name in FIRST_FRAME) load(context, skin, name).prepareToDraw()
+            for (name in FIRST_FRAME) load(context, skin, name, dark).prepareToDraw()
         }, "keyboard-art").start()
     }
 

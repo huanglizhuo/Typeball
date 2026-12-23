@@ -27,6 +27,13 @@ internal class KeyPreviewView(context: Context) : View(context) {
             invalidate()
         }
 
+    var colors = KeyboardColors.LIGHT
+        set(value) {
+            field = value
+            backs.clear()
+            invalidate()
+        }
+
     private val density = resources.displayMetrics.density
     private val paint = bitmapPaint()
     private val rect = RectF()
@@ -66,7 +73,7 @@ internal class KeyPreviewView(context: Context) : View(context) {
                 size *= room / measured
                 apply()
             }
-            paint.color = INK
+            paint.color = colors.plateInk
             paint.textAlign = Paint.Align.CENTER
             canvas.drawText(plate.text, left + width / 2f, font.baseline(top + height / 2f, size), paint)
         }
@@ -79,7 +86,7 @@ internal class KeyPreviewView(context: Context) : View(context) {
         rect.set(margin.toFloat(), margin.toFloat(), (margin + width).toFloat(), (margin + height).toFloat())
         val radius = min(8 * density, min(width, height) / 2f)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = rgb(0xefe9dc)
+            color = colors.plate
             // Blur 4 pt is a sigma of 2 pt; Android: sigma = 0.57735 * radius + 0.5 px.
             setShadowLayer(max(0.01f, (2 * density - 0.5f) / 0.57735f), 0f, 1.5f * density, rgb(0, 0.28f))
         }
@@ -87,7 +94,7 @@ internal class KeyPreviewView(context: Context) : View(context) {
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 0.75f * density
-            color = rgb(0x2a3038, 0.35f)
+            color = colors.plateBorder
         }
         rect.inset(border.strokeWidth / 2, border.strokeWidth / 2)
         canvas.drawRoundRect(rect, radius, radius, border)
@@ -97,6 +104,5 @@ internal class KeyPreviewView(context: Context) : View(context) {
     private companion object {
         /** Points around the plate that hold its shadow. */
         const val SHADOW_ROOM = 8f
-        val INK = rgb(0x1b2a33)
     }
 }

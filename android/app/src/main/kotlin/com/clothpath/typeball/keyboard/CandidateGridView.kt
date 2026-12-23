@@ -24,7 +24,6 @@ internal class CandidateGridView(context: Context) : ListView(context) {
     var onLoadMore: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
-    private val ink = rgb(0x192932)
     private val measure = LabelView(context)
     private var preedit = ""
     private var candidates: List<String> = emptyList()
@@ -41,10 +40,23 @@ internal class CandidateGridView(context: Context) : ListView(context) {
             row(position, convertView as LinearLayout? ?: LinearLayout(context))
     }
 
+    var colors = KeyboardColors.LIGHT
+        set(value) {
+            field = value
+            paintColors()
+            // The cells on screen and in the recycler are bound again.
+            rowsAdapter.notifyDataSetChanged()
+        }
+
+    private fun paintColors() {
+        setBackgroundColor(colors.enamel)
+        divider = ColorDrawable(rgb(colors.ink, 0.12f))
+        // A new divider takes its own height, which a colour does not have.
+        dividerHeight = max(1, resources.displayMetrics.density.toInt())
+    }
+
     init {
-        setBackgroundColor(SelectricChassis.ENAMEL)
-        divider = ColorDrawable(rgb(0x192932, 0.12f))
-        dividerHeight = max(1, density.toInt())
+        paintColors()
         clipToPadding = true
         selector = ColorDrawable(0)
         itemsCanFocus = true
@@ -124,6 +136,7 @@ internal class CandidateGridView(context: Context) : ListView(context) {
             label.visibility = if (index > range.last) View.GONE else View.VISIBLE
             if (index > range.last) continue
             style(label, index)
+            if (label.tag !== colors) paintCell(label)
             label.resourceId = "pinyin.grid.$index"
             label.isSelected = index == 0
             label.setOnClickListener { onSelect?.invoke(index) }
@@ -134,13 +147,15 @@ internal class CandidateGridView(context: Context) : ListView(context) {
         return view
     }
 
-    private fun cell() = LabelView(context).apply {
-        color = ink
-        isClickable = true
+    private fun cell() = LabelView(context).apply { isClickable = true }
+
+    private fun paintCell(cell: LabelView) = with(cell) {
+        tag = colors
+        color = colors.ink
         val fill = InsetDrawable(
             GradientDrawable().apply {
                 cornerRadius = 6 * density
-                setColor(rgb(0x192932, 0.11f))
+                setColor(rgb(this@CandidateGridView.colors.ink, this@CandidateGridView.colors.highlight))
             },
             (3 * density).toInt(),
         )

@@ -180,6 +180,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
 
     private val selectric = SelectricKeybedView(context, skin)
     private val selectricElement get() = selectric.element
+    internal var colors by selectric::colors
     private var caretFraction = 0f
     private var shiftState = ShiftState.OFF
     private val density = resources.displayMetrics.density

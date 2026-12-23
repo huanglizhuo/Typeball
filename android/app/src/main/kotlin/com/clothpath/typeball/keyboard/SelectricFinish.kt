@@ -29,6 +29,15 @@ internal class SelectricChassis(private val context: Context) {
     private val gradient = Paint()
     private val rect = RectF()
     private var housing = "housing"
+    var colors = KeyboardColors.LIGHT
+        set(value) {
+            field = value
+            rimHeight = 0f
+            wellKey = ""
+            seamKey = ""
+            well = null
+            seam = null
+        }
     private var rimHeight = 0f
     private var rimBottom = 0f
     private var well: Bitmap? = null
@@ -181,13 +190,14 @@ internal class SelectricChassis(private val context: Context) {
      * openings and candidate strip. The app has a continuous lower deck.
      */
     private fun finishEdges(width: Float, height: Float, extendsBelowKeys: Boolean) {
-        val bottom = if (extendsBelowKeys) EDGE and 0xffffff else EDGE
+        val edge = colors.edge
+        val bottom = if (extendsBelowKeys) edge and 0xffffff else edge
         if (height == rimHeight && bottom.toFloat() == rimBottom) return
         rimHeight = height
         rimBottom = bottom.toFloat()
-        val clear = EDGE and 0xffffff
+        val clear = edge and 0xffffff
         gradient.shader = LinearGradient(
-            0f, 0f, 0f, height, intArrayOf(EDGE, clear, clear, bottom),
+            0f, 0f, 0f, height, intArrayOf(edge, clear, clear, bottom),
             floatArrayOf(0f, 4.5f / 324, 314f / 324, 1f), Shader.TileMode.CLAMP
         )
     }
@@ -196,7 +206,7 @@ internal class SelectricChassis(private val context: Context) {
     fun draw(canvas: Canvas, skin: TypewriterSkin, casting: LayoutRect, bedMaxY: Float, extendsBelowKeys: Boolean, density: Float) {
         rect.set(casting, density)
         if (rect.isEmpty) return
-        val image = Art.load(context, skin, housing)
+        val image = Art.load(context, skin, housing, colors.dark)
         if (bands.isEmpty()) canvas.drawArt(image, rect, paint)
         for (band in bands) {
             if (band.cross != null) drawSeam(canvas, image, band, barHeight, density)
@@ -230,7 +240,7 @@ internal class SelectricChassis(private val context: Context) {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         if (coversDividers) {
             // Paint the strip's paper over its two printed slot dividers, under the shade.
-            fill.color = rgb(0xe1dcd2)
+            fill.color = colors.paper
             for (x in listOf(154f, 257f)) canvas.drawRect(x - 2, 9f, x + 2, 29f, fill)
         }
         val aperture = RectF(12.7f, 4.5f, 377.3f, 33.5f)
@@ -238,7 +248,7 @@ internal class SelectricChassis(private val context: Context) {
         // A narrow illuminated lower lip and an occluded upper wall.
         fill.style = Paint.Style.STROKE
         fill.strokeWidth = 0.72f
-        fill.color = rgb(0xfffae8, 0.62f)
+        fill.color = colors.wellLip
         canvas.save()
         canvas.translate(0f, 0.52f)
         canvas.drawPath(edge, fill)
@@ -249,7 +259,7 @@ internal class SelectricChassis(private val context: Context) {
             addRect(RectF(aperture).apply { inset(-12f, -12f) }, Path.Direction.CW)
             fillType = Path.FillType.EVEN_ODD
         }
-        val shade = 0x3b2917
+        val shade = colors.wellShade
         val layer = canvas.saveLayer(null, null)
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
         // CGContext offsets and blurs are in points (not scaled with the CTM);
@@ -274,8 +284,6 @@ internal class SelectricChassis(private val context: Context) {
     }
 
     companion object {
-        val ENAMEL = rgb(0xc0b8ac)
-        val EDGE = rgb(0xd9cdbf)
         const val DOCK_RADIUS = 27f
     }
 }
@@ -302,7 +310,14 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     /** An SF Symbol's image size and ink box (points, medium 17pt) and our vector's ink box (24-unit viewport). */
     internal class Symbol(val drawable: Int, val width: Float, val height: Float, val ink: RectF, val art: RectF)
 
-    private var frames = frames(context, skin, shape)
+    /** Sliced on the first draw, so only the set of the mode in use is ever decoded. */
+    private var strip: List<Bitmap>? = null
+    private val frames get() = strip ?: frames(context, skin, shape, colors.dark).also { strip = it }
+    var colors = KeyboardColors.LIGHT
+        set(value) {
+            field = value
+            strip = null
+        }
     var isHidden = false
     private var legend: String? = null
     /** 1 unless the last drawn legend had to shrink to fit (read by the R12 test). */
@@ -311,21 +326,19 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     private var symbol: Symbol? = null
     private var latchVisible = false
     private var latched = false
-    private var latchColor = rgb(0x172832)
     private var depth = 0f
-    private val ink get() = rgb(if (shape == Shape.IVORY || shape == Shape.HOME) 0x19292e else 0xf7f3eb)
+    private val ink get() = if (shape == Shape.IVORY || shape == Shape.HOME) colors.letterInk else colors.functionInk
     private val paint = bitmapPaint()
     private val rect = RectF()
 
     fun setSpaceWidth(wide: Boolean) {
-        frames = frames(context, skin, if (wide) Shape.WIDE_SPACE else Shape.SPACE)
+        shape = if (wide) Shape.WIDE_SPACE else Shape.SPACE
+        strip = null
     }
 
     fun setLatch(active: Boolean): Boolean {
-        val color = rgb(if (active) 0xff833d else 0x172832)
-        if (latched == active && latchColor == color) return false
+        if (latched == active) return false
         latched = active
-        latchColor = color
         return true
     }
 
@@ -376,7 +389,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         legend?.let { drawLegend(canvas, it, side, w, h, centerX, centerY, density) }
         symbol?.let { drawSymbol(canvas, it, side, w, centerX, centerY, density) }
         if (latchVisible) {
-            paint.color = latchColor
+            paint.color = if (latched) colors.latchOn else colors.latchOff
             canvas.drawCircle(
                 (face.minX + 0.214f * w) * density, (face.minY + h * 0.25f + travel) * density, 1.6f * density, paint
             )
@@ -443,9 +456,16 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
             strokeCap = Paint.Cap.ROUND
         }
 
-        private fun frames(context: Context, skin: TypewriterSkin, shape: Shape): List<Bitmap> = synchronized(cache) {
-            cache.getOrPut(skin.artwork("key-" + shape.art, "png")) {
-                val strip = Art.load(context, skin, "key-" + shape.art)
+        /** See [Art.keep]. */
+        fun keep(dark: Boolean): Unit = synchronized(cache) {
+            for (path in Art.otherSet(cache.keys, dark)) cache.remove(path)
+        }
+
+        val cached: Set<String> get() = synchronized(cache) { cache.keys.toSet() }
+
+        private fun frames(context: Context, skin: TypewriterSkin, shape: Shape, dark: Boolean): List<Bitmap> = synchronized(cache) {
+            cache.getOrPut(Art.path(skin, "key-" + shape.art, dark)) {
+                val strip = Art.load(context, skin, "key-" + shape.art, dark)
                 check(strip.height % 10 == 0) { "Missing Selectric key strip ${shape.art}" }
                 val h = strip.height / 10
                 List(10) { Bitmap.createBitmap(strip, 0, h * it, strip.width, h) }

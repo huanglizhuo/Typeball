@@ -1,11 +1,14 @@
 package com.clothpath.typeball.ime
 
 import android.animation.ValueAnimator
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -15,6 +18,7 @@ import com.clothpath.typeball.core.TypingSession
 import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import com.clothpath.typeball.data.MainScheduler
+import com.clothpath.typeball.data.isDark
 import com.clothpath.typeball.keyboard.Art
 import com.clothpath.typeball.keyboard.TypistKeyboardContainerView
 
@@ -29,12 +33,16 @@ class KeyboardService : InputMethodService() {
     private var container: TypistKeyboardContainerView? = null
     private val proxy = InputConnectionProxy { currentInputConnection }
     private val main = Handler(Looper.getMainLooper())
+    /** As the input view was built. */
+    private val configuration = Configuration()
+    private var modeChangedAt = -3_000L
     private val verify = Runnable { if (proxy.verify()) session.textDidChange() }
 
     override fun onCreate() {
         super.onCreate()
-        Art.preload(applicationContext)
         settings = KeyboardSettings(this)
+        configuration.setTo(resources.configuration)
+        Art.preload(applicationContext, settings.theme.isDark(configuration.uiMode))
         sounds = KeyboardSoundBank(this)
         session = TypingSession(TypingSession.Host.KEYBOARD_EXTENSION, settings, sounds, MainScheduler)
         session.isReduceMotionEnabled = { !ValueAnimator.areAnimatorsEnabled() }
@@ -46,13 +54,25 @@ class KeyboardService : InputMethodService() {
         loadEngines()
     }
 
+    /**
+     * A change of light and dark alone keeps the input view, which redraws itself (R25).
+     * InputMethodService would build a new one, and lose the page and the ball.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        if (configuration.updateFrom(newConfig) and ActivityInfo.CONFIG_UI_MODE.inv() == 0) {
+            modeChangedAt = SystemClock.uptimeMillis()
+            return
+        }
+        super.onConfigurationChanged(newConfig)
+    }
+
     override fun onCreateInputView(): View {
         val container = TypistKeyboardContainerView(this)
         this.container = container
         container.systemDock = true
         // The navigation bar draws the keyboard switcher, like the globe under a Face ID iPhone.
         container.showsGlobe = false
-        container.onPanelDarkChanged = ::styleNavigationBar
+        container.onDarkChanged = ::styleNavigationBar
         container.keyboardView.onSwitchInputMethod = {
             getSystemService(InputMethodManager::class.java).showInputMethodPicker()
         }
@@ -77,10 +97,13 @@ class KeyboardService : InputMethodService() {
         loadEngines()
         styleNavigationBar()
         // An app that replaces its own text restarts input; page and shift stay.
+        // Many apps rebuild their page for a new light or dark, and start input again (R25).
+        // ponytail: told apart by time; an app slower than this gets a new field's page.
+        val rebuilt = SystemClock.uptimeMillis() - modeChangedAt < 3_000
         if (restarting) {
             session.textDidChange()
         } else {
-            session.synchronizeField(force = true)
+            session.synchronizeField(force = !rebuilt)
             session.textDidChange()
         }
         session.reloadSettings()
@@ -132,9 +155,9 @@ class KeyboardService : InputMethodService() {
         if (gainedPinyin && isInputViewShown) session.reloadSettings()
     }
 
-    /** Dark system icons over the light Selectric housing, light ones over the dark settings panel. */
+    /** Dark system icons over the light keyboard, light ones over the dark one. */
     private fun styleNavigationBar() {
         val window = window.window ?: return
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = container?.isPanelDark != true
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = container?.colors?.dark != true
     }
 }

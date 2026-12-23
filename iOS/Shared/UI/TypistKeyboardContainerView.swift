@@ -93,7 +93,7 @@ final class CandidateBarView: UIView {
         super.init(frame: frame)
         backgroundColor = .clear
 
-        let ink = UIColor(skinHex: "192932") ?? .label
+        let ink = KeyboardColor.ink
         // The four recessed menu studs are part of the casting.
         settings.accessibilityLabel = "键盘设置"
         addSubview(settings)
@@ -111,7 +111,7 @@ final class CandidateBarView: UIView {
 
         for button in words {
             button.setTitleColor(ink, for: .normal)
-            button.setTitleColor(ink.withAlphaComponent(0.65), for: .disabled)
+            button.setTitleColor(KeyboardColor.disabledInk, for: .disabled)
             button.titleLabel?.adjustsFontSizeToFitWidth = true
             button.titleLabel?.minimumScaleFactor = 0.75
             button.titleLabel?.lineBreakMode = .byTruncatingTail
@@ -132,7 +132,7 @@ final class CandidateBarView: UIView {
         retry.accessibilityIdentifier = "pinyin.retry"
         retry.addAction(UIAction { [weak self] _ in self?.onRetry?() }, for: .touchUpInside)
         addSubview(retry)
-        preeditLabel.textColor = ink.withAlphaComponent(0.75)
+        preeditLabel.textColor = KeyboardColor.preeditInk
         preeditLabel.lineBreakMode = .byTruncatingHead
         preeditLabel.accessibilityIdentifier = "pinyin.preedit"
         addSubview(pinyinRow)
@@ -288,11 +288,10 @@ final class CandidateCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        let ink = UIColor(skinHex: "192932") ?? .label
-        highlight.backgroundColor = ink.withAlphaComponent(0.11)
+        highlight.backgroundColor = KeyboardColor.highlight
         highlight.isUserInteractionEnabled = false
         contentView.addSubview(highlight)
-        button.setTitleColor(ink, for: .normal)
+        button.setTitleColor(KeyboardColor.ink, for: .normal)
         button.titleLabel?.lineBreakMode = .byTruncatingTail
         button.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -408,14 +407,14 @@ public final class TypistKeyboardContainerView: UIView {
     public override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
-        backgroundColor = SelectricChassisView.enamel
+        backgroundColor = KeyboardColor.enamel
         layer.maskedCorners = SelectricChassisView.topCorners
         clipsToBounds = true
         chassis.isUserInteractionEnabled = false
         addSubview(chassis)
         addSubview(keyboardView)
-        // 与候选栏的纸条同色同墨，深浅外观一致。
-        gridPaper.backgroundColor = UIColor(red: 225 / 255, green: 220 / 255, blue: 210 / 255, alpha: 1)
+        // 与候选栏的纸条同色同墨。
+        gridPaper.backgroundColor = KeyboardColor.paper
         gridPaper.layer.cornerRadius = 8
         gridPaper.isHidden = true
         addSubview(gridPaper)

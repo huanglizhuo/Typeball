@@ -61,10 +61,20 @@ final class SelectricKeybedView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var isDark = false
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        let dark = traitCollection.userInterfaceStyle == .dark
+        guard dark != isDark else { return }
+        isDark = dark
+        SelectricKeycapView.reload(caps, skin: skin, dark: dark)
+    }
+
     private func applySideKey() {
         caps[SelectricLayout.Keybed.globe].isHidden = sideKey == .hidden
         caps[SelectricLayout.Keybed.languageSlot].isHidden = sideKey != .both
-        caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: sideKey == .hidden, skin: skin)
+        caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: sideKey == .hidden, skin: skin, dark: isDark)
     }
 
     func setShiftState(_ state: ShiftState) {

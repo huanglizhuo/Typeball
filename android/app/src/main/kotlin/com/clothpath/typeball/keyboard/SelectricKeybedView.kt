@@ -31,6 +31,13 @@ internal class SelectricKeybedView(context: Context, private val skin: Typewrite
     private val paint = bitmapPaint()
     private val rect = RectF()
 
+    var colors = KeyboardColors.LIGHT
+        set(value) {
+            field = value
+            for (cap in caps) cap.colors = value
+            invalidate()
+        }
+
     var showsSideKey = true
         set(value) {
             if (field == value) return

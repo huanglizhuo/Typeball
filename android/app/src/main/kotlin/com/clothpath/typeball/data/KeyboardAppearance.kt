@@ -13,6 +13,12 @@ val KeyboardTheme.style: Int
         KeyboardTheme.DARK -> Configuration.UI_MODE_NIGHT_YES
     }
 
+/** R25: whether this theme draws dark while the system's `Configuration.uiMode` is [systemUiMode]. */
+fun KeyboardTheme.isDark(systemUiMode: Int): Boolean {
+    val night = style.takeIf { it != Configuration.UI_MODE_NIGHT_UNDEFINED } ?: (systemUiMode and Configuration.UI_MODE_NIGHT_MASK)
+    return night == Configuration.UI_MODE_NIGHT_YES
+}
+
 /** One entry of the shared skins.json. Lengths are in points (= dp). */
 data class TypewriterSkin(
     val id: String,

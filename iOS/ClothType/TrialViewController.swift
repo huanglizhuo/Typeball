@@ -181,7 +181,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         textView.keyboardAppearance = .light
         dock.translatesAutoresizingMaskIntoConstraints = false
         dock.isHidden = true
-        dock.backgroundColor = SelectricChassisView.edge
+        // 垫在系统键盘下面（它固定浅色），不随深色键盘变。
+        dock.backgroundColor = KeyboardColor.edge.resolvedColor(with: .init(userInterfaceStyle: .light))
         if #available(iOS 26, *) {
             dock.layer.maskedCorners = SelectricChassisView.topCorners
             dock.layer.cornerRadius = SelectricChassisView.dockRadius
@@ -290,6 +291,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         super.traitCollectionDidChange(previousTraitCollection)
         if isViewLoaded, traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
             updateStageColors()
+            followAppearance()
         }
     }
 
@@ -363,9 +365,14 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         textView.measuringJapanese = false
         inputSurface.keyboardHeight = measuredHeight
         container.bottomClearance = view.window?.safeAreaInsets.bottom ?? 0
+        followAppearance()
         textView.inputView = inputSurface
         textView.reloadInputViews()
         updateOptions()
+    }
+    /// 稿纸和系统键盘固定浅色，会传给 inputView；打字机键盘改按本页的外观（系统或「外观」设置，R25）。
+    private func followAppearance() {
+        inputSurface.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
     }
     private func useSystemKeyboard() {
         wantsMechanical = false

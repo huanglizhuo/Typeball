@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -161,6 +162,18 @@ class TrialActivity : WorkbenchActivity() {
         updateDocumentActions()
         controller.onRetryDictionary = ::loadEngines
         loadEngines()
+    }
+
+    /**
+     * A change of light and dark keeps this page, and with it the keyboard's page, Shift
+     * and pinyin (R25); only the colours that were read once are read again.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        WorkbenchStyle.style(this)
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = false
+        toolbar.restyle()
+        stage.restyle()
     }
 
     private fun loadEngines() {
@@ -545,8 +558,13 @@ class TrialActivity : WorkbenchActivity() {
         private var safe = androidx.core.graphics.Insets.NONE
         var imeHeight = 0
             private set
-        private val colors = WorkbenchStyle.Trial.stageTop(context).let {
+        private fun colors() = WorkbenchStyle.Trial.stageTop(context).let {
             intArrayOf(it, it, WorkbenchStyle.Trial.stageBottom)
+        }
+
+        fun restyle() {
+            paintBackground(height)
+            requestLayout() // The sheet draws the same gradient.
         }
 
         init {
@@ -567,9 +585,11 @@ class TrialActivity : WorkbenchActivity() {
             }
         }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = paintBackground(h)
+
+        private fun paintBackground(h: Int) {
             background = ShapeDrawable(RectShape()).apply {
-                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors, floatArrayOf(0f, 0.12f, 0.36f), Shader.TileMode.CLAMP)
+                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors(), floatArrayOf(0f, 0.12f, 0.36f), Shader.TileMode.CLAMP)
                 paint.flags = paint.flags or Paint.DITHER_FLAG
             }
         }
@@ -605,7 +625,7 @@ class TrialActivity : WorkbenchActivity() {
                 MeasureSpec.makeMeasureSpec(right - safe.left, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(max(0, bottom - top), MeasureSpec.EXACTLY),
             )
-            paper.setStage(height, top, colors)
+            paper.setStage(height, top, colors())
             paper.layout(safe.left, top, right, max(top, bottom))
             val undoRight = right - dp(24)
             val undoTop = top + dp(10)

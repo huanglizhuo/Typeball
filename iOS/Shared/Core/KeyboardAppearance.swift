@@ -16,8 +16,10 @@ struct TypewriterSkin: Decodable, Equatable {
     let railInset: CGFloat?
     let model, barInk, caseColor: String?
 
-    func artwork(_ name: String, extension ext: String) -> URL? {
-        Bundle(for: BundleMarker.self).url(forResource: name, withExtension: ext, subdirectory: artDirectory)
+    /// `dark`：取 `dark/` 子目录里的深色版（只有机壳和键帽有，R25）。
+    func artwork(_ name: String, extension ext: String, dark: Bool = false) -> URL? {
+        Bundle(for: BundleMarker.self).url(forResource: name, withExtension: ext,
+                                           subdirectory: dark ? artDirectory + "/dark" : artDirectory)
     }
 
     private final class BundleMarker {}

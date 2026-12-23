@@ -1,5 +1,6 @@
 package com.clothpath.typeball.keyboard
 
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -27,7 +28,7 @@ import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.core.TypingContainer
 import com.clothpath.typeball.core.TypingSettings
 import com.clothpath.typeball.data.TypewriterSkin
-import com.clothpath.typeball.data.style
+import com.clothpath.typeball.data.isDark
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -111,9 +112,19 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         private set
     private var preferences: TypingSettings? = null
 
-    /** The dark settings panel reaches under the navigation bar; the casting is light in both appearances. */
-    val isPanelDark get() = isSettingsPanelVisible && isDark()
-    var onPanelDarkChanged: (() -> Unit)? = null
+    /** R25: what the whole keyboard is drawn in; the navigation bar icons follow it. */
+    internal var colors = KeyboardColors.LIGHT
+        private set
+    var onDarkChanged: (() -> Unit)? = null
+
+    // The application's configuration is the system's: a host activity overrides its own
+    // with the theme, and would answer 跟随系统 with the theme it was started with.
+    private val systemChanges = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) = updateColors(newConfig.uiMode)
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
+    }
 
     var replaying = false
         set(value) {
@@ -130,7 +141,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
 
     init {
         setWillNotDraw(false)
-        setBackgroundColor(SelectricChassis.ENAMEL)
+        setBackgroundColor(colors.enamel)
         addView(keyboardView)
         // Above the ball, keys and bay; below the grid, the bar and the settings panel.
         addView(preview)
@@ -255,26 +266,41 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         chassis.draw(canvas, skin, m.casting, m.bed.maxY, bottomClearance > 0, density)
     }
 
-    private fun isDark(): Boolean {
-        val override = preferences?.theme?.style ?: Configuration.UI_MODE_NIGHT_UNDEFINED
-        val night = if (override != Configuration.UI_MODE_NIGHT_UNDEFINED) override
-        else resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return night == Configuration.UI_MODE_NIGHT_YES
+    /** One frame: every part gets the new colours before the next draw. */
+    private fun updateColors(systemUiMode: Int = context.applicationContext.resources.configuration.uiMode) {
+        val next = KeyboardColors.of((preferences?.theme ?: KeyboardTheme.SYSTEM).isDark(systemUiMode))
+        panel?.dark = next.dark
+        if (next !== colors) {
+            colors = next
+            setBackgroundColor(next.enamel)
+            chassis.colors = next
+            keyboardView.colors = next
+            candidateBar.colors = next
+            grid.colors = next
+            preview.colors = next
+            Art.keep(next.dark)
+            invalidate()
+        }
+        onDarkChanged?.invoke()
     }
 
     override fun applyAppearance(settings: TypingSettings) {
         preferences = settings
         keyboardView.showsPreviews = settings.keyPreviewEnabled
-        panel?.dark = isDark()
+        updateColors()
         if (isSettingsPanelVisible) panel?.display(settings)
-        onPanelDarkChanged?.invoke()
         requestLayout()
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        panel?.dark = isDark()
-        onPanelDarkChanged?.invoke()
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        context.applicationContext.registerComponentCallbacks(systemChanges)
+        updateColors()
+    }
+
+    override fun onDetachedFromWindow() {
+        context.applicationContext.unregisterComponentCallbacks(systemChanges)
+        super.onDetachedFromWindow()
     }
 
     override fun showCandidateUndo(title: String?, perform: () -> Unit) {
@@ -313,7 +339,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
                 addView(created)
                 panel = created
             }
-            controls.dark = isDark()
+            controls.dark = colors.dark
             controls.bottomClearance = bottomClearance
             controls.setHint(if (fullAccess == false) "播放按键音需要在系统键盘设置中开启完全访问。" else null)
             preferences?.let(controls::display)
@@ -325,7 +351,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         keyboardView.visibility = if (visible || isGridVisible) INVISIBLE else VISIBLE
         candidateBar.visibility = if (visible || replaying) INVISIBLE else VISIBLE
         panel?.visibility = if (visible) VISIBLE else GONE
-        onPanelDarkChanged?.invoke()
+        onDarkChanged?.invoke()
         if (changed) {
             val focus = if (visible) panel?.back else candidateBar.settings
             focus?.post { focus.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED) }

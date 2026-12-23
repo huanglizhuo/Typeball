@@ -74,6 +74,16 @@ class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
         setReplayButton(playing = false)
     }
 
+    /** After a change of light and dark under an open page. */
+    fun restyle() {
+        val title = WorkbenchStyle.Trial.title(context)
+        heading.setTextColor(title)
+        modelLabel.setTextColor(WorkbenchStyle.Trial.model(context))
+        playTitle.setTextColor(title)
+        for (icon in listOf(back as ImageView, more, playIcon)) icon.imageTintList = ColorStateList.valueOf(title)
+        back.invalidate()
+    }
+
     fun setReplayButton(playing: Boolean) {
         playTitle.string = if (playing) "停止" else "重播"
         playIcon.setImageResource(if (playing) R.drawable.ic_stop_fill else R.drawable.ic_play_fill)

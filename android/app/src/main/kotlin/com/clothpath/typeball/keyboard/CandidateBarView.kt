@@ -21,7 +21,19 @@ import kotlin.math.min
 /** The four recessed menu studs are part of the casting; this is the strip printed over it. */
 internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
-    private val ink = rgb(0x192932)
+    private var ink = KeyboardColors.LIGHT.ink
+    private fun faded(alpha: Int) = (ink and 0xffffff) or (alpha shl 24)
+
+    var colors = KeyboardColors.LIGHT
+        set(value) {
+            field = value
+            ink = value.ink
+            for (label in words + listOf(undo, cursorLabel, message) + pinyinButtons) label.color = ink
+            preeditLabel.color = faded(191)
+            expand.setColorFilter(ink)
+            pinyinContent.setColors(value)
+            displayWords() // A disabled word is fainter.
+        }
 
     val settings = LabelView(context)
     val words = List(3) { LabelView(context) }
@@ -86,7 +98,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         pinyinRow.isHorizontalScrollBarEnabled = false
         pinyinRow.overScrollMode = View.OVER_SCROLL_NEVER
         pinyinRow.addView(pinyinContent)
-        preeditLabel.color = (ink and 0xffffff) or (191 shl 24)
+        preeditLabel.color = faded(191)
         preeditLabel.truncation = TextUtils.TruncateAt.START
         preeditLabel.centered = false
         preeditLabel.font = IosFont.preedit
@@ -259,7 +271,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             val enabled = index < 0 || item != null
             button.isEnabled = enabled
             button.isClickable = enabled
-            button.color = if (enabled) ink else (ink and 0xffffff) or (166 shl 24)
+            button.color = if (enabled) ink else faded(166)
         }
     }
 
@@ -275,10 +287,16 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         var contentWidth = 0
         var highlight: RectF? = null
         var radius = 0f
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = rgb(0x192932, 0.11f) }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        fun setColors(colors: KeyboardColors) {
+            paint.color = rgb(colors.ink, colors.highlight)
+            invalidate()
+        }
 
         init {
             setWillNotDraw(false)
+            setColors(KeyboardColors.LIGHT)
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
