@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- iOS LaunchBackground colorset. -->
-    <color name="launch_background">#D0CDF9</color>
-
-    <style name="Theme.ClothType" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/launch_background</item>
-    </style>
-
-    <style name="Theme.ClothType.Page">
+    <!-- The window shown before an activity draws; Android 12+ puts the launcher icon on it. -->
+    <style name="Theme.Typeball" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/workbench_page</item>
     </style>
 </resources>

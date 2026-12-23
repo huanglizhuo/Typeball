@@ -1,4 +1,4 @@
-# ClothType full pinyin. The app handles punctuation, language switching and selection,
+# Typeball full pinyin. The app handles punctuation, language switching and selection,
 # so there is no punctuator, key_binder, simplifier or ascii mode here.
 #
 # build-pinyin-data.sh makes 16 schemas from this one: 8 fuzzy-pinyin combinations (their

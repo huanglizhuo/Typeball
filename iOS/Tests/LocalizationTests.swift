@@ -46,7 +46,7 @@ final class LocalizationTests: XCTestCase {
         let keys = Set(try catalog().keys.map(shape))
         let literal = try NSRegularExpression(pattern: "\"((?:[^\"\\\\]|\\\\.)*)\"")
         var used = Set<String>()
-        for folder in ["Shared/Core", "Shared/UI", "MechanicalUI", "ClothType", "KeyboardExtension"] {
+        for folder in ["Shared/Core", "Shared/UI", "MechanicalUI", "Typeball", "KeyboardExtension"] {
             let directory = root.appendingPathComponent(folder)
             for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name.hasSuffix(".swift") {
                 let source = try String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8)

@@ -38,10 +38,10 @@ JNI(void, nativeInitialize)(JNIEnv* env, jobject, jbyteArray shared, jbyteArray 
   traits.prebuilt_data_dir = prebuilt.c_str();
   traits.user_data_dir = home.c_str();
   traits.staging_dir = staging.c_str();
-  traits.distribution_name = "ClothType";
-  traits.distribution_code_name = "clothtype";
+  traits.distribution_name = "Typeball";
+  traits.distribution_code_name = "typeball";
   traits.distribution_version = "1";
-  traits.app_name = "rime.clothtype";
+  traits.app_name = "rime.typeball";
   traits.log_dir = "";
   traits.min_log_level = 2;
   api()->setup(&traits);

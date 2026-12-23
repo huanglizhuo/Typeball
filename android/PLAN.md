@@ -30,7 +30,7 @@
 | 英文词库、词表、皮肤配置 | `Shared/Resources` | assets |
 | 键帽、机壳贴图、字球 `.bin`（14 MB） | `selectric` 资源目录 | assets，两端读同一文件 |
 | 机械音 WAV（904 KB） | `Samples` | assets |
-| 启动视频与封面 | `ClothType` 资源 | assets |
+| 图标与首页标志 | `Design/Typeball/Icon` 导出的 PNG | res（已入库） |
 | 拼音数据（25 MB） | `Vendor/pinyin-data` | assets |
 | librime 1.19.0 固定提交与依赖版本 | `build-librime.sh` | 同一脚本增加 Android 目标 |
 | Blender 渲染与数据脚本 | `Design`、`Scripts` | 不变 |
@@ -74,7 +74,7 @@ android/
 | `MachineSettingsView` | 键盘内面板与设置页共用 | 外观、声音、语言 |
 | `KeyboardSoundBank` | `SoundPool`，8 路 | 同样本截断、优先空闲、再抢最旧；实测延迟不达标才换 Oboe |
 | `KeyboardViewController` | `InputMethodService` | 松键时提交；关闭横屏全屏编辑模式 |
-| `LaunchAnimationViewController` | `MediaPlayer` + `TextureView` | 封面先显示，5 s 超时 |
+| `LaunchScreen.storyboard` | `windowBackground` | 页面底色；Android 12+ 系统显示启动图标 |
 | `RootViewController`、`WorkbenchStyle` | 首页 | 明暗两套色板；内容最宽 560 dp，边距 24 dp |
 | `TrialViewController`、`TrialPaperView`、`TrialPaperRoll` | 试打页 | 击打时提交；行高 37、字距 14；进纸 .18 s；卷纸曲面；重播每字 120 ms；清空可撤销 6 s |
 | `TrialDraftStore` | 平台自带 SQLite，单行 | 行为相同 |

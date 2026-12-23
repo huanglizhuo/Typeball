@@ -62,10 +62,10 @@ final class PinyinEngine {
         traits.prebuilt_data_dir = cString(dataDirectory.appendingPathComponent("build").path)
         traits.user_data_dir = cString(userDirectory.path)
         traits.staging_dir = cString(userDirectory.appendingPathComponent("build").path)
-        traits.distribution_name = cString("ClothType")
-        traits.distribution_code_name = cString("clothtype")
+        traits.distribution_name = cString("Typeball")
+        traits.distribution_code_name = cString("typeball")
         traits.distribution_version = cString("1")
-        traits.app_name = cString("rime.clothtype")
+        traits.app_name = cString("rime.typeball")
         traits.log_dir = cString("")
         traits.min_log_level = 2
         // 失败后重试会再走到这里：关闭了日志的 librime 里 setup 只记路径，
@@ -120,6 +120,7 @@ final class PinyinEngine {
     private func selectSchema() -> Bool {
         let suffix = learns ? "" : "_private"
         let letters = FuzzyPinyin.allCases.filter(fuzzy.contains).map(\.rawValue).joined()
+        // 方案和用户词典保留改名前的名字，与 Android 一致，学过的词才还在。
         let plain = "clothtype_pinyin" + suffix
         let wanted = letters.isEmpty ? plain : "clothtype_pinyin_" + letters + suffix
         return select(wanted) || select(plain)

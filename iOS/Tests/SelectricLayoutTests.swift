@@ -582,7 +582,7 @@ final class SelectricInkRenderingTests: XCTestCase {
 
 /// R25：深色键盘。外观由窗口传下来，相当于系统设置；「外观」设置经 `applyAppearance` 盖过它。
 final class DarkKeyboardTests: XCTestCase {
-    private let suite = "clothtype.tests.dark.\(UUID().uuidString)"
+    private let suite = "typeball.tests.dark.\(UUID().uuidString)"
     private lazy var settings = KeyboardSettings(suiteName: suite)
     private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
     private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
@@ -728,7 +728,7 @@ final class DarkKeyboardTests: XCTestCase {
 
 /// R26：地球图标键、空格上的语言名、空格两侧的逗号句号。
 final class BottomRowTests: XCTestCase {
-    private let suite = "clothtype.tests.bottom.\(UUID().uuidString)"
+    private let suite = "typeball.tests.bottom.\(UUID().uuidString)"
     private lazy var settings = KeyboardSettings(suiteName: suite)
     private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
     private let buffer = TextBuffer()

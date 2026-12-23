@@ -17,8 +17,8 @@ private final class FakeProxy: TypistTextProxy {
 
 /// 设置项、清除交接、候选栏与展开网格、不可用与重试。引擎与 PinyinEngineTests 共用。
 final class PinyinInterfaceTests: XCTestCase {
-    private let sharedSuite = "clothtype.tests.ui.shared"
-    private let localSuite = "clothtype.tests.ui.local"
+    private let sharedSuite = "typeball.tests.ui.shared"
+    private let localSuite = "typeball.tests.ui.local"
     private var shared: UserDefaults!
     private var local: UserDefaults!
     private var engine: PinyinEngine!

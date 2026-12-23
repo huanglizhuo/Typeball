@@ -1,8 +1,10 @@
-# ClothType 产品分析、体验审计与创新探索
+# Typeball 产品分析、体验审计与创新探索
 
 日期：2026-12-23。分析对象：当前工作区（iOS 已提交代码，加上尚未提交的 `android/`、`testdata/`）。
 
-**结论先行**：ClothType 的手感、声音和字球工艺已经足够独特，短板在“当日常键盘用”这件事上。最该先修的是三件：快速双拇指输入可能乱序、中文用户装好后得到的是一把英文键盘、拼音没有容错。这三件没解决前，不建议增加新皮肤或新玩法。
+应用当时叫 ClothType，后来改名 Typeball，并删掉了启动动画（R35）；下文引用的行号和启动动画相关描述是分析当时的情况。
+
+**结论先行**：Typeball 的手感、声音和字球工艺已经足够独特，短板在“当日常键盘用”这件事上。最该先修的是三件：快速双拇指输入可能乱序、中文用户装好后得到的是一把英文键盘、拼音没有容错。这三件没解决前，不建议增加新皮肤或新玩法。
 
 ---
 
@@ -60,7 +62,7 @@
 1. **辨识度高的工艺**。字球、走纸、逐键采样声音自成一体，不是换色皮肤。
 2. **隐私立场可信**。预测全部在设备上完成，未发现联网和统计代码。
 3. **候选处理谨慎**。写入前核对上下文快照，避免误删；采纳后 6 秒内可恢复原文（`iOS/Shared/UI/TypistKeyboardController.swift:522-539`）；纠错会参考手指落点附近的键。
-4. **草稿可靠**。每次编辑都写入 SQLite，进程被杀也不丢（`iOS/ClothType/TrialDraftStore.swift`）。
+4. **草稿可靠**。每次编辑都写入 SQLite，进程被杀也不丢（`iOS/Typeball/TrialDraftStore.swift`）。
 5. **双端逻辑一致**。`testdata/` 的共享向量约束两端行为，后续修改核心规则的风险较低。
 
 ### 1.5 核心不足
@@ -86,8 +88,8 @@
 
 ### 问题 2：中文用户装好后，得到的是一把英文键盘 · P0
 
-- **问题**【已确认】：默认语言是英文（`iOS/Shared/Core/KeyboardSettings.swift:36-39`；Android 同样，`android/app/src/main/kotlin/com/clothpath/typeball/data/KeyboardSettings.kt:31-32`）。首页写“英文试打”（`iOS/ClothType/RootViewController.swift:14`），引导最后一步是“试打一行英文”（`iOS/ClothType/GuideViewController.swift:16`）。首页和引导都没有提到支持拼音。
-- **引导没有闭环**【已确认】：iOS 引导是四段静态文字（`GuideViewController.swift:12-17`），不反映当前进度，也没有可以试打的输入框。按钮打开的是 ClothType 自己的设置页（`:61-64`），而第 1 步描述的是另一条路径。Android 已有随状态变化的按钮（`android/app/src/main/kotlin/com/clothpath/typeball/host/GuideActivity.kt:93-110`）。
+- **问题**【已确认】：默认语言是英文（`iOS/Shared/Core/KeyboardSettings.swift:36-39`；Android 同样，`android/app/src/main/kotlin/com/clothpath/typeball/data/KeyboardSettings.kt:31-32`）。首页写“英文试打”（`iOS/Typeball/RootViewController.swift:14`），引导最后一步是“试打一行英文”（`iOS/Typeball/GuideViewController.swift:16`）。首页和引导都没有提到支持拼音。
+- **引导没有闭环**【已确认】：iOS 引导是四段静态文字（`GuideViewController.swift:12-17`），不反映当前进度，也没有可以试打的输入框。按钮打开的是 Typeball 自己的设置页（`:61-64`），而第 1 步描述的是另一条路径。Android 已有随状态变化的按钮（`android/app/src/main/kotlin/com/clothpath/typeball/host/GuideActivity.kt:93-110`）。
 - **用户痛点及影响**：中文用户切过来打“nihao”，出来的就是“nihao”，容易直接判断“不支持中文”并卸载。流失比例【待验证】。
 - **建议方案**：
   1. 首次默认语言跟随系统首选语言，简体中文系统默认中文；已有用户的选择不变。
@@ -99,7 +101,7 @@
 
 ### 问题 3：隐私说明与实际行为不完全一致 · P0
 
-- **问题**【已确认】：引导页写着“键盘不记录或上传输入内容，英文候选在设备上完成”（`iOS/ClothType/GuideViewController.swift:36`）。但拼音启用了用户词典（`iOS/Vendor/pinyin-data-src/clothtype_pinyin.schema.yaml:32`），会在本地学习用户选过的词，保存在 `Application Support/Rime`（`iOS/Shared/Core/PinyinEngine.swift:13-18`）。“不上传”与代码相符，“不记录”不准确。
+- **问题**【已确认】：引导页写着“键盘不记录或上传输入内容，英文候选在设备上完成”（`iOS/Typeball/GuideViewController.swift:36`）。但拼音启用了用户词典（`iOS/Vendor/pinyin-data-src/clothtype_pinyin.schema.yaml:32`），会在本地学习用户选过的词，保存在 `Application Support/Rime`（`iOS/Shared/Core/PinyinEngine.swift:13-18`）。“不上传”与代码相符，“不记录”不准确。
 - **没有控制手段**【已确认】：设置里没有查看、清空或关闭学习的入口（`iOS/Shared/UI/MachineSettingsView.swift:121-128`）。
 - **上架风险**【待验证】：仓库内没有 `PrivacyInfo.xcprivacy`，而代码使用了 `UserDefaults`。据我所知，Apple 要求对这类接口声明使用理由，缺少声明可能导致上传被拒，需用一次实际上传确认。
 - **用户痛点及影响**：输入法是信任门槛最高的一类软件。学到的词出现在候选里，而说明写着“不记录”，用户会怀疑其他承诺。
@@ -137,7 +139,7 @@
 
 ### 问题 7：打开了音效却没有声音 · P1
 
-- **问题**【已确认】：iOS 键盘没有“完全访问”权限时不播放音效（`iOS/Shared/UI/TypistKeyboardController.swift:572-594`），但音效开关默认打开（`iOS/Shared/Core/KeyboardSettings.swift:42-43`）。提示只出现在键盘内的设置面板里（`iOS/Shared/UI/TypistKeyboardContainerView.swift:335`）。静音开关也会让它无声（`iOS/KeyboardAudio/KeyboardSoundBank.swift:265-279`），界面没有说明。首页只显示是否启用，不显示完全访问状态（`iOS/ClothType/RootViewController.swift:83-88`）。
+- **问题**【已确认】：iOS 键盘没有“完全访问”权限时不播放音效（`iOS/Shared/UI/TypistKeyboardController.swift:572-594`），但音效开关默认打开（`iOS/Shared/Core/KeyboardSettings.swift:42-43`）。提示只出现在键盘内的设置面板里（`iOS/Shared/UI/TypistKeyboardContainerView.swift:335`）。静音开关也会让它无声（`iOS/KeyboardAudio/KeyboardSoundBank.swift:265-279`），界面没有说明。首页只显示是否启用，不显示完全访问状态（`iOS/Typeball/RootViewController.swift:83-88`）。
 - **用户痛点及影响**：声音是核心卖点。用户在试打台听到了声音，换到微信里没有了，会当成故障。
 - **建议方案**：无权限时开关旁显示“需要完全访问”；引导里讲清楚“只用于播放声音，不联网”；首次在试打台听到声音后，提示如何让其他 App 里也有声音。
 - **预期价值**：让更多用户真正体验到核心卖点，也减少对“完全访问”的疑虑。
@@ -161,7 +163,7 @@
 
 ### 问题 10：高度校准要先装一把日语键盘 · P1
 
-- **问题**【已确认】：校准流程要求切换到**日语**系统键盘记录高度，再切回 ClothType，打开它的设置，点“应用本次高度校准”（`iOS/ClothType/KeyboardCalibrationViewController.swift:9,56,79,104,112`）。Android 已取消这一页（`android/PLAN.md` §6、§9）。
+- **问题**【已确认】：校准流程要求切换到**日语**系统键盘记录高度，再切回 Typeball，打开它的设置，点“应用本次高度校准”（`iOS/Typeball/KeyboardCalibrationViewController.swift:9,56,79,104,112`）。Android 已取消这一页（`android/PLAN.md` §6、§9）。
 - **用户痛点及影响**：中文用户大多没有添加日语键盘，要完成校准先得去系统设置再添加一把。需要跨三个界面，而收益只是高度更接近系统键盘。这是典型的“已实现但价值低”的功能，还占着设置入口。
 - **建议方案**：对用户隐藏这个入口，改为“紧凑 / 标准 / 宽松”三档高度。校准工具保留给开发调试，用来生成各机型的默认值。
 - **预期价值**：设置更简单，同时满足真正的需求，即“键盘太高或太矮”。
@@ -215,19 +217,19 @@
 
 ### 细节 8：每次冷启动都要看一遍动画 · P2
 
-- **问题**【已确认】：动画每次冷启动都播放，视频约 2 秒，不能点按跳过；播放卡住时最长等 5 秒（`iOS/ClothType/LaunchAnimationViewController.swift:60-68`）。
+- **问题**【已确认】：动画每次冷启动都播放，视频约 2 秒，不能点按跳过；播放卡住时最长等 5 秒（`iOS/Typeball/LaunchAnimationViewController.swift:60-68`）。
 - **影响**：第一次是仪式，之后是门槛，尤其是只想进来改个设置时。
 - **方案**：首次完整播放，之后直接进入或点按跳过。**价值**：更快到达内容。**成本**：低。
 
 ### 细节 9：重放中文稿件时，机器不动也不响 · P1
 
-- **问题**【已确认】：重放时把汉字本身当作按键名（`iOS/ClothType/TrialPaperView.swift:260-264`）。键盘上没有这个键，于是跳过按键动画（`iOS/MechanicalUI/MechanicalKeyboardView.swift:237-243`），音效库也没有对应采样（`iOS/KeyboardAudio/KeyboardSoundBank.swift:28-38`）。重放速度固定为每字 120 毫秒（`iOS/ClothType/TrialViewController.swift:538`）。
+- **问题**【已确认】：重放时把汉字本身当作按键名（`iOS/Typeball/TrialPaperView.swift:260-264`）。键盘上没有这个键，于是跳过按键动画（`iOS/MechanicalUI/MechanicalKeyboardView.swift:237-243`），音效库也没有对应采样（`iOS/KeyboardAudio/KeyboardSoundBank.swift:28-38`）。重放速度固定为每字 120 毫秒（`iOS/Typeball/TrialViewController.swift:538`）。
 - **影响**：中文用户看到的重放是字在无声出现，最有魅力的功能对他们失效。
 - **方案**：用系统自带的汉字转拼音能力（`CFStringTransform`），取拼音首字母驱动按键和声音。多音字读错也只影响动画，不影响文字。**价值**：让中文用户得到同样的体验，也是后续视频导出的前提。**成本**：低。
 
 ### 细节 10：草稿库打不开时，后面写的都不会保存 · P1
 
-- **问题**【已确认】：草稿库打开失败时只在导航栏显示“未能读取草稿”（`iOS/ClothType/TrialViewController.swift:226`），之后每次保存都直接跳过（`:477-478`），没有告诉用户“现在写的不会保存”。
+- **问题**【已确认】：草稿库打开失败时只在导航栏显示“未能读取草稿”（`iOS/Typeball/TrialViewController.swift:226`），之后每次保存都直接跳过（`:477-478`），没有告诉用户“现在写的不会保存”。
 - **影响**：概率可能很低【待验证】，但后果是丢失整篇内容。
 - **方案**：提示改为“草稿无法保存，离开前请复制”，提供“重试”和“复制全文”。**价值**：避免最伤信任的数据丢失。**成本**：低。
 
@@ -239,7 +241,7 @@
 
 ### 功能 1：把稿纸分享成图片 · P1
 
-- **机会**：试打台已有完整的稿纸渲染（`iOS/ClothType/TrialPaperView.swift`），但菜单只有显示键盘、切换键盘和清空（`iOS/ClothType/TrialViewController.swift:135-157`）。
+- **机会**：试打台已有完整的稿纸渲染（`iOS/Typeball/TrialPaperView.swift`），但菜单只有显示键盘、切换键盘和清空（`iOS/Typeball/TrialViewController.swift:135-157`）。
 - **用户痛点**：打出一段好看的文字，只能截屏再裁掉键盘。
 - **方案**：“分享稿纸”一键生成整页图片，保留纸纹、字迹和行距，走系统分享面板。首版只做一种版式，水印可关闭。
 - **价值**：给作品一个去处，每次分享也是一次自然传播。**成本**：低到中。
@@ -281,7 +283,7 @@
 
 ### 功能 7：多份稿件 · P2
 
-- **机会**：目前只有一份草稿，写新内容必须清空旧的，且撤销只有 6 秒（`iOS/ClothType/TrialViewController.swift:439-475`）。
+- **机会**：目前只有一份草稿，写新内容必须清空旧的，且撤销只有 6 秒（`iOS/Typeball/TrialViewController.swift:439-475`）。
 - **用户痛点**：舍不得清空，就没有第二次使用的理由。
 - **方案**：“抽出这张纸”存入稿件夹，机器上换一张新纸；稿件夹只提供查看、分享、删除，不做文件夹和标签。
 - **价值**：从一次性把玩变成有积累，支撑长期留存。**成本**：中。建议在功能 1 验证后再做。

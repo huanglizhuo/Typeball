@@ -123,6 +123,7 @@ class NativeRimeSession private constructor(private var id: Long) : RimeSession 
     override fun getContext() = RimeNative.getContext(id)?.let { RimeSession.Context(it.preedit, it.candidates) }
 
     companion object {
+        // 方案和用户词典保留旧名，学过的词才还在。
         private const val SCHEMA = "clothtype_pinyin"
 
         fun create(shared: File, user: File): NativeRimeSession? {

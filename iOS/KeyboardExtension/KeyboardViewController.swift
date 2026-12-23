@@ -1,6 +1,6 @@
 import UIKit
 
-/// ClothType 键盘扩展入口。薄壳：生命周期与系统边界，逻辑都在
+/// Typeball 键盘扩展入口。薄壳：生命周期与系统边界，逻辑都在
 /// TypistKeyboardController / MechanicalKeyboardView 中。
 final class KeyboardViewController: UIInputViewController {
 

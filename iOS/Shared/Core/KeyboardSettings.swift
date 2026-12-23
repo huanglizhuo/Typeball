@@ -21,7 +21,8 @@ enum InputLanguage: String {
 /// 而任一侧较新的改动在可共享时生效。
 public struct KeyboardSettings {
 
-    public static let appGroupID = "group.com.clothtype.shared"
+    public static let appGroupID = "group.com.clothpath.typeball"
+    // 存储键保留改名前的 `clothtype.` 前缀，与 Android 一致；Android 改了键会丢掉用户的设置。
     public static let soundEnabledKey = "clothtype.soundEnabled"
     public static let hapticsEnabledKey = "clothtype.hapticsEnabled"
     public static let keyPreviewEnabledKey = "clothtype.keyPreviewEnabled"

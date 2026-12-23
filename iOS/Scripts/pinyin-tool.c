@@ -40,10 +40,10 @@ static void start(const char* data, const char* user) {
   traits.user_data_dir = user;
   traits.staging_dir = staging;
   traits.modules = modules;
-  traits.distribution_name = "ClothType";
-  traits.distribution_code_name = "ClothType";
+  traits.distribution_name = "Typeball";
+  traits.distribution_code_name = "Typeball";
   traits.distribution_version = "1";
-  traits.app_name = "rime.clothtype";
+  traits.app_name = "rime.typeball";
   traits.min_log_level = 2;  // errors only
   traits.log_dir = "";       // no log files
   rime = rime_get_api();

@@ -4,7 +4,7 @@ import UIKit
 /// 键盘偏好：本地副本与 App Group 共享副本。
 final class SettingsTests: XCTestCase {
 
-    private let testSuite = "group.clothtype.tests"
+    private let testSuite = "group.typeball.tests"
 
     override func tearDown() {
         super.tearDown()
@@ -75,7 +75,7 @@ final class SettingsTests: XCTestCase {
 
     // MARK: - 本地 + 共享两份存储
 
-    private let localSuite = "clothtype.tests.local"
+    private let localSuite = "typeball.tests.local"
 
     private func stores() -> (local: UserDefaults, shared: UserDefaults) {
         for suite in [localSuite, testSuite] {
@@ -195,7 +195,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(settings.keyPreviewEnabled, "缺省值为开")
         settings.keyPreviewEnabled = false
         XCTAssertEqual(shared.object(forKey: "clothtype.keyPreviewEnabled") as? Bool, false)
-        let suite = "clothtype.tests.other.\(UUID().uuidString)"
+        let suite = "typeball.tests.other.\(UUID().uuidString)"
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         XCTAssertFalse(KeyboardSettings(local: UserDefaults(suiteName: suite)!, shared: shared).keyPreviewEnabled,
                        "键盘一侧读到 App 的改动")
@@ -221,7 +221,7 @@ final class SettingsTests: XCTestCase {
             XCTAssertEqual(titles[index - 1], isPad ? "按键音" : "按键震动")
             var received: [Bool] = []
             view.onKeyPreview = { received.append($0) }
-            let suite = "clothtype.tests.preview.\(UUID().uuidString)"
+            let suite = "typeball.tests.preview.\(UUID().uuidString)"
             defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
             view.display(KeyboardSettings(suiteName: suite))
             XCTAssertTrue(toggles[index].isOn)
@@ -262,7 +262,7 @@ final class SettingsTests: XCTestCase {
 
                 var received: [Bool] = []
                 view.onHaptics = { received.append($0) }
-                let suite = "clothtype.tests.rows.\(UUID().uuidString)"
+                let suite = "typeball.tests.rows.\(UUID().uuidString)"
                 let settings = KeyboardSettings(suiteName: suite)
                 defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
                 view.display(settings)
@@ -303,7 +303,7 @@ final class SettingsTests: XCTestCase {
 /// 首页「开启击键声」提示（R9）。
 final class FullAccessPromptTests: XCTestCase {
     func testPromptHidesOnceTheKeyboardHadFullAccessOrSoundIsOff() {
-        let names = (0..<2).map { _ in "clothtype.tests.\(UUID().uuidString)" }
+        let names = (0..<2).map { _ in "typeball.tests.\(UUID().uuidString)" }
         let local = UserDefaults(suiteName: names[0])!
         let shared = UserDefaults(suiteName: names[1])!
         defer { names.forEach { UserDefaults().removePersistentDomain(forName: $0) } }

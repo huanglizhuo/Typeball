@@ -8,22 +8,13 @@ import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 class HostPagesTest {
 
     @Test
-    fun brokenVideoFinishesOnceWellBeforeTheTimeout() = assertFinishesOnce("missing.mp4", seconds = 3)
-
-    @Test
-    fun bundledVideoFinishesOnce() = assertFinishesOnce("LaunchAnimation.mp4", seconds = 7)
-
-    @Test
     fun pagesShowTheirTitles() {
         assertShows(RootActivity::class.java, "试打台", "中文拼音 · 英文", "启用键盘")
-        assertShows(GuideActivity::class.java, "启用指南", "启用键盘", "切换到 ClothType", "试一试")
+        assertShows(GuideActivity::class.java, "启用指南", "启用键盘", "切换到 Typeball", "试一试")
         // The section titles are drawn, not TextViews (MachineSettingsView).
         assertShows(SettingsActivity::class.java, "设置")
     }
@@ -38,21 +29,6 @@ class HostPagesTest {
                 root.findViewWithTag<EditText>("guide.practice.field").setText("你好")
                 assertEquals(View.VISIBLE, success.visibility)
             }
-        }
-    }
-
-    private fun assertFinishesOnce(asset: String, seconds: Long) {
-        val done = CountDownLatch(1)
-        val calls = AtomicInteger()
-        ActivityScenario.launch(RootActivity::class.java).use { scenario ->
-            lateinit var launch: LaunchAnimationView
-            scenario.onActivity {
-                launch = LaunchAnimationView(it, { calls.incrementAndGet(); done.countDown() }, asset)
-                it.setContentView(launch)
-            }
-            assertTrue("$asset never finished", done.await(seconds, TimeUnit.SECONDS))
-            scenario.onActivity { launch.finish() }
-            assertEquals(1, calls.get())
         }
     }
 

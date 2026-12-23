@@ -31,16 +31,16 @@ final class TypingBehaviorTests: XCTestCase {
         XCTAssertFalse(UIKeyboardType.default.prefersNumbers)
     }
     func testHeightCalibrationUsesDifferenceOfOccupiedFrames() {
-        let sample = KeyboardHeightReference("ClothTypeFit/2/390/328/308")
+        let sample = KeyboardHeightReference("TypeballFit/2/390/328/308")
         XCTAssertEqual(sample?.adjustedBody(CGRect(x: 0, y: 0, width: 390, height: 216)), 236)
         XCTAssertNil(sample?.adjustedBody(CGRect(x: 0, y: 0, width: 844, height: 165)))
-        let landscape = KeyboardHeightReference("ClothTypeFit/2/844/224/197")
+        let landscape = KeyboardHeightReference("TypeballFit/2/844/224/197")
         XCTAssertEqual(landscape?.adjustedBody(CGRect(x: 0,y: 0,width: 694,height: 160), hostWidth: 844), 187)
-        XCTAssertNil(KeyboardHeightReference("ClothTypeFit/2/390/600/110"))
+        XCTAssertNil(KeyboardHeightReference("TypeballFit/2/390/600/110"))
         XCTAssertNil(KeyboardHeightReference("some text"))
     }
     func testJapaneseCalibrationKeepsHostAccessoryOutOfPortableBody() {
-        let suite = "clothtype.tests." + UUID().uuidString
+        let suite = "typeball.tests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let profile = KeyboardHeightProfile(screen: CGSize(width: 844, height: 390), width: 694,
@@ -51,11 +51,11 @@ final class TypingBehaviorTests: XCTestCase {
         profile.saveCalibration(body: 187, occupied: 224)
         XCTAssertEqual(profile.height, 204)
         XCTAssertEqual(profile.occupied, 224)
-        XCTAssertNil(KeyboardHeightReference("ClothTypeFit/1/390/328/308"))
+        XCTAssertNil(KeyboardHeightReference("TypeballFit/1/390/328/308"))
     }
 
     func testThemePersistenceAndUnknownSkinFallback() {
-        let suite = "clothtype.tests."+UUID().uuidString
+        let suite = "typeball.tests."+UUID().uuidString
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let settings = KeyboardSettings(suiteName: suite)
         XCTAssertTrue(settings.animatesCompletions)

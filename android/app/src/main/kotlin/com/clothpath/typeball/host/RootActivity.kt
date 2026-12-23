@@ -2,19 +2,16 @@ package com.clothpath.typeball.host
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.data.KeyboardSettings
@@ -35,37 +32,14 @@ internal enum class KeyboardStatus {
     }
 }
 
-/** RootViewController: the workbench home, behind the launch animation on a cold start. */
+/** RootViewController: the workbench home. */
 class RootActivity : WorkbenchActivity() {
     private lateinit var guide: WorkbenchRow
     private lateinit var preview: WorkbenchStyle.Label
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val screen = FrameLayout(this)
-        screen.addView(home())
-        setContentView(screen)
-        if (LaunchAnimationView.shouldStart()) launchOver(screen)
-    }
-
-    private fun launchOver(screen: FrameLayout) {
-        val bars = WindowCompat.getInsetsController(window, window.decorView)
-        // The launch background is light in both appearances.
-        bars.isAppearanceLightStatusBars = true
-        bars.isAppearanceLightNavigationBars = true
-        lateinit var launch: LaunchAnimationView
-        launch = LaunchAnimationView(this, {
-            screen.removeView(launch)
-            WorkbenchStyle.style(this)
-        })
-        screen.addView(launch)
-    }
-
-    /** A stalled or hidden launch animation is over once the app leaves the screen. */
-    override fun onStop() {
-        super.onStop()
-        val screen = findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as? ViewGroup ?: return
-        for (i in 0 until screen.childCount) (screen.getChildAt(i) as? LaunchAnimationView)?.finish()
+        setContentView(home())
     }
 
     private fun home(): View {
@@ -117,12 +91,11 @@ class RootActivity : WorkbenchActivity() {
 
     private fun navigationHeader(): NavigationBar {
         val logo = ImageView(this).apply {
-            assets.open("WorkbenchBrand.png").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+            setImageResource(R.drawable.brand_mark)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            WorkbenchStyle.clip(this, dp(10f))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val name = WorkbenchStyle.text(this, "ClothType", 25f, WorkbenchStyle.Weight.BOLD).apply {
+        val name = WorkbenchStyle.text(this, "Typeball", 25f, WorkbenchStyle.Weight.BOLD).apply {
             // A bar item: large text grows it only as far as the bar and the settings button allow.
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 25f * min(resources.configuration.fontScale, 1.3f))
             maxLines = 1

@@ -1,4 +1,4 @@
-# Rime default settings for ClothType. Only the pinyin schema is deployed.
+# Rime default settings for Typeball. Only the pinyin schema is deployed.
 config_version: "1"
 schema_list:
   - schema: clothtype_pinyin

@@ -9,10 +9,10 @@ Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
 Files used: dicts/{jichu,zi,duoyin,diming,mingren}.dict.yaml, and
 lua/data/charset.reverse.bin (to select the character set).
 
-Modifications made by ClothType:
+Modifications made by Typeball:
 - trimmed: low-frequency words removed, and only characters in the
   通用规范汉字表 (8105 characters) kept;
 - tone marks stripped from the pinyin (ü written as v), duplicate entries merged;
 - combined into a single dictionary and compiled to librime binary form.
 
-This does not imply that the author of Wanxiang endorses ClothType.
+This does not imply that the author of Wanxiang endorses Typeball.

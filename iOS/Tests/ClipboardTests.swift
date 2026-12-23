@@ -3,7 +3,7 @@ import XCTest
 
 /// R32 剪贴板：什么时候提供、一步撤销、历史的上限与文件。
 final class ClipboardTests: XCTestCase {
-    private let suite = "clothtype.tests.clipboard"
+    private let suite = "typeball.tests.clipboard"
     private let buffer = TextBuffer()
     private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 258))
     private var controller: TypistKeyboardController!

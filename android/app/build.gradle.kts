@@ -31,7 +31,7 @@ android {
             }
         }
     } else {
-        logger.warn("ClothType: app/src/main/cpp/CMakeLists.txt is missing, building WITHOUT the librime JNI library (no Chinese input).")
+        logger.warn("Typeball: app/src/main/cpp/CMakeLists.txt is missing, building WITHOUT the librime JNI library (no Chinese input).")
     }
 }
 
@@ -76,9 +76,6 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
         "Shared/Resources/wordlist.txt",
         "Shared/Resources/mixed-words.txt",
         "Shared/Resources/skins.json",
-        "ClothType/LaunchAnimation.mp4",
-        "ClothType/Assets.xcassets/LaunchPoster.imageset/LaunchPoster.jpg",
-        "ClothType/Assets.xcassets/WorkbenchBrand.imageset/WorkbenchBrand.png",
     ).map(ios::resolve)
     inputs.files(files, folders.values.map { fileTree(it) }).withPathSensitivity(PathSensitivity.RELATIVE)
     required = (files + (folders.values - pinyinData)).associateWith { "It is part of the iOS tree." } +
@@ -97,19 +94,8 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
     }
 }
 
-// The launcher icon art is the iOS app icon itself.
-val syncSharedRes = tasks.register<CopyShared>("syncSharedRes") {
-    val icon = ios.resolve("ClothType/Assets.xcassets/AppIcon.appiconset/ClothType-Lavender.png")
-    inputs.files(icon)
-    required = mapOf(icon to "It is part of the iOS tree.")
-    content = Action {
-        from(icon) { into("drawable-nodpi"); rename { "ic_launcher_art.png" } }
-    }
-}
-
 androidComponents {
     onVariants { variant ->
         variant.sources.assets!!.addGeneratedSourceDirectory(syncSharedAssets, CopyShared::output)
-        variant.sources.res!!.addGeneratedSourceDirectory(syncSharedRes, CopyShared::output)
     }
 }

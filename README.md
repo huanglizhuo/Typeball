@@ -1,4 +1,4 @@
-# ClothType
+# Typeball
 
 IBM Selectric 风格的机械打字机键盘，支持 iOS 和 Android。
 
@@ -8,6 +8,7 @@ IBM Selectric 风格的机械打字机键盘，支持 iOS 和 Android。
 | `android/` | Android App 与输入法，设计说明见 `android/PLAN.md` |
 | `testdata/` | 两端共用的测试向量，由 iOS 测试生成 |
 | `Design/Typeball/` | 字球、键帽与机械窗口的 Blender 源文件及导出脚本 |
+| `Design/Typeball/Icon/` | 图标与首页标志的 SVG；`export.sh` 写出两端的 PNG |
 | `Design/Previews/` | 预览图与视频 |
 
 `.blend` 文件由 Git LFS 管理，克隆前先运行 `git lfs install`。
@@ -25,7 +26,7 @@ bash iOS/Scripts/build-pinyin-data.sh    # 裁剪并预编译万象词库；加 
 
 ```sh
 bash iOS/Scripts/generate-project.sh   # 需要 xcodegen
-open iOS/ClothType.xcodeproj
+open iOS/Typeball.xcodeproj
 ```
 
 ### Android

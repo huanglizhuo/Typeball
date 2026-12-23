@@ -6,7 +6,7 @@ struct KeyboardHeightReference {
     let width: Int
     let native: Int
     let current: Int
-    var text: String { "ClothTypeFit/2/\(width)/\(native)/\(current)" }
+    var text: String { "TypeballFit/2/\(width)/\(native)/\(current)" }
 
     init(width: CGFloat, native: CGFloat, current: CGFloat) {
         self.width = Int(width.rounded())
@@ -16,7 +16,7 @@ struct KeyboardHeightReference {
 
     init?(_ text: String?) {
         guard let parts = text?.split(separator: "/"), parts.count == 5,
-              parts[0] == "ClothTypeFit", parts[1] == "2",
+              parts[0] == "TypeballFit", parts[1] == "2",
               let width = Int(parts[2]), let native = Int(parts[3]), let current = Int(parts[4]),
               (250...1500).contains(width), (100...600).contains(native), (100...600).contains(current),
               abs(native-current) <= 110 else { return nil }

@@ -1,6 +1,6 @@
-name: ClothType
+name: Typeball
 options:
-  bundleIdPrefix: com.clothtype
+  bundleIdPrefix: com.clothpath
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -13,22 +13,21 @@ settings:
     # .entitlements），KeyboardSettings 据此在 App 与键盘间共享偏好。
 
 targets:
-  ClothType:
+  Typeball:
     type: application
     platform: iOS
     sources:
-      - path: ClothType/AppDelegate.swift
-      - path: ClothType/GuideViewController.swift
-      - path: ClothType/KeyboardCalibrationViewController.swift
-      - path: ClothType/LaunchAnimationViewController.swift
-      - path: ClothType/RootViewController.swift
-      - path: ClothType/SceneDelegate.swift
-      - path: ClothType/SettingsViewController.swift
-      - path: ClothType/TrialDraftStore.swift
-      - path: ClothType/TrialPaperRoll.swift
-      - path: ClothType/TrialPaperView.swift
-      - path: ClothType/TrialViewController.swift
-      - path: ClothType/WorkbenchStyle.swift
+      - path: Typeball/AppDelegate.swift
+      - path: Typeball/GuideViewController.swift
+      - path: Typeball/KeyboardCalibrationViewController.swift
+      - path: Typeball/RootViewController.swift
+      - path: Typeball/SceneDelegate.swift
+      - path: Typeball/SettingsViewController.swift
+      - path: Typeball/TrialDraftStore.swift
+      - path: Typeball/TrialPaperRoll.swift
+      - path: Typeball/TrialPaperView.swift
+      - path: Typeball/TrialViewController.swift
+      - path: Typeball/WorkbenchStyle.swift
       - path: Shared/Core/AutoCapitalize.swift
       - path: Shared/Core/CandidateEngine.swift
       - path: Shared/Core/Clipboard.swift
@@ -58,17 +57,16 @@ targets:
       - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
       - path: Shared/Resources
         buildPhase: resources
-      - path: ClothType/Assets.xcassets
-      - { path: ClothType/PrivacyInfo.xcprivacy, buildPhase: resources }
-      - { path: ClothType/LaunchAnimation.mp4, buildPhase: resources }
-      - { path: ClothType/LaunchScreen.storyboard, buildPhase: resources }
+      - path: Typeball/Assets.xcassets
+      - { path: Typeball/PrivacyInfo.xcprivacy, buildPhase: resources }
+      - { path: Typeball/LaunchScreen.storyboard, buildPhase: resources }
     dependencies:
-      - target: ClothTypeKeyboard
+      - target: TypeballKeyboard
       - { framework: Vendor/librime/librime.xcframework, embed: false }
     info:
-      path: ClothType/Info.plist
+      path: Typeball/Info.plist
       properties:
-        CFBundleDisplayName: ClothType
+        CFBundleDisplayName: Typeball
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         UILaunchStoryboardName: LaunchScreen
@@ -82,11 +80,11 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: ClothType/ClothType.entitlements
+        CODE_SIGN_ENTITLEMENTS: Typeball/Typeball.entitlements
 
-  ClothTypeKeyboard:
+  TypeballKeyboard:
     type: app-extension
     platform: iOS
     sources:
@@ -126,7 +124,7 @@ targets:
     info:
       path: KeyboardExtension/Info.plist
       properties:
-        CFBundleDisplayName: ClothType
+        CFBundleDisplayName: Typeball
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         NSExtension:
@@ -138,10 +136,10 @@ targets:
             IsASCIICapable: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.keyboard
         CODE_SIGN_ENTITLEMENTS: KeyboardExtension/KeyboardExtension.entitlements
 
-  ClothTypeTests:
+  TypeballTests:
     type: bundle.unit-test
     platform: iOS
     sources:
@@ -185,9 +183,9 @@ targets:
       - path: Shared/UI/TypistKeyboardContainerView.swift
       - path: Shared/UI/TypistKeyboardController.swift
       - path: KeyboardAudio/KeyboardSoundBank.swift
-      - path: ClothType/TrialPaperView.swift
-      - path: ClothType/TrialPaperRoll.swift
-      - path: ClothType/WorkbenchStyle.swift
+      - path: Typeball/TrialPaperView.swift
+      - path: Typeball/TrialPaperRoll.swift
+      - path: Typeball/WorkbenchStyle.swift
       - { path: "KeyboardAudio/Samples", type: folder, buildPhase: resources }
       - { path: "MechanicalUI/selectric", type: folder, buildPhase: resources }
       - { path: Vendor/pinyin-data, type: folder, buildPhase: resources }
@@ -198,37 +196,37 @@ targets:
       - { framework: Vendor/librime/librime.xcframework, embed: false }
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.tests
         GENERATE_INFOPLIST_FILE: YES
 
-  ClothTypeInputUITests:
+  TypeballInputUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
     dependencies:
-      - target: ClothType
+      - target: Typeball
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.input-uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.input-uitests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: ClothType
+        TEST_TARGET_NAME: Typeball
 
 schemes:
-  ClothTypeInputUITests:
+  TypeballInputUITests:
     build:
       targets:
-        ClothType: all
+        Typeball: all
     test:
       config: Debug
       # 测试按中文界面写；App 本身跟随系统语言。
       language: zh-Hans
       region: CN
       targets:
-        - ClothTypeInputUITests
-  ClothType:
+        - TypeballInputUITests
+  Typeball:
     build:
       targets:
-        ClothType: all
+        Typeball: all
     run:
       config: Debug
     test:
@@ -236,14 +234,14 @@ schemes:
       language: zh-Hans
       region: CN
       targets:
-        - ClothTypeTests
-  ClothTypeTests:
+        - TypeballTests
+  TypeballTests:
     build:
       targets:
-        ClothTypeTests: all
+        TypeballTests: all
     test:
       config: Debug
       language: zh-Hans
       region: CN
       targets:
-        - ClothTypeTests
+        - TypeballTests

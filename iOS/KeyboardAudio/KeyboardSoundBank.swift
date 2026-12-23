@@ -200,7 +200,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
 
     private let stateLock = NSLock()
-    private let queue = DispatchQueue(label: "clothtype.kbsound", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "typeball.kbsound", qos: .userInitiated)
     private var sampleURLs: [String: URL] = [:]
     private var engine: AVAudioEngine?
     private var voices: [VoiceBox] = []

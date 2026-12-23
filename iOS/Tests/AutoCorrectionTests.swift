@@ -3,7 +3,7 @@ import XCTest
 
 /// R30 空格时自动纠错；R31 打拼音时的英文词。界限与排位的取值在共享向量里。
 final class AutoCorrectionTests: XCTestCase {
-    private let suite = "clothtype.tests.correction"
+    private let suite = "typeball.tests.correction"
     private let buffer = TextBuffer()
     private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 258))
     private var controller: TypistKeyboardController!
@@ -120,7 +120,7 @@ final class AutoCorrectionTests: XCTestCase {
 
     func testSettingInThePanelSwitchesAtOnce() {
         start("a ")
-        XCTAssertTrue(KeyboardSettings(suiteName: "clothtype.tests.correction.none").autoCorrect)
+        XCTAssertTrue(KeyboardSettings(suiteName: "typeball.tests.correction.none").autoCorrect)
         container.onAutoCorrect?(false)
         type("wrold ")
         XCTAssertEqual(buffer.text, "a wrold ")

@@ -369,25 +369,25 @@
     }
    }
   },
-  "切换到 ClothType": {
+  "切换到 Typeball": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Switch to ClothType"
+      "value": "Switch to Typeball"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "切换到 ClothType"
+      "value": "切换到 Typeball"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "切换到 ClothType"
+      "value": "切换到 Typeball"
      }
     }
    }
@@ -1151,25 +1151,25 @@
     }
    }
   },
-  "已记录 %lld pt。切换到 ClothType，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。": {
+  "已记录 %lld pt。切换到 Typeball，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Recorded %lld pt. Switch to ClothType, open settings at the top left and tap Use calibrated height. Landscape can be calibrated separately."
+      "value": "Recorded %lld pt. Switch to Typeball, open settings at the top left and tap Use calibrated height. Landscape can be calibrated separately."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "已记录 %lld pt。切换到 ClothType，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。"
+      "value": "已记录 %lld pt。切换到 Typeball，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "已记录 %lld pt。切换到 ClothType，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。"
+      "value": "已记录 %lld pt。切换到 Typeball，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。"
      }
     }
    }
@@ -1427,25 +1427,25 @@
     }
    }
   },
-  "打开键盘后长按地球键，选择 ClothType。": {
+  "打开键盘后长按地球键，选择 Typeball。": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "With a keyboard open, touch and hold the globe key and choose ClothType."
+      "value": "With a keyboard open, touch and hold the globe key and choose Typeball."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "打开键盘后长按地球键，选择 ClothType。"
+      "value": "打开键盘后长按地球键，选择 Typeball。"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "打开键盘后长按地球键，选择 ClothType。"
+      "value": "打开键盘后长按地球键，选择 Typeball。"
      }
     }
    }
@@ -2025,25 +2025,25 @@
     }
    }
   },
-  "添加 ClothType": {
+  "添加 Typeball": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Add ClothType"
+      "value": "Add Typeball"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "添加 ClothType"
+      "value": "添加 Typeball"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "添加 ClothType"
+      "value": "添加 Typeball"
      }
     }
    }
@@ -2117,25 +2117,25 @@
     }
    }
   },
-  "点「打开系统设置」，在打开的页面点「键盘」，打开 ClothType 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。": {
+  "点「打开系统设置」，在打开的页面点「键盘」，打开 Typeball 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Tap Open Settings, tap Keyboards on that page, and turn on ClothType.\nNo Keyboards item? Go to Settings → General → Keyboard → Keyboards → Add New Keyboard."
+      "value": "Tap Open Settings, tap Keyboards on that page, and turn on Typeball.\nNo Keyboards item? Go to Settings → General → Keyboard → Keyboards → Add New Keyboard."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "点「打开系统设置」，在打开的页面点「键盘」，打开 ClothType 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。"
+      "value": "点「打开系统设置」，在打开的页面点「键盘」，打开 Typeball 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "点「打开系统设置」，在打开的页面点「键盘」，打开 ClothType 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。"
+      "value": "点「打开系统设置」，在打开的页面点「键盘」，打开 Typeball 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。"
      }
     }
    }
@@ -2462,25 +2462,25 @@
     }
    }
   },
-  "让 ClothType 出现在其他 App 的输入法列表中。": {
+  "让 Typeball 出现在其他 App 的输入法列表中。": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Add ClothType to the keyboards you can use in other apps."
+      "value": "Add Typeball to the keyboards you can use in other apps."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "让 ClothType 出现在其他 App 的输入法列表中。"
+      "value": "让 Typeball 出现在其他 App 的输入法列表中。"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "让 ClothType 出现在其他 App 的输入法列表中。"
+      "value": "让 Typeball 出现在其他 App 的输入法列表中。"
      }
     }
    }

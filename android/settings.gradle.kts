@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ClothType"
+rootProject.name = "Typeball"
 include(":core", ":app")

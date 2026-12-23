@@ -1,5 +1,5 @@
 #!/bin/bash
-# 生成 ClothType.xcodeproj（通过 xcodegen）。
+# 生成 Typeball.xcodeproj（通过 xcodegen）。
 # 所有源文件均显式列出（按目录枚举 *.swift），避免把 wav/README/manifest
 # 等非源码文件当资源打包；Samples 只以一个 folder reference 进 bundle。
 # MechanicalUI / KeyboardAudio 的文件出现或增删后重跑本脚本即可。
@@ -47,9 +47,9 @@ emit_sources() {  # $1 = 自身源目录
 test_sources() {
   join_parts "$(source_files "Tests")" "$(source_files "Shared/Core")" "$(source_files "MechanicalUI")" \
     "$(source_files "Shared/UI")" "$(source_files "KeyboardAudio")" \
-    '      - path: ClothType/TrialPaperView.swift
-      - path: ClothType/TrialPaperRoll.swift
-      - path: ClothType/WorkbenchStyle.swift' "$SKIN_RESOURCES" "$PINYIN_RESOURCES" '      - path: Shared/Resources
+    '      - path: Typeball/TrialPaperView.swift
+      - path: Typeball/TrialPaperRoll.swift
+      - path: Typeball/WorkbenchStyle.swift' "$SKIN_RESOURCES" "$PINYIN_RESOURCES" '      - path: Shared/Resources
         buildPhase: resources'
 }
 
@@ -66,14 +66,14 @@ for path in sorted(paths):
     print("      - { path: " + json.dumps(str(path)) + ", type: folder, buildPhase: resources }")
 PYTHON
 )
-APP_SOURCES=$(emit_sources "ClothType")
+APP_SOURCES=$(emit_sources "Typeball")
 EXT_SOURCES=$(emit_sources "KeyboardExtension")
 TESTS_SOURCES=$(test_sources)
 
 cat > project.yml <<EOF
-name: ClothType
+name: Typeball
 options:
-  bundleIdPrefix: com.clothtype
+  bundleIdPrefix: com.clothpath
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -86,22 +86,21 @@ settings:
     # .entitlements），KeyboardSettings 据此在 App 与键盘间共享偏好。
 
 targets:
-  ClothType:
+  Typeball:
     type: application
     platform: iOS
     sources:
 $(printf '%s' "$APP_SOURCES")
-      - path: ClothType/Assets.xcassets
-      - { path: ClothType/PrivacyInfo.xcprivacy, buildPhase: resources }
-      - { path: ClothType/LaunchAnimation.mp4, buildPhase: resources }
-      - { path: ClothType/LaunchScreen.storyboard, buildPhase: resources }
+      - path: Typeball/Assets.xcassets
+      - { path: Typeball/PrivacyInfo.xcprivacy, buildPhase: resources }
+      - { path: Typeball/LaunchScreen.storyboard, buildPhase: resources }
     dependencies:
-      - target: ClothTypeKeyboard
+      - target: TypeballKeyboard
 $RIME_DEPENDENCY
     info:
-      path: ClothType/Info.plist
+      path: Typeball/Info.plist
       properties:
-        CFBundleDisplayName: ClothType
+        CFBundleDisplayName: Typeball
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         UILaunchStoryboardName: LaunchScreen
@@ -115,11 +114,11 @@ $RIME_DEPENDENCY
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: ClothType/ClothType.entitlements
+        CODE_SIGN_ENTITLEMENTS: Typeball/Typeball.entitlements
 
-  ClothTypeKeyboard:
+  TypeballKeyboard:
     type: app-extension
     platform: iOS
     sources:
@@ -130,7 +129,7 @@ $RIME_DEPENDENCY
     info:
       path: KeyboardExtension/Info.plist
       properties:
-        CFBundleDisplayName: ClothType
+        CFBundleDisplayName: Typeball
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         NSExtension:
@@ -142,10 +141,10 @@ $RIME_DEPENDENCY
             IsASCIICapable: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.app.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.keyboard
         CODE_SIGN_ENTITLEMENTS: KeyboardExtension/KeyboardExtension.entitlements
 
-  ClothTypeTests:
+  TypeballTests:
     type: bundle.unit-test
     platform: iOS
     sources:
@@ -154,37 +153,37 @@ $(printf '%s' "$TESTS_SOURCES")
 $RIME_DEPENDENCY
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.tests
         GENERATE_INFOPLIST_FILE: YES
 
-  ClothTypeInputUITests:
+  TypeballInputUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
     dependencies:
-      - target: ClothType
+      - target: Typeball
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.clothtype.input-uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.input-uitests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: ClothType
+        TEST_TARGET_NAME: Typeball
 
 schemes:
-  ClothTypeInputUITests:
+  TypeballInputUITests:
     build:
       targets:
-        ClothType: all
+        Typeball: all
     test:
       config: Debug
       # 测试按中文界面写；App 本身跟随系统语言。
       language: zh-Hans
       region: CN
       targets:
-        - ClothTypeInputUITests
-  ClothType:
+        - TypeballInputUITests
+  Typeball:
     build:
       targets:
-        ClothType: all
+        Typeball: all
     run:
       config: Debug
     test:
@@ -192,18 +191,18 @@ schemes:
       language: zh-Hans
       region: CN
       targets:
-        - ClothTypeTests
-  ClothTypeTests:
+        - TypeballTests
+  TypeballTests:
     build:
       targets:
-        ClothTypeTests: all
+        TypeballTests: all
     test:
       config: Debug
       language: zh-Hans
       region: CN
       targets:
-        - ClothTypeTests
+        - TypeballTests
 EOF
 
 xcodegen generate
-echo "project.yml 与 ClothType.xcodeproj 已生成。"
+echo "project.yml 与 Typeball.xcodeproj 已生成。"

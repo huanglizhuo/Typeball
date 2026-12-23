@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class KeyboardSettingsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val suite = "clothtype.test"
+    private val suite = "typeball.test"
 
     @Test
     fun defaultsAndPersistence() {

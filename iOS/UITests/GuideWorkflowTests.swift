@@ -40,7 +40,7 @@ final class GuideWorkflowTests: XCTestCase {
     }
 
     func testEnabledEnglishGuide() {
-        let app = launch(language: "en", keyboards: "(com.clothtype.app.keyboard)")
+        let app = launch(language: "en", keyboards: "(com.clothpath.typeball.keyboard)")
         XCTAssertTrue(text(app, containing: "Hello, world").exists)
         app.buttons["home.guide"].tap()
         XCTAssertTrue(app.staticTexts["已完成"].waitForExistence(timeout: 4))

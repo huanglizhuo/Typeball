@@ -40,7 +40,7 @@ struct TypewriterSkin: Decodable, Equatable {
 }
 
 extension Notification.Name {
-    static let keyboardAppearanceChanged = Notification.Name("ClothType.keyboardAppearanceChanged")
+    static let keyboardAppearanceChanged = Notification.Name("Typeball.keyboardAppearanceChanged")
 }
 
 extension UIColor {

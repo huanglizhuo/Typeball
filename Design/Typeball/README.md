@@ -26,7 +26,7 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 
 [原速实录](iOS/Travel/Typing.mp4) · [三分之一速回放](iOS/Travel/Slow.mp4) · [完整试打页](iOS/Travel/Trial.png) · [键盘局部](iOS/Travel/Keyboard.png) · [按下前后](iOS/Travel/Press.png)
 
-实录来自 iPhone 17e 模拟器的 App 试打页，使用米白配色。录像保留输入行和键盘，没有音轨。复现时运行 ClothTypeInputUITests 中的 `SkinWorkflowTests/testSelectricKeyTravelAndReverseTyping`。每键按住 0.20 秒，依次输入 T、y、p、e，再按四次退格。测试检查每次输入后的文本，并保留空白、输入完成和删空时的整屏截图。按下前后对照图取自录屏，左列为静止，右列为触底。
+实录来自 iPhone 17e 模拟器的 App 试打页，使用米白配色。录像保留输入行和键盘，没有音轨。复现时运行 TypeballInputUITests 中的 `SkinWorkflowTests/testSelectricKeyTravelAndReverseTyping`。每键按住 0.20 秒，依次输入 T、y、p、e，再按四次退格。测试检查每次输入后的文本，并保留空白、输入完成和删空时的整屏截图。按下前后对照图取自录屏，左列为静止，右列为触底。
 
 - 键帽沿 Z 轴上窄下宽。Cycles 用同一盏左上主光渲染键帽、定位条和固定键槽。每个键盘实例内相同样式共用图像。原生字符和图标跟随键面移动，切换字符页沿用现有键位与触摸区域。
 - 正常速度下，键帽用 55 毫秒下沉，松开后在 125 毫秒内越过原位再回落，最大超程为键程的 6.5%。按下时外侧投影缩短，键槽内阴影加深。开启减弱动态效果后省略回弹和字球冲击。

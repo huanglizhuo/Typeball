@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Full 108 dp layers, written by Design/Typeball/Icon/export.sh. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/launch_background" />
-    <!-- Keeps the typewriter inside the launcher mask. -->
-    <foreground>
-        <inset
-            android:drawable="@drawable/ic_launcher_art"
-            android:inset="13%" />
-    </foreground>
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

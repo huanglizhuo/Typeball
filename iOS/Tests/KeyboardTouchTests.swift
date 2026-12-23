@@ -220,7 +220,7 @@ final class KeyboardTouchTests: XCTestCase {
     }
 
     func testContactSoundOnceBeforeStrikeAndProgrammaticSoundAtImpact() {
-        let suite = "clothtype.tests.sound.\(UUID().uuidString)"
+        let suite = "typeball.tests.sound.\(UUID().uuidString)"
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         var settings = KeyboardSettings(suiteName: suite)
         settings.language = .english
@@ -342,7 +342,7 @@ final class KeyboardTouchTests: XCTestCase {
     }
 
     func testHapticsOnContactOnlyAndPerRepeatDeletion() {
-        let suite = "clothtype.tests.haptics.\(UUID().uuidString)"
+        let suite = "typeball.tests.haptics.\(UUID().uuidString)"
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         var settings = KeyboardSettings(suiteName: suite)
         settings.language = .english
@@ -489,7 +489,7 @@ final class KeyboardTouchTests: XCTestCase {
     }
 
     func testControllerHidesPreviewWhenOffInPasswordFieldsAndWhenDismissed() {
-        let suite = "clothtype.tests.preview.\(UUID().uuidString)"
+        let suite = "typeball.tests.preview.\(UUID().uuidString)"
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         var settings = KeyboardSettings(suiteName: suite)
         settings.language = .english
@@ -610,7 +610,7 @@ final class KeyboardTouchTests: XCTestCase {
     }
 
     func testControllerOffersTheActionOnlyWithTheHostAndVibratesByTheSetting() {
-        let suite = "clothtype.tests.switch.\(UUID().uuidString)"
+        let suite = "typeball.tests.switch.\(UUID().uuidString)"
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         for haptics in [true, false] {
             var settings = KeyboardSettings(suiteName: suite)

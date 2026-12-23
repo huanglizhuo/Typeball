@@ -23,7 +23,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -386,15 +385,6 @@ object WorkbenchStyle {
         corner(l, t + h, 1f, 0f, 0f, -1f)
         corner(l, t, 0f, 1f, 1f, 0f)
         path.close()
-    }
-
-    /** Plain cornerRadius + clipsToBounds. */
-    fun clip(view: View, radius: Float) {
-        view.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(target: View, outline: Outline) =
-                outline.setRoundRect(0, 0, target.width, target.height, radius)
-        }
-        view.clipToOutline = true
     }
 }
 

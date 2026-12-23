@@ -98,6 +98,7 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
     }
 
     companion object {
+        // 应用改名 Typeball 后文件名和键仍用 clothtype：改了升级用户的设置就丢了。
         const val SUITE_NAME = "clothtype"
         const val SOUND_ENABLED_KEY = "clothtype.soundEnabled"
         const val HAPTICS_ENABLED_KEY = "clothtype.hapticsEnabled"

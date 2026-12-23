@@ -62,12 +62,10 @@ class AssetInstallerTest {
 
     @Test
     fun sharedResourcesAreBundled() {
-        listOf("skins.json", "wordlist.txt", "LaunchAnimation.mp4", "LaunchPoster.jpg", "WorkbenchBrand.png",
-            "selectric/typeball-shell.bin", "Samples/a.wav", "licenses/arimo.txt").forEach {
+        listOf("skins.json", "wordlist.txt", "selectric/typeball-shell.bin", "Samples/a.wav", "licenses/arimo.txt").forEach {
             context.assets.open(it).use { stream -> assertTrue(it, stream.read() >= 0) }
         }
-        // SoundPool and MediaPlayer need these stored uncompressed.
+        // SoundPool needs these stored uncompressed.
         context.assets.openFd("Samples/a.wav").close()
-        context.assets.openFd("LaunchAnimation.mp4").close()
     }
 }

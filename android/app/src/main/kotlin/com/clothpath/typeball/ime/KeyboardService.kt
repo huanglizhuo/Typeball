@@ -27,7 +27,7 @@ import com.clothpath.typeball.keyboard.Art
 import com.clothpath.typeball.keyboard.TypistKeyboardContainerView
 
 /**
- * ClothType 键盘入口。薄壳：生命周期与系统边界，逻辑都在
+ * Typeball 键盘入口。薄壳：生命周期与系统边界，逻辑都在
  * TypingSession / MechanicalKeyboardView 中。
  */
 class KeyboardService : InputMethodService() {
