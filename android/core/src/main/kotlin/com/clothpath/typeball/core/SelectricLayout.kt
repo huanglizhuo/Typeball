@@ -27,6 +27,9 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
         val bay: LayoutRect
         val keys: List<LayoutRect>
         val rows: List<LayoutRect>
+        private val fullHeight: Float
+        private val columnPitch: Float
+        private val rowGap: Float
 
         init {
             val w = max(0f, size.width)
@@ -66,13 +69,39 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             }
             keys = faces
             rows = bands
+            fullHeight = h
+            columnPitch = column
+            this.rowGap = rowGap
+        }
+
+        private fun hitBand(row: Int): LayoutRect {
+            val band = rows[row]
+            if (row == 0) return LayoutRect(band.minX, bay.maxY, band.width, band.maxY - bay.maxY)
+            if (row == rows.size - 1) return LayoutRect(band.minX, band.minY, band.width, fullHeight - band.minY)
+            return band
         }
 
         fun hit(point: LayoutPoint): Int? {
-            val row = rows.indexOfFirst { it.contains(point) }
-            if (row < 0) return null
+            val row = (rows.indices).firstOrNull { hitBand(it).contains(point) } ?: return null
             return slotRanges[row].filter { !keys[it].isEmpty }
                 .minByOrNull { abs(keys[it].midX - point.x) - keys[it].width / 2 }
+        }
+
+        /** 手指按住后越过原键命中格边界 8 dp 以内仍算原键。 */
+        fun holds(slot: Int, point: LayoutPoint): Boolean {
+            if (slot !in keys.indices || keys[slot].isEmpty) return false
+            val row = slotRanges.indexOfFirst { slot in it }.takeIf { it >= 0 } ?: return false
+            val face = keys[slot]
+            var cell = LayoutRect(
+                face.minX - columnPitch * 0.12f / 2, face.minY - rowGap / 2,
+                face.width + columnPitch * 0.12f, face.height + rowGap,
+            )
+            if (row == 0) {
+                cell = LayoutRect(cell.minX, bay.maxY, cell.width, cell.maxY - bay.maxY)
+            } else if (row == slotRanges.lastIndex) {
+                cell = LayoutRect(cell.minX, cell.minY, cell.width, fullHeight - cell.minY)
+            }
+            return LayoutRect(cell.minX - 8, cell.minY - 8, cell.width + 16, cell.height + 16).contains(point)
         }
 
         /**

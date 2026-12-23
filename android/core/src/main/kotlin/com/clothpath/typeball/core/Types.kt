@@ -52,6 +52,11 @@ enum class KeyboardType {
 /** UITextAutocapitalizationType. */
 enum class AutocapitalizationType { NONE, WORDS, SENTENCES, ALL_CHARACTERS }
 
+/** 输入框身份：EditorInfo 的 packageName、fieldId、inputType；fieldId 0 或 -1(View.NO_ID) 表示不可用。 */
+data class FieldIdentity(val packageName: String?, val fieldId: Int, val inputType: Int) {
+    val hasUsableFieldId: Boolean get() = fieldId != 0 && fieldId != -1
+}
+
 data class FieldTraits(
     val keyboardType: KeyboardType = KeyboardType.DEFAULT,
     val autocapitalizationType: AutocapitalizationType = AutocapitalizationType.SENTENCES,

@@ -329,7 +329,7 @@ final class PinyinButton: UIButton {
 public final class TypistKeyboardContainerView: UIView {
     public var onKey: ((String) -> Void)? { didSet { keyboardView.onKey = onKey } }
     public var onStrike: ((String) -> Void)? { didSet { keyboardView.onStrike = onStrike } }
-    public var onDeleteRepeat: (() -> Void)? { didSet { keyboardView.onDeleteRepeat = onDeleteRepeat } }
+    public var onDeleteRepeat: ((TimeInterval) -> Void)? { didSet { keyboardView.onDeleteRepeat = onDeleteRepeat } }
     public var onCandidateSelected: ((Int) -> Void)?
     public var onSettingsTap: (() -> Void)?
     public private(set) var isSettingsPanelVisible = false
@@ -338,6 +338,7 @@ public final class TypistKeyboardContainerView: UIView {
     var onAutoSpace: ((Bool) -> Void)?
     var onMode: ((Bool) -> Void)?
     var onSound: ((Bool) -> Void)?
+    var onHaptics: ((Bool) -> Void)?
     var onCalibrate: (() -> Void)?
     var canCalibrate: (() -> Bool)?
     var bottomClearance: CGFloat = 0 { didSet { setNeedsLayout() } }
@@ -363,11 +364,12 @@ public final class TypistKeyboardContainerView: UIView {
         let next = SelectricSideKey(showsGlobe: showsGlobe, showsLanguageKey: showsLanguageKey)
         guard sideKey != next else { return }
         sideKey = next
-        chassis.setHousing(showsSideKey: next != .hidden)
+        chassis.setHousing(next)
         keyboardView.setSideKey(next)
         setNeedsLayout()
     }
     func setLanguage(_ language: InputLanguage) { keyboardView.setLanguage(language) }
+    func setReturnLegend(_ label: String) { keyboardView.setReturnLegend(label) }
     func setPinyin(preedit: String, candidates: [String]) {
         let old = (preedit: candidateBar.preedit, words: candidateBar.pinyin)
         candidateBar.setPinyin(preedit: preedit, candidates: candidates)
@@ -517,6 +519,7 @@ public final class TypistKeyboardContainerView: UIView {
                 controls.onAutoSpace = { [weak self] in self?.onAutoSpace?($0) }
                 controls.onMode = { [weak self] in self?.onMode?($0) }
                 controls.onSound = { [weak self] in self?.onSound?($0) }
+                controls.onHaptics = { [weak self] in self?.onHaptics?($0) }
                 controls.onLearnsWords = { [weak self] in self?.onLearnsWords?($0) }
                 controls.onFuzzy = { [weak self] in self?.onFuzzy?($0) }
                 controls.onClearWords = { [weak self] in self?.onClearWords?() == true }

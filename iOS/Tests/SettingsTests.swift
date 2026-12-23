@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// 键盘偏好：本地副本与 App Group 共享副本。
 final class SettingsTests: XCTestCase {
@@ -8,7 +9,8 @@ final class SettingsTests: XCTestCase {
     override func tearDown() {
         super.tearDown()
         UserDefaults(suiteName: testSuite)?.removePersistentDomain(forName: testSuite)
-        for key in [KeyboardSettings.soundEnabledKey, KeyboardSettings.soundEnabledKey + ".changedAt"] {
+        for key in [KeyboardSettings.soundEnabledKey, KeyboardSettings.soundEnabledKey + ".changedAt",
+                    KeyboardSettings.hapticsEnabledKey, KeyboardSettings.hapticsEnabledKey + ".changedAt"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         UserDefaults.standard.removePersistentDomain(forName: localSuite)
@@ -159,6 +161,75 @@ final class SettingsTests: XCTestCase {
         shared.set(true, forKey: key)
         shared.set(Date().timeIntervalSince1970, forKey: key + ".changedAt")
         XCTAssertTrue(KeyboardSettings(local: .standard, shared: shared).soundEnabled)
+    }
+
+    func testHapticsDefaultOnPersistsAndKeepsSoundChoice() {
+        let (local, shared) = stores()
+        var settings = KeyboardSettings(local: local, shared: shared)
+        XCTAssertTrue(settings.hapticsEnabled, "默认震动开启")
+        XCTAssertTrue(settings.soundEnabled)
+
+        settings.setSoundEnabled(false)
+        settings.hapticsEnabled = false
+        XCTAssertFalse(KeyboardSettings(local: local, shared: shared).hapticsEnabled, "写入后另一实例可读")
+        XCTAssertFalse(settings.soundEnabled)
+
+        settings.reload()
+        XCTAssertFalse(settings.hapticsEnabled)
+        settings.hapticsEnabled = true
+        XCTAssertFalse(settings.soundEnabled, "开关震动不影响原有按键音选择")
+        settings.setSoundEnabled(true)
+        XCTAssertTrue(settings.hapticsEnabled)
+
+        shared.set(false, forKey: KeyboardSettings.hapticsEnabledKey)
+        shared.set(Date().timeIntervalSince1970 + 10, forKey: KeyboardSettings.hapticsEnabledKey + ".changedAt")
+        settings.reload()
+        XCTAssertFalse(settings.hapticsEnabled, "reload 读到另一侧的新改动")
+        UserDefaults.standard.removeObject(forKey: KeyboardSettings.hapticsEnabledKey)
+    }
+
+    func testSettingsRowsShowSoundThenHapticsWithOldNameGone() {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        func findSwitch(_ node: UIView) -> UISwitch? {
+            if let toggle = node as? UISwitch { return toggle }
+            for sub in node.subviews { if let found = findSwitch(sub) { return found } }
+            return nil
+        }
+        for inApp in [false, true] {
+            let view = MachineSettingsView(inApp: inApp, appearance: inApp ? .init(
+                page: .white, paper: .white, ink: .black, muted: .gray, rule: .lightGray,
+                action: .blue, accent: .red, keyFace: .white, keyInk: .black) : nil)
+            guard let table = view.subviews.compactMap({ $0 as? UITableView }).first else {
+                return XCTFail("设置列表缺失")
+            }
+            var toggles: [UISwitch] = []
+            for section in 0..<view.numberOfSections(in: table) {
+                for row in 0..<view.tableView(table, numberOfRowsInSection: section) {
+                    let cell = view.tableView(table, cellForRowAt: IndexPath(row: row, section: section))
+                    if let toggle = findSwitch(cell) { toggles.append(toggle) }
+                }
+            }
+            let titles = toggles.map { $0.accessibilityLabel ?? "" }
+            XCTAssertFalse(titles.contains("击键音效"))
+            guard let soundIndex = titles.firstIndex(of: "按键音") else { return XCTFail("缺少按键音行") }
+            if isPad {
+                XCTAssertFalse(titles.contains("按键震动"), "iPad 不显示震动开关")
+            } else {
+                XCTAssertEqual(titles[soundIndex + 1], "按键震动", "按键震动紧跟按键音")
+
+                var received: [Bool] = []
+                view.onHaptics = { received.append($0) }
+                let suite = "clothtype.tests.rows.\(UUID().uuidString)"
+                let settings = KeyboardSettings(suiteName: suite)
+                defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+                view.display(settings)
+                XCTAssertTrue(toggles[soundIndex + 1].isOn)
+                let hapticToggle = toggles[soundIndex + 1]
+                hapticToggle.isOn = false
+                hapticToggle.sendActions(for: .valueChanged)
+                XCTAssertEqual(received, [false])
+            }
+        }
     }
 
     func testLanguageDefaultFollowsSystemLanguage() {

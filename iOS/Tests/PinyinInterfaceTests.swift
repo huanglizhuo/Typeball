@@ -3,7 +3,12 @@ import XCTest
 
 private final class FakeProxy: TypistTextProxy {
     var text = ""
-    var contextBefore: String? { text }
+    var withholdBefore = false
+    var contextBefore: String? { withholdBefore ? nil : text }
+    var afterText: String?
+    var contextAfter: String? { afterText }
+    var docID: UUID?
+    var documentID: UUID? { docID }
     var autocapitalizationType: UITextAutocapitalizationType { .none }
     func moveCursor(by steps: Int) {}
     func insertText(_ new: String) { text += new }
@@ -32,6 +37,7 @@ final class PinyinInterfaceTests: XCTestCase {
     }
 
     override func tearDown() {
+        TypistKeyboardController.clearProcessSavedCompositionForTesting()
         engine.configure(learns: true, fuzzy: [])
         engine.reset()
         for suite in [sharedSuite, localSuite] { UserDefaults.standard.removePersistentDomain(forName: suite) }
@@ -55,6 +61,220 @@ final class PinyinInterfaceTests: XCTestCase {
     private var bar: CandidateBarView { container.candidateBar }
     /// 让 willDisplay 排到下一轮的“快到末尾”执行。
     private func settle(_ seconds: TimeInterval = 0.05) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+
+    // MARK: - R14 收起后保留拼音
+
+    func testKeptPinyinRestoresWithinMinuteAndKeepsExpandedGridClosed() {
+        proxy.text = "开头 "
+        proxy.docID = UUID()
+        start()
+        var clock: TimeInterval = 1000
+        controller.nowProvider = { clock }
+        type("nihao")
+        let preedit = bar.preedit
+        XCTAssertFalse(preedit.isEmpty)
+        XCTAssertFalse(bar.pinyin.isEmpty)
+        container.setExpanded(true)
+        XCTAssertTrue(container.isExpanded)
+        let bodyBefore = proxy.text
+
+        controller.keyboardWillDisappear()
+        XCTAssertTrue(bar.preedit.isEmpty)
+        XCTAssertFalse(container.isExpanded)
+
+        clock += 30
+        controller.keyboardWillAppear()
+        XCTAssertEqual(bar.preedit, preedit, "一分钟内同位置恢复拼音")
+        XCTAssertFalse(bar.pinyin.isEmpty, "恢复候选")
+        XCTAssertEqual(proxy.text, bodyBefore, "恢复不上屏拼音字母")
+        XCTAssertFalse(container.isExpanded, "恢复后展开网格保持关闭")
+    }
+
+    func testKeptPinyinBoundaryAtSixtySecondsAndDropsAfter() {
+        for (elapsed, expectedRestore) in [(60.0, true), (60.1, false)] as [(TimeInterval, Bool)] {
+            proxy.text = ""
+            proxy.afterText = nil
+            proxy.docID = UUID()
+            start()
+            var clock: TimeInterval = 500
+            controller.nowProvider = { clock }
+            type("ni")
+            controller.keyboardWillDisappear()
+            clock += elapsed
+            controller.keyboardWillAppear()
+            XCTAssertEqual(bar.preedit.isEmpty == false, expectedRestore, "间隔 \(elapsed) 秒")
+            controller.keyboardWillDisappear()
+        }
+    }
+
+    func testKeptPinyinDropsOnTextOrCaretChangeAndRestoresIfDocumentIDRotates() {
+        func checkDrop(before: String? = nil, after: String? = nil, restores: Bool) {
+            proxy.text = "abc"
+            proxy.afterText = "尾"
+            proxy.docID = UUID()
+            start()
+            var clock: TimeInterval = 100
+            controller.nowProvider = { clock }
+            type("ni")
+            controller.keyboardWillDisappear()
+            if let before { proxy.text = before }
+            if let after { proxy.afterText = after }
+            clock += 1
+            controller.keyboardWillAppear()
+            XCTAssertEqual(bar.preedit.isEmpty == false, restores)
+            XCTAssertEqual(proxy.text.hasPrefix("ni"), false, "丢弃时不把拼音上屏")
+            controller.keyboardWillDisappear()
+            proxy.afterText = nil
+        }
+        checkDrop(restores: true)
+        checkDrop(before: "abcd", restores: false)
+        checkDrop(after: "另一个位置", restores: false)
+
+        // documentIdentifier 跨收起变化但光标前后文字不变：仍可恢复。
+        proxy.text = "abc"; proxy.afterText = "尾"
+        proxy.docID = UUID()
+        start()
+        type("ni")
+        controller.keyboardWillDisappear()
+        proxy.docID = UUID()
+        controller.keyboardWillAppear()
+        XCTAssertFalse(bar.preedit.isEmpty, "documentIdentifier 变化时按光标前后文字判定")
+        controller.keyboardWillDisappear()
+        proxy.afterText = nil
+    }
+
+    func testKeptPinyinDropsWhenLanguageSwitchedOrWordsClearedWhileHiddenAndStaysInMemory() {
+        start()
+        type("ni")
+        controller.keyboardWillDisappear()
+        appStore.language = .english
+        controller.reloadSettings()
+        controller.keyboardWillAppear()
+        XCTAssertTrue(bar.preedit.isEmpty, "收起期间切到英文则丢弃")
+
+        appStore.language = .chinese
+        start()
+        type("ni")
+        controller.keyboardWillDisappear()
+        container.onLanguage?(.english)
+        container.onLanguage?(.chinese)
+        controller.keyboardWillAppear()
+        XCTAssertTrue(bar.preedit.isEmpty, "收起期间切过英文则丢弃")
+
+        start()
+        type("ni")
+        controller.keyboardWillDisappear()
+        appStore.recordLearnedWordsClear(writable: true)
+        controller.keyboardWillAppear()
+        XCTAssertTrue(bar.preedit.isEmpty, "收起期间清除已学词语则丢弃")
+
+        // 只保存在内存：进程内存清空（模拟进程被杀）后无法恢复。
+        start()
+        type("ni")
+        controller.keyboardWillDisappear()
+        TypistKeyboardController.clearProcessSavedCompositionForTesting()
+        controller.keyboardWillAppear()
+        XCTAssertTrue(bar.preedit.isEmpty, "进程内存清空后不持久化拼音")
+        controller.keyboardWillDisappear()
+    }
+
+    func testKeptPinyinSurvivesNewControllerInstanceInSameProcess() {
+        proxy.text = "abc "
+        proxy.afterText = nil
+        proxy.docID = UUID()
+        start()
+        var clock: TimeInterval = 1000
+        controller.nowProvider = { clock }
+        type("ni")
+        let preedit = bar.preedit
+        controller.keyboardWillDisappear()
+
+        // iOS 扩展在重新弹出时会重新走 viewDidLoad 并新建 TypistKeyboardController，但进程还在。
+        let newContainer = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
+        var settings = keyboardStore
+        settings.language = .chinese
+        settings.setSoundEnabled(false)
+        let second = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in engine }
+        second.nowProvider = { clock }
+        second.attach(container: newContainer, proxy: proxy)
+        proxy.docID = UUID() // documentIdentifier 在真机收起后也会变，周围文字未变即可
+        clock += 2
+        second.keyboardWillAppear()
+        XCTAssertEqual(newContainer.candidateBar.preedit, preedit, "同一进程内新控制器实例仍能恢复拼音")
+
+        // 模拟进程被杀：进程内内存清空后不再恢复。
+        second.keyboardWillDisappear()
+        TypistKeyboardController.clearProcessSavedCompositionForTesting()
+        let third = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in engine }
+        third.nowProvider = { clock }
+        third.attach(container: newContainer, proxy: proxy)
+        third.keyboardWillAppear()
+        XCTAssertTrue(newContainer.candidateBar.preedit.isEmpty)
+    }
+
+    func testKeptPinyinWaitsForLateContextAfterViewWillAppear() {
+        proxy.text = "前文 "
+        proxy.afterText = "后文"
+        proxy.docID = UUID()
+        start()
+        var clock: TimeInterval = 1000
+        controller.nowProvider = { clock }
+        type("ni")
+        let preedit = bar.preedit
+        controller.keyboardWillDisappear()
+
+        clock += 5
+        proxy.withholdBefore = true // viewWillAppear 时宿主还没给出 documentContextBeforeInput
+        controller.keyboardWillAppear()
+        XCTAssertTrue(bar.preedit.isEmpty, "上下文未到时先不恢复也不误上屏")
+
+        clock += 0.2
+        proxy.withholdBefore = false
+        controller.textDidChange()
+        XCTAssertEqual(bar.preedit, preedit, "上下文稍后到达时仍能恢复")
+
+        // 迟到上下文与保存位置不符（光标已移动）则直接丢弃，之后再来上下文也不恢复。
+        proxy.text = "前文 "
+        proxy.afterText = "后文"
+        start()
+        controller.nowProvider = { clock }
+        type("ni")
+        controller.keyboardWillDisappear()
+        clock += 1
+        proxy.withholdBefore = true
+        controller.keyboardWillAppear()
+        proxy.text = "别的位置"
+        proxy.withholdBefore = false
+        controller.textDidChange()
+        XCTAssertTrue(bar.preedit.isEmpty, "迟到上下文证明光标位置变了则丢弃")
+        proxy.text = "前文 "
+        controller.textDidChange()
+        XCTAssertTrue(bar.preedit.isEmpty, "一旦判定不符就丢弃，不能来回恢复")
+    }
+
+    func testKeptPinyinDocumentIdentifierAndEmptySurroundingRules() {
+        func run(before: String, after: String? = nil, saveID: UUID?, appearID: UUID?) -> Bool {
+            proxy.text = before
+            proxy.afterText = after
+            proxy.docID = saveID
+            start()
+            type("ni")
+            controller.keyboardWillDisappear()
+            proxy.docID = appearID
+            controller.keyboardWillAppear()
+            let restored = !bar.preedit.isEmpty
+            controller.keyboardWillDisappear()
+            proxy.afterText = nil
+            proxy.docID = nil
+            return restored
+        }
+        let id1 = UUID(), id2 = UUID()
+        XCTAssertFalse(run(before: "", saveID: id1, appearID: id2), "两个空输入框 id 不同则丢弃")
+        XCTAssertTrue(run(before: "", saveID: id1, appearID: id1), "同一输入框 id 不变且周围文字为空也恢复")
+        XCTAssertFalse(run(before: "", saveID: nil, appearID: nil), "无 id 且周围文字为空则丢弃")
+        XCTAssertFalse(run(before: "", saveID: id1, appearID: nil), "一侧无 id 且周围文字为空则丢弃")
+        XCTAssertTrue(run(before: "abc", after: "def", saveID: id1, appearID: id2), "id 变了但周围非空文字完全相同则恢复")
+    }
 
     // MARK: - 设置
 

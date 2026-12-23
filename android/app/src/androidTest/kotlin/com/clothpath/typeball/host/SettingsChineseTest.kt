@@ -13,6 +13,7 @@ import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -59,6 +60,40 @@ class SettingsChineseTest {
             page.shows("已清除")
             Thread.sleep(2500)
             page.shows("清除已学词语")
+        }
+    }
+
+    @Test
+    fun soundAndHapticsRowsAreAdjacentAndStored() {
+        val prefs = context.getSharedPreferences(KeyboardSettings.SUITE_NAME, Context.MODE_PRIVATE)
+        val settings = KeyboardSettings(context)
+        val sound = settings.soundEnabled
+        val haptics = settings.hapticsEnabled
+        try {
+            settings.setSoundEnabled(true)
+            settings.setHapticsEnabled(true)
+            ActivityScenario.launch(SettingsActivity::class.java).use { page ->
+                page.shows("按键音")
+                page.shows("按键震动")
+                page.onActivity { activity ->
+                    assertNull(find(activity.window.decorView, "击键音效"))
+                    val soundView = find(activity.window.decorView, "按键音")!!
+                    val hapticView = find(activity.window.decorView, "按键震动")!!
+                    val s = android.graphics.Rect().also(soundView::getGlobalVisibleRect)
+                    val h = android.graphics.Rect().also(hapticView::getGlobalVisibleRect)
+                    org.junit.Assert.assertTrue(s.bottom <= h.top + 2)
+                }
+                page.click("按键音")
+                page.click("按键震动")
+            }
+            settings.reload()
+            assertEquals(false, settings.soundEnabled)
+            assertEquals(false, settings.hapticsEnabled)
+            assertEquals(false, prefs.getBoolean("clothtype.soundEnabled", true))
+            assertEquals(false, prefs.getBoolean("clothtype.hapticsEnabled", true))
+        } finally {
+            settings.setSoundEnabled(sound)
+            settings.setHapticsEnabled(haptics)
         }
     }
 

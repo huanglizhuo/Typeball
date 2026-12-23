@@ -235,6 +235,39 @@ class SelectricTest {
     }
 
     @Test
+    fun edgeBandsAndHoldTolerance() {
+        for (size in listOf(LayoutSize(390f, 286f), LayoutSize(320f, 225f), LayoutSize(844f, 171f))) {
+            val bed = SelectricLayout.Keybed(size)
+            val key = bed.keys[3]
+            assertEquals(3, bed.hit(LayoutPoint(key.midX, bed.bay.maxY + 1)))
+            assertNull(bed.hit(LayoutPoint(key.midX, bed.bay.maxY - 1)))
+            val bottomKey = bed.keys[30]
+            assertEquals(30, bed.hit(LayoutPoint(bottomKey.midX, size.height - 0.5f)))
+
+            val next = bed.keys[4]
+            val midX = (key.maxX + next.minX) / 2
+            assertTrue(bed.holds(3, LayoutPoint(midX + 7, key.midY)))
+            assertFalse(bed.holds(3, LayoutPoint(midX + 9, key.midY)))
+            assertEquals(4, bed.hit(LayoutPoint(midX + 9, key.midY)))
+
+            val row1Key = bed.keys[12]
+            val boundaryY = (bed.keys[3].maxY + bed.keys[12].minY) / 2
+            assertTrue(bed.holds(3, LayoutPoint(key.midX, boundaryY + 7)))
+            assertFalse(bed.holds(3, LayoutPoint(key.midX, boundaryY + 9)))
+            assertTrue(bed.hit(LayoutPoint(key.midX, boundaryY + 9)) in 10 until 19)
+            assertTrue(bed.holds(12, LayoutPoint(row1Key.midX, bed.rows[1].minY - 7)))
+            assertFalse(bed.holds(12, LayoutPoint(row1Key.midX, bed.rows[1].minY - 9)))
+
+            assertTrue(bed.holds(3, LayoutPoint(key.midX, bed.bay.maxY - 7)))
+            assertFalse(bed.holds(3, LayoutPoint(key.midX, bed.bay.maxY - 9)))
+            assertTrue(bed.holds(30, LayoutPoint(bottomKey.midX, size.height + 7)))
+            assertFalse(bed.holds(30, LayoutPoint(bottomKey.midX, size.height + 9)))
+        }
+        val noSide = SelectricLayout.Keybed(LayoutSize(390f, 286f), showsSideKey = false)
+        assertFalse(noSide.holds(29, LayoutPoint(noSide.keys[29].midX, 30f)))
+    }
+
+    @Test
     fun globeSocketAndSideKeys() {
         assertEquals(SelectricSideKey.GLOBE, SelectricSideKey(showsGlobe = true, showsLanguageKey = true))
         assertEquals(SelectricSideKey.LANGUAGE, SelectricSideKey(showsGlobe = false, showsLanguageKey = true))

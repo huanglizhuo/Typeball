@@ -246,10 +246,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         textProxy = TextViewProxy(textView: textView)
         controller.attach(container: container, proxy: textProxy)
         container.keyboardView.onStrokeBegan = { [weak self] in self?.paper.prepareStroke($0) }
-        let soundAtImpact = container.onStrike
         container.onStrike = { [weak self] key in
             self?.paper.strike(key)
-            soundAtImpact?(key)
         }
 
 
@@ -298,6 +296,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         controller.reloadSettings()
+        controller.keyboardWillAppear()
         if !didFocus {
             didFocus = true
             if let known = preferredDockHeight {
@@ -586,6 +585,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
                     do { try await Task.sleep(for: .milliseconds(12)) } catch { return }
                     if !landed, !self.container.keyboardView.hasPendingReplayImpact {
                         // A layout or appearance change may discard an in-flight stroke.
+                        self.container.keyboardView.onProgrammaticStrike?(key)
                         self.container.onStrike?(key)
                         printCharacter()
                     }

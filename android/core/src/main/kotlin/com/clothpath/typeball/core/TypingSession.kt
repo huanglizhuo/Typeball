@@ -47,6 +47,8 @@ class TypingSession(
     /** NotificationCenter `keyboardAppearanceChanged`. */
     var onAppearanceChanged: (() -> Unit)? = null
     var isReduceMotionEnabled: () -> Boolean = { false }
+    /** Injected haptic override for tests; null uses the keyboard view's own haptic. */
+    var hapticFeedback: (() -> Unit)? = null
 
     private var predictionTask: Cancellable? = null
     private var predictionGeneration = 0
@@ -86,7 +88,21 @@ class TypingSession(
     private var fieldLanguage: InputLanguage? = null
     private var compositionStart: Pair<String?, UUID?>? = null
     private var lastCommit = ""
-    private var lastPinyinDeleteRepeat = Double.NEGATIVE_INFINITY
+    private class KeptComposition(
+        val raw: String,
+        val beforeTail: String,
+        val afterHead: String,
+        val keyboardType: KeyboardType,
+        val savedAt: Double,
+        val learnedClearCount: Int,
+        val identity: FieldIdentity,
+    )
+
+    /** 收起时暂存的拼音；只在内存里，最多保留 60 秒。 */
+    private var keptComposition: KeptComposition? = null
+    private var deleteDownAt: Double? = null
+    private var deleteRepeatPinyinDone = false
+    private var lastRepeatBefore: String? = null
     /** 候选生成时的上下文快照；点选时再次比对，防止误删选区/前文。 */
     private var candidateContextSnapshot: String? = null
 
@@ -121,9 +137,17 @@ class TypingSession(
         }
         container.onKey = { handleKey(it) }
         keyboard.onShiftHold = { held, slidToLetter -> holdShift(held, slidToLetter) }
-        container.onStrike = { keyID ->
-            val gain = if (keyID.length == 1 && !isReduceMotionEnabled()) 0.46f else 0.62f
-            playStrikeSound(keyID, gain)
+        keyboard.onKeyContact = { keyID ->
+            if (keyID == FunctionKeyID.delete) {
+                deleteDownAt = scheduler.now()
+                deleteRepeatPinyinDone = false
+                lastRepeatBefore = null
+            }
+            playStrikeSound(keyID, strikeGain(keyID))
+            vibrate()
+        }
+        container.onStrike = { keyID, programmatic ->
+            if (programmatic) playStrikeSound(keyID, strikeGain(keyID))
         }
         keyboard.onMechanism = { playStrikeSound(it.sample, it.gain) }
         container.onDeleteRepeat = { handleDeleteRepeat() }
@@ -144,6 +168,7 @@ class TypingSession(
             onAppearanceChanged?.invoke()
         }
         container.onSound = { setSoundEnabled(it) }
+        container.onHaptics = { setHapticsEnabled(it) }
         container.onLearnsWords = {
             settings.learnsWords = it
             applyLanguage()
@@ -285,6 +310,7 @@ class TypingSession(
 
     /** 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。 */
     private fun setLanguage(new: InputLanguage) {
+        if (new != InputLanguage.CHINESE) keptComposition = null
         finishPendingCompletion()
         clearUndo()
         pinyin?.let { if (it.isComposing) commitPinyin(it.rawInput) }
@@ -316,6 +342,7 @@ class TypingSession(
     }
 
     fun clearLearnedWords(): Boolean {
+        keptComposition = null
         val cleared = pinyin?.clearLearnedWords() ?: return false
         refreshCandidates()
         return cleared
@@ -335,6 +362,7 @@ class TypingSession(
         val composing = pinyin.isComposing
         if (composing && event.deleteCount > 0) {
             pinyin.deleteBackward()
+            if (!pinyin.isComposing) deleteRepeatPinyinDone = true
             refreshCandidates()
             return true
         }
@@ -396,33 +424,56 @@ class TypingSession(
         if (!anchored) pinyin.reset()
     }
 
-    /** 长按退格连删（onDeleteRepeat）。 */
+    /** 长按退格连删（onDeleteRepeat）：按住满 1 秒起按词删除。 */
     fun handleDeleteRepeat() {
         clearUndo()
         val now = scheduler.now()
+        val downAt = deleteDownAt ?: now.also { deleteDownAt = it }
         val pinyin = pinyin
         if (pinyin != null && pinyin.isComposing) {
             pinyin.deleteBackward()
-            lastPinyinDeleteRepeat = now
+            vibrate()
+            if (!pinyin.isComposing) deleteRepeatPinyinDone = true
             refreshCandidates()
             return
         }
-        // 同一次长按删完拼音后停住，不接着删正文。
-        if (now - lastPinyinDeleteRepeat < 0.3) {
-            lastPinyinDeleteRepeat = now
-            return
-        }
-        if (engine.handleDeleteRepeat(now) > 0) {
-            willPerformKey?.invoke(FunctionKeyID.delete)
-            proxy?.deleteBackward()
-            container?.keyboardView?.backspace(proxy?.contextBefore)
-            refreshCandidates()
-            didPerformKey?.invoke()
-        }
+        // 本次长按删完拼音后停住，不接着删正文。
+        if (deleteRepeatPinyinDone) return
+
+        val before = proxy?.contextBefore
+        val count = deleteRepeatCount(before, wordMode = now - downAt >= 1.0 && before != lastRepeatBefore)
+        if (count <= 0) return
+        willPerformKey?.invoke(FunctionKeyID.delete)
+        proxy?.deleteBackward(count)
+        lastRepeatBefore = before
+        if (before?.isEmpty() != true) vibrate()
+        container?.keyboardView?.backspace(proxy?.contextBefore)
+        refreshCandidates()
+        didPerformKey?.invoke()
+    }
+
+    private fun deleteRepeatCount(before: String?, wordMode: Boolean): Int {
+        if (before == null) return 1
+        if (before.isEmpty()) return 1
+        if (!wordMode) return 1
+        if (before.lastGrapheme()!!.isNewline) return 1
+        val lastNewline = before.indexOfLast { it.toString().isNewline }
+        val line = if (lastNewline >= 0) before.substring(lastNewline + 1) else before
+        val lineGraphemes = line.graphemes()
+        val spaces = lineGraphemes.takeLastWhile { it.isWhitespace }.size
+        if (spaces == lineGraphemes.size) return spaces
+        val wordEnd = line.length - lineGraphemes.takeLast(spaces).sumOf { it.length }
+        val last = lineGraphemes[lineGraphemes.size - 1 - spaces]
+        if (!last.isLetter && !last.isNumber) return 1
+        val breaks = java.text.BreakIterator.getWordInstance()
+        breaks.setText(line)
+        val start = breaks.preceding(wordEnd).takeIf { it != java.text.BreakIterator.DONE } ?: 0
+        return maxOf(1, line.substring(start).graphemeCount())
     }
 
     /** 输入框变化 → 按其特性重置页面与语言。Pass [force] when a new input session starts. */
     fun synchronizeField(force: Boolean = false) {
+        container?.setReturnFace(proxy?.returnFace ?: "⏎")
         val new = traits
         // Auto-capitalisation may change while typing; it does not make a new field.
         val field = new.copy(autocapitalizationType = AutocapitalizationType.SENTENCES)
@@ -746,9 +797,17 @@ class TypingSession(
 
     // MARK: - 音效
 
+    private fun strikeGain(keyID: String): Float =
+        if (keyID.length == 1 && !isReduceMotionEnabled()) 0.46f else 0.62f
+
     private fun playStrikeSound(keyID: String, gain: Float) {
         if (!audioActive || !settings.soundEnabled) return
         sounds.play(keyID, gain)
+    }
+
+    private fun vibrate() {
+        if (!settings.hapticsEnabled) return
+        if (hapticFeedback != null) hapticFeedback?.invoke() else container?.keyboardView?.performKeyHaptic()
     }
 
     fun reloadSettings() {
@@ -764,12 +823,26 @@ class TypingSession(
         if (audioActive) sounds.prepare() else sounds.stop()
     }
 
-    /** 键盘收起：停止声音并丢弃未完成状态。 */
-    fun keyboardWillDisappear() {
+    /** 键盘收起：停止声音；[keepPinyin] 时组词中的拼音最多保留一分钟供同一位置恢复，其余未完成状态丢弃。 */
+    fun keyboardWillDisappear(keepPinyin: Boolean = true) {
+        val composing = pinyin?.takeIf { it.isComposing }
+        val before = proxy?.contextBefore
+        keptComposition = if (keepPinyin && composing != null && before != null && mayLearn && language == InputLanguage.CHINESE) {
+            KeptComposition(
+                composing.rawInput, before.takeLast(128), proxy?.contextAfter.orEmpty().take(128),
+                traits.keyboardType, scheduler.now(), composing.learnedClearCount,
+                proxy?.fieldIdentity ?: FieldIdentity(null, 0, 0),
+            )
+        } else {
+            null
+        }
         audioActive = false
         holdShift(false)
         clearUndo()
         pinyin?.reset()
+        deleteDownAt = null
+        deleteRepeatPinyinDone = false
+        lastRepeatBefore = null
         container?.setPinyin("", emptyList(), false)
         closeCandidateGrid()
         contactContext = null
@@ -782,6 +855,34 @@ class TypingSession(
         stopCompletion()
         sounds.stop()
         container?.dismissSettingsPanel()
+    }
+
+    /** 键盘再次显示：同一输入框、光标前后文字未变且在一分钟内时，按原始字母重新打入拼音。 */
+    fun keyboardDidAppear() {
+        val saved = keptComposition ?: return
+        keptComposition = null
+        val pinyin = pinyin ?: return
+        val proxy = proxy ?: return
+        if (scheduler.now() - saved.savedAt > 60.0) return
+        if (!isChinese || language != InputLanguage.CHINESE || !mayLearn ||
+            pinyin.learnedClearCount != saved.learnedClearCount
+        ) return
+        val before = proxy.contextBefore ?: return
+        val after = proxy.contextAfter.orEmpty()
+        // documentID 每次唤起会变，用 EditorInfo 的字段身份区分输入框。
+        if (proxy.fieldIdentity != saved.identity) return
+        if (!saved.identity.hasUsableFieldId && before.isEmpty() && after.isEmpty()) return
+        if (before.takeLast(128) != saved.beforeTail ||
+            after.take(128) != saved.afterHead ||
+            proxy.traits.keyboardType != saved.keyboardType
+        ) return
+
+        pinyin.reset()
+        pinyin.fieldAllowsLearning = mayLearn
+        compositionStart = before to proxy.documentID
+        for (c in saved.raw) pinyin.type(c)
+        closeCandidateGrid()
+        refreshCandidates()
     }
 
     // MARK: - 设置面板
@@ -803,6 +904,12 @@ class TypingSession(
         container?.applyAppearance(settings)
         soundPreflight()
         // 刷新面板。
+        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        settings.setHapticsEnabled(enabled)
+        container?.applyAppearance(settings)
         container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
     }
 

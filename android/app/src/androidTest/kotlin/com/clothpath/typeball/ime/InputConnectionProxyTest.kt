@@ -92,6 +92,16 @@ class InputConnectionProxyTest {
     }
 
     @Test
+    fun deletesMultipleGraphemesInOneCall() = onMain {
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        val field = Field("ab$family cd")
+        field.proxy.deleteBackward(4)
+        assertEquals("ab", field.text)
+        assertEquals("ab", field.proxy.contextBefore)
+        assertFalse(field.report())
+    }
+
+    @Test
     fun typingReplacesASelectionAndDeleteRemovesIt() = onMain {
         val field = Field("one two three")
         field.view.setSelection(4, 7)
@@ -144,6 +154,48 @@ class InputConnectionProxyTest {
     }
 
     @Test
+    fun returnFaceMatchesTheActionPerformed() = onMain {
+        fun face(imeOptions: Int, label: CharSequence? = null, actionId: Int = 0) = InputConnectionProxy { null }.apply {
+            start(EditorInfo().apply {
+                this.imeOptions = imeOptions
+                actionLabel = label
+                this.actionId = actionId
+            }, false)
+        }.returnFace
+
+        assertEquals("前往", face(EditorInfo.IME_ACTION_GO))
+        assertEquals("搜索", face(EditorInfo.IME_ACTION_SEARCH))
+        assertEquals("发送", face(EditorInfo.IME_ACTION_SEND))
+        assertEquals("下一项", face(EditorInfo.IME_ACTION_NEXT))
+        assertEquals("完成", face(EditorInfo.IME_ACTION_DONE))
+        assertEquals("上一项", face(EditorInfo.IME_ACTION_PREVIOUS))
+        assertEquals("⏎", face(EditorInfo.IME_ACTION_NONE))
+        assertEquals("⏎", face(EditorInfo.IME_ACTION_UNSPECIFIED))
+        assertEquals("⏎", face(EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION))
+
+        assertEquals("打卡", face(EditorInfo.IME_ACTION_SEND, "打卡", actionId = EditorInfo.IME_ACTION_SEND))
+        // 自定义 actionLabel 超过 4 字时用 enterAction 同一结果的面；无对应动作则 ⏎。
+        assertEquals("发送", face(EditorInfo.IME_ACTION_SEND, "发送一条消息", actionId = EditorInfo.IME_ACTION_SEND))
+        assertEquals("前往", face(EditorInfo.IME_ACTION_GO, "很长很长的标签", actionId = EditorInfo.IME_ACTION_GO))
+        assertEquals("⏎", face(EditorInfo.IME_ACTION_GO, "很长很长的标签", actionId = 4242))
+
+        // 输入框声明只换行时显示 ⏎ 且按下插入换行；显示“搜索”时按下执行搜索。
+        var action = 0
+        val search = Field("q") {
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, id, _ -> action = id; true }
+        }
+        assertEquals("搜索", search.proxy.returnFace)
+        search.proxy.insertText("\n")
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, action)
+        val noAction = Field("q") { inputType = InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION }
+        assertEquals("⏎", noAction.proxy.returnFace)
+        noAction.proxy.insertText("\n")
+        assertEquals("q\n", noAction.text)
+    }
+
+    @Test
     fun fieldTraitsAndDocumentIdentity() = onMain {
         fun traits(type: Int, options: Int = 0) = InputConnectionProxy { null }.apply {
             start(EditorInfo().apply { inputType = type; imeOptions = options }, false)
@@ -160,10 +212,23 @@ class InputConnectionProxyTest {
         assertTrue(traits(text, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING).noPersonalizedLearning)
 
         val field = Field()
+        field.view.id = 12345
+        val infoWithId = EditorInfo().apply {
+            inputType = field.info.inputType
+            packageName = "com.example.host"
+            fieldId = 12345
+        }
+        field.proxy.start(infoWithId, false)
+        val identity = field.proxy.fieldIdentity
+        assertEquals("com.example.host", identity.packageName)
+        assertEquals(12345, identity.fieldId)
+        assertEquals(field.info.inputType, identity.inputType)
         val first = field.proxy.documentID
-        field.proxy.start(field.info, true)
+        field.proxy.start(infoWithId, true)
         assertEquals(first, field.proxy.documentID)
-        field.proxy.start(field.info, false)
+        assertEquals(identity, field.proxy.fieldIdentity)
+        field.proxy.start(infoWithId, false)
         assertNotEquals(first, field.proxy.documentID)
+        assertEquals(identity, field.proxy.fieldIdentity)
     }
 }

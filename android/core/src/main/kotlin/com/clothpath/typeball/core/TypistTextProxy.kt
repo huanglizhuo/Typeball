@@ -17,10 +17,18 @@ interface TypistTextProxy {
     val contextAfter: String? get() = null
     val documentID: UUID? get() = null
     val traits: FieldTraits get() = FieldTraits()
+    val fieldIdentity: FieldIdentity get() = FieldIdentity(null, 0, 0)
+    /** 回车键面显示的作用，与实际执行的动作一致；只换行时为“⏎”。 */
+    val returnFace: String get() = "⏎"
 
     fun moveCursor(steps: Int)
     fun insertText(text: String)
 
     /** Deletes one grapheme cluster (not one UTF-16 unit), or the selection. */
     fun deleteBackward()
+
+    /** Deletes up to [count] grapheme clusters. */
+    fun deleteBackward(count: Int) {
+        repeat(count) { deleteBackward() }
+    }
 }

@@ -78,8 +78,9 @@ class KeyboardService : InputMethodService() {
         } else {
             session.synchronizeField(force = true)
             session.textDidChange()
-            session.reloadSettings()
         }
+        session.reloadSettings()
+        session.keyboardDidAppear()
     }
 
     override fun onUpdateSelection(

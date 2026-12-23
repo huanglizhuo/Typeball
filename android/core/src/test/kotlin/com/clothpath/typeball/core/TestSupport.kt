@@ -28,6 +28,8 @@ class FakeProxy(var text: String = "") : TypistTextProxy {
     var stale: String? = null
     override var documentID: UUID? = UUID.randomUUID()
     override var traits = FieldTraits()
+    override var fieldIdentity = FieldIdentity("test.pkg", 101, 1)
+    override var returnFace: String = "⏎"
     override val contextBefore get() = if (hidden) null else stale ?: text
     override val contextAfter get() = after
     override fun moveCursor(steps: Int) {}
@@ -84,6 +86,7 @@ class FakeScheduler : Scheduler {
 
 class FakeKeyboard : TypingKeyboardView {
     override var confirmsAtImpact = false
+    override var onKeyContact: ((String) -> Unit)? = null
     override var onManualTouch: (() -> Unit)? = null
     override var onLetterContact: ((String, String?) -> Unit)? = null
     override var onCursorMode: ((Boolean) -> Unit)? = null
@@ -103,13 +106,17 @@ class FakeKeyboard : TypingKeyboardView {
     }
 
     override fun cancelPlayback() {}
+    var haptics = 0
+    override fun performKeyHaptic() {
+        haptics++
+    }
 }
 
 class FakeContainer : TypingContainer {
     override val keyboardView = FakeKeyboard()
     override var isSettingsPanelVisible = false
     override var onKey: ((String) -> Unit)? = null
-    override var onStrike: ((String) -> Unit)? = null
+    override var onStrike: ((String, Boolean) -> Unit)? = null
     override var onDeleteRepeat: (() -> Unit)? = null
     override var onCandidateSelected: ((Int) -> Unit)? = null
     override var onPinyinCandidate: ((Int) -> Unit)? = null
@@ -119,6 +126,7 @@ class FakeContainer : TypingContainer {
     override var onAutoSpace: ((Boolean) -> Unit)? = null
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
+    override var onHaptics: ((Boolean) -> Unit)? = null
     override var onLearnsWords: ((Boolean) -> Unit)? = null
     override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     override var onClearLearnedWords: (() -> Boolean)? = null
@@ -140,6 +148,10 @@ class FakeContainer : TypingContainer {
 
     override fun setRows(rows: List<KeyRow>) {}
     override fun setShiftState(state: ShiftState) {}
+    var shownReturnFace = "⏎"
+    override fun setReturnFace(face: String) {
+        shownReturnFace = face
+    }
     override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?) {
         this.items = items
     }
@@ -187,8 +199,14 @@ class FakeSettings : TypingSettings {
     override var fuzzyPinyin = emptySet<FuzzyPinyin>()
     override var soundEnabled = true
         private set
+    override var hapticsEnabled = true
+        private set
     override fun setSoundEnabled(enabled: Boolean) {
         soundEnabled = enabled
+    }
+
+    override fun setHapticsEnabled(enabled: Boolean) {
+        hapticsEnabled = enabled
     }
 
     override fun reload() {}

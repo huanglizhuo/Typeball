@@ -23,6 +23,7 @@ public struct KeyboardSettings {
 
     public static let appGroupID = "group.com.clothtype.shared"
     public static let soundEnabledKey = "clothtype.soundEnabled"
+    public static let hapticsEnabledKey = "clothtype.hapticsEnabled"
     static let hadFullAccessKey = "clothtype.keyboardHadFullAccess"
 
     /// 实际使用的 suite；nil 表示本地模式（standard）。
@@ -43,6 +44,12 @@ public struct KeyboardSettings {
     var learnsWords: Bool {
         get { flag("clothtype.learnsWords") ?? true }
         nonmutating set { write(newValue, "clothtype.learnsWords") }
+    }
+
+    /// 按键震动开关，默认开启；与 `soundEnabled` 一样经共享存储同步。
+    public var hapticsEnabled: Bool {
+        get { flag(Self.hapticsEnabledKey) ?? true }
+        nonmutating set { write(newValue, Self.hapticsEnabledKey) }
     }
 
     var fuzzyPinyin: Set<FuzzyPinyin> {

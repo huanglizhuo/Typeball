@@ -8,11 +8,10 @@ final class SelectricKeybedView: UIView {
     let element: SelectricElement
     private let caps: [SelectricKeycapView]
     private let skin: TypewriterSkin
-    var showsSideKey = true {
+    var sideKey = SelectricSideKey.globe {
         didSet {
-            guard oldValue != showsSideKey else { return }
-            caps[SelectricLayout.Keybed.globe].isHidden = !showsSideKey
-            caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: !showsSideKey, skin: skin)
+            guard oldValue != sideKey else { return }
+            applySideKey()
             setNeedsLayout()
         }
     }
@@ -46,7 +45,7 @@ final class SelectricKeybedView: UIView {
         self.skin = skin
         support = UIImageView(image: plate("carrier"))
         ribbon = UIImageView(image: plate("ribbon"))
-        caps = SelectricKeycapView.keybed(skin: skin)
+        caps = SelectricKeycapView.keybed(skin: skin) + [SelectricKeycapView.languageCap(skin: skin)]
         element = SelectricElement(skin: skin)
         super.init(frame: .zero)
         isUserInteractionEnabled = false
@@ -58,8 +57,15 @@ final class SelectricKeybedView: UIView {
         carriage.addSubview(ribbon)
         carriage.addSubview(element)
         caps.forEach(addSubview)
+        applySideKey()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func applySideKey() {
+        caps[SelectricLayout.Keybed.globe].isHidden = sideKey == .hidden
+        caps[SelectricLayout.Keybed.languageSlot].isHidden = sideKey != .both
+        caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: sideKey == .hidden, skin: skin)
+    }
 
     func setShiftState(_ state: ShiftState) {
         caps[19].setLatch(state != .off)
@@ -67,15 +73,18 @@ final class SelectricKeybedView: UIView {
 
     func configure(_ keys: KeyRow) {
         let labels = keys.isEmpty ? KeyboardLayout.rows(page: .letters).flatMap { $0 } : keys
-        for (key, cap) in zip(labels, caps) {
-            cap.configure(id: key.id, legend: key.label)
+        for i in caps.indices {
+            let item = labels.indices.contains(i) ? labels[i] : (id: FunctionKeyID.language, label: "英")
+            caps[i].configure(id: item.id, legend: item.label)
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layout = SelectricLayout.Keybed(size: bounds.size, showsSideKey: showsSideKey)
-        for (cap, rect) in zip(caps, layout.keys) { cap.frame = rect }
+        layout = SelectricLayout.Keybed(size: bounds.size, sideKey: sideKey)
+        for (i, cap) in caps.enumerated() {
+            cap.frame = layout.keys.indices.contains(i) ? layout.keys[i] : .zero
+        }
         bay.frame = layout.bay
         carriage.frame = layout.carriage(at: fraction)
         support.bounds = carriage.bounds

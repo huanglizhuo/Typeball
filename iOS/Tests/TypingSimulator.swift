@@ -5,6 +5,7 @@ final class TextBuffer: TypistTextProxy {
     var text: String = ""
     var autocapitalizationType: UITextAutocapitalizationType = .sentences
     var keyboardType: UIKeyboardType = .default
+    var returnKeyType: UIReturnKeyType = .default
     /// 模拟不给上下文的宿主。
     var withholdsContext = false
 

@@ -77,6 +77,40 @@ final class SelectricLayoutTests: XCTestCase {
         }
     }
 
+    func testEdgeBandsAndHoldTolerance() {
+        for size in [CGSize(width: 390, height: 286), CGSize(width: 320, height: 225), CGSize(width: 844, height: 171)] {
+            let bed = SelectricLayout.Keybed(size: size)
+            let key = bed.keys[3]
+            // 首行向上延伸到球头区下沿，底行向下延伸到键盘下沿。
+            XCTAssertEqual(bed.hit(CGPoint(x: key.midX, y: bed.bay.maxY + 1)), 3)
+            XCTAssertNil(bed.hit(CGPoint(x: key.midX, y: bed.bay.maxY - 1)))
+            let bottomKey = bed.keys[30]
+            XCTAssertEqual(bed.hit(CGPoint(x: bottomKey.midX, y: size.height - 0.5)), 30)
+
+            // 左右越过中点 7 pt 保持，9 pt 换到邻键。
+            let next = bed.keys[4]
+            let midX = (key.maxX + next.minX) / 2
+            XCTAssertTrue(bed.holds(3, at: CGPoint(x: midX + 7, y: key.midY)))
+            XCTAssertFalse(bed.holds(3, at: CGPoint(x: midX + 9, y: key.midY)))
+            XCTAssertEqual(bed.hit(CGPoint(x: midX + 9, y: key.midY)), 4)
+
+            // 上下越过行命中带边界 7 pt 保持，9 pt 换到上下行。
+            let row1Key = bed.keys[12]
+            let boundaryY = (bed.keys[3].maxY + bed.keys[12].minY) / 2
+            XCTAssertTrue(bed.holds(3, at: CGPoint(x: key.midX, y: boundaryY + 7)))
+            XCTAssertFalse(bed.holds(3, at: CGPoint(x: key.midX, y: boundaryY + 9)))
+            XCTAssertTrue((10..<19).contains(bed.hit(CGPoint(x: key.midX, y: boundaryY + 9)) ?? -1))
+            XCTAssertTrue(bed.holds(12, at: CGPoint(x: row1Key.midX, y: bed.rows[1].minY - 7)))
+            XCTAssertFalse(bed.holds(12, at: CGPoint(x: row1Key.midX, y: bed.rows[1].minY - 9)))
+
+            // 首行命中带上沿与底行命中带下沿之外的 8 pt 容差。
+            XCTAssertTrue(bed.holds(3, at: CGPoint(x: key.midX, y: bed.bay.maxY - 7)))
+            XCTAssertFalse(bed.holds(3, at: CGPoint(x: key.midX, y: bed.bay.maxY - 9)))
+            XCTAssertTrue(bed.holds(30, at: CGPoint(x: bottomKey.midX, y: size.height + 7)))
+            XCTAssertFalse(bed.holds(30, at: CGPoint(x: bottomKey.midX, y: size.height + 9)))
+        }
+    }
+
     func testSystemGlobeUsesWholeSpaceBarAcrossSizesAndPages() {
         for size in [CGSize(width: 390, height: 286), CGSize(width: 320, height: 225),
                      CGSize(width: 844, height: 171), CGSize(width: 1024, height: 340)] {
@@ -101,8 +135,41 @@ final class SelectricLayoutTests: XCTestCase {
         }
     }
 
+    func testBothGlobeAndLanguageShareBottomRowWithoutMovingSlots() {
+        XCTAssertEqual(SelectricSideKey(showsGlobe: true, showsLanguageKey: true), .both)
+        for size in [CGSize(width: 390, height: 286), CGSize(width: 375, height: 240), CGSize(width: 844, height: 171), CGSize(width: 1024, height: 340)] {
+            let regular = SelectricLayout.Keybed(size: size)
+            let both = SelectricLayout.Keybed(size: size, sideKey: .both)
+            let globe = SelectricLayout.Keybed.globe, space = SelectricLayout.Keybed.space
+            let lang = SelectricLayout.Keybed.languageSlot
+            XCTAssertEqual(both.keys.count, 33)
+            // 0..31 槽号及上三行几何完全不变。
+            for i in 0..<28 { XCTAssertEqual(both.keys[i], regular.keys[i]) }
+            XCTAssertFalse(both.keys[globe].isEmpty, "地球键槽 29 仍有效")
+            XCTAssertFalse(both.keys[lang].isEmpty, "语言键槽 32 存在")
+            // 底行各键中心命中各自槽位。
+            for slot in [28, 29, 30, 31, 32] {
+                XCTAssertEqual(both.hit(CGPoint(x: both.keys[slot].midX, y: both.keys[slot].midY)), slot)
+                XCTAssertTrue(both.holds(slot, at: CGPoint(x: both.keys[slot].midX, y: both.keys[slot].midY)))
+            }
+            // 两个键可点范围都不小于原来的地球键。
+            XCTAssertGreaterThanOrEqual(both.keys[globe].width, regular.keys[globe].width - 0.001)
+            XCTAssertGreaterThanOrEqual(both.keys[lang].width, regular.keys[globe].width - 0.001)
+            XCTAssertGreaterThanOrEqual(both.keys[globe].height, regular.keys[globe].height - 0.001)
+            XCTAssertGreaterThanOrEqual(both.keys[lang].height, regular.keys[globe].height - 0.001)
+            // 空格仍是底行最宽的键。
+            for other in [28, 29, 31, 32] { XCTAssertGreaterThan(both.keys[space].width, both.keys[other].width) }
+        }
+        // R13.3 不需要两键同现时仍保持原来的 32 槽外观。
+        for key in [SelectricSideKey.globe, .language, .hidden] {
+            let bed = SelectricLayout.Keybed(size: CGSize(width: 390, height: 286), sideKey: key)
+            XCTAssertEqual(bed.keys.count, 32)
+            XCTAssertEqual(bed.keys, SelectricLayout.Keybed(size: CGSize(width: 390, height: 286),
+                                                             showsSideKey: key != .hidden).keys)
+        }
+    }
+
     func testSideKeySocketStates() {
-        XCTAssertEqual(SelectricSideKey(showsGlobe: true, showsLanguageKey: true), .globe)
         XCTAssertEqual(SelectricSideKey(showsGlobe: true, showsLanguageKey: false), .globe)
         XCTAssertEqual(SelectricSideKey(showsGlobe: false, showsLanguageKey: true), .language)
         XCTAssertEqual(SelectricSideKey(showsGlobe: false, showsLanguageKey: false), .hidden)

@@ -56,7 +56,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
 
     var onKey: ((String) -> Unit)? = null
     override var onShiftHold: ((Boolean, Boolean) -> Unit)? = null
-    var onStrike: ((String) -> Unit)? = null
+    override var onKeyContact: ((String) -> Unit)? = null
+    var onStrike: ((String, Boolean) -> Unit)? = null
     var onDeleteRepeat: (() -> Unit)? = null
     var onStrokeBegan: ((String) -> Unit)? = null
     override var onMechanism: ((SelectricSound) -> Unit)? = null
@@ -78,6 +79,13 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
 
     private var sideKey = SelectricSideKey.GLOBE
     private var language = InputLanguage.ENGLISH
+    private var returnFace = "⏎"
+
+    fun setReturnFace(face: String) {
+        if (returnFace == face) return
+        returnFace = face
+        configureKeys()
+    }
 
     fun setSideKey(key: SelectricSideKey) {
         if (sideKey == key) return
@@ -115,6 +123,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
                 }
             }
         }
+        keys = keys.map { if (it.id == FunctionKeyID.`return`) Key(it.id, returnFace) else it }
         flatKeys = keys
         selectric.configure(keys)
         accessibility.invalidateRoot()
@@ -281,7 +290,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         val slot = flatKeys.indexOfFirst { it.id == id }
         if (slot < 0) {
             onStrokeBegan?.invoke(id)
-            onStrike?.invoke(id)
+            onStrike?.invoke(id, true)
             impact()
             return
         }
@@ -377,6 +386,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         stroke.neighborID = neighbor
         stroke.lastCursorX = x
         touchStrokes[pointer] = stroke
+        onKeyContact?.invoke(stroke.keyID)
         beginStroke(stroke)
         if (stroke.keyID == FunctionKeyID.shift) {
             stroke.slidable = true
@@ -401,10 +411,13 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         }
         // A Shift that is modifying another finger's letters stays held wherever it drifts.
         if (stroke.holdsShift && !stroke.slidable) return
+        val keybed = selectric.keybed
+        if (keybed.holds(stroke.slot, LayoutPoint(x, y))) return
         val hit = hitTestSlot(x, y)
         val key = hit?.let { flatKeys.getOrNull(it.first) }
         if (hit == null || key == null) {
-            // Slid outside keybed: cancel without committing
+            // 左、右、下方滑出保留最后的键；向上滑进球头区仍取消。
+            if (y >= keybed.bay.maxY) return
             releaseStroke(stroke, commit = false)
             touchStrokes.remove(pointer)
             return
@@ -444,8 +457,12 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     private fun fireStrike(stroke: KeyStroke, now: Double) {
         stroke.strikeFired = true
         selectric.prepareFeed(stroke.keyID)
-        onStrike?.invoke(stroke.keyID)
+        onStrike?.invoke(stroke.keyID, stroke.isProgrammatic)
         if (stroke.keyID.length == 1) selectricElement.strike(at = now)
+    }
+
+    override fun performKeyHaptic() {
+        performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
     private fun commitKey(stroke: KeyStroke) {
@@ -662,21 +679,35 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             }
             node.setBoundsInParent(rect)
             node.viewIdResourceName = "mechanical.key.${key.id}"
-            node.contentDescription = when (key.label) {
-                "…" -> "省略号"
-                "—" -> "破折号"
-                else -> key.label.ifEmpty { key.id }
+            node.contentDescription = when (key.id) {
+                FunctionKeyID.delete -> "删除"
+                FunctionKeyID.shift -> "大写"
+                FunctionKeyID.space -> "空格"
+                FunctionKeyID.numbers -> "数字"
+                FunctionKeyID.letters -> "字母"
+                FunctionKeyID.symbols -> "符号"
+                FunctionKeyID.nextKeyboard -> "切换键盘"
+                FunctionKeyID.language -> "切换中英文"
+                FunctionKeyID.`return` -> if (key.label == "⏎") "换行" else key.label
+                else -> when (key.label) {
+                    "…" -> "省略号"
+                    "—" -> "破折号"
+                    else -> key.label.ifEmpty { key.id }
+                }
             }
             node.className = "android.widget.Button"
             node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK)
             node.isClickable = true
             if (key.id == FunctionKeyID.language) {
-                node.contentDescription = "切换中英文"
                 node.stateDescription = if (language == InputLanguage.CHINESE) "中文" else "英文"
             }
-            if (key.id == FunctionKeyID.shift && shiftState != ShiftState.OFF) {
-                node.isSelected = true
-                node.stateDescription = if (shiftState == ShiftState.LOCKED) "Caps Lock" else "Shift"
+            if (key.id == FunctionKeyID.shift) {
+                node.isSelected = shiftState != ShiftState.OFF
+                node.stateDescription = when (shiftState) {
+                    ShiftState.ONE_SHOT -> "已开启"
+                    ShiftState.LOCKED -> "已锁定"
+                    ShiftState.OFF -> null
+                }
             }
         }
 

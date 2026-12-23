@@ -101,6 +101,18 @@ class KeyboardScreenshotTest {
         }
         host.state("compact", height = 162f) { it.setPinyin("ni hao", PINYIN, false) }
         host.state("dock") { it.systemDock = true }
+        host.state("returnlight") {
+            it.applyAppearance(FakeSettings(KeyboardTheme.LIGHT))
+            it.setReturnFace("搜索")
+        }
+        host.state("returndark") {
+            it.applyAppearance(FakeSettings(KeyboardTheme.DARK))
+            it.setReturnFace("下一项")
+        }
+        host.state("returnprev") {
+            it.applyAppearance(FakeSettings(KeyboardTheme.LIGHT))
+            it.setReturnFace("上一项")
+        }
         for ((name, theme) in listOf("settings" to KeyboardTheme.LIGHT, "settingsdark" to KeyboardTheme.DARK)) {
             host.state(name) {
                 it.applyAppearance(FakeSettings(theme))
@@ -129,6 +141,13 @@ class KeyboardScreenshotTest {
             }
             host.shot(name)
         }
+        // 放最后：另一个 Activity 会把 KeyboardHost 挤到后台，结束后再截图会拍到桌面。
+        val scenario = androidx.test.core.app.ActivityScenario.launch(com.clothpath.typeball.host.SettingsActivity::class.java)
+        scenario.onActivity { }
+        Thread.sleep(600)
+        val bitmap = instrumentation.uiAutomation.takeScreenshot()
+        File(directory, "settingsactivity.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        scenario.close()
     }
 
     /** Phone landscape. Run at `wm size 2532x1170`; skipped on a portrait display. */
@@ -148,6 +167,8 @@ class KeyboardScreenshotTest {
             it.setSettingsPanel(visible = true)
             it.panel!!.display(FakeSettings(KeyboardTheme.SYSTEM))
         }
+        host.state("landreturn", height = 164f) { it.setReturnFace("发送") }
+        host.state("landreturnnext", height = 164f) { it.setReturnFace("下一项") }
     }
 
     private companion object {

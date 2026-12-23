@@ -46,6 +46,11 @@ final class SharedVectorTests: XCTestCase {
                         hits.append([x, y, bed.hit(CGPoint(x: x, y: y)) ?? -1] as [Any])
                     }
                 }
+                for point in [CGPoint(x: bed.keys[0].midX, y: bed.bay.maxY + 4),
+                              CGPoint(x: bed.keys[0].midX, y: bed.bay.maxY - 4),
+                              CGPoint(x: bed.keys[30].midX, y: size.height - 4)] {
+                    hits.append([Double(point.x), Double(point.y), bed.hit(point) ?? -1] as [Any])
+                }
                 beds.append(["width": Double(size.width), "height": Double(size.height), "showsSideKey": side,
                              "bay": rect(bed.bay), "keys": bed.keys.map(rect), "rows": bed.rows.map(rect),
                              "carriage": [-1, 0, 1.0 / 18, 0.5, 1, 2].map { [$0, rect(bed.carriage(at: $0))] as [Any] },

@@ -187,7 +187,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
             FunctionKeyID.shift -> if (legend == "⇪") CAPSLOCK else SHIFT
             FunctionKeyID.delete -> DELETE
             FunctionKeyID.nextKeyboard -> GLOBE
-            FunctionKeyID.`return` -> RETURN
+            FunctionKeyID.`return` -> if (legend == "⏎") RETURN else null
             else -> null
         }
         this.legend = if (symbol == null && id != FunctionKeyID.space) legend else null

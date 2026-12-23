@@ -55,6 +55,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillLayoutSubviews()
         // UIKit may change its switch key when the keyboard is re-docked.
         container.showsGlobe = needsInputModeSwitchKey
+        controller.synchronizeReturnFace()
         let profile = heightProfile
         let fit = calibrationFit.flatMap { fit -> CGFloat? in
             guard fit.document == textDocumentProxy.currentDocumentID, fit.profile == profile?.key,
@@ -127,6 +128,7 @@ final class KeyboardViewController: UIInputViewController {
         controller.synchronizeField(force: true)
         controller.textDidChange()
         controller.reloadSettings()
+        controller.keyboardWillAppear()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
@@ -181,6 +183,7 @@ final class DocumentProxy: TypistTextProxy {
     var contextAfter: String? { controller?.textDocumentProxy.documentContextAfterInput }
     var documentID: UUID? { controller?.textDocumentProxy.currentDocumentID }
     var keyboardType: UIKeyboardType { controller?.textDocumentProxy.keyboardType ?? .default }
+    var returnKeyType: UIReturnKeyType { controller?.textDocumentProxy.returnKeyType ?? .default }
 
     func moveCursor(by steps: Int) {
         controller?.textDocumentProxy.adjustTextPosition(byCharacterOffset: steps)

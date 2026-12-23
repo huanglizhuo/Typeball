@@ -82,8 +82,13 @@ class PinyinEngine(private val rime: RimeSession) {
         state = state.copy(candidates = candidates, hasMore = hasCandidate(candidates.size))
     }
 
+    /** 已学词语清除次数；暂存的拼音据此判断收起期间是否清过词。 */
+    var learnedClearCount = 0
+        private set
+
     /** 删除已学词语（内置词库和其他文件不动），之后按原配置继续可用。正在进行的组合会丢弃。 */
     fun clearLearnedWords(): Boolean {
+        learnedClearCount++
         val removed = rime.deleteUserDictionary()
         val loaded = selectSchema()
         refresh()

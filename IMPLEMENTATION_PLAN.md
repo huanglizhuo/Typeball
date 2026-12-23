@@ -281,4 +281,28 @@ T9 已由用户确认，T8 合并后派发；前后对比截图经用户同意�
 
 ## 5. 验收记录
 
-（实现后填写）
+### 5.1 R1–R17（2026-12-23，提交 T8 时）
+
+以下结果由主模型在合并后的代码上运行得出。
+
+| 检查 | 结果 |
+| --- | --- |
+| iOS `ClothTypeTests` | 全部通过 |
+| iOS `ClothTypeInputUITests` | 12 条，0 失败 |
+| Android `:core:test` | 80 条，0 失败 |
+| Android `connectedDebugAndroidTest`（模拟器） | 76 条，0 失败，含 `SelectricElementTest` 与 `typesQuicklyIntoALongDraft` |
+| `build-pinyin-data.sh --check` | 首选 93.1%，前五 98.0%，变体 63/63，与修改前相同 |
+
+代码差异已在每次合并前逐项审查。
+
+说明：
+
+- UI 测试偶有不稳定。`testCandidateCursorAndColdDraftReplay` 和 `testEnabledEnglishGuide` 各失败过一次，其他几轮都通过，原因未查明。最后一轮有两条测试因模拟器迟迟不报告“动画结束”而等了两个多小时，单独重跑分别为 87 秒和 16 秒。
+- R14 已在 iOS 模拟器的真实键盘扩展和 Android 模拟器的真实输入法中验证。iOS 每次弹出键盘都会得到新的输入框标识，因此在空白输入框里组词后收起键盘，拼音不会恢复；输入框里已有文字时可以恢复。
+- iOS 底行同时有地球键和“中/英”键时的外壳图 `housing-both.png` 由 `both.py` 从 `housing.png` 生成。
+
+待真机确认：按键震动（iPhone 开启与未开启完全访问各试一次）、开启完全访问后首页提示是否消失、双拇指手感，以及与 Gboard 的同文对比。
+
+### 5.2 R18 以后
+
+未验收。

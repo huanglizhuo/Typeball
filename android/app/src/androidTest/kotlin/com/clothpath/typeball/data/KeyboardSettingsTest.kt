@@ -22,6 +22,7 @@ class KeyboardSettingsTest {
         context.getSharedPreferences(suite, Context.MODE_PRIVATE).edit().clear().commit()
         val settings = KeyboardSettings(context, suite)
         assertTrue(settings.soundEnabled)
+        assertTrue(settings.hapticsEnabled)
         assertTrue(settings.automaticWordSpace)
         assertTrue(settings.animatesCompletions)
         assertEquals(KeyboardTheme.SYSTEM, settings.theme)
@@ -33,6 +34,7 @@ class KeyboardSettingsTest {
 
         val other = KeyboardSettings(context, suite)
         settings.setSoundEnabled(false)
+        settings.setHapticsEnabled(false)
         settings.automaticWordSpace = false
         settings.animatesCompletions = false
         settings.theme = KeyboardTheme.DARK
@@ -42,6 +44,13 @@ class KeyboardSettingsTest {
         assertEquals(KeyboardTheme.DARK, other.theme)
         assertEquals(InputLanguage.CHINESE, other.language)
         other.reload()
+        assertFalse(other.soundEnabled)
+        assertFalse(other.hapticsEnabled)
+
+        // 震动开关与原有按键音键值互不影响。
+        settings.setHapticsEnabled(true)
+        other.reload()
+        assertTrue(other.hapticsEnabled)
         assertFalse(other.soundEnabled)
     }
 }

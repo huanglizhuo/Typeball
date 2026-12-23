@@ -27,10 +27,12 @@ interface TypingSettings {
     var animatesCompletions: Boolean
     var theme: KeyboardTheme
     val soundEnabled: Boolean
+    val hapticsEnabled: Boolean
     var learnsWords: Boolean
     var fuzzyPinyin: Set<FuzzyPinyin>
 
     fun setSoundEnabled(enabled: Boolean)
+    fun setHapticsEnabled(enabled: Boolean)
 
     /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
     fun reload()
@@ -46,6 +48,7 @@ interface KeyboardSounds {
 /** The members of MechanicalKeyboardView that the controller touches. */
 interface TypingKeyboardView {
     var confirmsAtImpact: Boolean
+    var onKeyContact: ((String) -> Unit)?
     var onManualTouch: (() -> Unit)?
     var onLetterContact: ((String, String?) -> Unit)?
     var onCursorMode: ((Boolean) -> Unit)?
@@ -59,6 +62,9 @@ interface TypingKeyboardView {
     /** [character] is one grapheme cluster. */
     fun animateCompletionCharacter(character: String)
     fun cancelPlayback()
+
+    /** 手指落键触感；系统关闭触感时由 View 自身决定是否震动。 */
+    fun performKeyHaptic() {}
 }
 
 /** The members of TypistKeyboardContainerView that the controller touches. */
@@ -67,7 +73,8 @@ interface TypingContainer {
     val isSettingsPanelVisible: Boolean
 
     var onKey: ((String) -> Unit)?
-    var onStrike: ((String) -> Unit)?
+    /** [programmatic] is true for programmatic strokes and replay only. */
+    var onStrike: ((String, Boolean) -> Unit)?
     var onDeleteRepeat: (() -> Unit)?
     var onCandidateSelected: ((Int) -> Unit)?
     var onPinyinCandidate: ((Int) -> Unit)?
@@ -77,6 +84,7 @@ interface TypingContainer {
     var onAutoSpace: ((Boolean) -> Unit)?
     var onMode: ((Boolean) -> Unit)?
     var onSound: ((Boolean) -> Unit)?
+    var onHaptics: ((Boolean) -> Unit)?
     var onLearnsWords: ((Boolean) -> Unit)?
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)?
     /** False if the words could not be cleared. */
@@ -87,6 +95,7 @@ interface TypingContainer {
 
     fun setRows(rows: List<KeyRow>)
     fun setShiftState(state: ShiftState)
+    fun setReturnFace(face: String)
     fun setCandidateItems(items: List<CandidateItem>, currentWord: String?)
     fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean)
     /** Null hides the message. */

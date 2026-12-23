@@ -27,6 +27,7 @@ class FieldsActivity : Activity() {
         val text = InputType.TYPE_CLASS_TEXT
         fun field(name: String, type: Int, options: Int = 0) = EditText(this).apply {
             tag = name
+            id = View.generateViewId()
             hint = name
             inputType = type
             imeOptions = options

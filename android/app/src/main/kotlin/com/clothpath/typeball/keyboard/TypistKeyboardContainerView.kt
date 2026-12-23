@@ -41,7 +41,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
             field = value
             keyboardView.onKey = value
         }
-    override var onStrike: ((String) -> Unit)? = null
+    override var onStrike: ((String, Boolean) -> Unit)? = null
         set(value) {
             field = value
             keyboardView.onStrike = value
@@ -59,6 +59,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     override var onAutoSpace: ((Boolean) -> Unit)? = null
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
+    override var onHaptics: ((Boolean) -> Unit)? = null
     override var onLearnsWords: ((Boolean) -> Unit)? = null
     override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     override var onClearLearnedWords: (() -> Boolean)? = null
@@ -272,6 +273,8 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
 
     override fun setShiftState(state: ShiftState) = keyboardView.setShiftState(state)
 
+    override fun setReturnFace(face: String) = keyboardView.setReturnFace(face)
+
     override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?) =
         candidateBar.setItems(items, currentWord)
 
@@ -284,12 +287,13 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
                 created.onAutoSpace = { onAutoSpace?.invoke(it) }
                 created.onMode = { onMode?.invoke(it) }
                 created.onSound = { onSound?.invoke(it) }
+                created.onHaptics = { onHaptics?.invoke(it) }
                 addView(created)
                 panel = created
             }
             controls.dark = isDark()
             controls.bottomClearance = bottomClearance
-            controls.setHint(if (fullAccess == false) "播放击键音效需要在系统键盘设置中开启完全访问。" else null)
+            controls.setHint(if (fullAccess == false) "播放按键音需要在系统键盘设置中开启完全访问。" else null)
             preferences?.let(controls::display)
             if (!isSettingsPanelVisible) controls.resetScroll()
             keyboardView.cancelPlayback()

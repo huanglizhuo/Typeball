@@ -38,8 +38,13 @@ final class SelectricChassisView: UIImageView {
         set { well.coversDividers = newValue }
     }
 
-    func setHousing(showsSideKey: Bool) {
-        let name = showsSideKey ? "housing" : "housing-wide"
+    func setHousing(_ sideKey: SelectricSideKey) {
+        let name: String
+        switch sideKey {
+        case .both: name = "housing-both"
+        case .hidden: name = "housing-wide"
+        default: name = "housing"
+        }
         image = TypewriterSkin.selectric.artwork(name, extension: "png")
             .flatMap { UIImage(contentsOfFile: $0.path) }
         assert(image != nil, "Missing Selectric housing " + name)
@@ -47,7 +52,7 @@ final class SelectricChassisView: UIImageView {
 
     init() {
         super.init(image: nil)
-        setHousing(showsSideKey: true)
+        setHousing(.globe)
         isOpaque = true
         backgroundColor = Self.enamel
         layer.addSublayer(rim)
@@ -152,6 +157,10 @@ final class SelectricKeycapView: UIView {
         }
     }
 
+    static func languageCap(skin: TypewriterSkin) -> SelectricKeycapView {
+        SelectricKeycapView(shape: .mode, frames: Shape.mode.frames(skin: skin))
+    }
+
     private var frames: [UIImage]
 
     func setSpaceWidth(wide: Bool, skin: TypewriterSkin) {
@@ -201,7 +210,7 @@ final class SelectricKeycapView: UIView {
         case FunctionKeyID.shift: symbol = legend == "⇪" ? "capslock.fill" : "shift"
         case FunctionKeyID.delete: symbol = "delete.left"
         case FunctionKeyID.nextKeyboard: symbol = "globe"
-        case FunctionKeyID.return: symbol = "return"
+        case FunctionKeyID.return: symbol = legend == "⏎" ? "return" : nil
         default: symbol = nil
         }
         icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(weight: .medium)) }

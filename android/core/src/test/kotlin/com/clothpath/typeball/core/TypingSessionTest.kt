@@ -200,13 +200,232 @@ class TypingSessionTest {
         settings.language = InputLanguage.CHINESE
         start("ab")
         type("ni")
-        repeat(2) { scheduler.advance(0.1); session.handleDeleteRepeat() }
+        container.keyboardView.onKeyContact!!(FunctionKeyID.delete)
+        repeat(2) { scheduler.advance(0.085); session.handleDeleteRepeat() }
         assertEquals("", container.preedit)
-        repeat(3) { scheduler.advance(0.1); session.handleDeleteRepeat() }
-        assertEquals("ab", proxy.text)
+        repeat(3) { scheduler.advance(0.085); session.handleDeleteRepeat() }
         scheduler.advance(0.4)
         session.handleDeleteRepeat()
+        // 删完拼音后本次长按彻底停住，不接着删正文（R10.4）。
+        assertEquals("ab", proxy.text)
+
+        // 松手后再次按下退格，恢复逐字/按词删除。
+        container.keyboardView.onKeyContact!!(FunctionKeyID.delete)
+        scheduler.advance(0.5)
+        session.handleDeleteRepeat()
         assertEquals("a", proxy.text)
+    }
+
+    // 长按退格按词加速（R10）
+
+    private fun holdDelete(then: () -> Unit) {
+        container.keyboardView.onKeyContact!!(FunctionKeyID.delete)
+        then()
+    }
+
+    private fun repeatAt(seconds: Double) {
+        scheduler.advance(seconds)
+        session.handleDeleteRepeat()
+    }
+
+    @Test
+    fun deleteRepeatDeletesCharactersForOneSecondThenWords() {
+        start("one two   ")
+        holdDelete {
+            repeatAt(0.42)
+            assertEquals("one two  ", proxy.text)
+            repeatAt(0.085)
+            assertEquals("one two ", proxy.text)
+            // 1 秒后：尾部空格连同前一个单词一起删。
+            repeatAt(0.6)
+            assertEquals("one ", proxy.text)
+            repeatAt(0.085)
+            assertEquals("", proxy.text)
+        }
+    }
+
+    @Test
+    fun deleteRepeatWordsAcrossNewlinesChineseMixedEmojiAndPunctuation() {
+        start("foo bar\nbaz")
+        holdDelete {
+            repeatAt(1.1)
+            assertEquals("foo bar\n", proxy.text)
+            // 换行单独占一拍，不会连带上一行。
+            repeatAt(0.085)
+            assertEquals("foo bar", proxy.text)
+            repeatAt(0.085)
+            assertEquals("foo ", proxy.text)
+        }
+
+        start("你好，世界")
+        holdDelete {
+            repeatAt(1.1)
+            assertEquals("你好，", proxy.text)
+            repeatAt(0.085)
+            assertEquals("你好", proxy.text)
+            repeatAt(0.085)
+            assertEquals("", proxy.text)
+        }
+
+        start("中文测试 mixed words")
+        holdDelete {
+            repeatAt(1.1)
+            assertEquals("中文测试 mixed ", proxy.text)
+            repeatAt(0.085)
+            assertEquals("中文测试 ", proxy.text)
+            repeatAt(0.085)
+            assertEquals("", proxy.text)
+        }
+
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        start("hi!! $family\uD83C\uDDEF\uD83C\uDDF5\uD83D\uDE00")
+        holdDelete {
+            repeatAt(1.1)
+            assertEquals("hi!! $family\uD83C\uDDEF\uD83C\uDDF5", proxy.text)
+            repeatAt(0.085)
+            assertEquals("hi!! $family", proxy.text)
+            repeatAt(0.085)
+            assertEquals("hi!! ", proxy.text)
+            repeatAt(0.085)
+            assertEquals("hi!!", proxy.text)
+            repeatAt(0.085)
+            assertEquals("hi!", proxy.text)
+            repeatAt(0.085)
+            assertEquals("hi", proxy.text)
+            repeatAt(0.085)
+            assertEquals("", proxy.text)
+        }
+    }
+
+    @Test
+    fun deleteRepeatWithoutOrWithStaleContextDeletesOneCharacter() {
+        start("abcdef")
+        proxy.hidden = true
+        holdDelete {
+            repeatAt(1.2)
+            assertEquals("abcde", proxy.text)
+            repeatAt(0.085)
+            assertEquals("abcd", proxy.text)
+        }
+
+        start("hello world")
+        proxy.hidden = false
+        proxy.stale = "hello world"
+        holdDelete {
+            repeatAt(1.2)
+            assertEquals("hello ", proxy.text)
+            // 宿主迟迟没回报新上下文：只删一个字符，不乱猜词边界。
+            repeatAt(0.085)
+            assertEquals("hello", proxy.text)
+            repeatAt(0.085)
+            assertEquals("hell", proxy.text)
+        }
+    }
+
+    @Test
+    fun demoDeleteHoldKeepsContactTimeAcrossImpactCommit() {
+        val demoSettings = FakeSettings()
+        val demoContainer = FakeContainer()
+        val demoProxy = FakeProxy("hello world")
+        val demo = TypingSession(TypingSession.Host.IN_APP_DEMO, demoSettings, sounds, scheduler)
+        demo.attach(demoContainer, demoProxy)
+        assertTrue(demoContainer.keyboardView.confirmsAtImpact)
+
+        demoContainer.keyboardView.onKeyContact!!(FunctionKeyID.delete)
+        scheduler.advance(0.05)
+        demo.handleKey(FunctionKeyID.delete)
+        assertEquals("hello worl", demoProxy.text)
+        scheduler.advance(0.37)
+        demo.handleDeleteRepeat()
+        assertEquals("hello wor", demoProxy.text)
+        scheduler.advance(0.63) // 按住 1.05 s：从落指算已超 1 秒，按词删。
+        demo.handleDeleteRepeat()
+        assertEquals("hello ", demoProxy.text)
+    }
+
+    @Test
+    fun demoDeletePressUsingUpPinyinStopsRepeatAndDirectRepeatWorks() {
+        val demoSettings = FakeSettings().apply { language = InputLanguage.CHINESE }
+        val demoContainer = FakeContainer()
+        val demoProxy = FakeProxy("ab")
+        val demo = TypingSession(
+            TypingSession.Host.IN_APP_DEMO, demoSettings, sounds, scheduler, pinyin = PinyinEngine(FakeRime()),
+        )
+        demo.attach(demoContainer, demoProxy)
+        demo.handleKey("n")
+        assertEquals("n", demoContainer.preedit)
+
+        demoContainer.keyboardView.onKeyContact!!(FunctionKeyID.delete)
+        scheduler.advance(0.05)
+        demo.handleKey(FunctionKeyID.delete)
+        assertEquals("", demoContainer.preedit)
+        assertEquals("ab", demoProxy.text)
+        repeat(5) { scheduler.advance(0.085); demo.handleDeleteRepeat() }
+        scheduler.advance(1.5)
+        demo.handleDeleteRepeat()
+        assertEquals("ab", demoProxy.text)
+
+        // 没有 onKeyContact 直接调用连删仍然生效（正文逐字、拼音逐字母）。
+        val plainContainer = FakeContainer()
+        val plainProxy = FakeProxy("xy")
+        val plain = TypingSession(TypingSession.Host.KEYBOARD_EXTENSION, FakeSettings(), sounds, scheduler)
+        plain.attach(plainContainer, plainProxy)
+        plain.handleDeleteRepeat()
+        assertEquals("x", plainProxy.text)
+        plain.handleDeleteRepeat()
+        assertEquals("", plainProxy.text)
+    }
+
+    @Test
+    fun deleteRepeatEmptyContextStillDeletesOneWithoutVibrating() {
+        start("abc")
+        proxy.stale = "" // 宿主回报空上下文但光标前其实有字。
+        var haptics = 0
+        session.hapticFeedback = { haptics++ }
+        container.keyboardView.onKeyContact!!(FunctionKeyID.delete)
+        val afterContact = haptics
+        repeatAt(1.05)
+        assertEquals("ab", proxy.text)
+        assertEquals(afterContact, haptics)
+        repeatAt(0.085)
+        assertEquals("a", proxy.text)
+        assertEquals(afterContact, haptics)
+    }
+
+    @Test
+    fun deleteRepeatStartsWordsAtOneSecondAndRemovesPunctuationWithSpacesOneGrapheme() {
+        start("hello world")
+        holdDelete {
+            repeatAt(1.0)
+            assertEquals("hello ", proxy.text)
+        }
+
+        start("hello, ")
+        holdDelete {
+            repeatAt(1.05)
+            assertEquals("hello,", proxy.text)
+            repeatAt(0.085)
+            assertEquals("hello", proxy.text)
+            repeatAt(0.085)
+            assertEquals("", proxy.text)
+        }
+    }
+
+    @Test
+    fun deleteRepeatFiftyChineseCharactersWithinThreeSeconds() {
+        // 25 个双字词（50 个汉字）。
+        val text = List(25) { "汉字" }.joinToString(" ")
+        start(text)
+        holdDelete {
+            repeatAt(1.1)
+            var ticks = 1
+            while (proxy.text.isNotEmpty() && ticks < 100) {
+                repeatAt(0.085)
+                ticks++
+            }
+            assertEquals("", proxy.text)
+            assertTrue("ticks=$ticks", ticks * 0.085 <= 3.0)
+        }
     }
 
     @Test
@@ -230,6 +449,19 @@ class TypingSessionTest {
         assertEquals(InputLanguage.CHINESE, container.shownLanguage)
         press(FunctionKeyID.language)
         assertEquals(InputLanguage.CHINESE, settings.language)
+    }
+
+    @Test
+    fun returnFaceFollowsProxyOnFieldChanges() {
+        proxy.returnFace = "搜索"
+        start()
+        assertEquals("搜索", container.shownReturnFace)
+        proxy.returnFace = "发送"
+        session.textDidChange()
+        assertEquals("发送", container.shownReturnFace)
+        proxy.returnFace = "⏎"
+        session.synchronizeField()
+        assertEquals("⏎", container.shownReturnFace)
     }
 
     @Test
@@ -271,18 +503,62 @@ class TypingSessionTest {
     @Test
     fun whenSoundsPlay() {
         start()
-        container.onStrike!!("a")
-        container.onStrike!!("space")
+        container.onStrike!!("a", false)
+        assertTrue(sounds.played.isEmpty())
+        container.keyboardView.onKeyContact!!("a")
+        container.keyboardView.onKeyContact!!("space")
         session.isReduceMotionEnabled = { true }
-        container.onStrike!!("a")
+        container.keyboardView.onKeyContact!!("a")
+        session.isReduceMotionEnabled = { false }
+        container.onStrike!!("a", true)
+        container.onStrike!!("b", false)
         container.keyboardView.onMechanism!!(SelectricSound.FEED)
-        assertEquals(listOf("a" to 0.46f, "space" to 0.62f, "a" to 0.62f, "mech-feed" to 0.20f), sounds.played)
+        assertEquals(
+            listOf("a" to 0.46f, "space" to 0.62f, "a" to 0.62f, "a" to 0.46f, "mech-feed" to 0.20f),
+            sounds.played,
+        )
         sounds.played.clear()
         session.keyboardWillDisappear()
-        container.onStrike!!("a")
+        container.keyboardView.onKeyContact!!("a")
+        container.onStrike!!("a", true)
         session.setSoundEnabled(false)
-        container.onStrike!!("a")
+        session.soundPreflight()
+        container.keyboardView.onKeyContact!!("a")
         assertTrue(sounds.played.isEmpty())
+    }
+
+    @Test
+    fun hapticsFollowContactSwitchAndRepeatedDelete() {
+        start("abcd")
+        assertTrue(settings.hapticsEnabled)
+        var haptics = 0
+        session.hapticFeedback = { haptics++ }
+        container.keyboardView.onKeyContact!!("a")
+        assertEquals(1, haptics)
+        assertEquals(listOf("a" to 0.46f), sounds.played)
+
+        // 触底、抬键、程序补打与重放不再震。
+        container.onStrike!!("a", false)
+        container.onKey!!("a")
+        container.onStrike!!("a", true)
+        assertEquals(1, haptics)
+
+        container.onHaptics!!(false)
+        container.keyboardView.onKeyContact!!("b")
+        session.handleDeleteRepeat()
+        assertEquals(1, haptics)
+        assertEquals("abcd", proxy.text)
+
+        container.onHaptics!!(true)
+        session.handleDeleteRepeat()
+        assertEquals(2, haptics)
+        assertEquals("abc", proxy.text)
+        // 默认走键盘视图自身的 performKeyHaptic；退格震动不看声音开关。
+        session.hapticFeedback = null
+        session.setSoundEnabled(false)
+        session.handleDeleteRepeat()
+        assertEquals(1, container.keyboardView.haptics)
+        assertEquals("ab", proxy.text)
     }
 
     // 自动大写（R6）
@@ -443,6 +719,182 @@ class TypingSessionTest {
             assertEquals(KeyboardPage.NUMBERS, session.engine.page)
             press("letters")
         }
+    }
+
+    // 收起键盘后保留拼音（R14）
+
+    private fun composeInChinese(raw: String, initial: String = "x") {
+        settings.language = InputLanguage.CHINESE
+        start(initial)
+        type(raw)
+        assertEquals(raw, container.preedit)
+    }
+
+    @Test
+    fun keptPinyinRestoresWithinAMinuteWithGridClosed() {
+        composeInChinese("nihao", "hi ")
+        container.onToggleCandidateGrid!!()
+        assertTrue(container.gridOpen)
+
+        session.keyboardWillDisappear()
+        assertEquals("", container.preedit)
+        assertTrue(!container.gridOpen)
+
+        // 收起期间文本未变（包括远端窗口比缓存短的情况由后缀比对覆盖），59.9 秒后回来。
+        scheduler.advance(59.9)
+        session.keyboardDidAppear()
+        assertEquals("nihao", container.preedit)
+        assertEquals("你好", container.pinyin.firstOrNull())
+        assertTrue(!container.gridOpen)
+        assertEquals("hi ", proxy.text)
+
+        // 只恢复一次，不重复打入字母。
+        session.keyboardDidAppear()
+        assertEquals("nihao", container.preedit)
+        press("space")
+        assertEquals("hi 你好", proxy.text)
+    }
+
+    @Test
+    fun keptPinyinDroppedAfterSixtySecondsOrContextOrFieldChange() {
+        // 超过一分钟。
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        scheduler.advance(60.1)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+        assertEquals("x", proxy.text)
+
+        // 光标前文字变化 / 光标移动。
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        proxy.text = "y"
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+        assertEquals("y", proxy.text)
+
+        // 光标后文字变化。
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        proxy.after = " tail"
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+
+        // 换了输入框（文档 ID 与文本都变了）。
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        proxy.documentID = java.util.UUID.randomUUID()
+        proxy.text = "another field"
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+        assertEquals("another field", proxy.text)
+
+        // 宿主不给上下文时不恢复。
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        proxy.hidden = true
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+    }
+
+    private fun pinyinAfterReopen(savedField: FieldIdentity, shownField: FieldIdentity, text: String): String {
+        settings.language = InputLanguage.CHINESE
+        proxy.fieldIdentity = savedField
+        start(text)
+        type("ni")
+        assertEquals("ni", container.preedit)
+        session.keyboardWillDisappear()
+        proxy.text = text
+        proxy.after = ""
+        proxy.documentID = java.util.UUID.randomUUID() // 再唤起时 documentID 会变，不能作为字段身份。
+        proxy.fieldIdentity = shownField
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        val result = container.preedit
+        session.keyboardWillDisappear()
+        return result
+    }
+
+    @Test
+    fun keptPinyinChecksFieldIdentityFromEditorInfo() {
+        val a = FieldIdentity("pkg", 101, 1)
+        // 两个空输入框：id 不同则丢弃。
+        assertEquals("", pinyinAfterReopen(a, FieldIdentity("pkg", 102, 1), ""))
+        // 同一可用 id 且文字未变（空文本）：恢复。
+        assertEquals("ni", pinyinAfterReopen(a, a.copy(), ""))
+        // fieldId 为 0 或 View.NO_ID(-1) 且周围文字为空：丢弃。
+        assertEquals("", pinyinAfterReopen(a.copy(fieldId = 0), FieldIdentity("pkg", 0, 1), ""))
+        assertEquals("", pinyinAfterReopen(a.copy(fieldId = -1), FieldIdentity("pkg", -1, 1), ""))
+        // fieldId 不可用但周围文字非空且相等：恢复。
+        assertEquals("ni", pinyinAfterReopen(a.copy(fieldId = 0), FieldIdentity("pkg", 0, 1), "ab"))
+        assertEquals("ni", pinyinAfterReopen(a.copy(fieldId = -1), FieldIdentity("pkg", -1, 1), "ab"))
+        // packageName 或 inputType 不同：身份不同，丢弃。
+        assertEquals("", pinyinAfterReopen(a, a.copy(packageName = "other.pkg"), "ab"))
+        assertEquals("", pinyinAfterReopen(a, a.copy(inputType = 2), "ab"))
+    }
+
+    @Test
+    fun keptPinyinNotSavedForPasswordOrNoLearningFields() {
+        settings.language = InputLanguage.CHINESE
+        start("x")
+        type("ni")
+        assertTrue(session.pinyin!!.isComposing)
+        proxy.traits = FieldTraits(noPersonalizedLearning = true)
+        session.keyboardWillDisappear()
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+
+        type("ni")
+        assertTrue(session.pinyin!!.isComposing)
+        proxy.traits = FieldTraits(isPassword = true)
+        session.keyboardWillDisappear()
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+    }
+
+    @Test
+    fun keptPinyinDroppedWhenLanguageChangesOrWordsClearedWhileHidden() {
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        // 收起期间用户在设置里改成英文（下次唤起 reloadSettings 后生效）。
+        settings.language = InputLanguage.ENGLISH
+        scheduler.advance(1.0)
+        session.reloadSettings()
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+        assertEquals(InputLanguage.ENGLISH, session.settings.language)
+
+        // 收起期间通过面板回调切到英文。
+        settings.language = InputLanguage.CHINESE
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        container.onLanguage!!(InputLanguage.ENGLISH)
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+        settings.language = InputLanguage.CHINESE
+
+        // 收起期间清除已学词语（无论从会话回调还是直接在共享引擎上清除）。
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        container.onClearLearnedWords!!()
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
+        assertEquals("x", proxy.text)
+
+        composeInChinese("ni")
+        session.keyboardWillDisappear()
+        session.pinyin!!.clearLearnedWords()
+        scheduler.advance(1.0)
+        session.keyboardDidAppear()
+        assertEquals("", container.preedit)
     }
 
     @Test

@@ -58,12 +58,23 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         store.edit().putBoolean(SOUND_ENABLED_KEY, enabled).apply()
     }
 
+    /** 震动开关。默认开启。A snapshot, refreshed by [reload]. */
+    override var hapticsEnabled: Boolean = true
+        private set
+
+    override fun setHapticsEnabled(enabled: Boolean) {
+        hapticsEnabled = enabled
+        store.edit().putBoolean(HAPTICS_ENABLED_KEY, enabled).apply()
+    }
+
     override fun reload() {
         soundEnabled = store.getBoolean(SOUND_ENABLED_KEY, true)
+        hapticsEnabled = store.getBoolean(HAPTICS_ENABLED_KEY, true)
     }
 
     companion object {
         const val SUITE_NAME = "clothtype"
         const val SOUND_ENABLED_KEY = "clothtype.soundEnabled"
+        const val HAPTICS_ENABLED_KEY = "clothtype.hapticsEnabled"
     }
 }

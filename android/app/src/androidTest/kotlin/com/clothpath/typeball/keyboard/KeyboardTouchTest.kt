@@ -13,9 +13,13 @@ import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardInputEngine
 import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.KeyboardTheme
+import com.clothpath.typeball.core.LayoutSize
+import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.ShiftState
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,7 +41,7 @@ class KeyboardTouchTest {
         keyboard = host.container().keyboardView
         host.run {
             keyboard.onKey = { events.add("key $it") }
-            keyboard.onStrike = { events.add("strike $it") }
+            keyboard.onStrike = { key, _ -> events.add("strike $key") }
             keyboard.onLetterContact = { key, neighbor -> events.add("contact $key $neighbor") }
             keyboard.onDeleteRepeat = { events.add("repeat") }
             keyboard.onCursorMode = { events.add("cursor $it") }
@@ -310,6 +314,176 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), keys())
     }
 
+    private fun keybed() = SelectricLayout.Keybed(
+        LayoutSize(keyboard.width / keyboard.resources.displayMetrics.density, keyboard.height / keyboard.resources.displayMetrics.density),
+    )
+
+    private fun point(xDp: Float, yDp: Float): Pair<Float, Float> {
+        val density = keyboard.resources.displayMetrics.density
+        return xDp * density to yDp * density
+    }
+
+    @Test
+    fun holdToleranceKeepsKeySevenDpPastBoundaryAndChangesAtNineDp() {
+        val bed = keybed()
+        // 横向：越过 3 与 4 的中线 7 dp 仍是 3，9 dp 换到 4。
+        val k3 = bed.keys[3]
+        val k4 = bed.keys[4]
+        val midX = (k3.maxX + k4.minX) / 2
+
+        down(0, point(k3.midX, k3.midY))
+        move(0, point(midX + 7, k3.midY))
+        up(0)
+        assertEquals(listOf("r"), keys())
+        events.clear()
+
+        down(0, point(k3.midX, k3.midY))
+        move(0, point(midX + 9, k3.midY))
+        up(0)
+        assertEquals(listOf("t"), keys())
+        events.clear()
+
+        // 纵向：越过行边界 7 dp 保持，9 dp 换到下一行。
+        val boundaryY = (k3.maxY + bed.keys[12].minY) / 2
+        down(0, point(k3.midX, k3.midY))
+        move(0, point(k3.midX, boundaryY + 7))
+        up(0)
+        assertEquals(listOf("r"), keys())
+        events.clear()
+
+        down(0, point(k3.midX, k3.midY))
+        move(0, point(k3.midX, boundaryY + 9))
+        up(0)
+        assertEquals(1, keys().size)
+        assertTrue(keys().first() in KeyboardLayout.rows(KeyboardPage.LETTERS)[1].map { it.id })
+
+        // Shift 滑动的改键也用同一容差。
+        val shift = bed.keys[19]
+        val z = bed.keys[20]
+        val shiftMid = (shift.maxX + z.minX) / 2
+        events.clear()
+        down(0, point(shift.midX, shift.midY))
+        move(0, point(shiftMid + 7, shift.midY))
+        up(0)
+        assertEquals(listOf("shift"), keys())
+        events.clear()
+        down(0, point(shift.midX, shift.midY))
+        move(0, point(shiftMid + 9, shift.midY))
+        up(0)
+        assertEquals(listOf("shift", "z"), keys())
+    }
+
+    @Test
+    fun edgeTapsTypeAndSlidingOutKeepsKeyExceptUpwards() {
+        val bed = keybed()
+        val widthDp = keyboard.width / keyboard.resources.displayMetrics.density
+        val heightDp = keyboard.height / keyboard.resources.displayMetrics.density
+        // 首行上方、旧命中带之外但在 bay.maxY 以下。
+        down(0, point(bed.keys[0].midX, bed.bay.maxY + 2))
+        up(0)
+        assertEquals(listOf("q"), keys())
+        events.clear()
+
+        down(0, point(bed.keys[30].midX, heightDp - 1))
+        up(0)
+        assertEquals(listOf("space"), keys())
+        events.clear()
+
+        val q = bed.keys[0]
+        for (target in listOf(point(-15f, q.midY), point(widthDp + 15f, q.midY), point(q.midX, heightDp + 15f))) {
+            down(0, point(q.midX, q.midY))
+            move(0, target)
+            up(0)
+            assertEquals("target $target", listOf("q"), keys())
+            events.clear()
+        }
+
+        // 向上滑过 bay.maxY 以上 8 dp 容差后取消；容差以内仍保持。
+        down(0, point(q.midX, q.midY))
+        move(0, point(q.midX, bed.bay.maxY - 7))
+        up(0)
+        assertEquals(listOf("q"), keys())
+        events.clear()
+
+        down(0, point(q.midX, q.midY))
+        move(0, point(q.midX, bed.bay.maxY - 9))
+        up(0)
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    @Test
+    fun keyContactFiresOncePerFingerLandingAndNeverOnSlideOrProgrammatic() {
+        val contacts = ArrayList<String>()
+        val order = ArrayList<String>()
+        host.run {
+            keyboard.onKeyContact = { contacts.add(it); order.add("contact $it") }
+            keyboard.onStrokeBegan = { order.add("stroke $it") }
+        }
+        down(0, center("q"))
+        assertEquals(listOf("q"), contacts)
+        assertEquals(listOf("contact q", "stroke q"), order)
+
+        move(0, center("w"))
+        up(0)
+        assertEquals(listOf("q"), contacts)
+
+        down(0, center("q"))
+        down(1, center("p"))
+        up(1)
+        up(0)
+        assertEquals(listOf("q", "q", "p"), contacts)
+
+        contacts.clear()
+        host.run { keyboard.animateKey("a") {} }
+        assertTrue(contacts.isEmpty())
+    }
+
+    @Test
+    fun settingsPanelNamesSoundAndHapticsRowsAndToggles() {
+        val view = host.container()
+        host.run {
+            view.applyAppearance(FakeSettings(KeyboardTheme.LIGHT))
+            view.setSettingsPanel(visible = true)
+        }
+        val panel = view.panel!!
+        val sound = find(panel) { it.contentDescription == "按键音" && it.isClickable }!!
+        val haptics = find(panel) { it.contentDescription == "按键震动" && it.isClickable }!!
+        assertEquals(null, find(panel) { it.contentDescription == "击键音效" })
+        assertTrue(bounds(sound).bottom <= bounds(haptics).top + 2)
+        var soundValue: Boolean? = null
+        var hapticValue: Boolean? = null
+        host.run {
+            view.onSound = { soundValue = it }
+            view.onHaptics = { hapticValue = it }
+            sound.performClick()
+            haptics.performClick()
+        }
+        assertEquals(false, soundValue)
+        assertEquals(false, hapticValue)
+    }
+
+    @Test
+    fun strikeCallbackFlagsProgrammaticAndNeverPrecedesContact() {
+        val order = ArrayList<String>()
+        host.run {
+            keyboard.onKeyContact = { order.add("contact $it") }
+            keyboard.onStrike = { key, programmatic -> order.add("strike $key $programmatic") }
+        }
+        down(0, center("q"))
+        assertEquals(listOf("contact q"), order)
+        up(0)
+        settle()
+        assertEquals(listOf("contact q", "strike q false"), order.take(2))
+        assertEquals(1, order.count { it == "contact q" })
+
+        order.clear()
+        host.run { keyboard.animateKey("a") {} }
+        val end = SystemClock.uptimeMillis() + 5_000
+        while (order.isEmpty() && SystemClock.uptimeMillis() < end) host.idle(20)
+        assertTrue(order.contains("strike a true"))
+        assertFalse(order.any { it.startsWith("contact") })
+    }
+
     @Test
     fun offCentreTouchNamesTheNeighbour() {
         val frame = keyboard.keyFrame("w")!!
@@ -385,6 +559,59 @@ class KeyboardTouchTest {
             provider.performAction(0, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null)
         }
         assertEquals(listOf("q"), keys())
+    }
+
+    @Test
+    fun functionKeySpokenNamesOnAllPagesShiftStatesAndReturnFaces() {
+        val view = keyboard.parent as TypistKeyboardContainerView
+        host.run { view.showsGlobe = false }
+        fun nodes() = (0 until 32).mapNotNull { keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(it) }
+            .filter { it.viewIdResourceName?.startsWith("mechanical.key.") == true }
+            .associate { it.viewIdResourceName!!.removePrefix("mechanical.key.") to it }
+
+        host.run {
+            keyboard.setLanguage(InputLanguage.ENGLISH)
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.LETTERS)
+            keyboard.setShiftState(ShiftState.OFF)
+        }
+        var n = nodes()
+        assertEquals("删除", n["delete"]?.contentDescription?.toString())
+        assertEquals("大写", n["shift"]?.contentDescription?.toString())
+        assertEquals("空格", n["space"]?.contentDescription?.toString())
+        assertEquals("数字", n["numbers"]?.contentDescription?.toString())
+        assertEquals("换行", n["return"]?.contentDescription?.toString())
+        assertEquals("切换中英文", n["language"]?.contentDescription?.toString())
+        assertEquals("Q", n["q"]?.contentDescription?.toString())
+
+        host.run { keyboard.setShiftState(ShiftState.ONE_SHOT) }
+        n = nodes()
+        assertEquals("已开启", n["shift"]!!.stateDescription.toString())
+        assertTrue(n["shift"]!!.isSelected)
+
+        host.run { keyboard.setShiftState(ShiftState.LOCKED) }
+        n = nodes()
+        assertEquals("已锁定", n["shift"]!!.stateDescription.toString())
+
+        host.run {
+            keyboard.setShiftState(ShiftState.OFF)
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS)
+        }
+        n = nodes()
+        assertEquals("字母", n["letters"]?.contentDescription?.toString())
+        assertEquals("符号", n["symbols"]?.contentDescription?.toString())
+
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS) }
+        n = nodes()
+        assertEquals("数字", n["numbers"]?.contentDescription?.toString())
+        assertEquals("字母", n["letters"]?.contentDescription?.toString())
+
+        host.run { view.setReturnFace("搜索") }
+        assertEquals("搜索", nodes()["return"]?.contentDescription?.toString())
+        host.run { view.setReturnFace("下一项") }
+        assertEquals("下一项", nodes()["return"]?.contentDescription?.toString())
+        host.run { view.setReturnFace("⏎") }
+        assertEquals("换行", nodes()["return"]?.contentDescription?.toString())
+        assertEquals("切换键盘", keyboard.inputModeButton.contentDescription.toString())
     }
 
     @Test

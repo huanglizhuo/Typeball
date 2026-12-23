@@ -32,6 +32,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.clothpath.typeball.R
 import com.clothpath.typeball.audio.KeyboardSoundBank
+import com.clothpath.typeball.core.FieldIdentity
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.KeyboardPage
@@ -153,9 +154,9 @@ class TrialActivity : WorkbenchActivity() {
         controller.attach(container, EditorProxy(editor))
         container.keyboardView.onStrokeBegan = { paper.prepareStroke(it) }
         val soundAtImpact = container.onStrike
-        container.onStrike = { key ->
+        container.onStrike = { key, programmatic ->
             paper.strike(key)
-            soundAtImpact?.invoke(key)
+            soundAtImpact?.invoke(key, programmatic)
         }
         updateDocumentActions()
         controller.onRetryDictionary = ::loadEngines
@@ -185,6 +186,7 @@ class TrialActivity : WorkbenchActivity() {
         lifecycleResumed = true
         controller.reloadSettings()
         controller.textDidChange()
+        controller.keyboardDidAppear()
         if (!didFocus) {
             didFocus = true
             if (keyboardShown) editor.post { showKeyboard() } else hideKeyboard(animated = false)
@@ -273,7 +275,7 @@ class TrialActivity : WorkbenchActivity() {
 
     private fun useSystemKeyboard() {
         wantsMechanical = false
-        controller.keyboardWillDisappear()
+        controller.keyboardWillDisappear(keepPinyin = false)
         editor.showSoftInputOnFocus = true
         imm.restartInput(editor)
         showKeyboard()
@@ -380,7 +382,7 @@ class TrialActivity : WorkbenchActivity() {
         val manuscript = editor.text.toString()
         if (manuscript.isEmpty()) return
         val previous = TrialDraft(manuscript, editor.selectionStart, editor.selectionEnd - editor.selectionStart)
-        controller.keyboardWillDisappear()
+        controller.keyboardWillDisappear(keepPinyin = false)
         paper.loadDraft("", 0, 0)
         controller.textDidChange()
         documentChanged()
@@ -501,7 +503,7 @@ class TrialActivity : WorkbenchActivity() {
                 if (!landed) {
                     if (!container.keyboardView.hasPendingReplayImpact) {
                         // A layout or appearance change may discard an in-flight stroke.
-                        container.onStrike?.invoke(key)
+                        container.onStrike?.invoke(key, true)
                         printCharacter()
                     }
                     if (!landed) {
@@ -626,6 +628,7 @@ private class EditorProxy(private val editor: TrialTextView) : TypistTextProxy {
 
     override val contextBefore get() = if (from == to) editor.text.substring(0, from) else null
     override val contextAfter get() = editor.text.substring(to)
+    override val fieldIdentity get() = FieldIdentity(editor.context.packageName, editor.id, 0)
 
     override fun moveCursor(steps: Int) {
         if (steps == 0) return

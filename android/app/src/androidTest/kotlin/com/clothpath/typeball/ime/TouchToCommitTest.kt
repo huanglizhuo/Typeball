@@ -14,6 +14,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.data.KeyboardSettings
 import org.junit.After
@@ -169,10 +170,19 @@ class TouchToCommitTest {
     }
 
     /** A key, never a candidate that reads the same ("I" and the key "i"). */
-    private fun bounds(label: String): Rect? = node {
-        it.viewIdResourceName?.startsWith("mechanical.key.") == true &&
-            it.contentDescription?.toString().equals(label, ignoreCase = true)
-    }?.let { node -> Rect().also(node::getBoundsInScreen) }
+    private fun bounds(label: String): Rect? {
+        val keyId = when (label) {
+            "⌫" -> FunctionKeyID.delete
+            "space" -> FunctionKeyID.space
+            else -> null
+        }
+        return node {
+            val id = it.viewIdResourceName
+            id?.startsWith("mechanical.key.") == true &&
+                if (keyId != null) id == "mechanical.key.$keyId"
+                else it.contentDescription?.toString().equals(label, ignoreCase = true)
+        }?.let { node -> Rect().also(node::getBoundsInScreen) }
+    }
 
     private fun tap(label: String) {
         var target: Rect? = null

@@ -7,9 +7,11 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import com.clothpath.typeball.core.AutocapitalizationType
+import com.clothpath.typeball.core.FieldIdentity
 import com.clothpath.typeball.core.FieldTraits
 import com.clothpath.typeball.core.KeyboardType
 import com.clothpath.typeball.core.TypistTextProxy
+import com.clothpath.typeball.core.dropLastGraphemes
 import com.clothpath.typeball.core.lastGrapheme
 import com.clothpath.typeball.core.firstGrapheme
 import java.util.UUID
@@ -40,6 +42,10 @@ class InputConnectionProxy(private val connection: () -> InputConnection?) : Typ
     private var raw = false
     /** The editor action Return performs, or null for a newline. */
     private var enterAction: Int? = null
+    override var returnFace: String = "⏎"
+        private set
+    override var fieldIdentity: FieldIdentity = FieldIdentity(null, 0, 0)
+        private set
 
     override val contextBefore: String? get() = if (selected) null else before?.toString()
     override val contextAfter: String? get() = after
@@ -49,6 +55,8 @@ class InputConnectionProxy(private val connection: () -> InputConnection?) : Typ
         traits = traits(info)
         raw = info.inputType == InputType.TYPE_NULL
         enterAction = enterAction(info)
+        returnFace = enterFace(info)
+        fieldIdentity = FieldIdentity(info.packageName, info.fieldId, info.inputType)
         echoes.clear()
         before = null
         after = null
@@ -149,6 +157,26 @@ class InputConnectionProxy(private val connection: () -> InputConnection?) : Typ
         onEdit()
     }
 
+    override fun deleteBackward(count: Int) {
+        if (count <= 1 || selected) {
+            if (count > 0) deleteBackward()
+            return
+        }
+        val connection = connection() ?: return
+        val cached = before
+        if (raw || cached.isNullOrEmpty()) {
+            repeat(count) { sendKey(KeyEvent.KEYCODE_DEL) }
+            onEdit()
+            return
+        }
+        val length = cached.length - cached.toString().dropLastGraphemes(count).length
+        if (length <= 0 || !connection.deleteSurroundingText(length, 0)) return
+        cached.setLength(cached.length - length)
+        if (selStart >= 0) expect(maxOf(0, selStart - length))
+        refill()
+        onEdit()
+    }
+
     override fun moveCursor(steps: Int) {
         val connection = connection() ?: return
         val cached = before
@@ -233,6 +261,24 @@ class InputConnectionProxy(private val connection: () -> InputConnection?) : Typ
             if (info.actionLabel != null) return info.actionId
             val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
             return action.takeIf { it != EditorInfo.IME_ACTION_NONE && it != EditorInfo.IME_ACTION_UNSPECIFIED }
+        }
+
+        /** 键面取自 [enterAction] 同一个结果，保证显示的作用与按下后执行的一致。 */
+        fun enterFace(info: EditorInfo): String {
+            val action = enterAction(info) ?: return "⏎"
+            val label = info.actionLabel
+            if (!label.isNullOrEmpty() && label.length <= 4) return label.toString()
+            return faceForAction(action) ?: "⏎"
+        }
+
+        private fun faceForAction(action: Int): String? = when (action) {
+            EditorInfo.IME_ACTION_GO -> "前往"
+            EditorInfo.IME_ACTION_SEARCH -> "搜索"
+            EditorInfo.IME_ACTION_SEND -> "发送"
+            EditorInfo.IME_ACTION_NEXT -> "下一项"
+            EditorInfo.IME_ACTION_DONE -> "完成"
+            EditorInfo.IME_ACTION_PREVIOUS -> "上一项"
+            else -> null
         }
 
         fun traits(info: EditorInfo): FieldTraits {

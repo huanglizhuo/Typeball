@@ -50,6 +50,7 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
     var onAutoSpace: ((Boolean) -> Unit)? = null
     var onMode: ((Boolean) -> Unit)? = null
     var onSound: ((Boolean) -> Unit)? = null
+    var onHaptics: ((Boolean) -> Unit)? = null
     var onLearnsWords: ((Boolean) -> Unit)? = null
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     var onClearLearnedWords: (() -> Boolean)? = null
@@ -68,6 +69,7 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
     private val themes = SegmentedControl(KeyboardTheme.entries.map { it.title })
     private val autoSpace = Toggle()
     private val sound = Toggle()
+    private val haptics = Toggle()
     private val learnsWords = Toggle()
     private val fuzzy = FuzzyPinyin.entries.map { Toggle() }
     private val clearButton = LabelView(context)
@@ -96,7 +98,7 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
     init {
         val input = listOf(
             Row("输入语言", language), Row("候选词补打", mode),
-            Row("确认单词后加空格", autoSpace), Row("击键音效", sound)
+            Row("确认单词后加空格", autoSpace), Row("按键音", sound), Row("按键震动", haptics)
         )
         val looks = listOf(Row("外观", themes))
         val chinese = Section(
@@ -152,11 +154,13 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
         themes.onSelect = { onTheme?.invoke(KeyboardTheme.entries[it]) }
         autoSpace.onToggle = { onAutoSpace?.invoke(it) }
         sound.onToggle = { onSound?.invoke(it) }
+        haptics.onToggle = { onHaptics?.invoke(it) }
         language.contentDescription = "输入语言"
         mode.contentDescription = "候选词补打"
         themes.contentDescription = "外观"
         autoSpace.contentDescription = "确认单词后加空格"
-        sound.contentDescription = "击键音效"
+        sound.contentDescription = "按键音"
+        haptics.contentDescription = "按键震动"
         learnsWords.onToggle = { onLearnsWords?.invoke(it) }
         learnsWords.contentDescription = "记住选过的词"
         for ((toggle, title) in fuzzy.zip(FUZZY_TITLES)) {
@@ -183,6 +187,7 @@ class MachineSettingsView(context: Context, private val inApp: Boolean, private 
         themes.selected = settings.theme.ordinal
         autoSpace.isOn = settings.automaticWordSpace
         sound.isOn = settings.soundEnabled
+        haptics.isOn = settings.hapticsEnabled
         learnsWords.isOn = settings.learnsWords
         FuzzyPinyin.entries.zip(fuzzy).forEach { (group, toggle) -> toggle.isOn = group in settings.fuzzyPinyin }
     }

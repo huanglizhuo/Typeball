@@ -24,6 +24,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     var onAutoSpace: ((Bool) -> Void)?
     var onMode: ((Bool) -> Void)?
     var onSound: ((Bool) -> Void)?
+    var onHaptics: ((Bool) -> Void)?
     var onLearnsWords: ((Bool) -> Void)?
     var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
     /// 返回是否清除成功。
@@ -44,6 +45,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let themes = UISegmentedControl(items: KeyboardTheme.allCases.map(\.title))
     private let autoSpace = UISwitch()
     private let sound = UISwitch()
+    private let haptics = UISwitch()
     private let soundNote = UILabel()
     private var cells: [UITableViewCell] = []
     private var sections: [(title: String, rows: [UITableViewCell])] = []
@@ -76,7 +78,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             list.delegate = self
             list.separatorColor = appearance.rule
             list.estimatedRowHeight = 62
-            for toggle in [autoSpace, sound, learnsWords] + fuzzy { toggle.onTintColor = appearance.action }
+            for toggle in [autoSpace, sound, haptics, learnsWords] + fuzzy { toggle.onTintColor = appearance.action }
             for selector in [language, mode, themes] {
                 selector.backgroundColor = appearance.page
                 selector.selectedSegmentTintColor = appearance.keyFace
@@ -139,6 +141,10 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             guard let self else { return }
             onSound?(sound.isOn)
         }, for: .valueChanged)
+        haptics.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            onHaptics?(haptics.isOn)
+        }, for: .valueChanged)
         learnsWords.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             onLearnsWords?(learnsWords.isOn)
@@ -156,7 +162,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         chineseRows = [row("记住选过的词", learnsWords), row(nil, clearWords)]
             + zip(FuzzyPinyin.allCases, fuzzy).map { row($0.title, $1) }
         calibration.setTitle(inApp ? "校准系统键盘高度" : "应用本次高度校准", for: .normal)
-        let input = [row("输入语言", language), row("候选词补打", mode), row("确认单词后加空格", autoSpace), row("击键音效", sound)]
+        var input = [row("输入语言", language), row("候选词补打", mode), row("确认单词后加空格", autoSpace), row("按键音", sound)]
+        if UIDevice.current.userInterfaceIdiom != .pad { input.append(row("按键震动", haptics)) }
         let looks = [row("外观", themes)]
         let calibrationRow = row(nil, calibration)
         cells = input + looks
@@ -262,6 +269,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         themes.selectedSegmentIndex = KeyboardTheme.allCases.firstIndex(of: settings.theme) ?? 0
         autoSpace.isOn = settings.automaticWordSpace
         sound.isOn = settings.soundEnabled
+        haptics.isOn = settings.hapticsEnabled
         learnsWords.isOn = settings.learnsWords
         for (group, toggle) in zip(FuzzyPinyin.allCases, fuzzy) { toggle.isOn = settings.fuzzyPinyin.contains(group) }
     }
