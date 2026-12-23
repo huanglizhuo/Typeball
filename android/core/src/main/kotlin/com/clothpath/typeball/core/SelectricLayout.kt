@@ -250,7 +250,7 @@ class SelectricCharacterMap private constructor(val row: Int, val column: Int, v
 }
 
 /**
- * Only the latest printable key carries ink. Switching wheels hides that selection until
+ * Only the latest printable key carries ink, and keeps it. Switching wheels hides that selection until
  * its wheel returns or a different character is struck.
  */
 class SelectricInk {
@@ -340,8 +340,8 @@ object SelectricMotion {
         else -> 1 - ease((elapsed - escapement) / 0.065)
     }
 
-    fun ink(elapsed: Double): Double =
-        if (elapsed < contact) ease((elapsed - 0.025) / (contact - 0.025)) else 1 - ease((elapsed - 0.140) / 0.072)
+    /** R23: black from contact on. */
+    fun ink(elapsed: Double): Double = ease((elapsed - 0.025) / (contact - 0.025))
 
     fun strike(elapsed: Double): Double = when {
         elapsed < contact -> ease(elapsed / contact)

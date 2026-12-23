@@ -87,6 +87,7 @@ class FakeScheduler : Scheduler {
 class FakeKeyboard : TypingKeyboardView {
     override var confirmsAtImpact = false
     override var onKeyContact: ((String) -> Unit)? = null
+    override var onLongPress: (() -> Unit)? = null
     override var onManualTouch: (() -> Unit)? = null
     override var onLetterContact: ((String, String?) -> Unit)? = null
     override var onCursorMode: ((Boolean) -> Unit)? = null

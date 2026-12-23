@@ -10,12 +10,15 @@ import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.SelectricCharacterMap
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.data.TypewriterSkin
 import com.clothpath.typeball.host.RootActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -245,5 +248,113 @@ class SelectricElementTest {
         // A new context may round a few scattered pixels differently on some drivers.
         assertSame("context loss", before, bitmap(element), tolerance = 16)
         assertEquals(0, renderer.errors)
+    }
+
+    // R23: what the renderer is told about the ink.
+
+    private fun seconds() = System.nanoTime() / 1e9
+
+    private fun dieSlot(key: String, page: KeyboardPage = KeyboardPage.LETTERS) = SelectricCharacterMap(key, page)!!.slot
+
+    /** A tap as the keyboard makes it: aim at contact, strike when the key bottoms out. */
+    private fun SelectricElement.type(key: String, at: Double) {
+        select(key, at, 0.108)
+        strike(at + 0.055)
+        advance(at + 1)
+    }
+
+    private fun SelectricElement.assertInk(slot: Int, ink: Float) {
+        assertEquals(slot, shownFrame.slot)
+        assertEquals(ink, shownFrame.ink, 0f)
+    }
+
+    @Test
+    fun theStruckCharacterStaysBlackUntilAnotherIsSelected() {
+        val element = add(0, 0, 120)
+        main {
+            val t = seconds()
+            element.type("a", t)
+            element.assertInk(dieSlot("a"), 1f)
+            assertFalse(element.isAnimating)
+            element.select("space", t + 2, 0.108)
+            element.select("123", t + 2, 0.108)
+            element.assertInk(dieSlot("a"), 1f)
+
+            // The same die again: no grey frame.
+            element.select("a", t + 2, 0.108)
+            element.assertInk(dieSlot("a"), 1f)
+            element.strike(t + 2.055)
+            element.advance(t + 2.12)
+            element.assertInk(dieSlot("a"), 1f)
+            element.advance(t + 3)
+
+            // Another: grey while the ball turns, black at contact.
+            element.select("b", t + 4, 0.108)
+            element.assertInk(dieSlot("b"), 0f)
+            element.strike(t + 4.055)
+            element.advance(t + 4.06)
+            element.assertInk(dieSlot("b"), 0f)
+            element.advance(t + 4.108 + 0.001)
+            element.assertInk(dieSlot("b"), 1f)
+            element.advance(t + 5)
+            element.assertInk(dieSlot("b"), 1f)
+        }
+    }
+
+    @Test
+    fun withoutAStrikeItIsBlackAtOnceAndReturnLeavesNothingBlack() {
+        val element = add(0, 0, 120)
+        main {
+            val t = seconds()
+            element.select("a", t, 0.0)
+            element.assertInk(dieSlot("a"), 1f)
+            element.select(FunctionKeyID.`return`, t + 1, 0.108)
+            element.advance(t + 2)
+            element.assertInk(-1, 0f)
+        }
+    }
+
+    @Test
+    fun backspaceBlackensTheCharacterBeforeTheCaretOnceAimed() {
+        val element = add(0, 0, 120)
+        main {
+            val t = seconds()
+            element.type("c", t)
+            element.backspace("ab", t + 2)
+            element.assertInk(dieSlot("b"), 0f)
+            element.advance(t + 2.04)
+            element.assertInk(dieSlot("b"), 0f)
+            element.advance(t + 3)
+            element.assertInk(dieSlot("b"), 1f)
+            element.backspace("bb", t + 4)
+            element.assertInk(dieSlot("b"), 1f)
+            element.advance(t + 5)
+            element.backspace(null, t + 6)
+            element.advance(t + 7)
+            element.assertInk(-1, 0f)
+        }
+    }
+
+    @Test
+    fun aPageWithoutTheCharacterShowsNoneAndComingBackShowsItBlack() {
+        val element = add(0, 0, 120)
+        main {
+            val t = seconds()
+            element.type("a", t)
+            element.setPage(KeyboardPage.NUMBERS, animated = false)
+            element.assertInk(-1, 0f)
+            element.setPage(KeyboardPage.LETTERS, animated = false)
+            element.assertInk(dieSlot("a"), 1f)
+
+            // Struck while the wheel is still being exchanged: not black before contact.
+            element.setPage(KeyboardPage.NUMBERS, animated = true)
+            val press = seconds()
+            element.select("5", press, 0.108)
+            element.strike(press + 0.02)
+            element.advance(press + 0.08) // new wheel up, before contact
+            element.assertInk(dieSlot("5", KeyboardPage.NUMBERS), 0f)
+            element.advance(press + 1)
+            element.assertInk(dieSlot("5", KeyboardPage.NUMBERS), 1f)
+        }
     }
 }

@@ -548,6 +548,19 @@ class TypingSessionTest {
     }
 
     @Test
+    fun aLongPressTicksOnceUnderTheHapticsSwitchWithoutSound() {
+        start()
+        var haptics = 0
+        session.hapticFeedback = { haptics++ }
+        container.keyboardView.onLongPress!!()
+        assertEquals(1, haptics)
+        session.setHapticsEnabled(false)
+        container.keyboardView.onLongPress!!()
+        assertEquals(1, haptics)
+        assertTrue(sounds.played.isEmpty())
+    }
+
+    @Test
     fun hapticsFollowContactSwitchAndRepeatedDelete() {
         start("abcd")
         assertTrue(settings.hapticsEnabled)

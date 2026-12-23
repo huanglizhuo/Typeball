@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.core.view.WindowCompat
 import com.clothpath.typeball.audio.KeyboardSoundBank
 import com.clothpath.typeball.core.TypingSession
@@ -52,6 +53,9 @@ class KeyboardService : InputMethodService() {
         // The navigation bar draws the keyboard switcher, like the globe under a Face ID iPhone.
         container.showsGlobe = false
         container.onPanelDarkChanged = ::styleNavigationBar
+        container.keyboardView.onSwitchInputMethod = {
+            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+        }
         session.attach(container, proxy)
         window.window?.let {
             WindowCompat.setDecorFitsSystemWindows(it, false)

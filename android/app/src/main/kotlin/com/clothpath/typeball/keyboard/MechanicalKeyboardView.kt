@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.ViewCompat
@@ -58,6 +59,13 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     var onKey: ((String) -> Unit)? = null
     override var onShiftHold: ((Boolean, Boolean) -> Unit)? = null
     override var onKeyContact: ((String) -> Unit)? = null
+    override var onLongPress: (() -> Unit)? = null
+    /** R24: holding 中/英 opens the system's picker. Only a system keyboard supplies it. */
+    var onSwitchInputMethod: (() -> Unit)? = null
+        set(value) {
+            field = value
+            accessibility.invalidateRoot()
+        }
     var onStrike: ((String, Boolean) -> Unit)? = null
     var onDeleteRepeat: (() -> Unit)? = null
     var onStrokeBegan: ((String) -> Unit)? = null
@@ -197,7 +205,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         var speed = 1.0
         var impact: (() -> Unit)? = null
         var repeatTimer: Runnable? = null
-        var cursorTimer: Runnable? = null
+        /** Space: cursor mode. 中/英: the input method picker. */
+        var holdTimer: Runnable? = null
         var inCursorMode = false
         var lastCursorX = 0f
         var cursorRemainder = 0f
@@ -353,6 +362,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         if (!stroke.isProgrammatic) {
             if (stroke.keyID == FunctionKeyID.delete) scheduleDeleteRepeat(stroke)
             if (stroke.keyID == FunctionKeyID.space) scheduleCursorMode(stroke)
+            if (stroke.keyID == FunctionKeyID.language && onSwitchInputMethod != null) scheduleSwitch(stroke)
         }
         startDisplayLink()
     }
@@ -545,8 +555,8 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     private fun cancelTimers(stroke: KeyStroke) {
         stroke.repeatTimer?.let(timers::removeCallbacks)
         stroke.repeatTimer = null
-        stroke.cursorTimer?.let(timers::removeCallbacks)
-        stroke.cursorTimer = null
+        stroke.holdTimer?.let(timers::removeCallbacks)
+        stroke.holdTimer = null
     }
 
     private fun releaseStroke(stroke: KeyStroke, commit: Boolean, slidToLetter: Boolean = false) {
@@ -592,8 +602,20 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
                 onCursorMode?.invoke(true)
             }
         }
-        stroke.cursorTimer = timer
+        stroke.holdTimer = timer
         timers.postDelayed(timer, CURSOR_HOLD_DELAY)
+    }
+
+    private fun scheduleSwitch(stroke: KeyStroke) {
+        val timer = Runnable {
+            if (stroke.released) return@Runnable
+            // Spent: no toggle on lift or on another finger, and no slide to another key.
+            stroke.keyCommitted = true
+            onLongPress?.invoke()
+            onSwitchInputMethod?.invoke()
+        }
+        stroke.holdTimer = timer
+        timers.postDelayed(timer, ViewConfiguration.getLongPressTimeout().toLong())
     }
 
     // Frame loop
@@ -747,6 +769,12 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             node.className = "android.widget.Button"
             node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK)
             node.isClickable = true
+            if (key.id == FunctionKeyID.language && onSwitchInputMethod != null) {
+                node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, "切换输入法"
+                ))
+                node.isLongClickable = true
+            }
             if (key.id == FunctionKeyID.language) {
                 node.stateDescription = if (language == InputLanguage.CHINESE) "中文" else "英文"
             }
@@ -762,7 +790,13 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
 
         override fun onPerformActionForVirtualView(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
             val key = flatKeys.getOrNull(virtualViewId) ?: return false
-            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK || !isUserInteractionEnabled) return false
+            if (!isUserInteractionEnabled) return false
+            if (action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK && key.id == FunctionKeyID.language) {
+                val switch = onSwitchInputMethod ?: return false
+                switch()
+                return true
+            }
+            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false
             onManualTouch?.invoke()
             val stroke = KeyStroke(virtualViewId, key.id)
             beginStroke(stroke)

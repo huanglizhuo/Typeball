@@ -109,6 +109,9 @@ public final class TypistKeyboardController: NSObject {
         super.init()
     }
 
+    /// R24 切到系统的下一个输入法。只有键盘扩展提供，须在 attach 之前设置。
+    var switchKeyboard: (() -> Void)?
+
     /// 连接容器视图与文本代理（可多次调用，例如扩展重新聚焦）。
     public func attach(container: TypistKeyboardContainerView, proxy: TypistTextProxy) {
         stopCompletion()
@@ -117,6 +120,12 @@ public final class TypistKeyboardController: NSObject {
         self.proxy = proxy
 
         container.keyboardView.confirmsAtImpact = host == .inAppDemo
+        container.keyboardView.onLanguageLongPress = switchKeyboard.map { action in
+            { [weak self] in
+                self?.vibrateKey()
+                action()
+            }
+        }
         container.onAutoSpace = { [weak self] in self?.settings.automaticWordSpace = $0 }
         container.onMode = { [weak self] in self?.settings.animatesCompletions = $0 }
         container.keyboardView.onManualTouch = { [weak self] in self?.finishPendingCompletion() }

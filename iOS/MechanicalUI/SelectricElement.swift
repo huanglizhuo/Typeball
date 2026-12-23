@@ -39,6 +39,11 @@ final class SelectricElement: UIView {
     private var strikeStart: CFTimeInterval = 0
     private var strikeActive = false
     private var inkAmount: Float = 0
+    private var inkedSlot = -1
+    /// 选中了但还没击打的字，换页装轮时不能先黑。
+    private var awaitingStrike = false
+    /// 退格没有击打，字球对准时变黑。
+    private var inkOnArrival = false
     private(set) var strikeDepth: CGFloat = 0
     private(set) var ribbonLift: CGFloat = 0
     var onSound: ((SelectricSound) -> Void)?
@@ -291,6 +296,10 @@ final class SelectricElement: UIView {
         let selected = ink.cell(on: page)
         if let angles = selected ?? SelectricCharacterMap(SelectricCharacterMap.initialGlyph(on: page), page: page) {
             highlight(angles, inked: selected != nil)
+            // R23：换回有上次打出字的那页，它仍是黑的。
+            let printed = selected != nil && !awaitingStrike && !(strikeActive && strikeStrength == 1)
+            inkAmount = printed ? 1 : 0
+            ballMaterial.setValue(NSNumber(value: inkAmount), forKey: "inkAmount")
             yaw = angles.yaw
             tilt = angles.tilt
         }
@@ -299,10 +308,14 @@ final class SelectricElement: UIView {
 
     private func highlight(_ cell: SelectricCharacterMap, inked: Bool = true) {
         fallback.text = cell.glyph
+        let slot = inked ? cell.slot : -1
+        // 同一个字再打，一直是黑的。
+        if slot != inkedSlot { inkAmount = 0 }
+        inkedSlot = slot
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        ballMaterial.setValue(NSNumber(value: Float(0)), forKey: "inkAmount")
-        ballMaterial.setValue(NSNumber(value: Float(inked ? cell.slot : -1)), forKey: "selectedSlot")
+        ballMaterial.setValue(NSNumber(value: inkAmount), forKey: "inkAmount")
+        ballMaterial.setValue(NSNumber(value: Float(slot)), forKey: "selectedSlot")
         SCNTransaction.commit()
     }
 
@@ -316,6 +329,7 @@ final class SelectricElement: UIView {
             return
         }
         guard let angles = ink.select(key, on: page) else { return }
+        awaitingStrike = duration > 0
         aim(at: angles, inked: true, now: now, duration: duration, audible: true)
     }
 
@@ -323,9 +337,11 @@ final class SelectricElement: UIView {
         let page = pendingPage ?? activePage
         onSound?(.reverse)
         let restored = ink.restore(before: context, on: page)
+        awaitingStrike = false
         guard let angles = restored ?? SelectricCharacterMap(SelectricCharacterMap.initialGlyph(on: page), page: page) else { return }
         let reduced = UIAccessibility.isReduceMotionEnabled
         aim(at: angles, inked: restored != nil, now: now, duration: reduced ? 0 : 0.086)
+        inkOnArrival = restored != nil && !reduced
         if !reduced {
             // A short take-up impulse, with no second print action.
             strikeStart = now
@@ -336,6 +352,7 @@ final class SelectricElement: UIView {
 
     private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval, audible: Bool = false) {
         advance(to: now)
+        inkOnArrival = false
         if let exchange {
             if duration <= 0 { settle() }
             else if now + duration < exchange.end { scheduleExchange(at: now, within: duration) }
@@ -344,7 +361,6 @@ final class SelectricElement: UIView {
         strikeActive = false
         strikeDepth = 0
         ribbonLift = 0
-        inkAmount = 0
         highlight(angles, inked: inked)
         initialYaw = yaw
         initialTilt = tilt
@@ -360,6 +376,8 @@ final class SelectricElement: UIView {
         travelTime = duration
         startTime = now
         if duration == 0 {
+            // 没有击打动画（减弱动态效果），立即是黑的。
+            if inked { inkAmount = 1 }
             yaw = destinationYaw
             tilt = destinationTilt
             applyTransforms()
@@ -374,9 +392,9 @@ final class SelectricElement: UIView {
         strikeStart = max(now, max(alignment, exchange?.end ?? now) - SelectricMotion.contact)
         cues = SelectricStrikeCues()
         strikeActive = true
+        awaitingStrike = false
         strikeDepth = 0
         ribbonLift = 0
-        inkAmount = 0
     }
 
     func advance(to time: CFTimeInterval) {
@@ -409,7 +427,8 @@ final class SelectricElement: UIView {
             if strikeStrength == 1, let sound = cues.advance(to: elapsed) { onSound?(sound) }
             strikeDepth = strikeStrength * SelectricMotion.strike(elapsed)
             ribbonLift = strikeStrength == 1 ? SelectricMotion.ribbon(elapsed) : 0
-            inkAmount = strikeStrength == 1 ? Float(SelectricMotion.ink(elapsed)) : 0
+            // 只增不减：回格的短冲程不动墨色。
+            if strikeStrength == 1, inkedSlot >= 0 { inkAmount = max(inkAmount, Float(SelectricMotion.ink(elapsed))) }
             if elapsed >= 0.212 { strikeActive = false }
             needsRender = true
         }
@@ -423,6 +442,7 @@ final class SelectricElement: UIView {
             if t >= 1 {
                 travelTime = 0
                 sameKeyKick = 0
+                if inkOnArrival { inkAmount = 1; inkOnArrival = false }
             }
             needsRender = true
         }
@@ -430,6 +450,12 @@ final class SelectricElement: UIView {
         if needsRender {
             applyTransforms()
         }
+    }
+
+    /// 渲染器实际拿到的墨色：测试读它。
+    var renderedInk: (slot: Int, amount: Float) {
+        func value(_ key: String) -> Float { (ballMaterial.value(forKey: key) as? NSNumber)?.floatValue ?? -1 }
+        return (Int(value("selectedSlot")), value("inkAmount"))
     }
 
     private func applyTransforms() {

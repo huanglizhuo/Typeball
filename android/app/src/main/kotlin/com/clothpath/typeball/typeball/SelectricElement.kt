@@ -62,7 +62,10 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
 
     private var strikeStart = 0.0
     private var strikeActive = false
+    /** Blackness of the selected die. It stays until another die is selected (R23). */
     private var inkAmount = 0f
+    /** Backspace prints nothing: the restored character blackens when the ball has aimed. */
+    private var inksOnArrival = false
     var strikeDepth: Float = 0f
         private set
     var ribbonLift: Float = 0f
@@ -77,6 +80,9 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
 
     // What the renderer draws: the equivalent of the SceneKit node transforms and material values.
     private var pose = TypeballFrame(KeyboardPage.LETTERS, 0f, 0f, 0f, 0f, 0f, -1)
+
+    /** The frame last sent to the renderer; for tests. */
+    internal val shownFrame get() = pose
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -175,6 +181,9 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
         pose = pose.copy(page = page)
         val selected = ink.cell(page)
         val angles = selected ?: SelectricCharacterMap(SelectricCharacterMap.initialGlyph(page), page)
+        // A strike still to come brings the ink itself.
+        inkAmount = if (selected != null && !(strikeActive && strikeStrength == 1f)) 1f else 0f
+        inksOnArrival = false
         if (angles != null) {
             highlight(angles, selected != null)
             yaw = angles.yaw
@@ -185,7 +194,7 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
 
     private fun highlight(cell: SelectricCharacterMap, inked: Boolean = true) {
         fallback.text = cell.glyph
-        pose = pose.copy(ink = 0f, slot = if (inked) cell.slot else -1)
+        pose = pose.copy(ink = inkAmount, slot = if (inked) cell.slot else -1)
         renderer.show(pose)
     }
 
@@ -209,6 +218,7 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
         val angles = restored ?: SelectricCharacterMap(SelectricCharacterMap.initialGlyph(page), page) ?: return
         val reduced = reduceMotion()
         aim(angles, inked = restored != null, now = at, duration = if (reduced) 0.0 else 0.086)
+        inksOnArrival = restored != null && inkAmount < 1f
         if (!reduced) {
             // A short take-up impulse, with no second print action.
             strikeStart = at
@@ -229,7 +239,10 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
         strikeActive = false
         strikeDepth = 0f
         ribbonLift = 0f
-        inkAmount = 0f
+        // The same die struck again stays black; without a turn it is black at once.
+        val held = angles.slot == pose.slot && inkAmount == 1f
+        inkAmount = if (inked && (held || duration <= 0)) 1f else 0f
+        inksOnArrival = false
         highlight(angles, inked)
         initialYaw = yaw
         initialTilt = tilt
@@ -261,7 +274,6 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
         strikeActive = true
         strikeDepth = 0f
         ribbonLift = 0f
-        inkAmount = 0f
     }
 
     fun advance(to: Double) {
@@ -296,7 +308,7 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
             if (printing) cues.advance(elapsed)?.let { onSound?.invoke(it) }
             strikeDepth = strikeStrength * SelectricMotion.strike(elapsed).toFloat()
             ribbonLift = if (printing) SelectricMotion.ribbon(elapsed).toFloat() else 0f
-            inkAmount = if (printing) SelectricMotion.ink(elapsed).toFloat() else 0f
+            if (printing) inkAmount = max(inkAmount, SelectricMotion.ink(elapsed).toFloat())
             if (elapsed >= 0.212) strikeActive = false
             needsRender = true
         }
@@ -310,6 +322,8 @@ class SelectricElement(context: Context, skin: TypewriterSkin) : FrameLayout(con
             if (t >= 1) {
                 travelTime = 0.0
                 sameKeyKick = 0f
+                if (inksOnArrival) inkAmount = 1f
+                inksOnArrival = false
             }
             needsRender = true
         }

@@ -374,8 +374,8 @@ enum SelectricMotion {
     }
 
     static func ink(_ elapsed: TimeInterval) -> Double {
-        if elapsed < contact { return ease((elapsed - 0.025) / (contact - 0.025)) }
-        return 1 - ease((elapsed - 0.140) / 0.072)
+        // R23：触底起一直是黑的。
+        ease((elapsed - 0.025) / (contact - 0.025))
     }
 
     static func strike(_ elapsed: TimeInterval) -> Double {

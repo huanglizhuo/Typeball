@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
@@ -604,6 +605,122 @@ class KeyboardTouchTest {
         // Neither takes a touch nor speaks.
         assertFalse(preview().isClickable)
         assertFalse(preview().isImportantForAccessibility)
+    }
+
+    // R24: long press on 中/英.
+
+    private var switches = 0
+    private var ticks = 0
+
+    private fun languageKey(withAction: Boolean = true) {
+        host.run {
+            container.showsGlobe = false
+            keyboard.onLongPress = { ticks++ }
+            keyboard.onSwitchInputMethod = if (withAction) ({ switches++; Unit }) else null
+        }
+        host.idle()
+    }
+
+    private fun hold() = host.idle(ViewConfiguration.getLongPressTimeout() + 250L)
+
+    @Test
+    fun aShortPressTogglesOnLiftAndAHoldSwitchesOnceInstead() {
+        languageKey()
+        down(0, center("language"))
+        up(0)
+        hold()
+        assertEquals(listOf("language"), keys())
+        assertEquals(0, switches)
+        events.clear()
+        settle()
+
+        down(0, center("language"))
+        hold()
+        // While the finger is still down.
+        assertEquals(1, switches)
+        assertEquals(1, ticks)
+        hold()
+        move(0, center("g"))
+        down(1, center("h"))
+        up(1)
+        up(0)
+        assertEquals(listOf("h"), keys())
+        assertEquals(1, switches)
+        assertEquals(1, ticks)
+        settle()
+        assertEquals(emptyList<Pair<String, Float>>(), keyboard.strokeDepths)
+    }
+
+    @Test
+    fun slideAwayCancelAndASecondFingerStopTheLongPress() {
+        languageKey()
+        down(0, center("language"))
+        move(0, center("g"))
+        hold()
+        assertEquals(0, switches)
+        send(MotionEvent.ACTION_CANCEL, 0)
+        points.clear()
+        settle()
+
+        down(0, center("language"))
+        send(MotionEvent.ACTION_CANCEL, 0)
+        points.clear()
+        hold()
+        assertEquals(0, switches)
+        settle()
+
+        events.clear()
+        down(0, center("language"))
+        down(1, center("g"))
+        hold()
+        assertEquals(0, switches)
+        assertEquals(listOf("language"), keys())
+        up(0)
+        up(1)
+        settle()
+
+        // Sliding onto the key starts the time there.
+        down(0, center("g"))
+        hold()
+        move(0, center("language"))
+        assertEquals(0, switches)
+        hold()
+        assertEquals(1, switches)
+        up(0)
+    }
+
+    @Test
+    fun withoutTheActionAHoldTogglesOnLiftAndOffersNoSecondAction() {
+        languageKey(withAction = false)
+        down(0, center("language"))
+        hold()
+        up(0)
+        assertEquals(listOf("language"), keys())
+        assertEquals(0, ticks)
+        host.run {
+            val (slot, node) = languageNode()
+            assertFalse(node.isLongClickable)
+            assertFalse(node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK })
+            assertFalse(keyboard.accessibilityNodeProvider!!.performAction(slot, AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
+        }
+    }
+
+    @Test
+    fun aScreenReaderIsOfferedTheSwitch() {
+        languageKey()
+        host.run {
+            val (slot, node) = languageNode()
+            val action = node.actionList.single { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK }
+            assertEquals("切换输入法", action.label.toString())
+            assertTrue(keyboard.accessibilityNodeProvider!!.performAction(slot, AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
+        }
+        assertEquals(1, switches)
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    private fun languageNode(): Pair<Int, AccessibilityNodeInfo> = (0 until 32).firstNotNullOf { slot ->
+        keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(slot)
+            ?.takeIf { it.viewIdResourceName == "mechanical.key.language" }?.let { slot to it }
     }
 
     @Test

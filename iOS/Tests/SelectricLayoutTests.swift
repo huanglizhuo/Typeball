@@ -446,7 +446,7 @@ final class SelectricLayoutTests: XCTestCase {
         XCTAssertEqual(SelectricMotion.ribbon(0.14), 0)
         XCTAssertEqual(SelectricMotion.ink(0), 0)
         XCTAssertEqual(SelectricMotion.ink(0.044), 1)
-        XCTAssertEqual(SelectricMotion.ink(0.22), 0)
+        XCTAssertEqual(SelectricMotion.ink(0.22), 1)
         XCTAssertGreaterThan(SelectricMotion.turn(0.8), 1)
         XCTAssertEqual(SelectricMotion.turn(1), 1)
     }
@@ -530,5 +530,84 @@ final class SelectricLayoutTests: XCTestCase {
         XCTAssertEqual(frame(room: 40).height, 40, "间距收完再缩高")
         XCTAssertEqual(frame(room: 20).height, 32, "最低 32，盖住本键")
         XCTAssertEqual(frame(room: 20).minY, 40)
+    }
+}
+
+/// R23：最后打出的字留在字球上是黑的。读的是交给渲染器的值。
+final class SelectricInkRenderingTests: XCTestCase {
+    private let element = SelectricElement(skin: .resolve("selectric"))
+    private var clock: CFTimeInterval = 100
+    private let t = 6, h = 20
+
+    private func assertInk(_ slot: Int, _ amount: Float, _ message: String = "", line: UInt = #line) {
+        XCTAssertEqual(element.renderedInk.slot, slot, message, line: line)
+        XCTAssertEqual(element.renderedInk.amount, amount, message, line: line)
+    }
+
+    /// 按键区的顺序：选字、帽子触底时击打、逐帧推进到静止。返回途中各帧的墨量。
+    @discardableResult
+    private func type(_ key: String) -> [Float] {
+        element.select(key, at: clock, duration: 0.108)
+        var amounts = [element.renderedInk.amount]
+        element.strike(at: clock + 0.05)
+        for i in 1...60 {
+            element.advance(to: clock + Double(i) / 120)
+            amounts.append(element.renderedInk.amount)
+        }
+        clock += 1
+        return amounts
+    }
+
+    func testStaysBlackAfterTheStrikeAndRenderingStops() {
+        type("t")
+        assertInk(t, 1)
+        XCTAssertFalse(element.isAnimating, "静止时不再连续渲染")
+        element.select("space", at: clock, duration: 0.108)
+        assertInk(t, 1, "不打字的键不动它")
+    }
+
+    func testDifferentCharacterGreysAtOnceAndSameCharacterNeverFlickers() {
+        type("t")
+        let same = type("t")
+        XCTAssertEqual(Set(same), [1])
+        let other = type("h")
+        XCTAssertEqual(other.first, 0, "球开始转时旧字变灰")
+        XCTAssertEqual(element.renderedInk.slot, h)
+        XCTAssertEqual(other.last, 1)
+        XCTAssertEqual(other, other.sorted())
+    }
+
+    func testWithoutAStrikeTheCharacterIsBlackAtOnce() {
+        element.select("t", at: clock, duration: 0)
+        assertInk(t, 1)
+    }
+
+    func testReturnClearsAndBackspaceBlackensWhenAimed() {
+        type("t")
+        element.select("return", at: clock, duration: 0.108)
+        element.advance(to: clock + 1)
+        assertInk(-1, 0)
+        type("h")
+        element.backspace(context: "t", at: clock)
+        XCTAssertEqual(element.renderedInk.slot, t)
+        if !UIAccessibility.isReduceMotionEnabled { XCTAssertEqual(element.renderedInk.amount, 0, "球还没对准") }
+        element.advance(to: clock + 1)
+        assertInk(t, 1)
+        element.backspace(context: "", at: clock + 2)
+        element.advance(to: clock + 3)
+        assertInk(-1, 0)
+    }
+
+    func testPageChangeHidesAndRestoresTheCharacter() {
+        type("t")
+        element.setPage(.numbers, animated: false)
+        assertInk(-1, 0)
+        element.setPage(.letters, animated: false)
+        assertInk(t, 1)
+        // 选中后在击打前被取消：从没打出来，换页回来也不黑。
+        element.select("h", at: clock, duration: 0.108)
+        element.setPage(.numbers, animated: false)
+        element.setPage(.letters, animated: false)
+        assertInk(h, 0)
     }
 }

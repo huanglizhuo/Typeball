@@ -45,6 +45,11 @@ public final class MechanicalKeyboardView: UIView {
     /// 复用的预览板；两根拇指两块，更多手指时才再添。
     private(set) var keyPreviews: [KeyPreviewView] = []
 
+    /// R24 长按中/英键切换系统输入法；宿主不提供（试打页）就没有长按。
+    var onLanguageLongPress: (() -> Void)? {
+        didSet { rebuildAccessibilityElements() }
+    }
+
     public var confirmsAtImpact = false
     public let inputModeButton = UIButton(type: .custom)
 
@@ -168,6 +173,7 @@ public final class MechanicalKeyboardView: UIView {
     private static let deleteRepeatDelay: TimeInterval = 0.42
     private static let deleteRepeatInterval: TimeInterval = 0.085
     private static let cursorHoldDelay: TimeInterval = 0.34
+    private static let languageHoldDelay: TimeInterval = 0.5
     private static let cursorStepPoints: CGFloat = 12
 
     // MARK: - Init
@@ -305,6 +311,7 @@ public final class MechanicalKeyboardView: UIView {
             showKeyPreview(stroke)
             if stroke.keyID == FunctionKeyID.delete { scheduleDeleteRepeat(for: stroke) }
             if stroke.keyID == FunctionKeyID.space { scheduleCursorMode(for: stroke) }
+            if stroke.keyID == FunctionKeyID.language, onLanguageLongPress != nil { scheduleLanguageHold(for: stroke) }
         }
         startDisplayLink()
     }
@@ -572,6 +579,18 @@ public final class MechanicalKeyboardView: UIView {
         startDisplayLink()
     }
 
+    private func scheduleLanguageHold(for stroke: KeyStroke) {
+        let timer = Timer(timeInterval: Self.languageHoldDelay, repeats: false) { [weak self, weak stroke] _ in
+            guard let self, let stroke, !stroke.released, !stroke.keyCommitted else { return }
+            // 记为已提交：抬起、滑走、另一指落下都不再切中英文。
+            stroke.keyCommitted = true
+            stroke.slidable = false
+            self.onLanguageLongPress?()
+        }
+        stroke.repeatTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     private func scheduleDeleteRepeat(for stroke: KeyStroke) {
         let timer = Timer(timeInterval: Self.deleteRepeatDelay, repeats: false) { [weak self, weak stroke] _ in
             guard let self, let stroke, !stroke.released else { return }
@@ -720,6 +739,13 @@ public final class MechanicalKeyboardView: UIView {
             case FunctionKeyID.language:
                 elem.accessibilityLabel = "切换中英文"
                 elem.accessibilityValue = language == .chinese ? "中文" : "英文"
+                if onLanguageLongPress != nil {
+                    elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "切换键盘") { [weak self] _ in
+                        guard let action = self?.onLanguageLongPress else { return false }
+                        action()
+                        return true
+                    }]
+                }
             default:
                 if key.label == "…" { elem.accessibilityLabel = "省略号" }
                 if key.label == "—" { elem.accessibilityLabel = "破折号" }

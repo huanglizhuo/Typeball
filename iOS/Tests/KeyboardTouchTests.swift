@@ -571,6 +571,112 @@ final class KeyboardTouchTests: XCTestCase {
         keyboard.touchesEnded([result.finger], with: nil)
     }
 
+    // MARK: - 长按中/英（R24）
+
+    /// 中/英 键在视图上，`switches` 记长按触发次数。
+    private func languageKeyboard(switches: @escaping () -> Void = {}) {
+        view.setSideKey(.language)
+        view.layoutIfNeeded()
+        view.onLanguageLongPress = { [unowned self] in events.append("switch"); switches() }
+    }
+    private var switched: Int { events.filter { $0 == "switch" }.count }
+
+    func testShortPressOfTheLanguageKeyCommitsOnLift() {
+        languageKeyboard()
+        let finger = down("language")
+        XCTAssertEqual(keys, [])
+        up(finger)
+        wait(0.6)
+        XCTAssertEqual(keys, ["language"])
+        XCTAssertEqual(switched, 0)
+    }
+
+    func testLongPressSwitchesOnceAndLiftingDoesNotToggle() {
+        languageKeyboard()
+        let finger = down("language")
+        wait(0.4)
+        XCTAssertEqual(switched, 0)
+        wait(0.8)
+        XCTAssertEqual(switched, 1)
+        move(finger, to: "a")
+        let other = down("s")
+        up(finger); up(other)
+        XCTAssertEqual(switched, 1)
+        XCTAssertEqual(keys, ["s"])
+    }
+
+    func testLongPressDroppedBySlidingAwayCancelAndSecondFinger() {
+        languageKeyboard()
+        let slide = down("language")
+        move(slide, to: "a")
+        wait(0.6)
+        cancel(slide)
+        cancel(down("language"))
+        let first = down("language"), second = down("a")
+        wait(0.6)
+        up(first); up(second)
+        XCTAssertEqual(switched, 0)
+        XCTAssertEqual(keys, ["language", "a"], "第二指落下时照旧提前提交")
+    }
+
+    func testSlidingOntoTheLanguageKeyStartsTheTimeThere() {
+        languageKeyboard()
+        let finger = down("a")
+        wait(0.3)
+        move(finger, to: "language")
+        wait(0.3)
+        XCTAssertEqual(switched, 0)
+        wait(0.4)
+        XCTAssertEqual(switched, 1)
+        up(finger)
+        XCTAssertEqual(keys, [])
+    }
+
+    func testWithoutTheActionHoldingAndLiftingTogglesAsBefore() {
+        view.setSideKey(.language)
+        view.layoutIfNeeded()
+        let finger = down("language")
+        wait(0.6)
+        up(finger)
+        XCTAssertEqual(keys, ["language"])
+        XCTAssertNil(languageElement(view)?.accessibilityCustomActions)
+    }
+
+    private func languageElement(_ keyboard: MechanicalKeyboardView) -> UIAccessibilityElement? {
+        keyboard.accessibilityElements?.compactMap { $0 as? UIAccessibilityElement }
+            .first { $0.accessibilityIdentifier == "mechanical.key.language" }
+    }
+
+    func testControllerOffersTheActionOnlyWithTheHostAndVibratesByTheSetting() {
+        let suite = "clothtype.tests.switch.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        for haptics in [true, false] {
+            var settings = KeyboardSettings(suiteName: suite)
+            settings.language = .english
+            settings.hapticsEnabled = haptics
+            let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+            container.showsLanguageKey = true
+            let controller = TypistKeyboardController(host: .keyboardExtension, settings: settings, pinyin: { nil })
+            var ticks = 0, switches = 0
+            controller.hapticFeedback = { ticks += 1 }
+            controller.switchKeyboard = { switches += 1 }
+            controller.attach(container: container, proxy: TextViewProxy(textView: UITextView()))
+            container.layoutIfNeeded()
+            let action = languageElement(container.keyboardView)?.accessibilityCustomActions?.first
+            XCTAssertEqual(action?.name, "切换键盘")
+            XCTAssertEqual(action?.actionHandler?(action!), true)
+            XCTAssertEqual(switches, 1)
+            XCTAssertEqual(ticks, haptics ? 1 : 0)
+        }
+        let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+        container.showsLanguageKey = true
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: KeyboardSettings(suiteName: suite), pinyin: { nil })
+        controller.attach(container: container, proxy: TextViewProxy(textView: UITextView()))
+        container.layoutIfNeeded()
+        XCTAssertNotNil(languageElement(container.keyboardView))
+        XCTAssertNil(languageElement(container.keyboardView)?.accessibilityCustomActions)
+    }
+
     private func keyLabel(_ id: String) -> String {
         view.accessibilityElements?.compactMap { $0 as? UIAccessibilityElement }
             .first { $0.accessibilityIdentifier == "mechanical.key.\(id)" }?.accessibilityLabel ?? ""

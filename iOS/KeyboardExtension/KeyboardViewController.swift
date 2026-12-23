@@ -14,6 +14,7 @@ final class KeyboardViewController: UIInputViewController {
 
         controller = TypistKeyboardController(host: .keyboardExtension)
         controller.fullAccessProvider = { false }
+        controller.switchKeyboard = { [weak self] in self?.advanceToNextInputMode() }
         container = TypistKeyboardContainerView()
         container.systemDock = true
         view.backgroundColor = .clear

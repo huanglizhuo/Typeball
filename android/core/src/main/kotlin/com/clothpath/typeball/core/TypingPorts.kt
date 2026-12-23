@@ -51,6 +51,8 @@ interface KeyboardSounds {
 interface TypingKeyboardView {
     var confirmsAtImpact: Boolean
     var onKeyContact: ((String) -> Unit)?
+    /** A held key did its second thing (R24): a haptic tick, no sound. */
+    var onLongPress: (() -> Unit)?
     var onManualTouch: (() -> Unit)?
     var onLetterContact: ((String, String?) -> Unit)?
     var onCursorMode: ((Boolean) -> Unit)?

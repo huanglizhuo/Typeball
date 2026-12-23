@@ -146,6 +146,7 @@ class TypingSession(
             playStrikeSound(keyID, strikeGain(keyID))
             vibrate()
         }
+        keyboard.onLongPress = ::vibrate
         container.onStrike = { keyID, programmatic ->
             if (programmatic) playStrikeSound(keyID, strikeGain(keyID))
         }
