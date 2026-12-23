@@ -26,8 +26,8 @@ class EnglishMix(text: String = "") {
 
     data class Offers(val equal: String? = null, val completion: String? = null)
 
-    /** [index] 是中文候选在原列表里的下标，英文为 null。 */
-    data class Entry(val word: String, val index: Int?)
+    /** [index] 是中文候选在原列表里的下标，英文为 null；邻键纠错另带 [correction]（R21）。 */
+    data class Entry(val word: String, val index: Int?, val correction: PinyinEngine.Correction? = null)
 
     companion object {
         /** 只凭模型词汇给出的词，至少要有这么常见（log10 概率）。 */
@@ -54,14 +54,17 @@ class EnglishMix(text: String = "") {
         """.split(Regex("\\s+")).filter { it.isNotEmpty() }.toSet()
 
         /** 这串字母能否整个分成完整的音节。 */
-        fun isFullPinyin(letters: String): Boolean {
-            val reachable = BooleanArray(letters.length + 1).also { it[0] = true }
+        fun isFullPinyin(letters: String) = syllableCount(letters) != null
+
+        /** 这串字母整个分成音节时最少几个；分不成为 null。 */
+        fun syllableCount(letters: String): Int? {
+            val fewest = arrayOfNulls<Int>(letters.length + 1).also { it[0] = 0 }
             for (end in 1..letters.length) {
-                reachable[end] = (maxOf(0, end - 6) until end).any {
-                    reachable[it] && letters.substring(it, end) in syllables
-                }
+                fewest[end] = (maxOf(0, end - 6) until end).mapNotNull {
+                    if (letters.substring(it, end) in syllables) fewest[it]?.plus(1) else null
+                }.minOrNull()
             }
-            return reachable[letters.length]
+            return fewest[letters.length]
         }
 
         /** 把英文排进中文候选。 */

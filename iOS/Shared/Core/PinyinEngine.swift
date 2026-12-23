@@ -18,6 +18,22 @@ final class PinyinEngine {
         var hasMore = false
     }
 
+    /// R21 邻键纠错的一项：换过一个字母的拼音，以及它的第 index 个候选（能转换整串）。
+    struct Correction: Equatable {
+        let word: String
+        let letters: String
+        let index: Int
+    }
+
+    /// items 排在原有候选的下标 at 之前。
+    struct Corrections: Equatable {
+        let items: [Correction]
+        let at: Int
+    }
+
+    /// 原拼音和换过字母的拼音都只看前这么多个候选。
+    private static let scanned = 10
+
     /// 词库缺失或无法加载时为 nil，键盘退回英文。失败不缓存，下次访问再试。
     static var shared: PinyinEngine? {
         if instance == nil { instance = bundled() }
@@ -172,6 +188,82 @@ final class PinyinEngine {
         let text = takeCommit()
         refresh()
         return text
+    }
+
+    /// R21：neighbors 按 rawInput 的字母给出落点偏向的邻键。只在拼音不完整、还没选过词时查询；
+    /// 借用当前会话，查完把原拼音打回去，组合与候选不变。
+    func corrections(neighbors: [Character?]) -> Corrections? {
+        let typed = rawInput
+        guard untouched, neighbors.count == typed.count, !typed.contains("'"), !EnglishMix.isFullPinyin(typed) else { return nil }
+        let swaps = neighbors.enumerated().compactMap { at, neighbor -> (syllables: Int, at: Int, letters: String)? in
+            guard let neighbor else { return nil }
+            var letters = Array(typed)
+            letters[at] = neighbor
+            return EnglishMix.syllableCount(String(letters)).map { ($0, at, String(letters)) }
+        }.sorted { ($0.syllables, -$0.at) < ($1.syllables, -$1.at) }  // 音节少的优先，其次靠后的字母
+        guard !swaps.isEmpty else { return nil }
+        defer { retype(typed) }
+        retype(typed)
+        let originals = whole(typed, skipping: [], limit: Self.scanned)?.map(\.word) ?? []
+        guard originals.count < Self.scanned else { return nil }
+        var lists: [[Correction]] = []
+        for swap in swaps where lists.count < 2 {
+            retype(swap.letters)
+            if let found = whole(swap.letters, skipping: originals, limit: 2) { lists.append(found) }
+        }
+        // 每个拼音的第一个在前，然后才是第二个。
+        var items: [Correction] = []
+        for depth in 0..<2 {
+            for list in lists where depth < list.count && items.count < 2 && !items.contains(where: { $0.word == list[depth].word }) {
+                items.append(list[depth])
+            }
+        }
+        // 纠错从不排第一：R21.2 不自动替换。
+        return items.isEmpty ? nil : Corrections(items: items, at: max(1, originals.count))
+    }
+
+    /// 按纠正后的拼音上屏，学不学跟当前方案走。
+    func select(_ correction: Correction) -> String? {
+        guard untouched else { return nil }
+        let typed = rawInput
+        retype(correction.letters)
+        let text = api.select_candidate?(session, correction.index) != 0 ? takeCommit() : nil
+        if text == nil { retype(typed) }
+        refresh()
+        return text
+    }
+
+    /// 有拼音、还没选过词（预编辑里没有汉字）。
+    private var untouched: Bool {
+        !state.preedit.isEmpty && state.preedit.allSatisfy(\.isASCII)
+    }
+
+    /// 只 set_input 会保留之前的选择，所以先清掉。
+    private func retype(_ letters: String) {
+        api.clear_composition?(session)
+        _ = api.set_input?(session, letters)
+    }
+
+    /// 当前组合开头能转换整串的候选（跳过 skipping，最多 limit 个）；第一个就不是时为 nil。
+    private func whole(_ letters: String, skipping: [String], limit: Int) -> [Correction]? {
+        var found: [Correction]?
+        for (index, word) in candidates(from: 0, limit: Self.scanned).enumerated() {
+            guard commitPreview(index) == word else { break }
+            if found == nil { found = [] }
+            if !skipping.contains(word) { found?.append(Correction(word: word, letters: letters, index: index)) }
+            if found?.count == limit { break }
+        }
+        return found
+    }
+
+    /// 高亮第 index 个候选时按回车会上屏的文字：没转换完的拼音会跟在候选后面。
+    private func commitPreview(_ index: Int) -> String? {
+        _ = api.highlight_candidate?(session, index)  // 已经高亮时返回 false
+        var context = RimeContext()
+        context.data_size = Int32(MemoryLayout<RimeContext>.size - MemoryLayout<Int32>.size)
+        guard api.get_context?(session, &context) != 0 else { return nil }
+        defer { _ = api.free_context?(&context) }
+        return context.commit_text_preview.map { String(cString: $0) }
     }
 
     /// 用首选转换剩余拼音；无候选的部分按原文上屏。

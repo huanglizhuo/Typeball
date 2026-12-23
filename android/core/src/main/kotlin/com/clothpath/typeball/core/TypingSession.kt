@@ -86,6 +86,8 @@ class TypingSession(
     private var rejectedCorrection: Pair<String, UUID?>? = null
     /** 打拼音时栏里的候选：中文带 librime 下标，英文为 null（R31）。 */
     private var pinyinShown: List<EnglishMix.Entry> = emptyList()
+    /** R21：组合里每个字母落点偏向的邻键；删掉的尾部留着不管，用时按拼音长度截取。 */
+    private var pinyinNeighbors: List<Char?> = emptyList()
     private var undoExpiry: Cancellable? = null
     private var contact: Pair<String, String?>? = null
     private val wordContacts = HashMap<Int, String>()
@@ -200,7 +202,13 @@ class TypingSession(
         }
         container.onPinyinCandidate = { index ->
             val choice = pinyinShown.getOrNull(index)
-            val text = choice?.let { entry -> if (entry.index == null) entry.word else pinyin?.select(entry.index) }
+            val text = choice?.let { entry ->
+                when {
+                    entry.correction != null -> pinyin?.select(entry.correction)
+                    entry.index != null -> pinyin?.select(entry.index)
+                    else -> entry.word
+                }
+            }
             if (text == null) refreshCandidates() else commitPinyin(text)
         }
         container.actions.onLanguage = {
@@ -281,7 +289,7 @@ class TypingSession(
         beforeLetter = if (keyID.length == 1 && keyID[0].isLetter()) engine.shiftSnapshot() to automaticBoundary else null
         val event = engine.handleKey(keyID, at = scheduler.now())
         if (event.insertedText?.firstOrNull()?.isLetter() == true) lettersTyped += 1
-        if (isChinese && handlePinyin(event, keyID)) {
+        if (isChinese && handlePinyin(event, keyID, tapped?.takeIf { it.first == keyID }?.second?.first())) {
             if (event.shiftChanged) container?.setShiftState(engine.shift)
             return
         }
@@ -534,7 +542,7 @@ class TypingSession(
     fun closeCandidateGrid() = setCandidateGrid(false)
 
     /** 拼音组合优先处理按键；返回 false 时走与英文相同的直接输入。 */
-    private fun handlePinyin(event: InputEvent, keyID: String): Boolean {
+    private fun handlePinyin(event: InputEvent, keyID: String, neighbor: Char?): Boolean {
         val pinyin = pinyin ?: return false
         val composing = pinyin.isComposing
         if (composing && event.deleteCount > 0) {
@@ -552,6 +560,7 @@ class TypingSession(
                 compositionStart = proxy?.contextBefore to proxy?.documentID
                 pinyin.fieldAllowsLearning = mayLearn // [pinyin] may have been assigned after the field started.
             }
+            pinyinNeighbors = neighbors(pinyin.rawInput.length) + neighbor
             composed(pinyin) { pinyin.type(character.lowercase()[0]) }
             refreshCandidates()
             return true
@@ -582,7 +591,10 @@ class TypingSession(
 
     /** 空格取首选：可能是英文词（R31.4）。 */
     private fun commitFirst(pinyin: PinyinEngine): String =
-        pinyinShown.firstOrNull()?.takeIf { it.index == null }?.word ?: pinyin.commitFirst()
+        // 没有原候选时纠错会排在最前，空格也不能上它（R21.2）。
+        pinyinShown.firstOrNull()?.takeIf { it.index == null && it.correction == null }?.word ?: pinyin.commitFirst()
+
+    private fun neighbors(count: Int) = List(count) { pinyinNeighbors.getOrNull(it) }
 
     private fun mixed(composition: PinyinEngine.State): List<EnglishMix.Entry> {
         val letters = pinyin?.rawInput.orEmpty()
@@ -590,7 +602,15 @@ class TypingSession(
         val untouched = composition.preedit.isNotEmpty() && composition.preedit.all { it.code < 128 } &&
             '\'' !in letters
         val offers = (if (untouched) candidates?.englishOffers(letters) else null) ?: EnglishMix.Offers()
-        return EnglishMix.merge(letters, composition.candidates, offers)
+        var shown = EnglishMix.merge(letters, composition.candidates, offers)
+        val found = pinyin?.corrections(neighbors(letters.length)) ?: return shown
+        // 后面同样的原候选（只转换了前几个音节的）不再列一遍。
+        shown = shown.filterNot { entry -> (entry.index ?: -1) >= found.at && found.items.any { it.word == entry.word } }
+        // R21.5：排在原有整串候选之后；正好在这个位置的英文词留在前面。
+        val last = shown.indexOfFirst { it.index == found.at - 1 }
+        var place = if (last < 0) shown.size else last + 1
+        while (place < shown.size && shown[place].index == null) place++
+        return shown.take(place) + found.items.map { EnglishMix.Entry(it.word, null, it) } + shown.drop(place)
     }
 
     /** [typed] 是随这次上屏新打的标点；拼音字母在敲下时已经走过格。 */
@@ -1240,6 +1260,7 @@ class TypingSession(
         pinyin.reset()
         pinyin.fieldAllowsLearning = mayLearn
         compositionStart = before to proxy.documentID
+        pinyinNeighbors = emptyList() // 恢复的拼音没有落点
         composed(pinyin) { for (c in saved.raw) pinyin.type(c) }
         closeCandidateGrid()
         refreshCandidates()

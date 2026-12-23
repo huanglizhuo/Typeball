@@ -78,6 +78,71 @@ class EnginesTest {
         }
     }
 
+    private fun PinyinEngine.compose(pinyin: String) {
+        reset()
+        pinyin.forEach { type(it) }
+    }
+
+    private fun flagged(size: Int, at: Int, neighbor: Char) = List(size) { if (it == at) neighbor else null }
+
+    @Test
+    fun aCorrectionLeavesTheCompositionExactAndSelects() {
+        load()
+        instrumentation.runOnMainSync {
+            val pinyin = Engines.pinyin!!
+            for ((letters, at, neighbor) in listOf(Triple("nihso", 3, 'a'), Triple("zhobg", 3, 'n'), Triple("yiv", 2, 'n'))) {
+                val neighbors = flagged(letters.length, at, neighbor)
+                pinyin.compose(letters)
+                val before = pinyin.state
+                assertTrue(letters, before.hasMore)
+                pinyin.loadMore()
+                val more = pinyin.state
+                pinyin.compose(letters)
+                assertTrue(letters, pinyin.corrections(neighbors) != null)
+                assertEquals(before, pinyin.state)
+                assertEquals(letters, pinyin.rawInput)
+                pinyin.loadMore()
+                assertEquals(more, pinyin.state)
+                assertTrue(letters, pinyin.corrections(neighbors) != null)
+                assertEquals(more, pinyin.state)
+                // librime's own list is back too: a late index still selects the same word.
+                val last = more.candidates.lastIndex
+                val word = more.candidates[last]
+                assertEquals(word, pinyin.select(last) ?: pinyin.state.preedit.take(word.length))
+            }
+            pinyin.compose("nihso")
+            val hello = pinyin.corrections(flagged(5, 3, 'a'))!!.items.first()
+            assertEquals("你好", hello.word)
+            assertEquals("你好", pinyin.select(hello))
+            assertEquals(PinyinEngine.State(), pinyin.state)
+            pinyin.compose("shj")
+            assertEquals(null, pinyin.corrections(flagged(3, 2, 'i')))
+        }
+    }
+
+    @Test
+    fun aCorrectionIsLearnedOnlyWhenLearning() {
+        load()
+        instrumentation.runOnMainSync {
+            val pinyin = Engines.pinyin!!
+            for (learns in listOf(false, true)) {
+                assertTrue(pinyin.clearLearnedWords())
+                val original = pinyin.candidatesFor("jin").first()
+                pinyin.configure(learns, emptySet())
+                var word = ""
+                repeat(5) {
+                    pinyin.compose("jiv")
+                    val item = pinyin.corrections(flagged(3, 2, 'n'))!!.items.first { it.word != original }
+                    word = pinyin.select(item)!!
+                }
+                pinyin.configure(learns = false, fuzzy = emptySet())
+                pinyin.configure(learns = true, fuzzy = emptySet())
+                assertEquals(if (learns) word else original, pinyin.candidatesFor("jin").first())
+            }
+            assertTrue(pinyin.clearLearnedWords())
+        }
+    }
+
     @Test
     fun clearingForgetsLearnedWords() {
         load()

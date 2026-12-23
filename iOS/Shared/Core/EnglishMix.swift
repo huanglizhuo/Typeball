@@ -27,15 +27,18 @@ struct EnglishMix {
         zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
-    static func isFullPinyin(_ letters: String) -> Bool {
+    static func isFullPinyin(_ letters: String) -> Bool { syllableCount(letters) != nil }
+
+    /// 这串字母整个分成音节时最少几个；分不成为 nil。
+    static func syllableCount(_ letters: String) -> Int? {
         let all = Array(letters)
-        var reachable = [true] + Array(repeating: false, count: all.count)
+        var fewest: [Int?] = [0] + Array(repeating: nil, count: all.count)
         for end in all.indices {
-            reachable[end + 1] = (max(0, end - 5)...end).contains {
-                reachable[$0] && syllables.contains(String(all[$0...end]))
-            }
+            fewest[end + 1] = (max(0, end - 5)...end).compactMap {
+                syllables.contains(String(all[$0...end])) ? fewest[$0].map { $0 + 1 } : nil
+            }.min()
         }
-        return reachable[all.count]
+        return fewest[all.count]
     }
 
     private let words: [String]

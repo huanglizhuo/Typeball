@@ -43,6 +43,12 @@ interface RimeSession {
     /** Text committed since the last call, or null. */
     fun getCommit(): String?
     fun getContext(): Context?
+
+    /**
+     * What Return would commit with candidate [index] highlighted: any pinyin it does not convert
+     * follows it. Null without a context.
+     */
+    fun commitPreview(index: Int): String?
 }
 
 /** 全拼输入。 */
@@ -53,6 +59,12 @@ class PinyinEngine(private val rime: RimeSession) {
         val candidates: List<String> = emptyList(),
         val hasMore: Boolean = false,
     )
+
+    /** R21 邻键纠错的一项：换过一个字母的拼音，以及它的第 [index] 个候选（能转换整串）。 */
+    data class Correction(val word: String, val letters: String, val index: Int)
+
+    /** [items] 排在原有候选的下标 [at] 之前。 */
+    data class Corrections(val items: List<Correction>, val at: Int)
 
     var state = State()
         private set
@@ -137,6 +149,76 @@ class PinyinEngine(private val rime: RimeSession) {
         return text
     }
 
+    /**
+     * R21：[neighbors] 按 [rawInput] 的字母给出落点偏向的邻键。只在拼音不完整、还没选过词时查询；
+     * 借用当前会话，查完把原拼音打回去，组合与候选不变。
+     */
+    fun corrections(neighbors: List<Char?>): Corrections? {
+        val typed = rawInput
+        if (!untouched || neighbors.size != typed.length || '\'' in typed || EnglishMix.isFullPinyin(typed)) return null
+        val swaps = neighbors.mapIndexedNotNull { at, neighbor ->
+            val other = neighbor ?: return@mapIndexedNotNull null
+            val letters = typed.substring(0, at) + other + typed.substring(at + 1)
+            EnglishMix.syllableCount(letters)?.let { Triple(it, at, letters) }
+        }.sortedWith(compareBy<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second }) // 音节少的优先，其次靠后的字母
+        if (swaps.isEmpty()) return null
+        try {
+            retype(typed)
+            val originals = whole(typed, emptyList(), SCANNED)?.map { it.word }.orEmpty()
+            if (originals.size >= SCANNED) return null
+            val lists = ArrayList<List<Correction>>()
+            for ((_, _, letters) in swaps) {
+                if (lists.size >= 2) break
+                retype(letters)
+                whole(letters, originals, 2)?.let { lists.add(it) }
+            }
+            // 每个拼音的第一个在前，然后才是第二个。
+            val items = ArrayList<Correction>()
+            for (depth in 0..1) {
+                for (list in lists) {
+                    val item = list.getOrNull(depth) ?: continue
+                    if (items.size < 2 && items.none { it.word == item.word }) items.add(item)
+                }
+            }
+            // 纠错从不排第一：R21.2 不自动替换。
+            return if (items.isEmpty()) null else Corrections(items, maxOf(1, originals.size))
+        } finally {
+            retype(typed)
+        }
+    }
+
+    /** 按纠正后的拼音上屏，学不学跟当前方案走。 */
+    fun select(correction: Correction): String? {
+        if (!untouched) return null
+        val typed = rawInput
+        retype(correction.letters)
+        val text = if (rime.selectCandidate(correction.index)) rime.getCommit() else null
+        if (text == null) retype(typed)
+        refresh()
+        return text
+    }
+
+    /** 有拼音、还没选过词（预编辑里没有汉字）。 */
+    private val untouched: Boolean get() = state.preedit.isNotEmpty() && state.preedit.all { it.code < 128 }
+
+    /** 只 setInput 会保留之前的选择，所以先清掉。 */
+    private fun retype(letters: String) {
+        rime.clearComposition()
+        rime.setInput(letters)
+    }
+
+    /** 当前组合开头能转换整串的候选（跳过 [skipping]，最多 [limit] 个）；第一个就不是时为 null。 */
+    private fun whole(letters: String, skipping: List<String>, limit: Int): List<Correction>? {
+        var found: MutableList<Correction>? = null
+        for ((index, word) in rime.candidates(0, SCANNED).withIndex()) {
+            if (rime.commitPreview(index) != word) break
+            val list = found ?: ArrayList<Correction>().also { found = it }
+            if (word !in skipping) list.add(Correction(word, letters, index))
+            if (list.size == limit) break
+        }
+        return found
+    }
+
     /** 用首选转换剩余拼音；无候选的部分按原文上屏。 */
     fun commitFirst(): String {
         // 每次选择至少消耗一个字母，因此循环次数以输入长度为界。
@@ -165,6 +247,9 @@ class PinyinEngine(private val rime: RimeSession) {
 
     private companion object {
         const val BATCH = 50
+
+        /** 原拼音和换过字母的拼音都只看前这么多个候选。 */
+        const val SCANNED = 10
     }
 }
 

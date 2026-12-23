@@ -4,6 +4,7 @@
 #
 #   build-pinyin-data.sh           build
 #   build-pinyin-data.sh --check   run the quality and latency check (builds first if needed)
+#   build-pinyin-data.sh --check-touch   measure neighbour-key correction (R21) on synthetic mis-hits
 #
 #   WANXIANG_SRC=<checkout>   use a local rime_wanxiang checkout instead of downloading
 #   MIN_WEIGHT=<n>            word frequency threshold, for tuning
@@ -180,5 +181,24 @@ case ${1:-} in
     [[ ! -e $work/check-user/build ]] || { echo "librime compiled data at run time" >&2; status=1; }
     exit $status
     ;;
-  *) echo "usage: $0 [--check]" >&2; exit 2 ;;
+  --check-touch)
+    [[ -d $out ]] || build
+    touch_part() { # part, probability that a correctly hit letter is flagged
+      mkdir "$work/touch-$1-$2"
+      "$work/bin/pinyin-tool" touch "$out" "$work/touch-$1-$2" "$src/check.tsv" \
+        "$ios/Shared/Core/EnglishMix.swift" "$1" "$2"
+    }
+    # Independent parts in parallel, one rime user directory each.
+    pids=()
+    for p in 0.35 1.0; do
+      for part in mishits correct prefixes; do
+        touch_part "$part" "$p" >"$work/$part-$p.txt" & pids+=($!)
+      done
+    done
+    for pid in "${pids[@]}"; do wait "$pid"; done
+    for p in 0.35 1.0; do cat "$work/mishits-$p.txt" "$work/correct-$p.txt" "$work/prefixes-$p.txt"; done
+    # Timed last, with nothing else of ours running.
+    for p in 0.35 1.0; do touch_part latency "$p"; done
+    ;;
+  *) echo "usage: $0 [--check|--check-touch]" >&2; exit 2 ;;
 esac

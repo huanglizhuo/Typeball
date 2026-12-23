@@ -814,6 +814,71 @@ class TypingSessionTest {
         assertEquals("hi 你好", proxy.text)
     }
 
+    /** 逐键打字，[at] 处的字母带着偏向 [neighbor] 的落点。 */
+    private fun tap(letters: String, at: Int, neighbor: String) = letters.forEachIndexed { index, letter ->
+        container.keyboardView.onLetterContact!!(letter.toString(), if (index == at) neighbor else null)
+        press(letter.toString())
+    }
+
+    private fun startChinese() {
+        settings.language = InputLanguage.CHINESE
+        start()
+    }
+
+    @Test
+    fun aCorrectionFollowsTheOriginalsAndSpaceNeverCommitsIt() {
+        startChinese()
+        tap("nihap", at = 4, neighbor = "o")
+        assertEquals(listOf("你哈", "你好"), container.pinyin)
+        assertEquals("nihap", container.preedit)
+        press("space")
+        assertEquals("你哈", proxy.text)
+
+        proxy.text = ""
+        tap("nihap", at = 4, neighbor = "o")
+        container.onPinyinCandidate!!(1)
+        assertEquals("你好", proxy.text)
+        assertEquals("", container.preedit)
+
+        // 没有原候选：纠错排在最前，空格仍上屏原文。
+        proxy.text = ""
+        tap("nihso", at = 3, neighbor = "a")
+        assertEquals(listOf("你好"), container.pinyin)
+        press("space")
+        assertEquals("nihso", proxy.text)
+    }
+
+    @Test
+    fun neighboursFollowTypingAndDeletion() {
+        startChinese()
+        tap("nihs", at = 3, neighbor = "a")
+        press(FunctionKeyID.delete)
+        type("so")
+        assertEquals(emptyList<String>(), container.pinyin)
+        press(FunctionKeyID.`return`)
+
+        tap("nihsoo", at = 3, neighbor = "a")
+        press(FunctionKeyID.delete)
+        assertEquals(listOf("你好"), container.pinyin)
+        press(FunctionKeyID.`return`)
+
+        type("nih")
+        container.keyboardView.onLetterContact!!("x", "a")
+        type("so")
+        assertEquals(emptyList<String>(), container.pinyin)
+    }
+
+    @Test
+    fun restoredPinyinHasNoNeighbours() {
+        composeInChinese("")
+        tap("nihso", at = 3, neighbor = "a")
+        assertEquals(listOf("你好"), container.pinyin)
+        session.keyboardWillDisappear()
+        session.keyboardDidAppear()
+        assertEquals("nihso", container.preedit)
+        assertEquals(emptyList<String>(), container.pinyin)
+    }
+
     @Test
     fun keptPinyinDroppedAfterSixtySecondsOrContextOrFieldChange() {
         // 超过一分钟。

@@ -253,7 +253,7 @@ class FakeSounds : KeyboardSounds {
 class FakeRime : RimeSession {
     private val table = mapOf(
         "ni" to listOf("你", "尼"), "nihao" to listOf("你好", "你"), "hao" to listOf("好"),
-        "yi" to List(120) { "一$it" }, "app" to listOf("啊", "阿"),
+        "yi" to List(120) { "一$it" }, "app" to listOf("啊", "阿"), "nihap" to listOf("你哈"),
     )
     private var input = ""
     private var chosen = ""
@@ -312,6 +312,9 @@ class FakeRime : RimeSession {
     }
 
     override fun getCommit() = commit.also { commit = null }
+    // "nihao" → 你 leaves "hao" behind, so Return would commit it too.
+    override fun commitPreview(index: Int) =
+        table[input]?.getOrNull(index)?.let { if (input == "nihao" && it == "你") "你hao" else it }
     override fun getContext() =
         if (input.isEmpty()) null else RimeSession.Context(chosen + input, table[input].orEmpty().take(50))
 }

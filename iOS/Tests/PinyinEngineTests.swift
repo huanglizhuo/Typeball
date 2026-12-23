@@ -51,6 +51,96 @@ final class PinyinEngineTests: XCTestCase {
         XCTAssertEqual(engine.state, .init())
     }
 
+    // MARK: - R21 邻键纠错
+
+    /// "nihso" 的 s 偏向 a。
+    private let slipped: [Character?] = [nil, nil, nil, "a", nil]
+
+    func testCorrectionSelectsNeighbourSpelling() throws {
+        type("nihso")
+        let found = try XCTUnwrap(engine.corrections(neighbors: slipped))
+        XCTAssertGreaterThanOrEqual(found.at, 1)
+        XCTAssertLessThanOrEqual(found.items.count, 2)
+        let hello = try XCTUnwrap(found.items.first)
+        XCTAssertEqual(hello.word, "你好")
+        XCTAssertEqual(hello.letters, "nihao")
+        XCTAssertEqual(engine.select(hello), "你好")
+        XCTAssertEqual(engine.state, .init())
+        XCTAssertFalse(engine.isComposing)
+    }
+
+    func testCorrectionLeavesCompositionExact() throws {
+        // 三个拼音不完整的串，候选多于一批。
+        for (letters, at, neighbor) in [("nihso", 3, "a"), ("zhobg", 3, "n"), ("yiv", 2, "n")] as [(String, Int, Character)] {
+            var neighbors = [Character?](repeating: nil, count: letters.count)
+            neighbors[at] = neighbor
+            engine.reset()
+            type(letters)
+            let before = engine.state
+            var more = before
+            var loaded: [String] = []
+            if before.hasMore {
+                engine.loadMore()
+                loaded = engine.state.candidates
+                more = engine.state
+                engine.reset()
+                type(letters)
+            }
+            XCTAssertNotNil(engine.corrections(neighbors: neighbors), letters)
+            XCTAssertEqual(engine.state, before, letters)
+            XCTAssertEqual(engine.rawInput, letters)
+            guard before.hasMore else { continue }
+            engine.loadMore()
+            XCTAssertEqual(engine.state, more, letters)
+            XCTAssertNotNil(engine.corrections(neighbors: neighbors), letters)
+            XCTAssertEqual(engine.state, more, letters)
+            XCTAssertEqual(engine.rawInput, letters)
+            // librime 自己的候选列表也一样：靠后的下标仍选得到同一个词。
+            let last = loaded.count - 1
+            XCTAssertEqual(engine.select(last) ?? String(engine.state.preedit.prefix(loaded[last].count)), loaded[last])
+        }
+    }
+
+    func testCorrectionSkips() {
+        type("nihao")
+        XCTAssertNil(engine.corrections(neighbors: [nil, nil, nil, "s", nil]), "拼音完整")
+        engine.reset()
+        type("xi'ah")
+        XCTAssertNil(engine.corrections(neighbors: [nil, nil, nil, nil, "n"]), "有隔音符")
+        engine.reset()
+        type("shj")
+        XCTAssertNil(engine.corrections(neighbors: [nil, nil, "i"]), "原串前 10 个候选都能转换整串")
+        engine.reset()
+        type("nihso")
+        XCTAssertNil(engine.corrections(neighbors: [nil, nil, nil, nil, nil]), "没有偏向")
+        XCTAssertNil(engine.corrections(neighbors: ["a"]), "长度对不上")
+        XCTAssertNil(engine.corrections(neighbors: [nil, nil, nil, "q", nil]), "换了仍不完整")
+        engine.reset()
+        type("zhobg")
+        XCTAssertNil(engine.select(engine.state.candidates.firstIndex(of: "中")!))
+        XCTAssertNil(engine.corrections(neighbors: [nil, nil, nil, "n", nil]), "已经选过词")
+    }
+
+    func testCorrectionLearnsOnlyWhenLearning() throws {
+        for learns in [false, true] {
+            XCTAssertTrue(engine.clearLearnedWords())
+            let original = first("jin")
+            engine.configure(learns: learns, fuzzy: [])
+            var word = ""
+            for _ in 0..<5 {
+                engine.reset()
+                type("jiv")
+                // 学到以后它排到前面，所以按词找。
+                let item = try XCTUnwrap(engine.corrections(neighbors: [nil, nil, "n"])?.items.first { $0.word != original })
+                word = try XCTUnwrap(engine.select(item))
+            }
+            engine.configure(learns: true, fuzzy: [])
+            reopen()
+            XCTAssertEqual(first("jin"), learns ? word : original, "learns \(learns)")
+        }
+        XCTAssertTrue(engine.clearLearnedWords())
+    }
+
     func testDeletingBackToEmpty() {
         type("ni")
         engine.deleteBackward()

@@ -62,6 +62,68 @@ final class PinyinInterfaceTests: XCTestCase {
     /// 让 willDisplay 排到下一轮的“快到末尾”执行。
     private func settle(_ seconds: TimeInterval = 0.05) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
+    // MARK: - R21 邻键纠错
+
+    /// 逐键打字，[at] 处的字母带着偏向 [neighbor] 的落点。
+    private func tap(_ letters: String, at: Int, neighbor: String) {
+        for (index, letter) in letters.enumerated() {
+            let key = String(letter)
+            container.keyboardView.onLetterContact?(key, index == at ? neighbor : nil)
+            controller.handleKey(key)
+        }
+    }
+
+    func testCorrectionIsOfferedButNeverCommittedBySpace() throws {
+        start()
+        tap("nihso", at: 3, neighbor: "a")
+        let index = try XCTUnwrap(bar.pinyin.firstIndex(of: "你好"))
+        XCTAssertGreaterThan(index, 0)
+        XCTAssertEqual(bar.preedit.replacingOccurrences(of: " ", with: ""), "nihso")
+        let first = bar.pinyin[0]
+        controller.handleKey(FunctionKeyID.space)
+        XCTAssertEqual(proxy.text, first)
+
+        proxy.text = ""
+        tap("nihso", at: 3, neighbor: "a")
+        container.onPinyinCandidate?(try XCTUnwrap(bar.pinyin.firstIndex(of: "你好")))
+        XCTAssertEqual(proxy.text, "你好")
+        XCTAssertTrue(bar.preedit.isEmpty)
+    }
+
+    func testNeighboursFollowTypingAndDeletion() {
+        start()
+        // 删掉偏向的字母后重打（不带落点），旧落点不能沿用。
+        tap("nihs", at: 3, neighbor: "a")
+        controller.handleKey(FunctionKeyID.delete)
+        type("so")
+        XCTAssertFalse(bar.pinyin.contains("你好"))
+        controller.handleKey(FunctionKeyID.return)
+
+        // 删掉后面的字母，前面的落点还在。
+        tap("nihsoo", at: 3, neighbor: "a")
+        controller.handleKey(FunctionKeyID.delete)
+        XCTAssertTrue(bar.pinyin.contains("你好"))
+        controller.handleKey(FunctionKeyID.return)
+
+        // 别的键留下的落点不算到下一个字母上。
+        type("nih")
+        container.keyboardView.onLetterContact?("x", "a")
+        type("so")
+        XCTAssertFalse(bar.pinyin.contains("你好"))
+    }
+
+    func testRestoredPinyinHasNoNeighbours() {
+        proxy.text = "开头 "
+        proxy.docID = UUID()
+        start()
+        tap("nihso", at: 3, neighbor: "a")
+        XCTAssertTrue(bar.pinyin.contains("你好"))
+        controller.keyboardWillDisappear()
+        controller.keyboardWillAppear()
+        XCTAssertFalse(bar.preedit.isEmpty)
+        XCTAssertFalse(bar.pinyin.contains("你好"))
+    }
+
     // MARK: - R14 收起后保留拼音
 
     func testKeptPinyinRestoresWithinMinuteAndKeepsExpandedGridClosed() {

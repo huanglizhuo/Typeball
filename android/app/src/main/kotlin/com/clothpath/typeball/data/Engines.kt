@@ -120,6 +120,7 @@ class NativeRimeSession private constructor(private var id: Long) : RimeSession 
     }
     override fun clearComposition() = RimeNative.clearComposition(id)
     override fun getCommit() = RimeNative.getCommit(id)
+    override fun commitPreview(index: Int) = RimeNative.commitPreview(id, index)
     override fun getContext() = RimeNative.getContext(id)?.let { RimeSession.Context(it.preedit, it.candidates) }
 
     companion object {

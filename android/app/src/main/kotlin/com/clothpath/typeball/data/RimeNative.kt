@@ -59,6 +59,10 @@ object RimeNative {
         return Context(strings[0], strings.drop(1))
     }
 
+    /** commit_text_preview with candidate [index] highlighted, or null. */
+    fun commitPreview(session: Long, index: Int): String? =
+        nativeCommitPreview(session, index)?.let { String(it, Charsets.UTF_8) }
+
     private fun String.utf8() = toByteArray(Charsets.UTF_8)
 
     private external fun nativeInitialize(sharedDataDir: ByteArray, userDataDir: ByteArray)
@@ -66,6 +70,7 @@ object RimeNative {
     private external fun nativeGetInput(session: Long): ByteArray
     private external fun nativeSetInput(session: Long, input: ByteArray): Boolean
     private external fun nativeGetCommit(session: Long): ByteArray?
+    private external fun nativeCommitPreview(session: Long, index: Int): ByteArray?
     private external fun nativeGetContext(session: Long): Array<ByteArray>?
     private external fun nativeGetCandidates(session: Long, from: Int, limit: Int): Array<ByteArray>
 }

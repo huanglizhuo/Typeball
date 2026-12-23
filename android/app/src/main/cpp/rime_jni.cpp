@@ -116,6 +116,17 @@ JNI(jbyteArray, nativeGetCommit)(JNIEnv* env, jobject, jlong session) {
   return text;
 }
 
+// commit_text_preview with candidate `index` highlighted, or null.
+JNI(jbyteArray, nativeCommitPreview)(JNIEnv* env, jobject, jlong session, jint index) {
+  if (index < 0) return nullptr;
+  api()->highlight_candidate(session, index);  // False when it already is.
+  RIME_STRUCT(RimeContext, context);
+  if (!api()->get_context(session, &context)) return nullptr;
+  jbyteArray text = context.commit_text_preview ? bytes(env, context.commit_text_preview) : nullptr;
+  api()->free_context(&context);
+  return text;
+}
+
 // [preedit, candidate 0, candidate 1, ...], or null without a context.
 JNI(jobjectArray, nativeGetContext)(JNIEnv* env, jobject, jlong session) {
   RIME_STRUCT(RimeContext, context);

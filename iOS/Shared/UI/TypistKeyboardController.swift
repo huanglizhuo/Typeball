@@ -71,8 +71,11 @@ public final class TypistKeyboardController: NSObject {
     private var pendingCorrection: CandidateUndo?
     /// 撤回过纠错的位置：同一处的同一个词不再纠。
     private var rejectedCorrection: (context: String, document: UUID?)?
-    /// 打拼音时栏里的候选：中文带 librime 下标，英文为 nil（R31）。
-    private var pinyinShown: [(word: String, index: Int?)] = []
+    /// 打拼音时栏里的候选：中文带 librime 下标，英文为 nil（R31）；邻键纠错另带 correction（R21）。
+    private typealias PinyinChoice = (word: String, index: Int?, correction: PinyinEngine.Correction?)
+    private var pinyinShown: [PinyinChoice] = []
+    /// R21：组合里每个字母落点偏向的邻键；删掉的尾部留着不管，用时按拼音长度截取。
+    private var pinyinNeighbors: [Character?] = []
     private var undoExpiry: Timer?
     private var lettersTyped = 0
     private var contact: (key: String, neighbor: String?)?
@@ -171,7 +174,14 @@ public final class TypistKeyboardController: NSObject {
         container.onPinyinCandidate = { [weak self] index in
             guard let self, pinyinShown.indices.contains(index) else { self?.refreshCandidates(); return }
             let choice = pinyinShown[index]
-            guard let text = choice.index.map({ self.pinyin?.select($0) }) ?? choice.word else { refreshCandidates(); return }
+            let text: String? = if let correction = choice.correction {
+                pinyin?.select(correction)
+            } else if let index = choice.index {
+                pinyin?.select(index)
+            } else {
+                choice.word
+            }
+            guard let text else { refreshCandidates(); return }
             commitPinyin(text)
         }
         container.actions.onLanguage = { [weak self] in
@@ -278,7 +288,7 @@ public final class TypistKeyboardController: NSObject {
 
         let event = engine.handleKey(keyID)
         if event.insertedText?.first?.isLetter == true { lettersTyped += 1 }
-        if isChinese, handlePinyin(event, keyID: keyID) {
+        if isChinese, handlePinyin(event, keyID: keyID, neighbor: tapped?.key == keyID ? tapped?.neighbor?.first : nil) {
             if event.shiftChanged { container?.keyboardView.setShiftState(engine.shift) }
             return
         }
@@ -619,7 +629,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     /// 拼音组合优先处理按键；返回 false 时走与英文相同的直接输入。
-    private func handlePinyin(_ event: InputEvent, keyID: String) -> Bool {
+    private func handlePinyin(_ event: InputEvent, keyID: String, neighbor: Character?) -> Bool {
         guard let pinyin else { return false }
         let composing = pinyin.isComposing
         if composing, event.deleteCount > 0 {
@@ -633,6 +643,7 @@ public final class TypistKeyboardController: NSObject {
         if character.isASCII, character.isLetter || (composing && character == "'"),
            composing || character.isLowercase {
             if !composing { compositionStart = (proxy?.contextBefore, proxy?.documentID) }
+            pinyinNeighbors = neighbors(pinyin.rawInput.count) + [neighbor]
             editPinyin { $0.type(Character(character.lowercased())) }
             refreshCandidates()
             return true
@@ -656,16 +667,30 @@ public final class TypistKeyboardController: NSObject {
 
     /// 空格取首选：可能是英文词（R31.4）。
     private func commitFirst() -> String {
-        if let first = pinyinShown.first, first.index == nil { return first.word }
+        // 没有原候选时纠错会排在最前，空格也不能上它（R21.2）。
+        if let first = pinyinShown.first, first.index == nil, first.correction == nil { return first.word }
         return pinyin?.commitFirst() ?? ""
     }
 
-    private func mixed(_ composition: PinyinEngine.State) -> [(word: String, index: Int?)] {
+    private func neighbors(_ count: Int) -> [Character?] {
+        Array((pinyinNeighbors + Array(repeating: nil, count: count)).prefix(count))
+    }
+
+    private func mixed(_ composition: PinyinEngine.State) -> [PinyinChoice] {
         let letters = pinyin?.rawInput ?? ""
         // 已经选掉一部分（预编辑里有汉字）时不给英文。
         let untouched = !composition.preedit.isEmpty && composition.preedit.allSatisfy(\.isASCII) && !letters.contains("'")
         let offers = untouched ? candidates.englishOffers(letters) : (nil, nil)
-        return EnglishMix.merge(letters, chinese: composition.candidates, offers: offers)
+        var shown: [PinyinChoice] = EnglishMix.merge(letters, chinese: composition.candidates, offers: offers)
+            .map { ($0.word, $0.index, nil) }
+        guard let found = pinyin?.corrections(neighbors: neighbors(letters.count)) else { return shown }
+        // 后面同样的原候选（只转换了前几个音节的）不再列一遍。
+        shown.removeAll { choice in (choice.index ?? -1) >= found.at && found.items.contains { $0.word == choice.word } }
+        // R21.5：排在原有整串候选之后；正好在这个位置的英文词留在前面。
+        var place = shown.firstIndex { $0.index == found.at - 1 }.map { $0 + 1 } ?? shown.count
+        while place < shown.count, shown[place].index == nil { place += 1 }
+        shown.insert(contentsOf: found.items.map { ($0.word, nil, $0) }, at: place)
+        return shown
     }
 
     private func loadMoreCandidates() {
@@ -1331,6 +1356,7 @@ public final class TypistKeyboardController: NSObject {
             }
         }
         Self.savedComposition = nil
+        pinyinNeighbors = []  // 恢复的拼音没有落点
         for character in saved.raw { editPinyin { $0.type(character) } }
         compositionStart = (proxy?.contextBefore, proxy?.documentID)
         container?.setExpanded(false)
