@@ -1,11 +1,29 @@
-"""Rebuild housing-both.png from housing.png by moving bottom-row columns. Needs Pillow + numpy."""
+"""Rebuild bottom-row bores in housing.png, housing-wide.png and housing-both.png.
+
+Moves bores and webs as whole columns from the pre-T9 renders kept in git blobs,
+so widths change inside the solid black bore interiors and rims never scale.
+Needs Pillow + numpy; safe to rerun (outputs are byte-identical from any tree state).
+"""
+import io
+import subprocess
 from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
 art = Path(__file__).resolve().parents[5] / "iOS/MechanicalUI/selectric"
-src = np.asarray(Image.open(art / "housing.png").convert("RGB")).astype(float)
-col, gap, left = 362.7 / 9.88, 362.7 / 9.88 * 0.12, (390 - 10 * (362.7 / 9.88)) / 2
+col, gap = 362.7 / 9.88, 362.7 / 9.88 * 0.12
+left = (390 - 10 * col) / 2
+
+SOURCES = {
+    # Blob ids of the pre-T9 renders in git history.
+    "housing.png": ("19e20d69f837035a6c1c3a63aff334cc6f3b079d",
+                    [1.4, 1.1, 5, 2.5], [1.4, 1.1, 5.5, 2.0]),
+    "housing-wide.png": ("52083783c9a8fa72d8bbee8dbc0f7cdd159d199d",
+                         [1.4, 6.1, 2.5], [1.4, 6.6, 2.0]),  # wide space spans old globe + space
+    "housing-both.png": ("74f41a36a5579b1e5bb46dcbdd4684ab4452e608",
+                         [1.2, 1.15, 1.15, 4.3, 2.2], [1.2, 1.15, 1.15, 4.5, 2.0]),
+}
 
 
 def faces(weights):  # SelectricLayout.Keybed bottom faces at 3 px/pt
@@ -16,51 +34,48 @@ def faces(weights):  # SelectricLayout.Keybed bottom faces at 3 px/pt
     return out
 
 
-target, source = faces([1.2, 1.15, 1.15, 4.3, 2.2]), faces([1.4, 1.1, 5, 2.5])
-SB = [(39, 185), (193, 305), (315, 856), (865, 1131)]  # source bores 1..4 (rim cuts)
-inL, inR = [a + 18 for a, _ in SB], [b - 18 for _, b in SB]  # inner cuts 18 px inside bores
-webs, web_bore = [0, 0, 1, 2], [0, 0, 1, 2]  # 123|globe, globe|language: web 1|2; language|space: 2|3; space|return: 3|4
-wslices = [(inR[w], inL[w + 1]) for w in webs]
-y0, y1, cross = 795, 975, 12
-out = src.copy()
-segments, enamel, cur = [], [(5, 33), (1136, 1165)], inL[0]
-for i, s in enumerate([0, 1, 1, 2, 3]):  # 123->bore1, globe->bore2, language->bore2, space->bore3, return->bore4
-    if i == 4:
-        segments.append((cur, inR[3], inL[s], inR[s]))  # margins outside x 57..1113 stay untouched
-        break
-    w0, w1 = wslices[i]
-    tw = round(target[i][1] - (source[web_bore[i]][1] - w0))
-    off = [20, 21, 21][webs[i]]
-    segments += [(cur, tw, inL[s], inR[s]), (tw, tw + w1 - w0, w0, w1)]
-    enamel.append((tw + off, tw + off + 4))
-    cur = tw + w1 - w0
-
-for ta, tb, sa, sb in segments:
-    wo = tb - ta
-    if wo == sb - sa:
-        out[y0:y1, ta:tb] = src[y0:y1, sa:sb]
-        continue
-    x, k = np.arange(wo), (wo - cross) // 2  # unscaled left+right pieces, 12 px cross-fade mid-bore
-    w = np.clip((x - k + 1) / (cross + 1), 0, 1)[None, :, None]
-    out[y0:y1, ta:tb] = src[y0:y1, sa + x] * (1 - w) + src[y0:y1, sb - (wo - x)] * w
-for r in range(4):
-    out[y0 + r] = src[y0 + r] * (1 - (r + 1) / 5) + out[y0 + r] * (r + 1) / 5
-for r in range(10):  # 10-row cross-fade at the lower band edge
-    out[y1 - 10 + r] = out[y1 - 10 + r] * (1 - (r + 1) / 10) + src[y1 - 10 + r] * (r + 1) / 10
-
-result = np.clip(np.round(out), 0, 255).astype(np.uint8)
-assert np.array_equal(result[:y0], src[:y0]) and np.array_equal(result[y1:], src[y1:])
-Image.fromarray(result).save(art / "housing-both.png")
+def rebuild_bottom(src, src_weights, dst_weights):
+    sf, tf = faces(src_weights), faces(dst_weights)
+    assert len(sf) == len(tf) and abs(tf[-1][1] - sf[-1][1]) < 0.01
+    in_l = lambda iv: round(iv[0]) + 16
+    in_r = lambda iv: round(iv[1]) - 16
+    y0, y1 = 795, 975
+    out = src.copy()
+    segments = [(0, in_l(sf[0]), 0, in_l(tf[0]))]
+    for i in range(len(tf)):
+        segments.append((in_l(sf[i]), in_r(sf[i]), in_l(tf[i]), in_r(tf[i])))
+        if i + 1 < len(tf):
+            segments.append((in_r(sf[i]), in_l(sf[i + 1]), in_r(tf[i]), in_l(tf[i + 1])))
+    segments.append((in_r(sf[-1]), src.shape[1], in_r(tf[-1]), src.shape[1]))
+    for sa, sb, ta, tb in segments:
+        assert ta >= 0 and tb > ta and sb > sa
+        tw, sw = tb - ta, sb - sa
+        idx = np.minimum(sb - 1, np.round(sa + np.arange(tw) * (sw / tw)).astype(int))
+        out[y0:y1, ta:tb] = src[y0:y1, idx]
+    for r in range(4):
+        out[y0 + r] = src[y0 + r] * (1 - (r + 1) / 5) + out[y0 + r] * (r + 1) / 5
+    for r in range(10):
+        out[y1 - 10 + r] = out[y1 - 10 + r] * (1 - (r + 1) / 10) + src[y1 - 10 + r] * (r + 1) / 10
+    result = np.clip(np.round(out), 0, 255).astype(np.uint8)
+    assert np.array_equal(result[:y0], src[:y0]) and np.array_equal(result[y1:], src[y1:])
+    return result
 
 
-def jumps(arr, strips):  # largest adjacent-column and adjacent-row jump of enamel mean in the band
-    lum = arr.mean(2)
-    cm = [np.abs(np.diff(lum[y0:y1, a:b].mean(0))).max() for a, b in strips]
-    rm = np.mean([lum[y0:y1, a:b].mean(1) for a, b in strips], axis=0)
-    return max(cm), np.abs(np.diff(rm)).max()
-
-
-hc, hr = jumps(src, [(5, 33), (187, 191), (308, 312), (859, 863), (1136, 1165)])
-bc, br = jumps(out, enamel)
-print(f"enamel max column-to-column jump: both={bc:.2f}, housing.png={hc:.2f}")
-print(f"enamel max row-to-row jump:        both={br:.2f}, housing.png={hr:.2f}")
+for name, (blob, sw, dw) in SOURCES.items():
+    raw = subprocess.check_output(["git", "cat-file", "blob", blob])
+    src = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB")).astype(float)
+    result = rebuild_bottom(src, sw, dw)
+    Image.fromarray(result).save(art / name)
+    row = result[880].mean(1) < 80
+    runs, on = [], False
+    for x, v in enumerate(row):
+        if v and not on:
+            s, on = x, True
+        if on and (not v or x == len(row) - 1):
+            if x - s > 20:
+                runs.append((s, x - 1))
+            on = False
+    assert len(runs) == len(dw), (name, runs)
+    for (a, b), (fa, fb) in zip(runs, faces(dw)):
+        assert abs(a - fa) <= 5 and abs(b - fb) <= 5, (name, (a, b), (fa, fb))
+    print(name, "bottom bores px:", runs)

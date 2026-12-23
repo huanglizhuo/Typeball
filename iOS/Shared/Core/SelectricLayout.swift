@@ -35,7 +35,7 @@ struct SelectricLayout: Equatable {
         bed = CGRect(x: 0, y: barHeight, width: w, height: usable - barHeight)
     }
 
-    struct Keybed {
+    struct Keybed: Equatable {
         let bay: CGRect
         let keys: [CGRect]
         let rows: [CGRect]
@@ -48,6 +48,8 @@ struct SelectricLayout: Equatable {
         private let fullHeight: CGFloat
         private let columnPitch: CGFloat
         private let rowGap: CGFloat
+        let usesVerticalBands: Bool
+        let showsBadge: Bool
 
         init(size: CGSize, showsSideKey: Bool = true) {
             self.init(size: size, sideKey: showsSideKey ? .globe : .hidden)
@@ -56,10 +58,35 @@ struct SelectricLayout: Equatable {
         init(size: CGSize, sideKey: SelectricSideKey) {
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
-            bay = CGRect(x: 11 * sx, y: 0, width: 368 * sx, height: 56 * sy)
-            let first = 76.65 * sy
-            let pitch = 51 * sy
             let rowGap = 7.1 * sy
+            let portraitPhone = w > 0 && w < 600 && h > w * 0.5 && h < w * 1.05
+            var bayHeight = 56 * sy
+            var first = 76.65 * sy
+            var badgeInGap = true
+            if portraitPhone && 51 * sy < 51 {
+                // Keep the bottom row's face bottom and total bed height fixed. Spend the
+                // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
+                let bottomSpace = (76.65 + 4 * 51) * sy
+                let targetFirst = bottomSpace - 4 * 51
+                let minBayHeight = 0.85 * min(sy, sx) * 56
+                let minGap = 3.5 * sy
+                let minBadgeGap = 12.2 * sy
+                badgeInGap = false
+                if targetFirst >= bayHeight + minBadgeGap {
+                    first = targetFirst
+                    badgeInGap = true
+                } else if targetFirst >= bayHeight + minGap {
+                    first = targetFirst
+                } else {
+                    bayHeight = max(minBayHeight, targetFirst - minGap)
+                    first = bayHeight + minGap
+                }
+            }
+            bay = CGRect(x: 11 * sx, y: 0, width: 368 * sx, height: bayHeight)
+            let bottomSpace = (76.65 + 4 * 51) * sy
+            let pitch = first != 76.65 * sy ? (bottomSpace - first) / 4 : 51 * sy
+            usesVerticalBands = abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 76.65 * sy) > 0.0001
+            showsBadge = badgeInGap
             let column = 362.7 * sx / 9.88
             let gap = column * 0.12
             let left = (w - 10 * column) / 2
@@ -67,7 +94,7 @@ struct SelectricLayout: Equatable {
                 Array(repeating: 1, count: 10),
                 Array(repeating: 1, count: 9),
                 [1.5] + Array(repeating: 1, count: 7) + [1.5],
-                [1.4, 1.1, 5, 2.5]
+                [1.4, 1.1, 5.5, 2.0]
             ]
             if sideKey == .both { weights[3] = [] }
             var faces = [CGRect](), bands = [CGRect]()
@@ -91,7 +118,7 @@ struct SelectricLayout: Equatable {
                 let y = first + 3 * pitch, height = pitch - rowGap
                 var x = left
                 var bottom = [CGRect]()
-                for width in [1.2, 1.15, 1.15, 4.3, 2.2] as [CGFloat] {
+                for width in [1.2, 1.15, 1.15, 4.5, 2.0] as [CGFloat] {
                     bottom.append(CGRect(x: x + gap / 2, y: y, width: width * column - gap, height: height))
                     x += width * column
                 }

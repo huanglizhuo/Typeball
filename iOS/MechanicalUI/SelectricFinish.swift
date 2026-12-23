@@ -8,7 +8,7 @@ private extension UIColor {
 }
 
 /// The fixed sockets, cast shadows and formed badge share one Cycles pass.
-final class SelectricChassisView: UIImageView {
+final class SelectricChassisView: UIView {
     static let enamel = UIColor(0xc0b8ac)
     static let edge = UIColor(0xd9cdbf)
     static let dockRadius: CGFloat = 27
@@ -31,11 +31,157 @@ final class SelectricChassisView: UIImageView {
         CATransaction.commit()
     }
 
+    private var housingImage: UIImage?
     private let rim = CAGradientLayer()
     private let well = SelectricCandidateWell()
+    private var keybedLayout: SelectricLayout.Keybed?
+    private var barHeight: CGFloat = 0
+    private var castingHeight: CGFloat = 0
     var coversDividers: Bool {
         get { well.coversDividers }
         set { well.coversDividers = newValue }
+    }
+
+    func setGeometry(_ metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
+        guard keybedLayout != keybed || barHeight != metrics.bar.height || castingHeight != metrics.casting.height else { return }
+        keybedLayout = keybed
+        barHeight = metrics.bar.height
+        castingHeight = metrics.casting.height
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let image = housingImage, bounds.width > 0, bounds.height > 0 else { return }
+        guard let kb = keybedLayout, kb.usesVerticalBands else {
+            image.draw(in: bounds)
+            return
+        }
+        let bands = housingBands(kb)
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.interpolationQuality = .high
+        for band in bands {
+            if let cross = band.cross {
+                drawCrossFade(image, context, band.s0, band.s1, cross.s0, cross.s1, band.d0, band.d1)
+            } else {
+                drawBand(image, context, band.s0, band.s1, band.d0, band.d1)
+            }
+            if band.badgePatch { drawBadgePatch(image, context, band.d0, band.d1) }
+        }
+    }
+
+    private func drawBand(_ image: UIImage, _ context: CGContext, _ s0: CGFloat, _ s1: CGFloat,
+                          _ d0: CGFloat, _ d1: CGFloat, overlap: CGFloat = 0.4) {
+        guard s1 > s0, d1 > d0 else { return }
+        let a = (d1 - d0) / (s1 - s0), b = d0 - a * s0
+        let target = CGRect(x: 0, y: b, width: bounds.width, height: a * 420)
+        let top = max(0, d0 - overlap), bottom = min(bounds.height, d1 + overlap)
+        guard bottom > top else { return }
+        context.saveGState()
+        context.clip(to: CGRect(x: -1, y: top, width: bounds.width + 2, height: bottom - top))
+        image.draw(in: target)
+        context.restoreGState()
+    }
+
+    // Cross-fade strip B over strip A across the whole gap with an alpha ramp from
+    // 0 to 1. A starts at a0 and B ends at b1, matching the adjacent bands' tones.
+    private func drawCrossFade(_ image: UIImage, _ context: CGContext, _ a0: CGFloat, _ a1: CGFloat,
+                               _ b0: CGFloat, _ b1: CGFloat, _ d0: CGFloat, _ d1: CGFloat) {
+        guard d1 > d0 else { return }
+        context.saveGState()
+        context.clip(to: CGRect(x: 0, y: d0, width: bounds.width, height: d1 - d0))
+        drawBand(image, context, a0, a1, d0, d1, overlap: 0)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        drawBand(image, context, b0, b1, d0, d1, overlap: 0)
+        context.setBlendMode(.destinationIn)
+        let colors = [UIColor.black.withAlphaComponent(0).cgColor, UIColor.black.cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: d0), end: CGPoint(x: 0, y: d1), options: [])
+        }
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
+    // Badge drawn at its original sy scale in a small source patch; only the outer
+    // margin (outside the badge box) is feathered into the cross-faded background.
+    private func drawBadgePatch(_ image: UIImage, _ context: CGContext, _ d0: CGFloat, _ d1: CGFloat) {
+        let sx = bounds.width / 390, sy = barHeight / 38
+        let srcX: CGFloat = 164.35, srcY: CGFloat = 99.0, srcW: CGFloat = 61.0, srcH: CGFloat = 10.5
+        let w = srcW * sx, h = srcH * sy
+        guard h <= d1 - d0 + 0.001 else { return }
+        let x = srcX * sx, y = (d0 + d1 - h) / 2
+        let patch = CGRect(x: x, y: y, width: w, height: h)
+        let target = CGRect(x: x - srcX * sx, y: y - srcY * sy, width: 390 * sx, height: 420 * sy)
+        context.saveGState()
+        context.clip(to: patch)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        image.draw(in: target)
+        context.setBlendMode(.destinationIn)
+        let fx = 3.5 * sx, fy = 0.45 * sy
+        fadeMask(context, from: CGPoint(x: x, y: 0), to: CGPoint(x: x + fx, y: 0), ascending: true,
+                 clip: CGRect(x: x, y: y, width: fx, height: h))
+        fadeMask(context, from: CGPoint(x: x + w - fx, y: 0), to: CGPoint(x: x + w, y: 0), ascending: false,
+                 clip: CGRect(x: x + w - fx, y: y, width: fx, height: h))
+        fadeMask(context, from: CGPoint(x: 0, y: y), to: CGPoint(x: 0, y: y + fy), ascending: true,
+                 clip: CGRect(x: x, y: y, width: w, height: fy))
+        fadeMask(context, from: CGPoint(x: 0, y: y + h - fy), to: CGPoint(x: 0, y: y + h), ascending: false,
+                 clip: CGRect(x: x, y: y + h - fy, width: w, height: fy))
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
+    private func fadeMask(_ context: CGContext, from: CGPoint, to: CGPoint, ascending: Bool, clip: CGRect) {
+        let colors = [UIColor.black.withAlphaComponent(ascending ? 0 : 1).cgColor,
+                      UIColor.black.withAlphaComponent(ascending ? 1 : 0).cgColor] as CFArray
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) else { return }
+        context.saveGState()
+        context.clip(to: clip)
+        context.drawLinearGradient(gradient, start: from, end: to, options: [])
+        context.restoreGState()
+    }
+
+    private struct HousingBand {
+        let s0, s1, d0, d1: CGFloat
+        var cross: (s0: CGFloat, s1: CGFloat)? = nil
+        var badgePatch = false
+    }
+
+    // Source bands are in 390x420 reference points (the 1170x1260 render at 3x).
+    // Caps holding bore corners and rims keep their sy scale; only straight bore
+    // walls and plain enamel strips stretch, so adjacent bands meet continuously.
+    private func housingBands(_ kb: SelectricLayout.Keybed) -> [HousingBand] {
+        let sy = barHeight / 38
+        var segs: [HousingBand] = []
+        func add(_ s0: CGFloat, _ s1: CGFloat, _ d0: CGFloat, _ d1: CGFloat) {
+            if s1 > s0 + 0.001, d1 > d0 + 0.001 { segs.append(HousingBand(s0: s0, s1: s1, d0: d0, d1: d1)) }
+        }
+        add(0, 38, 0, barHeight)
+        let bayBottom = barHeight + kb.bay.height
+        add(38, 44, barHeight, barHeight + 6 * sy)
+        add(44, 88, barHeight + 6 * sy, bayBottom - 6 * sy)
+        add(88, 94, bayBottom - 6 * sy, bayBottom)
+        let rowStart = [0, 10, 19, 28]
+        let row0TopCut = barHeight + kb.keys[0].minY - 1.6 * sy
+        if row0TopCut > bayBottom + 0.001 {
+            // Clean enamel strips cross-faded across the whole gap. Source 94 and
+            // 113.05 meet the bay bottom cap and row-0 top cap without a tone step.
+            segs.append(HousingBand(s0: 95.2, s1: 96.9, d0: bayBottom, d1: row0TopCut,
+                                    cross: (s0: 111.6, s1: 112.95), badgePatch: kb.showsBadge))
+        }
+        for r in 0..<4 {
+            let ftSrc = 114.65 + CGFloat(r) * 51, fbSrc = ftSrc + 43.9
+            let key = kb.keys[rowStart[r]]
+            let ftDst = barHeight + key.minY, fbDst = barHeight + key.maxY
+            add(ftSrc - 1.6, ftSrc + 8, ftDst - 1.6 * sy, ftDst + 8 * sy)
+            add(ftSrc + 8, fbSrc - 8, ftDst + 8 * sy, fbDst - 8 * sy)
+            add(fbSrc - 8, fbSrc + 2.8, fbDst - 8 * sy, fbDst + 2.8 * sy)
+            if r < 3 {
+                let nextFtSrc = 114.65 + CGFloat(r + 1) * 51
+                let nextFtDst = barHeight + kb.keys[rowStart[r + 1]].minY
+                add(fbSrc + 2.8, nextFtSrc - 1.6, fbDst + 2.8 * sy, nextFtDst - 1.6 * sy)
+            }
+        }
+        add(314.35, 420, barHeight + kb.keys[31].maxY + 2.8 * sy, castingHeight)
+        return segs
     }
 
     func setHousing(_ sideKey: SelectricSideKey) {
@@ -45,13 +191,14 @@ final class SelectricChassisView: UIImageView {
         case .hidden: name = "housing-wide"
         default: name = "housing"
         }
-        image = TypewriterSkin.selectric.artwork(name, extension: "png")
+        housingImage = TypewriterSkin.selectric.artwork(name, extension: "png")
             .flatMap { UIImage(contentsOfFile: $0.path) }
-        assert(image != nil, "Missing Selectric housing " + name)
+        assert(housingImage != nil, "Missing Selectric housing " + name)
+        setNeedsDisplay()
     }
 
     init() {
-        super.init(image: nil)
+        super.init(frame: .zero)
         setHousing(.globe)
         isOpaque = true
         backgroundColor = Self.enamel
@@ -229,7 +376,7 @@ final class SelectricKeycapView: UIView {
         let size = min(23, side * 0.46, bounds.height * 0.34)
         label.font = multi ? .systemFont(ofSize: min(19, size * 1.17), weight: .bold)
                            : UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
-        label.bounds.size = CGSize(width: max(1, bounds.width * 0.8), height: bounds.height)
+        label.bounds.size = CGSize(width: max(1, bounds.width * (multi ? 0.88 : 0.8)), height: bounds.height)
         let iconSize = min(26, side * 0.49)
         icon.bounds.size = CGSize(width: min(bounds.width - 9, iconSize * 1.32), height: iconSize)
         updateTravel()

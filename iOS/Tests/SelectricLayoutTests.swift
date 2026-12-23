@@ -77,6 +77,140 @@ final class SelectricLayoutTests: XCTestCase {
         }
     }
 
+    func testPortraitPitchSharesBayAndGapWithoutGrowingTotalHeight() {
+        let phones: [(CGFloat, CGFloat, CGFloat)] = [
+            (320, 568, 0), (360, 780, 34), (375, 667, 0), (375, 812, 34),
+            (390, 844, 34), (412, 915, 34), (430, 932, 34)
+        ]
+        var sawBadgeWholeAfterBands = false, sawBadgeHiddenAfterBands = false
+        for (w, screenH, safe) in phones {
+            let body = SelectricLayout.phoneHeight(width: w, screenHeight: screenH)
+            let total = body + safe
+            let layout = SelectricLayout(size: CGSize(width: w, height: total), clearance: safe)
+            let bed = SelectricLayout.Keybed(size: layout.bed.size)
+            let sy = layout.bed.height / 286, sx = w / 390
+            XCTAssertEqual(layout.bar.height, body * 38 / 324, accuracy: 0.001)
+            XCTAssertEqual(layout.bed.maxY, body, accuracy: 0.001)
+            let pitch = bed.rows[0].height
+            XCTAssertGreaterThanOrEqual(bed.keys[0].minY - bed.bay.height, 3.5 * sy - 0.001)
+            let unit = min(bed.bay.height / 56, bed.bay.width / 368)
+            XCTAssertGreaterThanOrEqual(unit, 0.85 * min(sy, sx) - 0.0001)
+            let maxPitch = ((76.65 + 4 * 51) * sy - (0.85 * min(sy, sx) * 56 + 3.5 * sy)) / 4
+            if pitch < 51 - 0.0001 {
+                XCTAssertEqual(pitch, maxPitch, accuracy: 0.001, "width \(w)")
+                XCTAssertFalse(bed.showsBadge)
+            } else {
+                XCTAssertEqual(pitch, max(51, 51 * sy), accuracy: 0.001)
+            }
+            if w == 360 { XCTAssertEqual(pitch, 51, accuracy: 0.001) }
+            if bed.usesVerticalBands {
+                if bed.showsBadge { sawBadgeWholeAfterBands = true } else { sawBadgeHiddenAfterBands = true }
+            }
+            for fraction in [CGFloat(-1), 0, 0.5, 1, 2] {
+                let c = bed.carriage(at: fraction), e = bed.elementFrame
+                let ballInBed = CGRect(x: bed.bay.minX + c.minX + e.minX,
+                                       y: bed.bay.minY + c.minY + e.minY, width: e.width, height: e.height)
+                let ballInContainer = ballInBed.offsetBy(dx: 0, dy: layout.bar.maxY)
+                XCTAssertGreaterThanOrEqual(ballInContainer.minY, layout.bar.maxY - 0.001)
+                XCTAssertLessThanOrEqual(ballInBed.maxY, bed.bay.maxY + 0.001)
+                XCTAssertLessThan(ballInBed.maxY, bed.keys[0].minY)
+                XCTAssertGreaterThanOrEqual(ballInBed.minX, bed.bay.minX - 0.001)
+                XCTAssertLessThanOrEqual(ballInBed.maxX, bed.bay.maxX + 0.001)
+            }
+        }
+        XCTAssertTrue(sawBadgeWholeAfterBands && sawBadgeHiddenAfterBands)
+    }
+
+    func testLandscapeAndIPadKeybedGeometryUnchanged() {
+        let hosts: [(CGFloat, CGFloat, CGFloat)] = [
+            (844, 190, 12), (932, 204, 21), (667, 175, 0), (568, 160, 0),
+            (768, 340, 20), (1024, 360, 20), (1366, 394, 20), (820, 360, 20)
+        ]
+        for (w, h, safe) in hosts {
+            let layout = SelectricLayout(size: CGSize(width: w, height: h), clearance: safe)
+            let size = layout.bed.size, sy = size.height / 286
+            for side in [true, false] {
+                let bed = SelectricLayout.Keybed(size: size, showsSideKey: side)
+                XCTAssertFalse(bed.usesVerticalBands)
+                XCTAssertEqual(bed.bay.minX, 11 * w / 390, accuracy: 0.0001)
+                XCTAssertEqual(bed.bay.width, 368 * w / 390, accuracy: 0.0001)
+                XCTAssertEqual(bed.bay.height, 56 * sy, accuracy: 0.0001)
+                for r in 0..<4 {
+                    XCTAssertEqual(bed.rows[r].height, 51 * sy, accuracy: 0.0001)
+                    for slot in SelectricLayout.Keybed.slotRanges[r] where !bed.keys[slot].isEmpty {
+                        XCTAssertEqual(bed.keys[slot].minY, (76.65 + CGFloat(r) * 51) * sy, accuracy: 0.0001)
+                        XCTAssertEqual(bed.keys[slot].height, 43.9 * sy, accuracy: 0.0001)
+                    }
+                }
+            }
+        }
+    }
+
+    func testBottomRowReturnNarrowerSpaceWiderAndSlotsKept() {
+        for size in [CGSize(width: 390, height: 286), CGSize(width: 320, height: 208), CGSize(width: 844, height: 171)] {
+            let w = size.width
+            let column = 362.7 * (w / 390) / 9.88, gap = column * 0.12
+            let regular = SelectricLayout.Keybed(size: size, sideKey: .globe)
+            let language = SelectricLayout.Keybed(size: size, sideKey: .language)
+            let hidden = SelectricLayout.Keybed(size: size, sideKey: .hidden)
+            let both = SelectricLayout.Keybed(size: size, sideKey: .both)
+            XCTAssertEqual(regular.keys[28].width, 1.4 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(regular.keys[29].width, 1.1 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(regular.keys[30].width, 5.5 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(regular.keys[31].width, 2.0 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(language.keys[29].minX, regular.keys[29].minX, accuracy: 0.001)
+            XCTAssertEqual(language.keys[30].width, regular.keys[30].width, accuracy: 0.001)
+            XCTAssertTrue(hidden.keys[29].isEmpty)
+            XCTAssertEqual(hidden.keys[30].minX, regular.keys[29].minX, accuracy: 0.001)
+            XCTAssertEqual(hidden.keys[30].maxX, regular.keys[30].maxX, accuracy: 0.001)
+            XCTAssertEqual(hidden.keys[31].width, 2.0 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(both.keys.count, 33)
+            XCTAssertEqual(both.keys[28].width, 1.2 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(both.keys[29].width, 1.15 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(both.keys[32].width, 1.15 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(both.keys[30].width, 4.5 * column - gap, accuracy: 0.001)
+            XCTAssertEqual(both.keys[31].width, 2.0 * column - gap, accuracy: 0.001)
+            for slot in 0..<28 { XCTAssertEqual(both.keys[slot], regular.keys[slot]) }
+            for slot in [28, 29, 30, 31] {
+                XCTAssertEqual(both.hit(CGPoint(x: both.keys[slot].midX, y: both.keys[slot].midY)), slot)
+            }
+            XCTAssertEqual(both.hit(CGPoint(x: both.keys[32].midX, y: both.keys[32].midY)), 32)
+            // R13.2: globe and language remain at least as tappable as the regular globe.
+            for slot in [29, 32] {
+                XCTAssertGreaterThanOrEqual(both.keys[slot].width, regular.keys[29].width - 0.001)
+                XCTAssertGreaterThanOrEqual(both.keys[slot].height, regular.keys[29].height - 0.001)
+            }
+            for other in [28, 29, 31, 32] { XCTAssertGreaterThan(both.keys[30].width, both.keys[other].width) }
+        }
+    }
+
+    func testReturnLegendsFitWithoutTruncationAtWidth320() throws {
+        let screenW: CGFloat = 320
+        for screenH in [568, 640] as [CGFloat] {
+            let total = SelectricLayout.phoneHeight(width: screenW, screenHeight: screenH)
+            let layout = SelectricLayout(size: CGSize(width: screenW, height: total), clearance: 0)
+            let view = MechanicalKeyboardView(frame: CGRect(origin: .zero, size: layout.bed.size))
+            view.rows = KeyboardLayout.rows(page: .letters)
+            view.layoutIfNeeded()
+            let caps = view.subviews.flatMap { $0.subviews }.compactMap { $0 as? SelectricKeycapView }
+            let expectedRect = SelectricLayout.Keybed(size: layout.bed.size).keys[31]
+            let returnCap = try XCTUnwrap(caps.first {
+                abs($0.frame.minX - expectedRect.minX) < 0.5 && abs($0.frame.minY - expectedRect.minY) < 0.5
+            })
+            let label = try XCTUnwrap(returnCap.subviews.compactMap { $0 as? UILabel }.first)
+            for legend in ["发送", "搜索", "前往", "完成", "下一项", "加入", "路线", "继续", "呼叫"] {
+                view.setReturnLegend(legend)
+                view.layoutIfNeeded()
+                returnCap.layoutIfNeeded()
+                XCTAssertEqual(label.text, legend)
+                let font = try XCTUnwrap(label.font)
+                let textWidth = (legend as NSString).size(withAttributes: [.font: font]).width
+                XCTAssertLessThanOrEqual(textWidth, label.bounds.width + 0.5,
+                                         "\(legend) width \(textWidth) > label \(label.bounds.width) at bed \(layout.bed.size)")
+            }
+        }
+    }
+
     func testEdgeBandsAndHoldTolerance() {
         for size in [CGSize(width: 390, height: 286), CGSize(width: 320, height: 225), CGSize(width: 844, height: 171)] {
             let bed = SelectricLayout.Keybed(size: size)
@@ -195,7 +329,9 @@ final class SelectricLayoutTests: XCTestCase {
         XCTAssertEqual(bed.bay.minX + bed.carriage(at: 1.0 / 18).midX, 83)
         XCTAssertEqual(bed.keys[0].midY + layout.bar.height, 136.6, accuracy: 0.001)
         XCTAssertEqual(bed.keys[30].midY + layout.bar.height, 289.6, accuracy: 0.001)
-        XCTAssertEqual(bed.keys[30].midX, 195, accuracy: 0.001)
+        // R19: space keeps its left edge and widens by 0.5 column toward the narrower return.
+        let column = 362.7 / 9.88
+        XCTAssertEqual(bed.keys[30].midX, (390 - 10 * column) / 2 + 5.25 * column, accuracy: 0.001)
     }
 
     func testEachTypeballOpensOnItsOwnFrontDie() throws {
@@ -313,5 +449,50 @@ final class SelectricLayoutTests: XCTestCase {
         XCTAssertEqual(SelectricMotion.ink(0.22), 0)
         XCTAssertGreaterThan(SelectricMotion.turn(0.8), 1)
         XCTAssertEqual(SelectricMotion.turn(1), 1)
+    }
+
+
+
+
+    func testCompressedGapBandsHaveNoEnamelSeam() throws {
+        // SE hides the badge; 375x812 keeps it at a reduced gap. Measure the enamel
+        // gap (bay bottom to row-0 top cap) on 8 px columns at scale 3.
+        for (w, sh, safe, expectBadge) in [(375.0, 667.0, 0.0, false), (375.0, 812.0, 34.0, true)] {
+            let body = SelectricLayout.phoneHeight(width: w, screenHeight: sh)
+            let metrics = SelectricLayout(size: CGSize(width: w, height: body + safe), clearance: safe)
+            let kb = SelectricLayout.Keybed(size: metrics.bed.size, sideKey: .language)
+            XCTAssertEqual(kb.showsBadge, expectBadge)
+            let chassis = SelectricChassisView()
+            chassis.setHousing(.language)
+            chassis.frame = CGRect(origin: .zero, size: metrics.casting.size)
+            chassis.setGeometry(metrics, keybed: kb)
+            chassis.layoutIfNeeded()
+            let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 3
+            let image = UIGraphicsImageRenderer(size: chassis.bounds.size, format: fmt).image { ctx in
+                chassis.layer.render(in: ctx.cgContext)
+            }
+            let cg = try XCTUnwrap(image.cgImage)
+            let pixels = try XCTUnwrap(cg.dataProvider?.data) as Data
+            let width = cg.width, bpp = cg.bitsPerPixel / 8, stride = cg.bytesPerRow
+            XCTAssertTrue(bpp == 4 || bpp == 3)
+            let bayBottom = (metrics.bar.height + kb.bay.height) * 3
+            let topCut = (metrics.bar.height + kb.keys[0].minY - 1.6 * (metrics.bar.height / 38)) * 3
+            let rows = (Int(ceil(bayBottom))..<Int(ceil(topCut))).filter { Double($0) + 0.5 < topCut }
+            XCTAssertGreaterThanOrEqual(rows.count, 3)
+            let wx = Int(((kb.keys[0].maxX + kb.keys[1].minX) / 2 * 3).rounded())
+            for (label, a) in [("left", 10), ("right", width - 18), ("web", wx - 4)] as [(String, Int)] {
+                var means: [CGFloat] = []
+                for y in rows {
+                    var sum: CGFloat = 0
+                    for x in a..<(a + 8) {
+                        let o = y * stride + x * bpp
+                        sum += CGFloat(pixels[o]) + CGFloat(pixels[o + 1]) + CGFloat(pixels[o + 2])
+                    }
+                    means.append(sum / CGFloat(8 * 3))
+                }
+                let maxJump = zip(means, means.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+                XCTAssertLessThanOrEqual(maxJump, 2.0, "\(label) margin jump \(maxJump) at width \(w)")
+            }
+        }
     }
 }

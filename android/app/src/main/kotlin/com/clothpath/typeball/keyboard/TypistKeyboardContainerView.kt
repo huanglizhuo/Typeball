@@ -207,6 +207,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         val h = (b - t).toFloat()
         val next = SelectricLayout(LayoutSize(w / density, h / density), bottomClearance)
         metrics = next
+        chassis.setGeometry(next, SelectricLayout.Keybed(next.bed.size))
         cornerRadius = min(13f, next.bar.height * 0.4f) * density
         invalidateOutline()
         placeCandidateBar(next)

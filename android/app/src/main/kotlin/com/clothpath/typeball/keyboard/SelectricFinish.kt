@@ -15,7 +15,10 @@ import androidx.core.content.ContextCompat
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.LayoutRect
+import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.data.TypewriterSkin
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -31,9 +34,146 @@ internal class SelectricChassis(private val context: Context) {
     private var well: Bitmap? = null
     private var wellKey = ""
     var coversDividers = false
+    /** Empty where the housing is drawn whole (landscape, tablets, tall phones). */
+    private var bands = emptyList<Band>()
+    private var barHeight = 0f
+    private val bandTarget = RectF()
+    private var seam: Bitmap? = null
+    private var seamKey = ""
 
     fun setHousing(showsSideKey: Boolean) {
         housing = if (showsSideKey) "housing" else "housing-wide"
+    }
+
+    /** Slot numbers and band edges do not depend on the side key. */
+    fun setGeometry(metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
+        barHeight = metrics.bar.height
+        bands = if (keybed.usesVerticalBands) housingBands(keybed, barHeight, metrics.casting.height) else emptyList()
+        seamKey = ""
+    }
+
+    /** Source [s0]..[s1] drawn at [d0]..[d1]; [cross] is a second source strip blended in from top to bottom. */
+    private class Band(
+        val s0: Float, val s1: Float, val d0: Float, val d1: Float,
+        val cross: Pair<Float, Float>? = null, val badgePatch: Boolean = false
+    )
+
+    // Source bands are in 390x420 reference points (the 1170x1260 render at 3x).
+    // Caps holding bore corners and rims keep their sy scale; only straight bore
+    // walls and plain enamel strips stretch, so adjacent bands meet continuously.
+    private fun housingBands(kb: SelectricLayout.Keybed, barHeight: Float, castingHeight: Float): List<Band> {
+        val sy = barHeight / 38
+        val bands = ArrayList<Band>()
+        fun add(s0: Float, s1: Float, d0: Float, d1: Float) {
+            if (s1 > s0 + 0.001f && d1 > d0 + 0.001f) bands.add(Band(s0, s1, d0, d1))
+        }
+        add(0f, 38f, 0f, barHeight)
+        val bayBottom = barHeight + kb.bay.height
+        add(38f, 44f, barHeight, barHeight + 6 * sy)
+        add(44f, 88f, barHeight + 6 * sy, bayBottom - 6 * sy)
+        add(88f, 94f, bayBottom - 6 * sy, bayBottom)
+        val rowStart = intArrayOf(0, 10, 19, 28)
+        val row0TopCut = barHeight + kb.keys[0].minY - 1.6f * sy
+        if (row0TopCut > bayBottom + 0.001f) {
+            // Clean enamel strips cross-faded across the whole gap. Source 94 and
+            // 113.05 meet the bay bottom cap and row-0 top cap without a tone step.
+            bands.add(Band(95.2f, 96.9f, bayBottom, row0TopCut, 111.6f to 112.95f, badgePatch = kb.showsBadge))
+        }
+        for (r in 0 until 4) {
+            val topSource = 114.65f + r * 51
+            val bottomSource = topSource + 43.9f
+            val key = kb.keys[rowStart[r]]
+            val top = barHeight + key.minY
+            val bottom = barHeight + key.maxY
+            add(topSource - 1.6f, topSource + 8, top - 1.6f * sy, top + 8 * sy)
+            add(topSource + 8, bottomSource - 8, top + 8 * sy, bottom - 8 * sy)
+            add(bottomSource - 8, bottomSource + 2.8f, bottom - 8 * sy, bottom + 2.8f * sy)
+            if (r < 3) {
+                val nextTop = barHeight + kb.keys[rowStart[r + 1]].minY
+                add(bottomSource + 2.8f, topSource + 51 - 1.6f, bottom + 2.8f * sy, nextTop - 1.6f * sy)
+            }
+        }
+        add(314.35f, 420f, barHeight + kb.keys[31].maxY + 2.8f * sy, castingHeight)
+        return bands
+    }
+
+    /**
+     * The badge at its original sy scale in a small source patch; only the outer margin
+     * (outside the badge box) is feathered into the cross-faded background.
+     */
+    private fun drawBadgePatch(canvas: Canvas, image: Bitmap, d0: Float, d1: Float, barHeight: Float, density: Float) {
+        val sx = rect.width() / 390 // pixels per source point
+        val sy = barHeight / 38 * density
+        val w = 61f * sx
+        val h = 10.5f * sy
+        if (h > (d1 - d0 + 0.001f) * density) return
+        val x = rect.left + 164.35f * sx
+        val y = (d0 * density + d1 * density - h) / 2
+        canvas.save()
+        canvas.clipRect(x, y, x + w, y + h)
+        canvas.saveLayer(x, y, x + w, y + h, null)
+        bandTarget.set(rect.left, y - 99f * sy, rect.right, y - 99f * sy + 420 * sy)
+        canvas.drawArt(image, bandTarget, paint)
+        val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+        /** Alpha 0 at the outer edge (x0, y0), 1 at the inner one. */
+        fun fade(x0: Float, y0: Float, x1: Float, y1: Float, left: Float, top: Float, right: Float, bottom: Float) {
+            mask.shader = LinearGradient(x0, y0, x1, y1, 0, -0x1000000, Shader.TileMode.CLAMP)
+            canvas.drawRect(left, top, right, bottom, mask)
+        }
+        val fx = 3.5f * sx
+        val fy = 0.45f * sy
+        fade(x, 0f, x + fx, 0f, x, y, x + fx, y + h)
+        fade(x + w, 0f, x + w - fx, 0f, x + w - fx, y, x + w, y + h)
+        fade(0f, y, 0f, y + fy, x, y, x + w, y + fy)
+        fade(0f, y + h, 0f, y + h - fy, x, y + h - fy, x + w, y + h)
+        canvas.restore()
+        canvas.restore()
+    }
+
+    /** [rect] is the casting, in pixels. */
+    private fun drawBand(
+        canvas: Canvas, image: Bitmap, s0: Float, s1: Float, d0: Float, d1: Float, density: Float, overlap: Float = 0.4f
+    ) {
+        val a = (d1 - d0) / (s1 - s0)
+        val b = d0 - a * s0
+        val top = max(0f, d0 - overlap) * density
+        val bottom = min(rect.bottom, (d1 + overlap) * density)
+        if (bottom <= top) return
+        canvas.save()
+        canvas.clipRect(rect.left, top, rect.right, bottom)
+        bandTarget.set(rect.left, b * density, rect.right, (b + a * 420) * density)
+        canvas.drawArt(image, bandTarget, paint)
+        canvas.restore()
+    }
+
+    /** The blended gap is composed once per size, like the well: no layer per frame. */
+    private fun drawSeam(canvas: Canvas, image: Bitmap, band: Band, barHeight: Float, density: Float) {
+        val cross = band.cross ?: return
+        val top = floor(band.d0 * density)
+        val width = rect.width().roundToInt()
+        val height = (ceil(band.d1 * density) - top).toInt()
+        if (width <= 0 || height <= 0) return
+        val key = "$housing,$width,$height"
+        if (key != seamKey) {
+            seamKey = key
+            seam = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                val layer = Canvas(it)
+                layer.translate(0f, -top)
+                drawBand(layer, image, band.s0, band.s1, band.d0, band.d1, density, overlap = 0f)
+                layer.saveLayer(null, null)
+                drawBand(layer, image, cross.first, cross.second, band.d0, band.d1, density, overlap = 0f)
+                val ramp = Paint().apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                    shader = LinearGradient(
+                        0f, band.d0 * density, 0f, band.d1 * density, 0, -0x1000000, Shader.TileMode.CLAMP
+                    )
+                }
+                layer.drawRect(rect.left, top, rect.right, top + height, ramp)
+                layer.restore()
+                if (band.badgePatch) drawBadgePatch(layer, image, band.d0, band.d1, barHeight, density)
+            }
+        }
+        canvas.drawBitmap(seam!!, rect.left, top, null)
     }
 
     /**
@@ -56,7 +196,12 @@ internal class SelectricChassis(private val context: Context) {
     fun draw(canvas: Canvas, skin: TypewriterSkin, casting: LayoutRect, bedMaxY: Float, extendsBelowKeys: Boolean, density: Float) {
         rect.set(casting, density)
         if (rect.isEmpty) return
-        canvas.drawArt(Art.load(context, skin, housing), rect, paint)
+        val image = Art.load(context, skin, housing)
+        if (bands.isEmpty()) canvas.drawArt(image, rect, paint)
+        for (band in bands) {
+            if (band.cross != null) drawSeam(canvas, image, band, barHeight, density)
+            else drawBand(canvas, image, band.s0, band.s1, band.d0, band.d1, density)
+        }
         val height = bedMaxY * density
         if (height <= 0) return
         finishEdges(rect.width(), height, extendsBelowKeys)
@@ -160,6 +305,9 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     private var frames = frames(context, skin, shape)
     var isHidden = false
     private var legend: String? = null
+    /** 1 unless the last drawn legend had to shrink to fit (read by the R12 test). */
+    var legendScale = 1f
+        private set
     private var symbol: Symbol? = null
     private var latchVisible = false
     private var latched = false
@@ -241,18 +389,25 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         val size = minOf(23f, side * 0.46f, h * 0.34f)
         val font = if (multi) IosFont.bold else IosFont.legend(context)
         var points = if (multi) min(19f, size * 1.17f) else size
-        font.apply(paint, points * density)
+        val cjk = text[0].code >= 0x2e80
+        fun apply() {
+            font.apply(paint, points * density)
+            // The width calibration is for Latin; CJK is already 1 em wide, as in PingFang.
+            if (cjk) paint.textScaleX = 1f
+        }
+        apply()
         // adjustsFontSizeToFitWidth, minimumScaleFactor 0.6
-        val room = max(1f, w * 0.8f) * density
+        val room = max(1f, w * (if (multi) 0.88f else 0.8f)) * density
         val width = paint.measureText(text)
+        legendScale = min(1f, room / width)
         if (width > room) {
             points *= max(0.6f, room / width)
-            font.apply(paint, points * density)
+            apply()
         }
         paint.color = ink
         paint.textAlign = Paint.Align.CENTER
         // 中/英: Noto CJK sits higher than PingFang.
-        val drop = if (text[0].code >= 0x2e80) 0.8f * density else 0f
+        val drop = if (cjk) 0.8f * density else 0f
         canvas.drawText(text, x, font.baseline(y, points * density) + drop, paint)
         paint.color = -0x1000000
     }

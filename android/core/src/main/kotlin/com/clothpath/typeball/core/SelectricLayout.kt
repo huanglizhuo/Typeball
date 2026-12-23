@@ -27,6 +27,9 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
         val bay: LayoutRect
         val keys: List<LayoutRect>
         val rows: List<LayoutRect>
+        /** The housing is drawn in bands because the bay or the first row moved (R18). */
+        val usesVerticalBands: Boolean
+        val showsBadge: Boolean
         private val fullHeight: Float
         private val columnPitch: Float
         private val rowGap: Float
@@ -36,10 +39,35 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             val h = max(0f, size.height)
             val sx = w / 390
             val sy = h / 286
-            bay = LayoutRect(11 * sx, 0f, 368 * sx, 56 * sy)
-            val first = 76.65f * sy
-            val pitch = 51 * sy
             val rowGap = 7.1f * sy
+            val portraitPhone = w > 0 && w < 600 && h > w * 0.5f && h < w * 1.05f
+            var bayHeight = 56 * sy
+            var first = 76.65f * sy
+            var badgeInGap = true
+            if (portraitPhone && 51 * sy < 51) {
+                // Keep the bottom row's face bottom and total bed height fixed. Spend the
+                // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
+                val bottomSpace = (76.65f + 4 * 51) * sy
+                val targetFirst = bottomSpace - 4 * 51
+                val minBayHeight = 0.85f * min(sy, sx) * 56
+                val minGap = 3.5f * sy
+                val minBadgeGap = 12.2f * sy
+                badgeInGap = false
+                if (targetFirst >= bayHeight + minBadgeGap) {
+                    first = targetFirst
+                    badgeInGap = true
+                } else if (targetFirst >= bayHeight + minGap) {
+                    first = targetFirst
+                } else {
+                    bayHeight = max(minBayHeight, targetFirst - minGap)
+                    first = bayHeight + minGap
+                }
+            }
+            bay = LayoutRect(11 * sx, 0f, 368 * sx, bayHeight)
+            val bottomSpace = (76.65f + 4 * 51) * sy
+            val pitch = if (first != 76.65f * sy) (bottomSpace - first) / 4 else 51 * sy
+            usesVerticalBands = abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
+            showsBadge = badgeInGap
             val column = 362.7f * sx / 9.88f
             val gap = column * 0.12f
             val left = (w - 10 * column) / 2
@@ -47,7 +75,7 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
                 List(10) { 1f },
                 List(9) { 1f },
                 listOf(1.5f) + List(7) { 1f } + 1.5f,
-                listOf(1.4f, 1.1f, 5f, 2.5f),
+                listOf(1.4f, 1.1f, 5.5f, 2.0f),
             )
             val faces = ArrayList<LayoutRect>()
             val bands = ArrayList<LayoutRect>()
