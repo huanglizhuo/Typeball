@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardInputEngine
@@ -53,6 +54,10 @@ class KeyboardTouchTest {
             keyboard.onDeleteRepeat = { events.add("repeat") }
             keyboard.onCursorMode = { events.add("cursor $it") }
             keyboard.onCursorStep = { events.add("step $it") }
+            keyboard.onLongPress = { events.add("haptic") }
+            keyboard.onHoldReplace = { events.add("replace $it") }
+            keyboard.onDeleteSlide = { events.add("select $it") }
+            keyboard.onDeleteSlideEnd = { events.add("selectEnd $it") }
         }
     }
 
@@ -292,7 +297,8 @@ class KeyboardTouchTest {
         host.idle(50)
         up(1)
         up(0)
-        assertEquals(listOf(FunctionKeyID.delete, "a", FunctionKeyID.space, "b"), keys())
+        // R28: the letters are held past the long press, so their symbols go in.
+        assertEquals(listOf(FunctionKeyID.delete, "-", FunctionKeyID.space, "!"), keys())
         assertTrue("$events", "repeat" !in events && "cursor true" !in events)
     }
 
@@ -583,7 +589,7 @@ class KeyboardTouchTest {
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
         )
         for (type in passwords + InputType.TYPE_CLASS_TEXT) {
-            val field = InputConnectionProxy { null }
+            val field = InputConnectionProxy(InstrumentationRegistry.getInstrumentation().targetContext) { null }
             field.start(EditorInfo().apply { inputType = type }, false)
             val traits = field.traits
             host.run { container.setSecureField(traits.isPassword) }
@@ -718,7 +724,7 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), keys())
     }
 
-    private fun languageNode(): Pair<Int, AccessibilityNodeInfo> = (0 until 32).firstNotNullOf { slot ->
+    private fun languageNode(): Pair<Int, AccessibilityNodeInfo> = (0 until 34).firstNotNullOf { slot ->
         keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(slot)
             ?.takeIf { it.viewIdResourceName == "mechanical.key.language" }?.let { slot to it }
     }
@@ -792,6 +798,184 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), keys())
     }
 
+    /** R28.2: the symbol goes in on lift, in place of the letter. */
+    @Test
+    fun aHeldLetterTypesItsSymbolOnLift() {
+        down(0, center("q"))
+        hold()
+        assertEquals("nothing before the lift", emptyList<String>(), keys())
+        assertEquals(1, events.count { it == "haptic" })
+        host.run { assertEquals(listOf("1"), keyboard.previews.map { it.second }) }
+        // R28.3: moving within the key changes nothing.
+        val (x, y) = center("q")
+        move(0, x + 3 to y + 3)
+        up(0)
+        settle()
+        assertEquals(listOf("1"), keys())
+    }
+
+    /** R28.6: two thumbs; a letter committed by the second finger before the time stays a letter. */
+    @Test
+    fun aSecondFingerDecidesBetweenLetterAndSymbol() {
+        down(0, center("q"))
+        down(1, center("p"))
+        up(0)
+        up(1)
+        settle()
+        assertEquals(listOf("q", "p"), keys())
+        assertTrue("$events", "haptic" !in events)
+
+        events.clear()
+        down(0, center("q"))
+        hold()
+        down(1, center("p"))
+        assertEquals(listOf("1"), keys())
+        up(0)
+        up(1)
+        settle()
+        assertEquals(listOf("1", "p"), keys())
+    }
+
+    /** R28.3: another key drops the symbol and has its own timer; up into the ball area cancels. */
+    @Test
+    fun slidingOffAHeldKeyDropsTheSymbol() {
+        down(0, center("q"))
+        hold()
+        move(0, center("w"))
+        up(0)
+        settle()
+        assertEquals(listOf("w"), keys())
+
+        events.clear()
+        down(0, center("q"))
+        hold()
+        move(0, center("w"))
+        hold()
+        up(0)
+        settle()
+        assertEquals(listOf("2"), keys())
+
+        events.clear()
+        down(0, center("q"))
+        hold()
+        move(0, center("q").first to -200f)
+        up(0)
+        settle()
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    /** R28.7: at impact the letter is in; the hold asks for it to be replaced, and the lift adds nothing. */
+    @Test
+    fun atImpactAHoldReplacesTheLetter() {
+        host.run { keyboard.confirmsAtImpact = true }
+        down(0, center("q"))
+        hold()
+        up(0)
+        settle()
+        assertEquals(listOf("q"), keys())
+        assertEquals(listOf("replace 1"), events.filter { it.startsWith("replace") })
+    }
+
+    /** R28.9 and 10: the setting removes the hold and the second action. */
+    @Test
+    fun screenReadersGetTheSymbolAsASecondActionOnlyWhenOn() {
+        val provider = keyboard.accessibilityNodeProvider!!
+        val slot = KeyboardLayout.rows(KeyboardPage.LETTERS)[0].indexOfFirst { it.id == "q" }
+        host.run {
+            val label = provider.createAccessibilityNodeInfo(slot)!!.actionList
+                .first { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK }.label.toString()
+            assertTrue(label, label.endsWith(" 1"))
+            assertTrue(provider.performAction(slot, AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
+        }
+        host.idle()
+        assertEquals(listOf("1"), keys())
+        events.clear()
+        host.run {
+            keyboard.holdsForSymbols = false
+            val node = provider.createAccessibilityNodeInfo(slot)!!
+            assertTrue(node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK })
+        }
+        down(0, center("q"))
+        hold()
+        up(0)
+        settle()
+        assertEquals(listOf("q"), keys())
+        assertTrue("$events", "haptic" !in events)
+    }
+
+    /** R29.1 and 2: left of the key selects words; no retarget, no repeat, up and down ignored. */
+    @Test
+    fun slidingLeftOnDeleteSelectsWords() {
+        val (x, y) = center(FunctionKeyID.delete)
+        val frame = keyboard.keyFrame(FunctionKeyID.delete)!!
+        val density = keyboard.resources.displayMetrics.density
+        fun left(points: Float) = frame.left - (8 + points) * density
+        down(0, x to y)
+        move(0, left(1f) to y)
+        move(0, left(30f) to y)
+        move(0, left(30f) to y - 300)
+        Thread.sleep(700)
+        host.idle(50)
+        up(0)
+        settle()
+        assertEquals(listOf("select 1", "select 2", "selectEnd true"), events.filter { it.startsWith("select") })
+        assertEquals(emptyList<String>(), keys())
+        assertTrue("$events", "repeat" !in events)
+
+        // Moved back: nothing selected, and not even one character goes.
+        events.clear()
+        down(0, x to y)
+        move(0, left(1f) to y)
+        move(0, x to y)
+        up(0)
+        settle()
+        assertEquals(listOf("select 1", "select 0", "selectEnd true"), events.filter { it.startsWith("select") })
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    /** R29.2: neither after the repeat has started nor when the finger slid onto ⌫. */
+    @Test
+    fun deleteSlideDoesNotStartLateOrFromAnotherKey() {
+        val (x, y) = center(FunctionKeyID.delete)
+        down(0, x to y)
+        Thread.sleep(700)
+        host.idle(50)
+        move(0, center("x"))
+        up(0)
+        settle()
+        down(0, center("m"))
+        move(0, x to y)
+        move(0, center("x"))
+        up(0)
+        settle()
+        assertTrue("$events", events.none { it.startsWith("select") })
+    }
+
+    /** R29.7: a second finger or a cancel drops the selection; the second key works. */
+    @Test
+    fun aSecondFingerOrCancelDropsTheDeleteSelection() {
+        val (x, y) = center(FunctionKeyID.delete)
+        val left = keyboard.keyFrame(FunctionKeyID.delete)!!.left - 100f
+        down(0, x to y)
+        move(0, left to y)
+        down(1, center("a"))
+        up(1)
+        up(0)
+        settle()
+        assertEquals("selectEnd false", events.first { it.startsWith("selectEnd") })
+        assertEquals(1, events.count { it.startsWith("selectEnd") })
+        assertEquals(listOf("a"), keys())
+
+        events.clear()
+        down(0, x to y)
+        move(0, left to y)
+        send(MotionEvent.ACTION_CANCEL, 0)
+        points.clear()
+        settle()
+        assertEquals("selectEnd false", events.last { it.startsWith("select") })
+        assertEquals(emptyList<String>(), keys())
+    }
+
     @Test
     fun confirmsAtImpactCommitsWhileHeld() {
         host.run { keyboard.confirmsAtImpact = true }
@@ -808,14 +992,51 @@ class KeyboardTouchTest {
         assertEquals(emptyList<Pair<String, Float>>(), keyboard.strokeDepths)
     }
 
+    /** R26: globe, the language on the space bar, and the keys beside it. */
+    @Test
+    fun theBottomRowFollowsTheLanguage() {
+        host.run { container.showsGlobe = false }
+        for (page in KeyboardPage.entries) {
+            host.run { keyboard.rows = KeyboardLayout.rows(page) }
+            for ((language, faces) in listOf(
+                InputLanguage.ENGLISH to listOf("英文", ",", "."), InputLanguage.CHINESE to listOf("中文", "，", "。"),
+            )) {
+                host.run {
+                    keyboard.setLanguage(language)
+                    assertEquals(faces, listOf(30, 32, 33).map { keyboard.capLegend(it) })
+                    // The globe key is a symbol, not a letter.
+                    assertEquals(null, keyboard.capLegend(29))
+                }
+            }
+        }
+    }
+
+    /** The 123 page has two keys each for , and . and the touched one goes down. */
+    @Test
+    fun eachOfTwoKeysWithOneIdMovesAlone() {
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS) }
+        host.idle()
+        for (slot in listOf(SelectricLayout.Keybed.comma, SelectricLayout.Keybed.period)) {
+            val face = keybed().keys[slot]
+            down(0, point(face.midX, face.midY))
+            host.idle(60)
+            host.run { assertTrue("${keyboard.strokeDepths}", keyboard.strokeDepths.isNotEmpty()) }
+            host.run { assertEquals(slot, keyboard.strokeSlots.single()) }
+            up(0)
+            settle()
+        }
+        assertEquals(listOf(",", "."), keys())
+    }
+
     @Test
     fun accessibilityExposesEveryKeyAndClicksIt() {
+        host.run { container.showsLanguageKey = false }
         val provider = keyboard.accessibilityNodeProvider!!
         host.run {
-            val ids = (0 until 32).mapNotNull { provider.createAccessibilityNodeInfo(it)?.viewIdResourceName }
+            val ids = (0 until 34).mapNotNull { provider.createAccessibilityNodeInfo(it)?.viewIdResourceName }
                 .filter { it.startsWith("mechanical.key.") }
             // The globe is its own view, so the host can hand it to the system.
-            assertEquals(31, ids.size)
+            assertEquals(33, ids.size)
             assertEquals("mechanical.key.nextKeyboard", keyboard.inputModeButton.createAccessibilityNodeInfo().viewIdResourceName)
             provider.performAction(0, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null)
         }
@@ -826,7 +1047,7 @@ class KeyboardTouchTest {
     fun functionKeySpokenNamesOnAllPagesShiftStatesAndReturnFaces() {
         val view = keyboard.parent as TypistKeyboardContainerView
         host.run { view.showsGlobe = false }
-        fun nodes() = (0 until 32).mapNotNull { keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(it) }
+        fun nodes() = (0 until 34).mapNotNull { keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(it) }
             .filter { it.viewIdResourceName?.startsWith("mechanical.key.") == true }
             .associate { it.viewIdResourceName!!.removePrefix("mechanical.key.") to it }
 
@@ -877,7 +1098,7 @@ class KeyboardTouchTest {
 
     @Test
     fun chineseNamesTheEllipsisAndDashKeys() = host.run {
-        fun names() = (0 until 32).mapNotNull { keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(it) }
+        fun names() = (0 until 34).mapNotNull { keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(it) }
             .associate { it.viewIdResourceName to it.contentDescription?.toString() }
         keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS)
         keyboard.setLanguage(InputLanguage.CHINESE)

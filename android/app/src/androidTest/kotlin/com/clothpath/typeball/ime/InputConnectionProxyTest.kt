@@ -1,5 +1,6 @@
 package com.clothpath.typeball.ime
 
+import android.content.res.Configuration
 import android.text.InputFilter
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
@@ -9,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.AutocapitalizationType
 import com.clothpath.typeball.core.KeyboardType
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -16,6 +18,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+
+/** The application's own resources do not keep the runner's zh-CN through every test. */
+private val chinese by lazy {
+    InstrumentationRegistry.getInstrumentation().targetContext
+        .createConfigurationContext(Configuration().apply { fontScale = 0f; setLocale(Locale.SIMPLIFIED_CHINESE) })
+}
 
 /** Against the InputConnection of a real EditText. */
 @RunWith(AndroidJUnit4::class)
@@ -29,7 +37,7 @@ class InputConnectionProxyTest {
         }
         val info = EditorInfo()
         val connection: InputConnection = view.onCreateInputConnection(info)!!
-        val proxy = InputConnectionProxy { connection }.apply { start(info, false) }
+        val proxy = InputConnectionProxy(chinese) { connection }.apply { start(info, false) }
         val text get() = view.text.toString()
 
         fun report() = proxy.selectionChanged(view.selectionStart, view.selectionEnd)
@@ -155,7 +163,7 @@ class InputConnectionProxyTest {
 
     @Test
     fun returnFaceMatchesTheActionPerformed() = onMain {
-        fun face(imeOptions: Int, label: CharSequence? = null, actionId: Int = 0) = InputConnectionProxy { null }.apply {
+        fun face(imeOptions: Int, label: CharSequence? = null, actionId: Int = 0) = InputConnectionProxy(chinese) { null }.apply {
             start(EditorInfo().apply {
                 this.imeOptions = imeOptions
                 actionLabel = label
@@ -197,7 +205,7 @@ class InputConnectionProxyTest {
 
     @Test
     fun fieldTraitsAndDocumentIdentity() = onMain {
-        fun traits(type: Int, options: Int = 0) = InputConnectionProxy { null }.apply {
+        fun traits(type: Int, options: Int = 0) = InputConnectionProxy(chinese) { null }.apply {
             start(EditorInfo().apply { inputType = type; imeOptions = options }, false)
         }.traits
         val text = InputType.TYPE_CLASS_TEXT

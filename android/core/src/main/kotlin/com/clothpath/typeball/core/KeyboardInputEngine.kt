@@ -25,6 +25,18 @@ class KeyboardInputEngine(val doubleTapShiftInterval: Double = 0.3) {
     private var spentPosition: String? = null
     private var cancelledAutoShift = false
 
+    /** Shift as it stands, and whether auto-capitalisation lit it; for [restoreShift]. */
+    fun shiftSnapshot(): Pair<ShiftState, Boolean> = shift to autoShift
+
+    /** R28: a one-shot Shift a letter used up comes back when a symbol takes the letter's place. */
+    fun restoreShift(saved: Pair<ShiftState, Boolean>): Boolean {
+        if (shift != ShiftState.OFF || saved.first != ShiftState.ONE_SHOT) return false
+        shift = ShiftState.ONE_SHOT
+        autoShift = saved.second
+        spentPosition = null
+        return true
+    }
+
     fun rows(): List<KeyRow> = KeyboardLayout.rows(page, shiftLocked = shift == ShiftState.LOCKED)
 
     /**

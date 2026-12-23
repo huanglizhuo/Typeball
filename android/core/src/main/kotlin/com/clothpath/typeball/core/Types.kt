@@ -17,8 +17,8 @@ enum class InputLanguage(val rawValue: String) {
     }
 }
 
-enum class KeyboardTheme(val rawValue: String, val title: String) {
-    SYSTEM("system", "跟随系统"), LIGHT("light", "浅色"), DARK("dark", "深色");
+enum class KeyboardTheme(val rawValue: String) {
+    SYSTEM("system"), LIGHT("light"), DARK("dark");
 
     companion object {
         operator fun invoke(rawValue: String?): KeyboardTheme? = entries.find { it.rawValue == rawValue }
@@ -64,6 +64,8 @@ data class FieldTraits(
     val isPassword: Boolean = false,
     /** IME_FLAG_NO_PERSONALIZED_LEARNING: nothing typed here may be remembered. */
     val noPersonalizedLearning: Boolean = false,
+    /** TYPE_TEXT_FLAG_NO_SUGGESTIONS: nothing is corrected (R30.2). */
+    val noSuggestions: Boolean = false,
 )
 
 /** 与 MechanicalUI / KeyboardAudio 共同约定的功能键 ID。除这些外，单字符 ID 表示实际输出。 */

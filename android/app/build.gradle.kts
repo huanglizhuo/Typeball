@@ -13,7 +13,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.clothpath.typeball.ChineseTestRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
@@ -74,6 +74,7 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
     val files = listOf(
         "Shared/Resources/english.sqlite",
         "Shared/Resources/wordlist.txt",
+        "Shared/Resources/mixed-words.txt",
         "Shared/Resources/skins.json",
         "ClothType/LaunchAnimation.mp4",
         "ClothType/Assets.xcassets/LaunchPoster.imageset/LaunchPoster.jpg",

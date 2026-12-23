@@ -176,9 +176,9 @@ class LayoutTest {
     fun keyIDContract() {
         for (page in KeyboardPage.entries) {
             val rows = KeyboardLayout.rows(page)
-            assertEquals(listOf(10, 9, 9, 4), rows.map { it.size })
+            assertEquals(listOf(10, 9, 9, 6), rows.map { it.size })
             assertEquals(FunctionKeyID.delete, rows[2].last().id)
-            assertEquals(listOf(FunctionKeyID.space, FunctionKeyID.`return`), rows[3].takeLast(2).map { it.id })
+            assertEquals(listOf(FunctionKeyID.space, FunctionKeyID.`return`), rows[3].takeLast(4).take(2).map { it.id })
             assertTrue(rows.flatten().all { it.id.length == 1 || it.id in FunctionKeyID.allIDs })
             val engine = KeyboardInputEngine()
             rows.flatten().forEach { engine.handleKey(it.id, 1.0); engine.reset() }
@@ -213,7 +213,7 @@ class SelectricTest {
             assertTrue(layout.bed.maxY <= height - safe + 0.001f)
             val bed = SelectricLayout.Keybed(layout.bed.size)
             assertNull(bed.hit(LayoutPoint(bed.bay.midX, bed.bay.midY)))
-            assertEquals(32, bed.keys.size)
+            assertEquals(34, bed.keys.size)
             bed.keys.forEachIndexed { index, key ->
                 assertTrue(inside(layout.bed.size, key))
                 assertTrue(key.minY > bed.bay.maxY)
@@ -283,6 +283,26 @@ class SelectricTest {
     }
 
     @Test
+    fun bottomRowOrderAndWidthsWithAndWithoutASideKey() {
+        val order = listOf(28, 29, 32, 30, 33, 31)
+        assertEquals(listOf("numbers", "nextKeyboard", ",", "space", ".", "return"),
+            order.map { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten()[it].id })
+        // Narrow phone, phone, landscape, tablet.
+        for ((w, h) in listOf(320f to 190f, 390f to 286f, 844f to 130f, 1024f to 300f)) {
+            val column = 362.7f * (w / 390) / 9.88f
+            for ((side, columns) in listOf(true to listOf(1.4f, 1.1f, 1f, 3.5f, 1f, 2f), false to listOf(1.4f, 0f, 1f, 4.6f, 1f, 2f))) {
+                val bed = SelectricLayout.Keybed(LayoutSize(w, h), side)
+                val faces = order.map { bed.keys[it] }.filter { !it.isEmpty }
+                assertEquals(columns.filter { it > 0 }.map { (it - 0.12f) * column }.size, faces.size)
+                columns.filter { it > 0 }.zip(faces).forEach { (c, f) -> assertEquals((c - 0.12f) * column, f.width, 0.001f) }
+                faces.zipWithNext().forEach { (a, b) -> assertEquals(0.12f * column, b.minX - a.maxX, 0.001f) }
+                assertTrue(faces.all { it.width >= bed.keys[0].width - 0.001f })
+                assertEquals(bed.keys[30], faces.maxBy { it.width })
+            }
+        }
+    }
+
+    @Test
     fun landscapeAndTabletKeybedGeometryUnchanged() {
         for ((w, h, safe) in listOf(
             Triple(844f, 190f, 12f), Triple(932f, 204f, 21f), Triple(667f, 175f, 0f), Triple(568f, 160f, 0f),
@@ -317,13 +337,13 @@ class SelectricTest {
             val hidden = SelectricLayout.Keybed(size, showsSideKey = false)
             assertEquals(1.4f * column - gap, regular.keys[28].width, 0.001f)
             assertEquals(1.1f * column - gap, regular.keys[29].width, 0.001f)
-            assertEquals(5.5f * column - gap, regular.keys[30].width, 0.001f)
+            assertEquals(3.5f * column - gap, regular.keys[30].width, 0.001f)
             assertEquals(2.0f * column - gap, regular.keys[31].width, 0.001f)
             assertTrue(hidden.keys[29].isEmpty)
-            assertEquals(regular.keys[29].minX, hidden.keys[30].minX, 0.001f)
+            assertEquals(regular.keys[29].minX, hidden.keys[32].minX, 0.001f)
             assertEquals(regular.keys[30].maxX, hidden.keys[30].maxX, 0.001f)
             assertEquals(2.0f * column - gap, hidden.keys[31].width, 0.001f)
-            for (slot in 28..31) {
+            for (slot in 28..33) {
                 assertEquals(slot, regular.hit(LayoutPoint(regular.keys[slot].midX, regular.keys[slot].midY)))
             }
         }
@@ -364,7 +384,8 @@ class SelectricTest {
 
     @Test
     fun globeSocketAndSideKeys() {
-        assertEquals(SelectricSideKey.GLOBE, SelectricSideKey(showsGlobe = true, showsLanguageKey = true))
+        assertEquals(SelectricSideKey.LANGUAGE, SelectricSideKey(showsGlobe = true, showsLanguageKey = true))
+        assertEquals(SelectricSideKey.GLOBE, SelectricSideKey(showsGlobe = true, showsLanguageKey = false))
         assertEquals(SelectricSideKey.LANGUAGE, SelectricSideKey(showsGlobe = false, showsLanguageKey = true))
         assertEquals(SelectricSideKey.HIDDEN, SelectricSideKey(showsGlobe = false, showsLanguageKey = false))
         val globe = SelectricLayout.Keybed.globe
@@ -373,7 +394,8 @@ class SelectricTest {
             val regular = SelectricLayout.Keybed(size)
             val wide = SelectricLayout.Keybed(size, showsSideKey = false)
             assertTrue(wide.keys[globe].isEmpty)
-            assertEquals(regular.keys[globe].union(regular.keys[space]), wide.keys[space])
+            assertEquals(regular.keys[globe].minX, wide.keys[SelectricLayout.Keybed.comma].minX, 0.001f)
+            assertEquals(regular.keys[space].maxX, wide.keys[space].maxX, 0.001f)
             val bar = wide.keys[space]
             assertEquals(globe, regular.hit(LayoutPoint(regular.keys[globe].midX, bar.midY)))
             var x = bar.minX
@@ -387,7 +409,8 @@ class SelectricTest {
     @Test
     fun charactersAndInk() {
         for (page in KeyboardPage.entries) {
-            val cells = KeyboardLayout.rows(page).flatten().mapNotNull { key ->
+            // R26's , and . come last; no wheel of the letters page has them.
+            val cells = KeyboardLayout.rows(page).flatten().dropLast(2).mapNotNull { key ->
                 val cell = SelectricCharacterMap(key.id, page)
                 assertEquals(key.id.length == 1, cell != null)
                 cell?.also {

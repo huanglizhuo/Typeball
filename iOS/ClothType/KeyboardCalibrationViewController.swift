@@ -6,7 +6,7 @@ final class KeyboardCalibrationViewController: UIViewController {
     private let field = UITextField()
     private let instruction = WorkbenchStyle.text("", style: .subheadline, size: 14, color: WorkbenchStyle.muted)
     private let reading = UILabel()
-    private let record = WorkbenchStyle.primary("记录日文键盘高度", icon: "ruler")
+    private let record = WorkbenchStyle.primary(String(localized: "记录日文键盘高度"), icon: "ruler")
     private var guideProbe: UIView!
     private var occupiedHeight: CGFloat?
     private var reference: CGFloat?
@@ -14,7 +14,7 @@ final class KeyboardCalibrationViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "校准键盘高度"
+        title = String(localized: "校准键盘高度")
         view.backgroundColor = WorkbenchStyle.page
         // Track the actual occlusion after the extension and any accessory
         // have settled, even if UIKit coalesces its keyboard frame notifications.
@@ -29,9 +29,9 @@ final class KeyboardCalibrationViewController: UIViewController {
             guideProbe.heightAnchor.constraint(equalToConstant: 0)
         ])
         field.autocapitalizationType = .sentences
-        field.attributedPlaceholder = NSAttributedString(string: "校准输入框",
+        field.attributedPlaceholder = NSAttributedString(string: String(localized: "校准输入框"),
                                                           attributes: [.foregroundColor: WorkbenchStyle.muted])
-        field.accessibilityLabel = "校准输入框"
+        field.accessibilityLabel = String(localized: "校准输入框")
         field.borderStyle = .none
         field.backgroundColor = WorkbenchStyle.page
         field.layer.cornerRadius = 11
@@ -53,10 +53,10 @@ final class KeyboardCalibrationViewController: UIViewController {
             reading.trailingAnchor.constraint(lessThanOrEqualTo: field.trailingAnchor, constant: -12),
             reading.centerYAnchor.constraint(equalTo: field.centerYAnchor)
         ])
-        instruction.text = "在下方输入框中切换到系统日文假名键盘（日本語かな），然后记录高度。习惯罗马字布局时，也可以记录「日本語ローマ字」。"
+        instruction.text = String(localized: "在下方输入框中切换到系统日文假名键盘（日本語かな），然后记录高度。习惯罗马字布局时，也可以记录「日本語ローマ字」。")
         record.isEnabled = false
         record.addTarget(self, action: #selector(recordHeight), for: .touchUpInside)
-        let label = WorkbenchStyle.text("系统键盘高度", style: .headline, size: 19, weight: .semibold)
+        let label = WorkbenchStyle.text(String(localized: "系统键盘高度"), style: .headline, size: 19, weight: .semibold)
         label.accessibilityTraits.insert(.header)
         let deck = WorkbenchStyle.column([record], padding: .init(top: 12, leading: 12, bottom: 12, trailing: 12))
         deck.backgroundColor = WorkbenchStyle.deck
@@ -107,9 +107,9 @@ final class KeyboardCalibrationViewController: UIViewController {
             system: ProcessInfo.processInfo.operatingSystemVersion).saveOccupied(height)
         reference = height
         referenceWidth = view.bounds.width
-        record.accessibilityLabel = "重新记录系统高度"
+        record.accessibilityLabel = String(localized: "重新记录系统高度")
         record.setNeedsUpdateConfiguration()
-        instruction.text = "已记录 \(Int(height.rounded())) pt。切换到 ClothType，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。"
+        instruction.text = String(localized: "已记录 \(Int(height.rounded())) pt。切换到 ClothType，打开左上角设置，点击「应用本次高度校准」。横屏可单独校准。")
         updateReferenceField()
     }
     private func updateReferenceField() {
@@ -121,11 +121,11 @@ final class KeyboardCalibrationViewController: UIViewController {
             reading.text = nil
             field.textColor = WorkbenchStyle.ink
             field.tintColor = WorkbenchStyle.action
-            instruction.text = "方向已改变，请切换到日文键盘并重新记录高度。"
+            instruction.text = String(localized: "方向已改变，请切换到日文键盘并重新记录高度。")
             return
         }
         let marker = KeyboardHeightReference(width: view.bounds.width, native: reference, current: current).text
-        reading.text = "系统 \(Int(reference.rounded())) pt   ·   当前 \(Int(current.rounded())) pt"
+        reading.text = String(localized: "系统 \(Int(reference.rounded())) pt   ·   当前 \(Int(current.rounded())) pt")
         field.textColor = .clear
         field.tintColor = .clear
         field.accessibilityValue = reading.text

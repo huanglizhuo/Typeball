@@ -75,9 +75,16 @@ class TypingSession(
         val before: String,
         val after: String?,
         val document: UUID?,
+        val isCorrection: Boolean = false,
     )
 
     private var undo: CandidateUndo? = null
+    /** R30.6 紧接着按 ⌫ 可以撤回的纠错；撤销按钮过期了也还在。 */
+    private var pendingCorrection: CandidateUndo? = null
+    /** 撤回过纠错的位置：同一处的同一个词不再纠。 */
+    private var rejectedCorrection: Pair<String, UUID?>? = null
+    /** 打拼音时栏里的候选：中文带 librime 下标，英文为 null（R31）。 */
+    private var pinyinShown: List<EnglishMix.Entry> = emptyList()
     private var undoExpiry: Cancellable? = null
     private var contact: Pair<String, String?>? = null
     private val wordContacts = HashMap<Int, String>()
@@ -106,18 +113,38 @@ class TypingSession(
     /** 候选生成时的上下文快照；点选时再次比对，防止误删选区/前文。 */
     private var candidateContextSnapshot: String? = null
 
+    /** R29: one ⌫ slide; the text as it was when it began. */
+    private class Slide(val before: String?, val after: String?, val document: UUID?, val pinyin: String?) {
+        var steps = 0
+        var text = ""
+        var stale = false
+    }
+
+    private var slide: Slide? = null
+    /** R32: set while the paste button shows; marks its clip as dealt with. */
+    private var pasteDone: (() -> Unit)? = null
+    private var pasteExpiry: Cancellable? = null
+    /** R28.7: Shift and the automatic space as they were before the last letter. */
+    private var beforeLetter: Pair<Pair<ShiftState, Boolean>, Pair<String, UUID?>?>? = null
+
     private val traits: FieldTraits get() = proxy?.traits ?: FieldTraits()
 
     /** 连接容器视图与文本代理（可多次调用，例如重新聚焦）。 */
     fun attach(container: TypingContainer, proxy: TypistTextProxy) {
         stopCompletion()
         lastNumeric = null
+        withdrawPaste()
         this.container = container
         this.proxy = proxy
 
         val keyboard = container.keyboardView
         keyboard.confirmsAtImpact = host == Host.IN_APP_DEMO
         container.onAutoSpace = { settings.automaticWordSpace = it }
+        container.onAutoCorrect = {
+            settings.autoCorrect = it
+            candidateContextSnapshot = null
+            refreshCandidates()
+        }
         container.onMode = { settings.animatesCompletions = it }
         keyboard.onManualTouch = { finishPendingCompletion() }
         clearUndo()
@@ -135,7 +162,11 @@ class TypingSession(
             this.proxy?.moveCursor(steps)
             textDidChange()
         }
-        container.onKey = { handleKey(it) }
+        container.onKey = {
+            val typing = it.length == 1 || it == FunctionKeyID.space || it == FunctionKeyID.delete || it == FunctionKeyID.`return`
+            if (typing) typed()
+            handleKey(it)
+        }
         keyboard.onShiftHold = { held, slidToLetter -> holdShift(held, slidToLetter) }
         keyboard.onKeyContact = { keyID ->
             if (keyID == FunctionKeyID.delete) {
@@ -147,14 +178,22 @@ class TypingSession(
             vibrate()
         }
         keyboard.onLongPress = ::vibrate
+        keyboard.onHoldReplace = ::replaceLetter
+        keyboard.onDeleteSlide = ::slideDelete
+        keyboard.onDeleteSlideEnd = ::endSlide
+        slide = null
         container.onStrike = { keyID, programmatic ->
             if (programmatic) playStrikeSound(keyID, strikeGain(keyID))
         }
         keyboard.onMechanism = { playStrikeSound(it.sample, it.gain) }
         container.onDeleteRepeat = { handleDeleteRepeat() }
-        container.onCandidateSelected = { selectCandidate(it) }
+        container.onCandidateSelected = {
+            typed()
+            selectCandidate(it)
+        }
         container.onPinyinCandidate = { index ->
-            val text = pinyin?.select(index)
+            val choice = pinyinShown.getOrNull(index)
+            val text = choice?.let { entry -> if (entry.index == null) entry.word else pinyin?.select(entry.index) }
             if (text == null) refreshCandidates() else commitPinyin(text)
         }
         container.onLanguage = {
@@ -171,6 +210,7 @@ class TypingSession(
         container.onSound = { setSoundEnabled(it) }
         container.onHaptics = { setHapticsEnabled(it) }
         container.onKeyPreview = { setKeyPreviewEnabled(it) }
+        container.onHoldForSymbols = { setHoldForSymbols(it) }
         container.onLearnsWords = {
             settings.learnsWords = it
             applyLanguage()
@@ -206,6 +246,14 @@ class TypingSession(
             return
         }
         finishPendingCompletion()
+        val change = pendingCorrection
+        if (keyID == FunctionKeyID.delete && change != null && matches(change)) {
+            willPerformKey?.invoke(keyID)
+            restore(change)
+            didPerformKey?.invoke()
+            container?.keyboardView?.backspace(proxy?.contextBefore)
+            return
+        }
         clearUndo()
         // 宿主回调可能还没到：按键前按当前上下文定大小写。
         syncAutoShift()
@@ -223,6 +271,7 @@ class TypingSession(
     }
 
     private fun perform(keyID: String, tapped: Pair<String, String?>?) {
+        beforeLetter = if (keyID.length == 1 && keyID[0].isLetter()) engine.shiftSnapshot() to automaticBoundary else null
         val event = engine.handleKey(keyID, at = scheduler.now())
         if (event.insertedText?.firstOrNull()?.isLetter() == true) lettersTyped += 1
         if (isChinese && handlePinyin(event, keyID)) {
@@ -245,15 +294,25 @@ class TypingSession(
                 if (event.insertedText in closingPunctuation) proxy.deleteBackward()
             }
         }
+        // R30：只有空格键、只有光标前的这个词。
+        val fix = if (keyID == FunctionKeyID.space && event.insertedText == " ") correction() else null
+        val typed = proxy?.contextBefore
         var period = false
         if (keyID == FunctionKeyID.space && !isChinese && !traits.isPassword) {
-            period = spaceShortcut.shouldInsertPeriod(proxy?.contextBefore, scheduler.now(), traits.keyboardType)
+            // 连按两次空格出句号：第一下之后正文里是纠正过的词。
+            val current = if (fix != null && typed != null) typed.dropLastGraphemes(fix.deleteCount) + fix.insertText else typed
+            period = spaceShortcut.shouldInsertPeriod(current, scheduler.now(), traits.keyboardType)
         } else {
             spaceShortcut.reset()
         }
         if (event.deleteCount > 0 || period) proxy?.deleteBackward()
-        event.insertedText?.let { proxy?.insertText(if (period) ". " else it) }
-        if (keyID == FunctionKeyID.delete && event.deleteCount > 0) {
+        if (fix != null && typed != null && proxy != null) {
+            applyCorrection(fix, typed, proxy)
+        } else {
+            event.insertedText?.let { proxy?.insertText(if (period) ". " else it) }
+        }
+        // R33：按下前就知道没有东西可删，球不动。
+        if (keyID == FunctionKeyID.delete && event.deleteCount > 0 && typed != "") {
             container?.keyboardView?.backspace(proxy?.contextBefore)
         }
         val new = if (tapped != null && tapped.first == keyID) proxy?.contextBefore else null
@@ -273,6 +332,59 @@ class TypingSession(
         }
         if (event.openSettings) toggleSettingsPanel()
         refreshCandidates()
+    }
+
+    private val correctionAllowed: Boolean
+        get() {
+            val proxy = proxy ?: return false
+            val type = traits.keyboardType
+            val rejected = rejectedCorrection
+            return !isChinese && settings.autoCorrect && !traits.isPassword && !traits.noSuggestions &&
+                type.addressShortcuts == null && !type.prefersNumbers &&
+                !(rejected != null && proxy.contextBefore == rejected.first && proxy.documentID == rejected.second)
+        }
+
+    private val nearbyKeys: Map<Int, String>
+        get() = if (proxy?.contextBefore == contactContext && proxy?.documentID == contactDocument) {
+            HashMap(wordContacts)
+        } else {
+            emptyMap()
+        }
+
+    private fun correction(): CandidateItem? {
+        if (!correctionAllowed) return null
+        return candidates?.correction(proxy?.contextBefore, proxy?.contextAfter, nearbyKeys)
+    }
+
+    private fun applyCorrection(fix: CandidateItem, typed: String, proxy: TypistTextProxy) {
+        isEditingCandidate = true
+        proxy.deleteBackward(fix.deleteCount)
+        undo = CandidateUndo(
+            typed.suffixGraphemes(fix.deleteCount), "", proxy.contextBefore.orEmpty(), proxy.contextAfter,
+            proxy.documentID, isCorrection = true,
+        )
+        proxy.insertText(fix.insertText + " ")
+        updateUndo(fix.insertText + " ")
+        pendingCorrection = undo
+        isEditingCandidate = false
+    }
+
+    /** R28.7: the trial page entered the letter at impact; the hold takes it back. */
+    private fun replaceLetter(symbol: String) {
+        val (shift, boundary) = beforeLetter ?: return
+        val composing = pinyin?.takeIf { it.isComposing }
+        if (composing != null) {
+            composing.deleteBackward()
+        } else {
+            willPerformKey?.invoke(FunctionKeyID.delete)
+            isEditingCandidate = true
+            proxy?.deleteBackward()
+            isEditingCandidate = false
+            didPerformKey?.invoke()
+        }
+        automaticBoundary = boundary
+        if (engine.restoreShift(shift)) container?.setShiftState(engine.shift)
+        handleKey(symbol)
     }
 
     private fun holdShift(held: Boolean, slidToLetter: Boolean = false) {
@@ -340,7 +452,7 @@ class TypingSession(
 
     private fun showDictionaryStatus() {
         val missing = language == InputLanguage.CHINESE && pinyin == null
-        container?.setDictionaryStatus(dictionary.takeIf { missing && it.message != null })
+        container?.setDictionaryStatus(dictionary.takeIf { missing && it != DictionaryStatus.READY })
     }
 
     fun clearLearnedWords(): Boolean {
@@ -363,7 +475,7 @@ class TypingSession(
         val pinyin = pinyin ?: return false
         val composing = pinyin.isComposing
         if (composing && event.deleteCount > 0) {
-            pinyin.deleteBackward()
+            deleteComposed(pinyin)
             if (!pinyin.isComposing) deleteRepeatPinyinDone = true
             refreshCandidates()
             return true
@@ -383,10 +495,10 @@ class TypingSession(
         }
         if (composing) {
             when (keyID) {
-                FunctionKeyID.space -> commitPinyin(pinyin.commitFirst())
+                FunctionKeyID.space -> commitPinyin(commitFirst(pinyin))
                 FunctionKeyID.`return` -> commitPinyin(pinyin.rawInput)
                 else -> {
-                    val converted = pinyin.commitFirst()
+                    val converted = commitFirst(pinyin)
                     commitPinyin(converted + ChinesePunctuation.convert(text, converted))
                 }
             }
@@ -396,6 +508,25 @@ class TypingSession(
         if (punctuation == text) return false
         commitPinyin(punctuation)
         return true
+    }
+
+    /** R33.5：球对准组合里剩下的最后一个字母；组合删空后回到正文。 */
+    private fun deleteComposed(pinyin: PinyinEngine) {
+        pinyin.deleteBackward()
+        container?.keyboardView?.backspace(pinyin.rawInput.trimEnd('\'').ifEmpty { proxy?.contextBefore })
+    }
+
+    /** 空格取首选：可能是英文词（R31.4）。 */
+    private fun commitFirst(pinyin: PinyinEngine): String =
+        pinyinShown.firstOrNull()?.takeIf { it.index == null }?.word ?: pinyin.commitFirst()
+
+    private fun mixed(composition: PinyinEngine.State): List<EnglishMix.Entry> {
+        val letters = pinyin?.rawInput.orEmpty()
+        // 已经选掉一部分（预编辑里有汉字）时不给英文。
+        val untouched = composition.preedit.isNotEmpty() && composition.preedit.all { it.code < 128 } &&
+            '\'' !in letters
+        val offers = (if (untouched) candidates?.englishOffers(letters) else null) ?: EnglishMix.Offers()
+        return EnglishMix.merge(letters, composition.candidates, offers)
     }
 
     private fun commitPinyin(text: String) {
@@ -433,7 +564,7 @@ class TypingSession(
         val downAt = deleteDownAt ?: now.also { deleteDownAt = it }
         val pinyin = pinyin
         if (pinyin != null && pinyin.isComposing) {
-            pinyin.deleteBackward()
+            deleteComposed(pinyin)
             vibrate()
             if (!pinyin.isComposing) deleteRepeatPinyinDone = true
             refreshCandidates()
@@ -449,9 +580,140 @@ class TypingSession(
         proxy?.deleteBackward(count)
         lastRepeatBefore = before
         if (before?.isEmpty() != true) vibrate()
-        container?.keyboardView?.backspace(proxy?.contextBefore)
+        if (before != "") container?.keyboardView?.backspace(proxy?.contextBefore)
         refreshCandidates()
         didPerformKey?.invoke()
+    }
+
+    /** R29: [words] words back from the caret are selected; nothing is touched yet. */
+    private fun slideDelete(words: Int) {
+        val proxy = proxy ?: return
+        typed()
+        val slide = slide ?: run {
+            finishPendingCompletion()
+            clearUndo()
+            val composing = pinyin?.takeIf { it.isComposing }?.rawInput
+            Slide(proxy.contextBefore, proxy.contextAfter, proxy.documentID, composing).also { slide = it }
+        }
+        if (slide.stale) return
+        var steps = 0
+        var text = ""
+        if (slide.pinyin != null) {
+            // The whole composition is one step.
+            if (words > 0) {
+                steps = 1
+                text = slide.pinyin
+            }
+        } else {
+            var rest = slide.before.orEmpty()
+            while (steps < words && rest.isNotEmpty()) {
+                rest = rest.dropLastGraphemes(deleteRepeatCount(rest, wordMode = true))
+                steps++
+            }
+            text = slide.before.orEmpty().substring(rest.length)
+        }
+        if (steps != slide.steps) vibrate()
+        slide.steps = steps
+        slide.text = text
+        container?.showDeleteSelection(
+            when {
+                text.isEmpty() -> null
+                traits.isPassword -> "•".repeat(text.graphemeCount())
+                else -> text
+            },
+        )
+    }
+
+    private fun endSlide(delete: Boolean) {
+        val done = slide ?: return
+        slide = null
+        container?.showDeleteSelection(null)
+        if (!delete || done.stale || done.steps == 0) return
+        if (done.pinyin != null) {
+            pinyin?.reset()
+            refreshCandidates()
+            return
+        }
+        val proxy = proxy ?: return
+        if (proxy.contextBefore != done.before || proxy.contextAfter != done.after || proxy.documentID != done.document) return
+        willPerformKey?.invoke(FunctionKeyID.delete)
+        isEditingCandidate = true
+        proxy.deleteBackward(done.text.graphemeCount())
+        isEditingCandidate = false
+        automaticBoundary = null
+        spaceShortcut.reset()
+        contactContext = null
+        wordContacts.clear()
+        candidateContextSnapshot = null
+        container?.keyboardView?.backspace(proxy.contextBefore)
+        didPerformKey?.invoke()
+        syncAutoShift()
+        refreshCandidates()
+        val before = proxy.contextBefore
+        if (traits.isPassword || before == null) return
+        undo = CandidateUndo(done.text, "", before, proxy.contextAfter, proxy.documentID)
+        container?.showCandidateUndo(done.text.replace("\n", "⏎")) { restoreCandidate() }
+        undoExpiry = scheduler.schedule(6.0) { clearUndo() }
+    }
+
+    /**
+     * R32.1: shows the paste button for [seconds]. [done] is told when it was used, or when
+     * typing dismissed it; a button that only timed out or was covered tells nothing.
+     */
+    fun offerPaste(preview: String?, seconds: Double, text: () -> String?, done: () -> Unit) {
+        val container = container ?: return
+        if (pinyin?.isComposing == true) return
+        clearUndo()
+        withdrawPaste()
+        pasteDone = done
+        pasteExpiry = scheduler.schedule(seconds) { withdrawPaste() }
+        container.showPaste(preview) {
+            val value = text()
+            typed()
+            if (value != null) paste(value)
+        }
+    }
+
+    fun withdrawPaste() {
+        if (pasteDone == null) return
+        pasteExpiry?.cancel()
+        pasteExpiry = null
+        pasteDone = null
+        container?.showCandidateUndo(null) {}
+    }
+
+    private fun typed() {
+        pasteDone?.invoke()
+        withdrawPaste()
+    }
+
+    /** R32: [value] goes in at the caret as one insertion with one undo step. */
+    fun paste(value: String) {
+        val proxy = proxy ?: return
+        finishPendingCompletion()
+        typed()
+        clearUndo()
+        isEditingCandidate = true
+        pinyin?.takeIf { it.isComposing }?.let {
+            // Unfinished pinyin (from the list only) goes in as typed, as with Return.
+            proxy.insertText(it.rawInput)
+            it.reset()
+        }
+        val readable = proxy.contextBefore != null
+        proxy.insertText(value)
+        isEditingCandidate = false
+        automaticBoundary = null
+        spaceShortcut.reset()
+        contactContext = null
+        wordContacts.clear()
+        candidateContextSnapshot = null
+        syncAutoShift()
+        refreshCandidates()
+        val before = proxy.contextBefore
+        if (!readable || before == null || !before.endsWith(value)) return
+        undo = CandidateUndo("", value, before, proxy.contextAfter, proxy.documentID)
+        container?.showCandidateUndo("") { restoreCandidate() }
+        undoExpiry = scheduler.schedule(6.0) { clearUndo() }
     }
 
     private fun deleteRepeatCount(before: String?, wordMode: Boolean): Int {
@@ -500,6 +762,12 @@ class TypingSession(
     fun textDidChange() {
         if (isEditingCandidate) return
         if (undo != null && !undoMatches) clearUndo()
+        slide?.let {
+            if (proxy?.contextBefore != it.before || proxy?.documentID != it.document) {
+                it.stale = true
+                container?.showDeleteSelection(null)
+            }
+        }
         automaticBoundary?.let {
             if (proxy?.contextBefore != it.first || proxy?.documentID != it.second) automaticBoundary = null
         }
@@ -539,7 +807,8 @@ class TypingSession(
             container?.keyboardView?.followCaret(line.graphemeCount() % 19 / 18f, animated = true)
         }
         val composition = pinyin?.state ?: PinyinEngine.State()
-        container?.setPinyin(composition.preedit, composition.candidates, composition.hasMore)
+        pinyinShown = mixed(composition)
+        container?.setPinyin(composition.preedit, pinyinShown.map { it.word }, composition.hasMore)
         if (composition.candidates.isEmpty()) closeCandidateGrid()
         showDictionaryStatus()
         if (traits.isPassword ||
@@ -575,17 +844,21 @@ class TypingSession(
         container?.setCandidateItems(candidateItems, current)
         val candidates = candidates
         if (numeric || context.isNullOrEmpty() || candidates == null) return
-        val nearbyKeys = if (context == contactContext && proxy?.documentID == contactDocument) {
-            HashMap(wordContacts)
-        } else {
-            emptyMap()
-        }
+        val nearbyKeys = nearbyKeys
+        val after = proxy?.contextAfter
+        val correcting = correctionAllowed
+        var strong: Int? = null
         val generation = predictionGeneration
-        predictionTask = scheduler.background({ candidates.candidates(context, nearbyKeys) }) { items ->
+        predictionTask = scheduler.background({
+            val correction = if (correcting) candidates.correction(context, after, nearbyKeys) else null
+            val (items, index) = CandidateEngine.showing(correction, candidates.candidates(context, nearbyKeys))
+            strong = index
+            items
+        }) { items ->
             // Stale results are dropped even if the scheduler could not cancel them.
             if (generation == predictionGeneration && candidateContextSnapshot == context) {
                 candidateItems = items
-                container?.setCandidateItems(items, current)
+                container?.setCandidateItems(items, current, strong)
             }
         }
     }
@@ -731,13 +1004,13 @@ class TypingSession(
         }
     }
 
-    private val undoMatches: Boolean
-        get() {
-            val undo = undo ?: return false
-            val proxy = proxy ?: return false
-            return proxy.documentID == undo.document && proxy.contextBefore == undo.before &&
-                proxy.contextAfter == undo.after && undo.before.endsWith(undo.inserted)
-        }
+    private val undoMatches: Boolean get() = undo?.let(::matches) == true
+
+    private fun matches(undo: CandidateUndo): Boolean {
+        val proxy = proxy ?: return false
+        return proxy.documentID == undo.document && proxy.contextBefore == undo.before &&
+            proxy.contextAfter == undo.after && undo.before.endsWith(undo.inserted)
+    }
 
     private fun updateUndo(addition: String) {
         val change = undo
@@ -751,13 +1024,17 @@ class TypingSession(
             clearUndo()
             return
         }
-        val title = if (change.original.isEmpty()) "撤销插入" else "恢复 " + change.original
-        container?.showCandidateUndo(title) { restoreCandidate() }
+        container?.showCandidateUndo(change.original.replace("\n", "⏎")) { restoreCandidate() }
         undoExpiry?.cancel()
-        undoExpiry = scheduler.schedule(6.0) { clearUndo() }
+        undoExpiry = scheduler.schedule(6.0) {
+            val kept = pendingCorrection
+            clearUndo()
+            pendingCorrection = kept
+        }
     }
 
     private fun clearUndo() {
+        pendingCorrection = null
         if (undo == null && undoExpiry == null) return
         undoExpiry?.cancel()
         undoExpiry = null
@@ -767,10 +1044,14 @@ class TypingSession(
 
     fun restoreCandidate() {
         val change = undo
-        if (change == null || !undoMatches) {
+        if (change == null || !matches(change)) {
             clearUndo()
             return
         }
+        restore(change)
+    }
+
+    private fun restore(change: CandidateUndo) {
         stopCompletion()
         clearUndo()
         automaticBoundary = null
@@ -781,6 +1062,9 @@ class TypingSession(
         val tail = change.original.graphemes().drop(shared).joinToString("")
         if (tail.isNotEmpty()) proxy?.insertText(tail)
         isEditingCandidate = false
+        if (change.isCorrection) {
+            rejectedCorrection = change.before.dropLast(change.inserted.length) + change.original to change.document
+        }
         candidateContextSnapshot = null
         refreshCandidates()
     }
@@ -841,6 +1125,7 @@ class TypingSession(
         }
         audioActive = false
         holdShift(false)
+        endSlide(false)
         clearUndo()
         pinyin?.reset()
         deleteDownAt = null
@@ -918,6 +1203,12 @@ class TypingSession(
 
     fun setKeyPreviewEnabled(enabled: Boolean) {
         settings.setKeyPreviewEnabled(enabled)
+        container?.applyAppearance(settings)
+        container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
+    }
+
+    fun setHoldForSymbols(enabled: Boolean) {
+        settings.setHoldForSymbols(enabled)
         container?.applyAppearance(settings)
         container?.let { if (it.isSettingsPanelVisible) it.setSettingsPanel(visible = true, isShared = true) }
     }

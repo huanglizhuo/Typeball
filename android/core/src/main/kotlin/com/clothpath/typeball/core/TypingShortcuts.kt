@@ -20,3 +20,6 @@ class SpaceShortcut {
 
 fun CandidateItem.sharedPrefixLength(context: String): Int =
     commonPrefixCount(context.suffixGraphemes(deleteCount), insertText)
+
+/** R29: words selected when the finger is [left] points past ⌫'s left edge and its 8 pt tolerance. */
+fun deleteSlideWords(left: Float): Int = if (left <= 0) 0 else 1 + (left / 24).toInt()

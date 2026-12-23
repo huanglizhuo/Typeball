@@ -6,7 +6,7 @@ final class TrialPaperView: UIView {
     private let editor: UITextView
     private let copy = UITextView()
     private let surface = UIView()
-    private let hint = WorkbenchStyle.text("敲一个键，开始试打", style: .body, size: 16,
+    private let hint = WorkbenchStyle.text(String(localized: "敲一个键，开始试打"), style: .body, size: 16,
                                            color: WorkbenchStyle.Trial.hint)
     static let sideInset: CGFloat = 13
     static let lineHeight: CGFloat = 37
@@ -70,6 +70,7 @@ final class TrialPaperView: UIView {
         hint.isAccessibilityElement = false
         hint.isUserInteractionEnabled = false
         hint.numberOfLines = 1
+        hint.maximumContentSizeCategory = .extraExtraExtraLarge
         surface.addSubview(hint)
         surface.addSubview(roll)
     }

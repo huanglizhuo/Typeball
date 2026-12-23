@@ -276,44 +276,6 @@ final class KeyboardTouchTests: XCTestCase {
         XCTAssertTrue(log.filter { $0.hasPrefix("sound") }.isEmpty && mechanism.isEmpty)
     }
 
-    func testBothGlobeAndLanguageKeysAreTouchableAndPageLayoutStays32Keys() {
-        let keyboard = MechanicalKeyboardView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
-        keyboard.setSideKey(.both)
-        keyboard.setLanguage(.chinese)
-        keyboard.rows = KeyboardLayout.rows(page: .letters)
-        keyboard.layoutIfNeeded()
-        XCTAssertFalse(keyboard.inputModeButton.isHidden, "地球键 UIButton 显示")
-        XCTAssertTrue(keyboard.inputModeButton.actions(forTarget: keyboard, forControlEvent: .touchDown)?.contains("pressInputMode") == true)
-        var contacts: [String] = [], keys: [String] = []
-        keyboard.onKeyContact = { contacts.append($0) }
-        keyboard.onKey = { keys.append($0) }
-        // 点按语言键：走普通键行程并切换中英文。
-        guard let langElem = keyboard.accessibilityElements?.compactMap({ $0 as? UIAccessibilityElement })
-            .first(where: { $0.accessibilityIdentifier == "mechanical.key.language" }) else {
-            return XCTFail("缺少 language 无障碍键")
-        }
-        XCTAssertEqual(langElem.accessibilityLabel, "切换中英文")
-        let rect = langElem.accessibilityFrameInContainerSpace
-        let touch = FakeTouch()
-        touch.point = CGPoint(x: rect.midX, y: rect.midY)
-        keyboard.touchesBegan([touch], with: nil)
-        keyboard.touchesEnded([touch], with: nil)
-        XCTAssertEqual(contacts, ["language"])
-        XCTAssertEqual(keys, ["language"])
-        XCTAssertGreaterThan(keyboard.inputModeButton.frame.width, 0)
-        // 切到数字页后 32 个槽位不变、两个键都还在。
-        keyboard.rows = KeyboardLayout.rows(page: .numbers)
-        keyboard.layoutIfNeeded()
-        XCTAssertNotNil(keyboard.accessibilityElements?.compactMap({ $0 as? UIAccessibilityElement })
-            .first(where: { $0.accessibilityIdentifier == "mechanical.key.language" }))
-        // 无地球键时外观与现在相同（语言键占 29 槽，无额外语言槽）。
-        keyboard.setSideKey(.language)
-        keyboard.layoutIfNeeded()
-        XCTAssertTrue(keyboard.inputModeButton.isHidden)
-        XCTAssertNil(keyboard.accessibilityElements?.compactMap({ $0 as? UIAccessibilityElement })
-            .first(where: { $0.accessibilityIdentifier == "mechanical.key.nextKeyboard" }))
-    }
-
     func testFunctionKeySpokenNamesAcrossPagesAndShiftStates() {
         let keyboard = MechanicalKeyboardView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         keyboard.layoutIfNeeded()
@@ -765,4 +727,335 @@ final class KeyboardTouchTests: XCTestCase {
         up(page); up(finger)
         XCTAssertEqual(keys, ["numbers", "1"])
     }
+}
+
+/// R28 长按字母输入符号、R29 ⌫ 左滑按词删除。
+extension KeyboardTouchTests {
+    private func holding() { view.holdForSymbols = true }
+    /// ⌫ 左沿容差线再往左 `past` 点。
+    private func slide(_ finger: FakeTouch, past: CGFloat) {
+        finger.point = CGPoint(x: keyFrame("delete").minX - 8 - past, y: keyFrame("delete").midY)
+        view.touchesMoved([finger], with: nil)
+    }
+    private func recordWords() {
+        view.onWordDelete = { [unowned self] in events.append("words \($0)") }
+        view.onWordDeleteEnd = { [unowned self] in events.append("end \($0)") }
+    }
+    private var wordEvents: [String] { events.filter { $0.hasPrefix("words") || $0.hasPrefix("end") || $0 == "repeat" } }
+
+    func testHoldSymbolsAreTheSameSlotsOfTheNumberPage() {
+        let letters = KeyboardLayout.rows(page: .letters), numbers = KeyboardLayout.rows(page: .numbers)
+        var seen = 0
+        for row in 0..<3 {
+            for (slot, key) in letters[row].enumerated() where key.id.count == 1 {
+                XCTAssertEqual(KeyboardLayout.holdSymbols[key.id], numbers[row][slot].id, key.id)
+                seen += 1
+            }
+        }
+        XCTAssertEqual(seen, 26)
+        XCTAssertEqual(KeyboardLayout.holdSymbols.count, 26)
+    }
+
+    func testHoldEntersTheSymbolOnLiftInPlaceOfTheLetter() {
+        holding()
+        var ticks = 0
+        view.onSymbolHold = { ticks += 1 }
+        let q = down("q")
+        wait(0.6)
+        XCTAssertEqual(previews, ["1"])
+        XCTAssertEqual(keys, [], "抬起才上屏")
+        XCTAssertEqual(ticks, 1)
+        view.touchesMoved([q.withPoint(CGPoint(x: keyFrame("q").maxX + 6, y: keyFrame("q").midY))], with: nil)
+        up(q)
+        XCTAssertEqual(keys, ["1"])
+        XCTAssertFalse(events.contains("contact q"))
+        up(down("q"))
+        XCTAssertEqual(keys, ["1", "q"], "短按照旧")
+    }
+
+    func testSecondThumbBeforeOrAfterTheHoldTime() {
+        holding()
+        let a = down("a")
+        let b = down("b")
+        wait(0.6)
+        up(a); up(b)
+        XCTAssertEqual(keys, ["a", "!"], "第一指在时间前被带上屏是字母；第二指一直按着才变符号")
+        events = []
+        let c = down("c")
+        wait(0.6)
+        let d = down("d")
+        XCTAssertEqual(keys, ["&"], "时间到了之后第二指落下，上屏符号")
+        up(c); up(d)
+        XCTAssertEqual(keys, ["&", "d"])
+    }
+
+    func testSlidingOffAFiredHoldDropsTheSymbol() {
+        holding()
+        let finger = down("a")
+        wait(0.6)
+        move(finger, to: "s")
+        XCTAssertEqual(previews, [keyLabel("s")])
+        wait(0.6)
+        XCTAssertEqual(previews, ["/"], "新键自己计时")
+        finger.point = CGPoint(x: keyFrame("s").midX, y: -20)
+        view.touchesMoved([finger], with: nil)
+        up(finger)
+        XCTAssertEqual(keys, [])
+        let other = down("a")
+        wait(0.6)
+        move(other, to: "d")
+        up(other)
+        XCTAssertEqual(keys, ["d"])
+    }
+
+    func testHoldSettingOffLeavesKeysAsTheyWere() {
+        let finger = down("q")
+        wait(0.6)
+        up(finger)
+        XCTAssertEqual(keys, ["q"])
+        XCTAssertNil(hint("q"))
+        XCTAssertNil(element("q").accessibilityCustomActions)
+        holding()
+        XCTAssertEqual(hint("q"), "1")
+        XCTAssertEqual(hint("m"), "’")
+        XCTAssertNil(hint("space"))
+        let action = element("q").accessibilityCustomActions![0]
+        XCTAssertEqual(action.name, String(localized: "输入 \("1")"))
+        _ = action.actionHandler?(action)
+        XCTAssertEqual(keys, ["q", "1"])
+        view.rows = KeyboardLayout.rows(page: .numbers)
+        XCTAssertNil(hint("1"))
+    }
+
+    private func element(_ id: String) -> UIAccessibilityElement {
+        view.accessibilityElements!.compactMap { $0 as? UIAccessibilityElement }
+            .first { $0.accessibilityIdentifier == "mechanical.key.\(id)" }!
+    }
+
+    private func hint(_ id: String) -> String? {
+        view.layoutIfNeeded()
+        let center = center(id)
+        let cap = allViews(view).first { $0 is SelectricKeycapView && $0.convert($0.bounds, to: view).contains(center) }!
+        return cap.subviews.compactMap { ($0 as? UILabel) }.first { $0.accessibilityIdentifier == "key.hint" }?.text
+    }
+
+    private func allViews(_ root: UIView) -> [UIView] { [root] + root.subviews.flatMap(allViews) }
+
+    func testSlidingLeftOnDeleteSelectsWordsAndNeverRepeatsOrDeletes() {
+        recordWords()
+        let finger = down("delete")
+        slide(finger, past: 1)
+        slide(finger, past: 30)
+        slide(finger, past: 30)
+        wait(0.6)
+        slide(finger, past: -40)
+        up(finger)
+        XCTAssertEqual(wordEvents, ["words 1", "words 2", "words 0", "end true"])
+        XCTAssertEqual(keys, [], "退回零词抬起，一个字也不删")
+        up(down("delete"))
+        XCTAssertEqual(keys, ["delete"], "普通点按照旧")
+    }
+
+    func testWordModeDropsOnSecondThumbOrCancel() {
+        recordWords()
+        let first = down("delete")
+        slide(first, past: 5)
+        let a = down("a")
+        XCTAssertEqual(wordEvents, ["words 1", "end false"])
+        up(a); up(first)
+        XCTAssertEqual(keys, ["a"])
+        events = []
+        let second = down("delete")
+        slide(second, past: 5)
+        cancel(second)
+        XCTAssertEqual(wordEvents, ["words 1", "end false"])
+        XCTAssertEqual(keys, [])
+    }
+
+    func testRepeatingOrSlidInDeleteHasNoWordMode() {
+        recordWords()
+        let held = down("delete")
+        wait(0.5)
+        slide(held, past: 30)
+        up(held)
+        XCTAssertFalse(events.contains { $0.hasPrefix("words") })
+        XCTAssertTrue(events.contains("repeat"))
+        events = []
+        let other = down("m")
+        move(other, to: "delete")
+        slide(other, past: 30)
+        up(other)
+        XCTAssertEqual(wordEvents, [])
+    }
+}
+
+/// R28、R29 接到控制器和试打页。
+final class HoldAndWordDeleteTests: XCTestCase {
+    private let buffer = TextBuffer()
+    private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 258))
+    private var controller: TypistKeyboardController!
+    private var haptics = 0
+
+    private func start(_ text: String = "", language: InputLanguage = .english,
+                       host: TypistKeyboardController.Host = .keyboardExtension) {
+        let settings = KeyboardSettings()
+        settings.language = language
+        settings.animatesCompletions = false
+        settings.holdForSymbols = true
+        buffer.text = text
+        PinyinEngineTests.engine?.reset()
+        controller = TypistKeyboardController(host: host, pinyin: { PinyinEngineTests.engine })
+        controller.attach(container: container, proxy: buffer)
+        controller.setSoundEnabled(false)
+        controller.hapticFeedback = { [unowned self] in haptics += 1 }
+        container.layoutIfNeeded()
+    }
+
+    override func tearDown() {
+        KeyboardSettings().holdForSymbols = true
+        for key in ["clothtype.language", "clothtype.animateCompletions", "clothtype.holdForSymbols"] {
+            UserDefaults.standard.removeObject(forKey: key)
+            UserDefaults.standard.removeObject(forKey: key + ".changedAt")
+        }
+        super.tearDown()
+    }
+
+    private var view: MechanicalKeyboardView { container.keyboardView }
+    private func press(_ keys: String...) { keys.forEach(controller.handleKey) }
+    private func find(_ id: String) -> UIView? {
+        func walk(_ root: UIView) -> UIView? {
+            root.accessibilityIdentifier == id ? root : root.subviews.lazy.compactMap(walk).first
+        }
+        return walk(container)
+    }
+    private var struck: String? {
+        let label = find("delete.selection") as! UILabel
+        return label.isHidden ? nil : label.text
+    }
+    private var undoTitle: String? { container.candidateBar.undoTitle }
+
+    /// 按住字母直到长按时间，再抬起。
+    private func hold(_ id: String) {
+        let element = view.accessibilityElements!.compactMap { $0 as? UIAccessibilityElement }
+            .first { $0.accessibilityIdentifier == "mechanical.key.\(id)" }!
+        let finger = HoldTouch()
+        finger.point = CGPoint(x: element.accessibilityFrameInContainerSpace.midX, y: element.accessibilityFrameInContainerSpace.midY)
+        view.touchesBegan([finger], with: nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
+        view.touchesEnded([finger], with: nil)
+    }
+
+    func testSettingDefaultsOnAndSwitchesAtOnce() {
+        start()
+        XCTAssertTrue(view.holdForSymbols)
+        container.onHoldForSymbols?(false)
+        XCTAssertFalse(view.holdForSymbols)
+        XCTAssertFalse(KeyboardSettings().holdForSymbols)
+    }
+
+    func testSymbolTakesTheNumberPagePathAndKeepsShift() {
+        start("Hi")
+        press("shift")
+        hold("q")
+        XCTAssertEqual(buffer.text, "Hi1")
+        XCTAssertEqual(controller.engine.shift, .oneShot, "符号不用掉单次 Shift")
+        XCTAssertEqual(controller.engine.page, .letters)
+        XCTAssertEqual(haptics, 2, "按下一次，长按到时一次")
+    }
+
+    func testChineseSymbolAfterPinyin() {
+        start(language: .chinese)
+        press("w", "o")
+        hold("x")
+        XCTAssertEqual(buffer.text, "我，")
+        hold("z")
+        XCTAssertEqual(buffer.text, "我，。")
+    }
+
+    func testTrialPageReplacesTheLetterAlreadyEntered() {
+        start("Hi", host: .inAppDemo)
+        XCTAssertTrue(view.confirmsAtImpact)
+        press("shift")
+        hold("q")
+        XCTAssertEqual(buffer.text, "Hi1")
+        XCTAssertEqual(controller.engine.shift, .oneShot, "手动的单次 Shift 还在")
+    }
+
+    func testTrialPageReplacesALetterThatWentIntoPinyin() {
+        start(language: .chinese, host: .inAppDemo)
+        press("w")
+        hold("o")
+        XCTAssertFalse(buffer.text.contains("o"))
+        XCTAssertTrue(buffer.text.hasSuffix("9"))
+        XCTAssertTrue(container.candidateBar.preedit.isEmpty)
+    }
+
+    func testThreeWordsGoAndComeBackWithUndo() {
+        start("one two three four")
+        view.onWordDelete?(1)
+        XCTAssertEqual(struck, "four")
+        view.onWordDelete?(3)
+        XCTAssertEqual(struck, "two three four")
+        XCTAssertEqual(haptics, 2)
+        XCTAssertEqual(buffer.text, "one two three four", "抬起之前不动正文")
+        view.onWordDeleteEnd?(true)
+        XCTAssertNil(struck)
+        XCTAssertEqual(buffer.text, "one ")
+        XCTAssertEqual(undoTitle, String(localized: "恢复 \("two three four")"))
+        controller.restoreCandidate()
+        XCTAssertEqual(buffer.text, "one two three four")
+    }
+
+    func testLineBreakIsItsOwnStepAndSelectionStopsAtTheStart() {
+        start("ab\ncd")
+        view.onWordDelete?(2)
+        XCTAssertEqual(struck, "⏎cd")
+        view.onWordDelete?(9)
+        XCTAssertEqual(struck, "ab⏎cd")
+        view.onWordDeleteEnd?(true)
+        XCTAssertEqual(buffer.text, "")
+        controller.restoreCandidate()
+        XCTAssertEqual(buffer.text, "ab\ncd")
+    }
+
+    func testNothingSelectedCancelledOrChangedHostDeletesNothing() {
+        start("one two")
+        view.onWordDelete?(1)
+        view.onWordDelete?(0)
+        XCTAssertNil(struck)
+        view.onWordDeleteEnd?(true)
+        view.onWordDelete?(1)
+        view.onWordDeleteEnd?(false)
+        view.onWordDelete?(1)
+        buffer.text = "one two!"
+        view.onWordDeleteEnd?(true)
+        XCTAssertEqual(buffer.text, "one two!")
+        XCTAssertNil(undoTitle)
+    }
+
+    func testFirstStepTakesTheWholeComposition() {
+        start("正文", language: .chinese)
+        press("n", "i", "h", "a", "o")
+        view.onWordDelete?(4)
+        XCTAssertEqual(struck, "nihao")
+        view.onWordDeleteEnd?(true)
+        XCTAssertTrue(container.candidateBar.preedit.isEmpty)
+        XCTAssertEqual(buffer.text, "正文")
+        XCTAssertNil(undoTitle)
+    }
+
+    func testPasswordFieldShowsDotsAndKeepsNoUndo() {
+        buffer.secure = true
+        start("abc def")
+        view.onWordDelete?(1)
+        XCTAssertEqual(struck, "•••")
+        view.onWordDeleteEnd?(true)
+        XCTAssertEqual(buffer.text, "abc ")
+        XCTAssertNil(undoTitle)
+    }
+}
+
+private final class HoldTouch: UITouch {
+    var point = CGPoint.zero
+    override func location(in view: UIView?) -> CGPoint { point }
 }

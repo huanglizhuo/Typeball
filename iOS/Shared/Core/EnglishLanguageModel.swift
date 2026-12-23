@@ -80,6 +80,13 @@ final class EnglishLanguageModel {
         query("SELECT prob FROM grams WHERE ctx='' AND word=?", [word]) { sqlite3_column_double($0, 0) }.first
     }
 
+    /// 以 letters 开头、比它长的最常见的纯字母词。
+    func completion(of letters: String, atLeast: Double) -> String? {
+        query("SELECT word,prob FROM grams WHERE ctx='' AND word>? AND word<? ORDER BY prob DESC,word LIMIT 4",
+              [letters, letters + "{"]) { (word($0), sqlite3_column_double($0, 1)) }
+            .first { $0.1 >= atLeast && $0.0.allSatisfy(\.isLetter) }?.0
+    }
+
     func logProbability(of word: String, history: [String]) -> Double {
         var penalty = 0.0
         for i in history.indices {

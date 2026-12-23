@@ -52,6 +52,11 @@ public enum KeyboardLayout {
         (id: s, label: s)
     }
 
+    /// R28：字母页长按给出的字符 = 123 页同一槽位的字符，从两页定义推出，不另写表。
+    public static let holdSymbols: [String: String] = Dictionary(uniqueKeysWithValues:
+        zip(rows(page: .letters).prefix(3).joined(), rows(page: .numbers).prefix(3).joined())
+            .filter { $0.0.id.count == 1 }.map { ($0.0.id, $0.1.id) })
+
     /// 生成指定页面的键阵行。shiftLocked 时 shift 键铭文换为 ⇪ 以提示锁定。
     public static func rows(page: KeyboardPage, shiftLocked: Bool = false) -> [KeyRow] {
         switch page {
@@ -69,6 +74,8 @@ public enum KeyboardLayout {
                     (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
                     (id: FunctionKeyID.space, label: "space"),
                     (id: FunctionKeyID.`return`, label: "⏎"),
+                    // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
+                    plainKey(","), plainKey("."),
                 ],
             ]
         case .numbers:
@@ -88,6 +95,8 @@ public enum KeyboardLayout {
                     (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
                     (id: FunctionKeyID.space, label: "space"),
                     (id: FunctionKeyID.`return`, label: "⏎"),
+                    // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
+                    plainKey(","), plainKey("."),
                 ],
             ]
         case .symbols:
@@ -104,6 +113,8 @@ public enum KeyboardLayout {
                     (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
                     (id: FunctionKeyID.space, label: "space"),
                     (id: FunctionKeyID.`return`, label: "⏎"),
+                    // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
+                    plainKey(","), plainKey("."),
                 ],
             ]
         }

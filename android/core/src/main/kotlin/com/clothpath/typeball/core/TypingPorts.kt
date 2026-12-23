@@ -24,17 +24,22 @@ interface Scheduler {
 interface TypingSettings {
     var language: InputLanguage
     var automaticWordSpace: Boolean
+    /** R30: space corrects an unknown English word. */
+    var autoCorrect: Boolean
     var animatesCompletions: Boolean
     var theme: KeyboardTheme
     val soundEnabled: Boolean
     val hapticsEnabled: Boolean
     val keyPreviewEnabled: Boolean
+    /** R28: holding a letter gives a symbol. */
+    val holdForSymbols: Boolean
     var learnsWords: Boolean
     var fuzzyPinyin: Set<FuzzyPinyin>
 
     fun setSoundEnabled(enabled: Boolean)
     fun setHapticsEnabled(enabled: Boolean)
     fun setKeyPreviewEnabled(enabled: Boolean)
+    fun setHoldForSymbols(enabled: Boolean)
 
     /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
     fun reload()
@@ -58,6 +63,12 @@ interface TypingKeyboardView {
     var onCursorMode: ((Boolean) -> Unit)?
     var onCursorStep: ((Int) -> Unit)?
     var onShiftHold: ((Boolean, Boolean) -> Unit)?
+    /** R28: a letter already entered (at impact) was held on: [symbol] takes its place. */
+    var onHoldReplace: ((String) -> Unit)?
+    /** R29: ⌫ is being dragged left with this many words selected. */
+    var onDeleteSlide: ((Int) -> Unit)?
+    /** R29: the finger left; true deletes what is selected. */
+    var onDeleteSlideEnd: ((Boolean) -> Unit)?
     var onMechanism: ((SelectricSound) -> Unit)?
 
     fun backspace(context: String?)
@@ -86,10 +97,12 @@ interface TypingContainer {
     var onSettingsTap: (() -> Unit)?
     var onTheme: ((KeyboardTheme) -> Unit)?
     var onAutoSpace: ((Boolean) -> Unit)?
+    var onAutoCorrect: ((Boolean) -> Unit)?
     var onMode: ((Boolean) -> Unit)?
     var onSound: ((Boolean) -> Unit)?
     var onHaptics: ((Boolean) -> Unit)?
     var onKeyPreview: ((Boolean) -> Unit)?
+    var onHoldForSymbols: ((Boolean) -> Unit)?
     var onLearnsWords: ((Boolean) -> Unit)?
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)?
     /** False if the words could not be cleared. */
@@ -103,13 +116,18 @@ interface TypingContainer {
     fun setReturnFace(face: String)
     /** A password field: no key preview. */
     fun setSecureField(secure: Boolean)
-    fun setCandidateItems(items: List<CandidateItem>, currentWord: String?)
+    /** [strong] is the item that space will use (R30.5). */
+    fun setCandidateItems(items: List<CandidateItem>, currentWord: String?, strong: Int? = null)
     fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean)
     /** Null hides the message. */
     fun setDictionaryStatus(status: DictionaryStatus?)
     fun setCandidateGrid(visible: Boolean)
     fun setLanguage(language: InputLanguage)
     fun showCandidateUndo(title: String?, perform: () -> Unit)
+    /** R32: the paste button in the undo's place; [preview] null says only 粘贴. */
+    fun showPaste(preview: String?, perform: () -> Unit)
+    /** R29: the text the slide will delete, over the strip; null to give the strip back. */
+    fun showDeleteSelection(text: String?)
     fun showCursorMode(active: Boolean)
     fun applyAppearance(settings: TypingSettings)
     fun setSettingsPanel(visible: Boolean, isShared: Boolean = false, fullAccess: Boolean? = null)

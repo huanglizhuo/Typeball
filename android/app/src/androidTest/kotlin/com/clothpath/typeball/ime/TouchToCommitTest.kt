@@ -3,6 +3,8 @@ package com.clothpath.typeball.ime
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -14,6 +16,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.clothpath.typeball.R
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.data.KeyboardSettings
@@ -36,6 +39,12 @@ class TouchToCommitTest {
     private var previousLanguage: String? = null
     private lateinit var activity: FieldsActivity
     private lateinit var field: EditText
+
+    /** As the input method speaks: the system's language, which a test cannot set for it. */
+    private fun keyboardText(id: Int): String = context.createConfigurationContext(Configuration().apply {
+        fontScale = 0f
+        setLocales(Resources.getSystem().configuration.locales)
+    }).getString(id)
 
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
@@ -94,26 +103,26 @@ class TouchToCommitTest {
 
     @Test
     fun touchesCommitChinese() {
-        tap("切换中英文")
+        tap("language")
         try {
             tap("n")
             tap("i")
             tap("space")
             expect("你")
         } finally {
-            tap("切换中英文")
+            tap("language")
         }
     }
 
     @Test
     fun expandedCandidatesScrollAndSelect() {
-        tap("切换中英文")
+        tap("language")
         try {
             tap("y")
             tap("i")
             val collapsed = keyboardBounds()
-            touch(waitForNode("展开候选") { it.contentDescription == "展开候选" })
-            val collapse = waitForNode("收起候选") { it.contentDescription == "收起候选" }
+            touch(waitForNode("展开候选") { it.contentDescription == keyboardText(R.string.expand_candidates) })
+            val collapse = waitForNode("收起候选") { it.contentDescription == keyboardText(R.string.collapse_candidates) }
             assertEquals(collapsed, keyboardBounds())
             val density = instrumentation.targetContext.resources.displayMetrics.density
             assertTrue("collapse key $collapse", collapse.height() >= (40 * density).toInt())
@@ -143,7 +152,7 @@ class TouchToCommitTest {
             expect(word)
             waitFor("grid closed") { bounds("q") != null }
         } finally {
-            tap("切换中英文")
+            tap("language")
         }
     }
 
@@ -174,6 +183,7 @@ class TouchToCommitTest {
         val keyId = when (label) {
             "⌫" -> FunctionKeyID.delete
             "space" -> FunctionKeyID.space
+            "language" -> FunctionKeyID.language
             else -> null
         }
         return node {

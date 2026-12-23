@@ -8,6 +8,9 @@ final class TextBuffer: TypistTextProxy {
     var returnKeyType: UIReturnKeyType = .default
     /// 模拟不给上下文的宿主。
     var withholdsContext = false
+    var secure = false
+    var autocorrectionType: UITextAutocorrectionType = .default
+    var isSecureTextEntry: Bool { secure }
 
     /// 模拟迟到的宿主：插入后仍报告旧文本。
     var staleContext: String?

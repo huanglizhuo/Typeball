@@ -28,7 +28,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         set(value) {
             field = value
             ink = value.ink
-            for (label in words + listOf(undo, cursorLabel, message) + pinyinButtons) label.color = ink
+            for (label in words + listOf(undo, cursorLabel, message, selection) + pinyinButtons) label.color = ink
             preeditLabel.color = faded(191)
             expand.setColorFilter(ink)
             pinyinContent.setColors(value)
@@ -40,6 +40,8 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     var onWord: ((Int) -> Unit)? = null
     private val undo = LabelView(context)
     private val cursorLabel = LabelView(context)
+    /** R29: what the ⌫ slide will delete; the front gives way, so the end stays. */
+    private val selection = LabelView(context)
     private val pinyinRow = HorizontalScrollView(context)
     private val pinyinContent = PinyinContent(context)
     private val preeditLabel = LabelView(context)
@@ -58,7 +60,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             // view, which would turn its touch area with it.
             // Not 0, the level a drawable starts at: the first setting would not turn it.
             expand.setImageLevel(if (value) 10000 else 1)
-            expand.contentDescription = if (value) "收起候选" else "展开候选"
+            expand.contentDescription = context.getString(if (value) R.string.collapse_candidates else R.string.expand_candidates)
         }
     private val message = LabelView(context)
     private var status: DictionaryStatus? = null
@@ -74,7 +76,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private val wordTags = intArrayOf(0, 1, 2)
 
     init {
-        settings.contentDescription = "键盘设置"
+        settings.contentDescription = context.getString(R.string.keyboard_settings)
         settings.isClickable = true
         addView(settings)
 
@@ -91,9 +93,15 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         undo.setOnClickListener { onUndo?.invoke() }
         addView(undo)
 
-        cursorLabel.text = "左右滑动移动光标"
+        cursorLabel.text = context.getString(R.string.cursor_hint)
         cursorLabel.color = ink
         addView(cursorLabel)
+
+        selection.color = ink
+        selection.struck = true
+        selection.truncation = TextUtils.TruncateAt.START
+        selection.resourceId = "delete.selection"
+        addView(selection)
 
         pinyinRow.isHorizontalScrollBarEnabled = false
         pinyinRow.overScrollMode = View.OVER_SCROLL_NEVER
@@ -136,6 +144,11 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         updateVisibility()
     }
 
+    fun showSelection(text: String?) {
+        selection.text = text?.replace("\n", "⏎").orEmpty()
+        updateVisibility()
+    }
+
     private fun updateVisibility() {
         val composing = preedit.isNotEmpty()
         fun show(view: View, visible: Boolean) {
@@ -151,13 +164,20 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         show(pinyinRow, !cursorShown && composing)
         show(preeditLabel, !cursorShown && composing)
         show(expand, !cursorShown && composing && pinyin.isNotEmpty())
-        onComposing?.invoke(!cursorShown && (composing || explaining))
+        val selecting = selection.text.isNotEmpty()
+        show(selection, selecting)
+        if (selecting) for (view in words + listOf(undo, message, pinyinRow, preeditLabel, expand)) show(view, false)
+        onComposing?.invoke(!cursorShown && (composing || explaining || selecting))
     }
 
     fun setStatus(status: DictionaryStatus?) {
         if (status == this.status) return
         this.status = status
-        message.text = status?.message ?: ""
+        message.text = when (status) {
+            DictionaryStatus.PREPARING -> context.getString(R.string.dictionary_preparing)
+            DictionaryStatus.FAILED -> context.getString(R.string.dictionary_failed)
+            else -> ""
+        }
         message.isClickable = status == DictionaryStatus.FAILED
         updateVisibility()
     }
@@ -247,6 +267,8 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         cursorLabel.place(51 * unit, 0f, 309 * unit, h)
         expand.setPadding(0, 0, 0, b - t - stripHeight)
         expand.place(342 * unit, 0f, 48 * unit, (b - t).toFloat())
+        selection.textSize = size
+        selection.place(56 * unit, 0f, 299 * unit, h)
         message.textSize = size
         message.place(51 * unit, 0f, 309 * unit, h)
         layoutPinyin()
@@ -255,7 +277,11 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private var items: List<CandidateItem> = emptyList()
     private var currentWord: String? = null
 
-    fun setItems(items: List<CandidateItem>, currentWord: String?) {
+    /** R30.5: the item that space will use, printed semibold. */
+    private var strong: Int? = null
+
+    fun setItems(items: List<CandidateItem>, currentWord: String?, strong: Int? = null) {
+        this.strong = strong
         this.items = items
         this.currentWord = currentWord
         displayWords()
@@ -268,6 +294,8 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             val item = items.getOrNull(index)
             button.text = (if (index < 0) currentWord else item?.word) ?: ""
             wordTags[i] = index
+            button.font = if (index == strong) IosFont.semibold else IosFont.regular
+            button.invalidate()
             val enabled = index < 0 || item != null
             button.isEnabled = enabled
             button.isClickable = enabled

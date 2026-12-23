@@ -15,6 +15,8 @@ public protocol TypistTextProxy: AnyObject {
     func insertText(_ text: String)
     func deleteBackward()
     var autocapitalizationType: UITextAutocapitalizationType { get }
+    /// .no 时不自动纠错。试打页沿用默认值：它的纸面关掉的只是系统自带的纠错。
+    var autocorrectionType: UITextAutocorrectionType { get }
 }
 
 extension TypistTextProxy {
@@ -23,6 +25,7 @@ extension TypistTextProxy {
     public var keyboardType: UIKeyboardType { .default }
     public var returnKeyType: UIReturnKeyType { .default }
     public var isSecureTextEntry: Bool { false }
+    public var autocorrectionType: UITextAutocorrectionType { .default }
 }
 
 /// UITextView 适配（主 App 试打页）。

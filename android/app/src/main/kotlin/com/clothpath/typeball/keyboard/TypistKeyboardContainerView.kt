@@ -1,5 +1,7 @@
 package com.clothpath.typeball.keyboard
 
+import com.clothpath.typeball.R
+import com.clothpath.typeball.data.Clipboard
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
@@ -59,10 +61,12 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     override var onSettingsTap: (() -> Unit)? = null
     override var onTheme: ((KeyboardTheme) -> Unit)? = null
     override var onAutoSpace: ((Boolean) -> Unit)? = null
+    override var onAutoCorrect: ((Boolean) -> Unit)? = null
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
     override var onHaptics: ((Boolean) -> Unit)? = null
     override var onKeyPreview: ((Boolean) -> Unit)? = null
+    override var onHoldForSymbols: ((Boolean) -> Unit)? = null
     override var onLearnsWords: ((Boolean) -> Unit)? = null
     override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     override var onClearLearnedWords: (() -> Boolean)? = null
@@ -77,6 +81,11 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     private val chassis = SelectricChassis(context)
     private val grid = CandidateGridView(context)
     private val preview = KeyPreviewView(context)
+    private val clips = ClipboardListView(context)
+    private var isClipboardVisible = false
+    /** R32: set by the input method only; the trial page has no clipboard. */
+    var clipboard: Clipboard? = null
+    var onPasteText: ((String) -> Unit)? = null
     private var isGridVisible = false
     private var pinyin = Triple("", emptyList<String>(), false)
     private var metrics: SelectricLayout? = null
@@ -150,11 +159,20 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         grid.visibility = GONE
         grid.onSelect = { onPinyinCandidate?.invoke(it) }
         grid.onLoadMore = { onMorePinyin?.invoke() }
+        addView(clips)
+        clips.visibility = GONE
+        clips.onClose = { showClipboard(false) }
+        clips.onPaste = {
+            showClipboard(false)
+            onPasteText?.invoke(it)
+        }
         addView(candidateBar)
         candidateBar.onExpand = { onToggleCandidateGrid?.invoke() }
         candidateBar.onLoadMore = { onMorePinyin?.invoke() }
         candidateBar.onRetry = { onRetryDictionary?.invoke() }
-        candidateBar.settings.setOnClickListener { onSettingsTap?.invoke() }
+        candidateBar.settings.setOnClickListener {
+            if (isClipboardVisible) showClipboard(false) else onSettingsTap?.invoke()
+        }
         candidateBar.onWord = { onCandidateSelected?.invoke(it) }
         candidateBar.onComposing = {
             if (chassis.coversDividers != it) {
@@ -212,7 +230,26 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
             grid.scrollToTop()
         }
         grid.visibility = if (visible) VISIBLE else GONE
-        keyboardView.visibility = if (visible || isSettingsPanelVisible) INVISIBLE else VISIBLE
+        updateKeyboardVisibility()
+    }
+
+    private fun updateKeyboardVisibility() {
+        keyboardView.visibility = if (isGridVisible || isClipboardVisible || isSettingsPanelVisible) INVISIBLE else VISIBLE
+    }
+
+    /** R32.2: the list, where the candidate grid opens. */
+    fun showClipboard(visible: Boolean) {
+        val store = clipboard ?: return
+        if (visible == isClipboardVisible) return
+        if (visible) {
+            if (isGridVisible) onToggleCandidateGrid?.invoke()
+            keyboardView.cancelTouches()
+            keyboardView.cancelPlayback()
+            clips.show(store.history, store.enabled)
+        }
+        isClipboardVisible = visible
+        clips.visibility = if (visible) VISIBLE else GONE
+        updateKeyboardVisibility()
     }
 
     /**
@@ -225,6 +262,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         candidateBar.stripHeight = (bar.height * density).roundToInt()
         candidateBar.place(bar.minX * density, bar.minY * density, bar.width * density, touch * density)
         grid.setPadding(0, ((bar.minY + touch - next.bed.minY) * density).roundToInt(), 0, 0)
+        clips.setPadding(0, ((bar.minY + touch - next.bed.minY) * density).roundToInt(), 0, 0)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -239,6 +277,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         preview.place(0f, 0f, w, h)
         keyboardView.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
         grid.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
+        clips.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
         panel?.let {
             it.place(0f, 0f, w, h)
             it.bottomClearance = bottomClearance
@@ -277,6 +316,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
             keyboardView.colors = next
             candidateBar.colors = next
             grid.colors = next
+            clips.colors = next
             preview.colors = next
             Art.keep(next.dark)
             invalidate()
@@ -287,6 +327,7 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
     override fun applyAppearance(settings: TypingSettings) {
         preferences = settings
         keyboardView.showsPreviews = settings.keyPreviewEnabled
+        keyboardView.holdsForSymbols = settings.holdForSymbols
         updateColors()
         if (isSettingsPanelVisible) panel?.display(settings)
         requestLayout()
@@ -303,10 +344,25 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         super.onDetachedFromWindow()
     }
 
-    override fun showCandidateUndo(title: String?, perform: () -> Unit) {
-        candidateBar.updateUndo(title)
+    override fun showCandidateUndo(original: String?, perform: () -> Unit) {
+        candidateBar.updateUndo(
+            when {
+                original == null -> null
+                original.isEmpty() -> context.getString(R.string.undo_insert)
+                else -> context.getString(R.string.undo_restore, original)
+            }
+        )
         candidateBar.onUndo = perform
     }
+
+    override fun showPaste(preview: String?, perform: () -> Unit) {
+        candidateBar.updateUndo(
+            if (preview == null) context.getString(R.string.paste) else context.getString(R.string.paste_preview, preview)
+        )
+        candidateBar.onUndo = perform
+    }
+
+    override fun showDeleteSelection(text: String?) = candidateBar.showSelection(text)
 
     override fun showCursorMode(active: Boolean) = candidateBar.showCursorMode(active)
 
@@ -322,33 +378,39 @@ class TypistKeyboardContainerView(context: Context, private val skin: Typewriter
         keyboardView.isSecureField = secure
     }
 
-    override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?) =
-        candidateBar.setItems(items, currentWord)
+    override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?, strong: Int?) =
+        candidateBar.setItems(items, currentWord, strong)
 
     override fun setSettingsPanel(visible: Boolean, isShared: Boolean, fullAccess: Boolean?) {
         if (visible) {
-            val controls = panel ?: MachineSettingsView(context, inApp = false).also { created ->
+            val controls = panel ?: MachineSettingsView(context, inApp = false, clipboardList = clipboard != null).also { created ->
                 created.back.setOnClickListener { onSettingsTap?.invoke() }
                 created.onLanguage = { onLanguage?.invoke(it) }
                 created.onTheme = { onTheme?.invoke(it) }
                 created.onAutoSpace = { onAutoSpace?.invoke(it) }
+                created.onAutoCorrect = { onAutoCorrect?.invoke(it) }
                 created.onMode = { onMode?.invoke(it) }
                 created.onSound = { onSound?.invoke(it) }
                 created.onHaptics = { onHaptics?.invoke(it) }
                 created.onKeyPreview = { onKeyPreview?.invoke(it) }
+                created.onHoldForSymbols = { onHoldForSymbols?.invoke(it) }
+                created.onOpenClipboard = {
+                    onSettingsTap?.invoke()
+                    showClipboard(true)
+                }
                 addView(created)
                 panel = created
             }
             controls.dark = colors.dark
             controls.bottomClearance = bottomClearance
-            controls.setHint(if (fullAccess == false) "播放按键音需要在系统键盘设置中开启完全访问。" else null)
+            controls.setHint(if (fullAccess == false) context.getString(R.string.sound_needs_full_access) else null)
             preferences?.let(controls::display)
             if (!isSettingsPanelVisible) controls.resetScroll()
             keyboardView.cancelPlayback()
         }
         val changed = isSettingsPanelVisible != visible
         isSettingsPanelVisible = visible
-        keyboardView.visibility = if (visible || isGridVisible) INVISIBLE else VISIBLE
+        updateKeyboardVisibility()
         candidateBar.visibility = if (visible || replaying) INVISIBLE else VISIBLE
         panel?.visibility = if (visible) VISIBLE else GONE
         onDarkChanged?.invoke()

@@ -3,12 +3,11 @@ import CoreGraphics
 
 /// What occupies the bottom-row socket beside the space bar.
 enum SelectricSideKey: Equatable {
-    case globe, language, both, hidden
+    case globe, language, hidden
 
-    /// 系统需要地球键且允许语言键时，两键同时出现在底行（R13）。
+    /// 只有一个地球键（R26）：能切换语言就是中/英键（长按换输入法），不能才是系统地球键。
     init(showsGlobe: Bool, showsLanguageKey: Bool) {
-        if showsGlobe && showsLanguageKey { self = .both }
-        else { self = showsGlobe ? .globe : showsLanguageKey ? .language : .hidden }
+        self = showsLanguageKey ? .language : showsGlobe ? .globe : .hidden
     }
 }
 
@@ -28,6 +27,11 @@ struct SelectricLayout: Equatable {
     /// R20 按键预览板的位置。`key` 与结果同一坐标系，x 从容器左缘量起；
     /// `barBottom` 是候选栏下沿，板的顶不越过它。
     /// 放不下时依次：4 pt 间距收到 0；高度缩小（不低于 32）；再不行就盖住本键上部。
+    /// R29：手指越过 ⌫ 左沿容差线（键左沿再往左 8 pt）多少，选中几个词。没越过是 0。
+    static func wordDeleteCount(past distance: CGFloat) -> Int {
+        distance > 0 ? 1 + Int(distance / 24) : 0
+    }
+
     static func keyPreviewFrame(key: CGRect, containerWidth: CGFloat, barBottom: CGFloat) -> CGRect {
         let width = max(1.3 * key.width, 40)
         var height = min(52, 1.15 * key.height)
@@ -55,8 +59,9 @@ struct SelectricLayout: Equatable {
 
         static let globe = 29
         static let space = 30
-        /// 地球与语言键同现时，语言键追加在末尾槽位，原有 0..31 槽号不变。
-        static let languageSlot = 32
+        /// 底行逗号、句号追加在末尾槽位，原有 0..31 槽号不变（R26）。
+        static let comma = 32
+        static let period = 33
 
         private let fullHeight: CGFloat
         private let columnPitch: CGFloat
@@ -103,13 +108,13 @@ struct SelectricLayout: Equatable {
             let column = 362.7 * sx / 9.88
             let gap = column * 0.12
             let left = (w - 10 * column) / 2
-            var weights: [[CGFloat]] = [
+            // 底行视觉顺序：123/ABC、地球、逗号、空格、句号、回车。无侧键时地球宽 0，空格加宽。
+            let weights: [[CGFloat]] = [
                 Array(repeating: 1, count: 10),
                 Array(repeating: 1, count: 9),
                 [1.5] + Array(repeating: 1, count: 7) + [1.5],
-                [1.4, 1.1, 5.5, 2.0]
+                sideKey == .hidden ? [1.4, 0, 1.0, 4.6, 1.0, 2.0] : [1.4, 1.1, 1.0, 3.5, 1.0, 2.0]
             ]
-            if sideKey == .both { weights[3] = [] }
             var faces = [CGRect](), bands = [CGRect]()
             for (r, widths) in weights.enumerated() {
                 var x = left + (r == 1 ? column / 2 : 0)
@@ -117,37 +122,19 @@ struct SelectricLayout: Equatable {
                 let edge = max(0, left - column / 2)
                 bands.append(CGRect(x: edge, y: y - rowGap / 2, width: w - edge * 2, height: pitch))
                 for width in widths {
-                    faces.append(CGRect(x: x + gap / 2, y: y, width: width * column - gap, height: pitch - rowGap))
+                    faces.append(width == 0 ? .zero : CGRect(x: x + gap / 2, y: y, width: width * column - gap, height: pitch - rowGap))
                     x += width * column
                 }
             }
-            // Preserve slot indices for live touches, the render strips and
-            // page changes. The wide cap occupies both sockets and their gap.
-            if sideKey == .hidden {
-                faces[Self.space] = faces[Self.globe].union(faces[Self.space])
-                faces[Self.globe] = .zero
-            } else if sideKey == .both {
-                // 底行视觉顺序：123/ABC、地球、中/英、空格、回车；语言键放在末尾槽位。
-                let y = first + 3 * pitch, height = pitch - rowGap
-                var x = left
-                var bottom = [CGRect]()
-                for width in [1.2, 1.15, 1.15, 4.5, 2.0] as [CGFloat] {
-                    bottom.append(CGRect(x: x + gap / 2, y: y, width: width * column - gap, height: height))
-                    x += width * column
-                }
-                faces.append(contentsOf: [bottom[0], bottom[1], bottom[3], bottom[4], bottom[2]])
-            }
+            // 底行按视觉顺序排出，再放回槽位顺序：按住中的手指、帧条和换页都认槽号。
+            let bottom = Array(faces.suffix(6))
+            faces.removeLast(6)
+            faces += [0, 1, 3, 5, 2, 4].map { bottom[$0] }
             keys = faces
             rows = bands
             fullHeight = h
             columnPitch = column
             self.rowGap = rowGap
-        }
-
-        private func rowSlots(_ row: Int) -> [Int] {
-            var list = Array(Self.slotRanges[row])
-            if row == 3 && keys.count > Self.languageSlot { list.append(Self.languageSlot) }
-            return list
         }
 
         private func hitBand(_ row: Int) -> CGRect {
@@ -163,15 +150,14 @@ struct SelectricLayout: Equatable {
 
         func hit(_ point: CGPoint) -> Int? {
             guard let row = rows.indices.first(where: { hitBand($0).contains(point) }) else { return nil }
-            let slots = rowSlots(row).filter { !keys[$0].isEmpty }
+            let slots = Self.slotRanges[row].filter { !keys[$0].isEmpty }
             return slots.min { abs(keys[$0].midX - point.x) - keys[$0].width / 2 <
                                abs(keys[$1].midX - point.x) - keys[$1].width / 2 }
         }
 
         /// 手指按住后越过原键命中格边界 8 pt 以内仍算原键。
         func holds(_ slot: Int, at point: CGPoint) -> Bool {
-            let row = slot == Self.languageSlot && keys.count > Self.languageSlot
-                ? 3 : Self.slotRanges.firstIndex(where: { $0.contains(slot) })
+            let row = Self.slotRanges.firstIndex(where: { $0.contains(slot) })
             guard keys.indices.contains(slot), !keys[slot].isEmpty, let row else { return false }
             var cell = keys[slot].insetBy(dx: -columnPitch * 0.12 / 2, dy: -rowGap / 2)
             if row == 0 {
@@ -182,7 +168,7 @@ struct SelectricLayout: Equatable {
             return cell.insetBy(dx: -8, dy: -8).contains(point)
         }
 
-        static let slotRanges = [0..<10, 10..<19, 19..<28, 28..<32]
+        static let slotRanges = [0..<10, 10..<19, 19..<28, 28..<34]
 
         /// Local position in the rail housing. Both end bearings and both
         /// sliding brackets must clear the sphere even on a narrow split view.

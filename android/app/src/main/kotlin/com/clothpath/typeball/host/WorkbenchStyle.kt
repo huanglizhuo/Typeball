@@ -54,7 +54,8 @@ open class WorkbenchActivity : Activity() {
         super.attachBaseContext(newBase)
         appliedStyle = KeyboardSettings(newBase).theme.style
         if (appliedStyle != Configuration.UI_MODE_NIGHT_UNDEFINED) {
-            applyOverrideConfiguration(Configuration().apply { uiMode = appliedStyle })
+            // A new Configuration says font scale 1, which would override the user's text size.
+            applyOverrideConfiguration(Configuration().apply { uiMode = appliedStyle; fontScale = 0f })
         }
     }
 

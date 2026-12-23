@@ -14,6 +14,7 @@ import android.graphics.Shader
 import androidx.core.content.ContextCompat
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.FunctionKeyID
+import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.LayoutRect
 import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.data.TypewriterSkin
@@ -319,13 +320,19 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
             strip = null
         }
     var isHidden = false
-    private var legend: String? = null
+    /** Read by the R26 test. */
+    var legend: String? = null
+        private set
     /** 1 unless the last drawn legend had to shrink to fit (read by the R12 test). */
     var legendScale = 1f
         private set
     private var symbol: Symbol? = null
+    /** R26: the language on the space bar, smaller and quieter than a letter. */
+    private var quiet = false
     private var latchVisible = false
     private var latched = false
+    var showsHint = true
+    private var id = ""
     private var depth = 0f
     private val ink get() = if (shape == Shape.IVORY || shape == Shape.HOME) colors.letterInk else colors.functionInk
     private val paint = bitmapPaint()
@@ -343,15 +350,17 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     }
 
     fun configure(id: String, legend: String) {
+        this.id = id
         latchVisible = id == FunctionKeyID.shift
         symbol = when (id) {
             FunctionKeyID.shift -> if (legend == "⇪") CAPSLOCK else SHIFT
             FunctionKeyID.delete -> DELETE
-            FunctionKeyID.nextKeyboard -> GLOBE
+            FunctionKeyID.nextKeyboard, FunctionKeyID.language -> GLOBE
             FunctionKeyID.`return` -> if (legend == "⏎") RETURN else null
             else -> null
         }
-        this.legend = if (symbol == null && id != FunctionKeyID.space) legend else null
+        this.legend = if (symbol == null) legend else null
+        quiet = id == FunctionKeyID.space
     }
 
     fun press(depth: Float): Boolean {
@@ -388,6 +397,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         val centerY = (face.midY + travel) * density
         legend?.let { drawLegend(canvas, it, side, w, h, centerX, centerY, density) }
         symbol?.let { drawSymbol(canvas, it, side, w, centerX, centerY, density) }
+        if (showsHint) KeyboardLayout.holdSymbols[id]?.let { drawHint(canvas, it, face, travel, density) }
         if (latchVisible) {
             paint.color = if (latched) colors.latchOn else colors.latchOff
             canvas.drawCircle(
@@ -400,8 +410,8 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     private fun drawLegend(canvas: Canvas, text: String, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
         val multi = text.codePointCount(0, text.length) > 1
         val size = minOf(23f, side * 0.46f, h * 0.34f)
-        val font = if (multi) IosFont.bold else IosFont.legend(context)
-        var points = if (multi) min(19f, size * 1.17f) else size
+        val font = if (quiet) IosFont.semibold else if (multi) IosFont.bold else IosFont.legend(context)
+        var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(19f, size * 1.17f) else size
         val cjk = text[0].code >= 0x2e80
         fun apply() {
             font.apply(paint, points * density)
@@ -417,11 +427,23 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
             points *= max(0.6f, room / width)
             apply()
         }
-        paint.color = ink
+        paint.color = if (quiet) colors.spaceLegend else ink
         paint.textAlign = Paint.Align.CENTER
         // 中/英: Noto CJK sits higher than PingFang.
         val drop = if (cjk) 0.8f * density else 0f
         canvas.drawText(text, x, font.baseline(y, points * density) + drop, paint)
+        paint.color = -0x1000000
+    }
+
+    /** R28: small and fainter than the letter, in the upper right corner, moving with the cap. */
+    private fun drawHint(canvas: Canvas, text: String, face: LayoutRect, travel: Float, density: Float) {
+        val points = minOf(11f, face.height * 0.23f, face.width * 0.32f)
+        IosFont.semibold.apply(paint, points * density)
+        paint.color = colors.holdHint
+        paint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(
+            text, (face.maxX - face.width * 0.13f) * density, (face.minY + face.height * 0.09f + points * 0.8f + travel) * density, paint
+        )
         paint.color = -0x1000000
     }
 
@@ -472,7 +494,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
             }
         }
 
-        fun keybed(context: Context, skin: TypewriterSkin) = List(32) { SelectricKeycap(context, Shape(it), skin) }
+        fun keybed(context: Context, skin: TypewriterSkin) = List(SelectricLayout.Keybed.slotCount) { SelectricKeycap(context, Shape(it), skin) }
 
         private val SHIFT = Symbol(R.drawable.ic_shift, 21.67f, 18.33f, RectF(1.7f, 1.3f, 20.1f, 16.9f), RectF(2.1f, 2.6f, 21.9f, 20.9f))
         private val CAPSLOCK = Symbol(R.drawable.ic_capslock_fill, 21.33f, 20.67f, RectF(1.7f, 1.3f, 19.7f, 19.3f), RectF(2.6f, 1.9f, 21.4f, 21.9f))

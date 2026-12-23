@@ -2,6 +2,8 @@ package com.clothpath.typeball.host
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -15,15 +17,16 @@ import com.clothpath.typeball.R
 
 /** The navigation bar of the trial page: back, "试打" over the model, replay and more. */
 class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
-    val back = NavigationBar(context).glass(R.drawable.ic_chevron_backward, "返回", 23f, -1.3f) {}
-    private val heading = WorkbenchStyle.text(context, "试打", 18f, WorkbenchStyle.Weight.SEMIBOLD,
+    val back = NavigationBar(context).glass(R.drawable.ic_chevron_backward, context.getString(R.string.back), 23f, -1.3f) {}
+    private val heading = WorkbenchStyle.text(context, context.getString(R.string.trial), 18f, WorkbenchStyle.Weight.SEMIBOLD,
         WorkbenchStyle.Trial.title(context))
     private val modelLabel = WorkbenchStyle.text(context, model, 11f, WorkbenchStyle.Weight.SEMIBOLD,
         WorkbenchStyle.Trial.model(context))
     private val modelName = model
     private val playIcon = ImageView(context)
-    private val playTitle = WorkbenchStyle.text(context, "重播", 15f, color = WorkbenchStyle.Trial.title(context))
+    private val playTitle = WorkbenchStyle.text(context, context.getString(R.string.replay), 15f, color = WorkbenchStyle.Trial.title(context))
     val play = LinearLayout(context)
+    private val column = LinearLayout(context)
     val more = ImageView(context)
 
     /** A navigation prompt such as "草稿尚未保存", shown in place of the model name. */
@@ -37,9 +40,15 @@ class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
         clipChildren = false
         (back as ImageView).imageTintList = ColorStateList.valueOf(WorkbenchStyle.Trial.title(context))
         ViewCompat.setAccessibilityHeading(heading, true)
-        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        column.orientation = LinearLayout.VERTICAL
+        // The bar's height is fixed: its two lines stop growing at 120% text, as a UIKit navigation bar does.
+        if (resources.configuration.fontScale > 1.2f) for ((label, size) in listOf(heading to 18f, modelLabel to 11f)) {
+            label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size * 1.2f)
+            label.string = label.string
+        }
         for (label in listOf(heading, modelLabel)) {
             label.maxLines = 1
+            label.ellipsize = TextUtils.TruncateAt.END
             column.addView(label, LinearLayout.LayoutParams(wrap, wrap).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 if (label === modelLabel) topMargin = context.dp(1)
@@ -57,7 +66,7 @@ class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
         more.imageTintList = ColorStateList.valueOf(WorkbenchStyle.Trial.title(context))
         more.scaleType = ImageView.ScaleType.FIT_CENTER
         more.setPadding(context.dp(9.5f).toInt(), context.dp(9.5f).toInt(), context.dp(9.5f).toInt(), context.dp(9.5f).toInt())
-        more.contentDescription = "更多"
+        more.contentDescription = context.getString(R.string.more)
         more.isFocusable = true
         more.isClickable = true
 
@@ -74,6 +83,20 @@ class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
         setReplayButton(playing = false)
     }
 
+    /** R27: the title is centred, but moves or is cut short rather than running into Replay. */
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        val space = play.left - back.right
+        if (column.width > space) {
+            column.measure(
+                MeasureSpec.makeMeasureSpec(space, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(column.height, MeasureSpec.EXACTLY),
+            )
+            column.layout(back.right, column.top, play.left, column.bottom)
+        }
+        column.translationX = minOf(0, play.left - column.right).toFloat()
+    }
+
     /** After a change of light and dark under an open page. */
     fun restyle() {
         val title = WorkbenchStyle.Trial.title(context)
@@ -85,12 +108,12 @@ class TrialToolbar(context: Context, model: String) : FrameLayout(context) {
     }
 
     fun setReplayButton(playing: Boolean) {
-        playTitle.string = if (playing) "停止" else "重播"
+        playTitle.string = context.getString(if (playing) R.string.stop else R.string.replay)
         playIcon.setImageResource(if (playing) R.drawable.ic_stop_fill else R.drawable.ic_play_fill)
         playIcon.imageTintList = ColorStateList.valueOf(WorkbenchStyle.Trial.title(context))
         val side = context.dp(15.5f).toInt()
         playIcon.layoutParams = LinearLayout.LayoutParams(side, side).apply { marginEnd = context.dp(1.3f).toInt() }
-        play.contentDescription = if (playing) "停止重播" else "重播打字"
+        play.contentDescription = context.getString(if (playing) R.string.stop_label else R.string.replay_label)
     }
 
     fun setPlayEnabled(enabled: Boolean) {

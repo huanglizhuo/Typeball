@@ -1,5 +1,6 @@
 package com.clothpath.typeball.host
 
+import com.clothpath.typeball.R
 import android.app.AlertDialog
 import android.os.Bundle
 import android.text.SpannableString
@@ -38,19 +39,21 @@ class SettingsActivity : WorkbenchActivity() {
             recreate()
         }
         controls.onAutoSpace = { settings.automaticWordSpace = it }
+        controls.onAutoCorrect = { settings.autoCorrect = it }
         controls.onMode = { settings.animatesCompletions = it }
         controls.onSound = { settings.setSoundEnabled(it) }
         controls.onHaptics = { settings.setHapticsEnabled(it) }
         controls.onKeyPreview = { settings.setKeyPreviewEnabled(it) }
+        controls.onHoldForSymbols = { settings.setHoldForSymbols(it) }
         controls.onLearnsWords = { settings.learnsWords = it }
         controls.onFuzzyPinyin = { settings.fuzzyPinyin = it }
         // The keyboard applies both when it next appears; clearing needs the engine now.
         Engines.load(this) {}
         controls.onClearLearnedWords = { Engines.pinyin?.clearLearnedWords() == true }
-        controls.setHint(HINT)
+        controls.setHint(hint)
         linkLicences(controls)
 
-        val bar = NavigationBar(this, "设置")
+        val bar = NavigationBar(this, getString(R.string.settings))
         bar.addBack { finish() }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -87,16 +90,19 @@ class SettingsActivity : WorkbenchActivity() {
         return (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it), matches) }
     }
 
+    private val hint get() = getString(R.string.settings_footer, getString(R.string.licences))
+
     /** The footer's last words open the licence texts. */
     private fun linkLicences(root: View) {
-        val footer = find(root) { it is TextView && it.text.toString() == HINT } as? TextView ?: return
-        val text = SpannableString(HINT)
+        val footer = find(root) { it is TextView && it.text.toString() == hint } as? TextView ?: return
+        val text = SpannableString(hint)
         // UIKit's line box for a 13 pt footer.
         WorkbenchStyle.lineBox(text, 16f / 13f)
-        val start = HINT.indexOf(LICENCES)
+        val licences = getString(R.string.licences)
+        val start = hint.lastIndexOf(licences)
         text.setSpan(object : ClickableSpan() {
             override fun onClick(widget: View) = showLicences()
-        }, start, start + LICENCES.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }, start, start + licences.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         footer.text = text
         footer.setLinkTextColor(WorkbenchStyle.action(this))
         footer.highlightColor = 0
@@ -111,14 +117,10 @@ class SettingsActivity : WorkbenchActivity() {
         }
         val theme = if (WorkbenchStyle.isDark(this)) android.R.style.Theme_Material_Dialog_Alert
         else android.R.style.Theme_Material_Light_Dialog_Alert
-        AlertDialog.Builder(this, theme).setTitle(LICENCES).setMessage(text).setPositiveButton("完成", null).show()
+        AlertDialog.Builder(this, theme).setTitle(R.string.licences).setMessage(text).setPositiveButton(R.string.done, null).show()
     }
 
     private companion object {
         const val SCROLL = "scroll"
-        const val LICENCES = "开源许可"
-        const val HINT = "这些偏好与键盘共用，改动即时生效。\n\n输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。\n\n" +
-            "拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。\n\n" +
-            "字体 Arimo 与 Liberation Mono（SIL OFL 1.1）。\n$LICENCES"
     }
 }

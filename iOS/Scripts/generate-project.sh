@@ -176,6 +176,9 @@ schemes:
         ClothType: all
     test:
       config: Debug
+      # 测试按中文界面写；App 本身跟随系统语言。
+      language: zh-Hans
+      region: CN
       targets:
         - ClothTypeInputUITests
   ClothType:
@@ -186,6 +189,8 @@ schemes:
       config: Debug
     test:
       config: Debug
+      language: zh-Hans
+      region: CN
       targets:
         - ClothTypeTests
   ClothTypeTests:
@@ -194,6 +199,8 @@ schemes:
         ClothTypeTests: all
     test:
       config: Debug
+      language: zh-Hans
+      region: CN
       targets:
         - ClothTypeTests
 EOF

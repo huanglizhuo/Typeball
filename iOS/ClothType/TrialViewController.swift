@@ -69,12 +69,12 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private let moreButton = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
     private lazy var undoClearButton: UIButton = {
         var configuration = UIButton.Configuration.filled()
-        configuration.title = "已清空 · 撤销"
+        configuration.title = String(localized: "已清空 · 撤销")
         configuration.baseBackgroundColor = WorkbenchStyle.Trial.stageBottom
         configuration.baseForegroundColor = .white
         configuration.cornerStyle = .capsule
         let button = UIButton(configuration: configuration)
-        button.accessibilityLabel = "撤销清空"
+        button.accessibilityLabel = String(localized: "撤销清空")
         button.accessibilityIdentifier = "trial.undoClear"
         button.addTarget(self, action: #selector(undoClear), for: .touchUpInside)
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -83,7 +83,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     }()
 
     private func configureToolbar() {
-        let heading = WorkbenchStyle.text("试打", style: .headline, size: 18, weight: .semibold,
+        let heading = WorkbenchStyle.text(String(localized: "试打"), style: .headline, size: 18, weight: .semibold,
                                            color: WorkbenchStyle.Trial.title)
         heading.accessibilityTraits.insert(.header)
         model.text = TypewriterSkin.selectric.model ?? "IBM Selectric"
@@ -92,6 +92,9 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         model.minimumScaleFactor = 0.8
         let titleView = WorkbenchStyle.column([heading, model], spacing: 1)
         titleView.alignment = .center
+        // 导航栏和系统一样不随最大几档字号放大。
+        titleView.maximumContentSizeCategory = .extraExtraExtraLarge
+        playButton.maximumContentSizeCategory = .extraExtraExtraLarge
         navigationItem.titleView = titleView
 
         let appearance = UINavigationBarAppearance()
@@ -105,7 +108,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         playButton.addTarget(self, action: #selector(togglePlayback), for: .touchUpInside)
         setReplayButton(playing: false)
         let playItem = UIBarButtonItem(customView: playButton)
-        moreButton.accessibilityLabel = "更多"
+        moreButton.accessibilityLabel = String(localized: "更多")
         moreButton.accessibilityIdentifier = "trial.more"
         moreButton.tintColor = WorkbenchStyle.Trial.title
         if #available(iOS 26, *) {
@@ -117,42 +120,46 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
 
     private func setReplayButton(playing: Bool) {
         var configuration = UIButton.Configuration.plain()
-        configuration.title = playing ? "停止" : "重播"
+        configuration.title = playing ? String(localized: "停止") : String(localized: "重播")
         configuration.image = UIImage(systemName: playing ? "stop.fill" : "play.fill")
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
         configuration.imagePadding = 4
         configuration.baseForegroundColor = WorkbenchStyle.Trial.title
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 6)
+        // 全局字号不受按钮的上限约束，这里自己限一次。
+        let largest = UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge)
+        let category = traitCollection.preferredContentSizeCategory
+        let limit = category > .extraExtraExtraLarge ? largest : traitCollection
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var result = attributes
-            result.font = .preferredFont(forTextStyle: .subheadline)
+            result.font = .preferredFont(forTextStyle: .subheadline, compatibleWith: limit)
             return result
         }
         playButton.configuration = configuration
-        playButton.accessibilityLabel = playing ? "停止重播" : "重播打字"
+        playButton.accessibilityLabel = playing ? String(localized: "停止重播") : String(localized: "重播打字")
     }
 
     private func updateOptions() {
         let keyboardVisible = textView.isFirstResponder
-        let visibility = UIAction(title: keyboardVisible ? "收起键盘" : "显示键盘",
+        let visibility = UIAction(title: keyboardVisible ? String(localized: "收起键盘") : String(localized: "显示键盘"),
                                   image: UIImage(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard"),
                                   attributes: playback == nil ? [] : [.disabled]) { [weak self] _ in
             guard let self else { return }
             if self.textView.isFirstResponder { self.textView.resignFirstResponder() }
             else { self.textView.becomeFirstResponder() }
         }
-        let input = UIAction(title: wantsMechanical ? "切换系统键盘" : "返回打字机键盘",
+        let input = UIAction(title: wantsMechanical ? String(localized: "切换系统键盘") : String(localized: "返回打字机键盘"),
                              image: UIImage(systemName: "globe"), attributes: playback == nil ? [] : [.disabled]) { [weak self] _ in
             guard let self else { return }
             if self.wantsMechanical { self.useSystemKeyboard() }
             else { self.returnToMechanicalKeyboard() }
         }
-        let clear = UIAction(title: "清空文稿", image: UIImage(systemName: "trash"),
+        let clear = UIAction(title: String(localized: "清空文稿"), image: UIImage(systemName: "trash"),
                             identifier: UIAction.Identifier("trial.clear"),
                             attributes: textView.hasText ? [.destructive] : [.destructive, .disabled]) { [weak self] _ in
             self?.clearManuscript()
         }
-        let share = UIAction(title: "分享稿纸", image: UIImage(systemName: "square.and.arrow.up"),
+        let share = UIAction(title: String(localized: "分享稿纸"), image: UIImage(systemName: "square.and.arrow.up"),
                              attributes: textView.hasText && playback == nil ? [] : [.disabled]) { [weak self] _ in
             self?.shareManuscript()
         }
@@ -166,7 +173,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "试打"
+        title = String(localized: "试打")
         view.backgroundColor = WorkbenchStyle.Trial.stageTop
         view.layer.insertSublayer(stage, at: 0)
         updateStageColors()
@@ -228,7 +235,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             paper.loadDraft(text, selection: selection)
             draftStore = store
             if saved == nil { saveDraft() }
-        } catch { navigationItem.prompt = "未能读取草稿" }
+        } catch { navigationItem.prompt = String(localized: "未能读取草稿") }
         textView.accessibilityIdentifier = "trial.manuscript"
         textView.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)),
@@ -435,7 +442,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     }
     private func updateDocumentActions() {
         let hasText = textView.hasText
-        textView.accessibilityHint = hasText ? nil : "敲一个键，开始试打"
+        textView.accessibilityHint = hasText ? nil : String(localized: "敲一个键，开始试打")
         guard playButton.isEnabled != hasText else { return }
         playButton.isEnabled = hasText
         updateOptions()
@@ -460,7 +467,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         clearedDraft = previous
         undoClearButton.isHidden = false
         if UIAccessibility.isVoiceOverRunning {
-            UIAccessibility.post(notification: .announcement, argument: "文稿已清空，可以撤销")
+            UIAccessibility.post(notification: .announcement, argument: String(localized: "文稿已清空，可以撤销"))
         } else {
             undoTimeout = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .seconds(6)) } catch { return }
@@ -500,8 +507,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             guard self.view.window != nil, self.presentedViewController == nil, self.playback == nil else { return }
             switch result {
             case .success(let url?): self.presentShare(url)
-            case .success(nil): self.showShareFailure("文稿太长，无法放进一张图片。请删减后再分享。")
-            case .failure: self.showShareFailure("未能生成图片，请稍后再试。")
+            case .success(nil): self.showShareFailure(String(localized: "文稿太长，无法放进一张图片。请删减后再分享。"))
+            case .failure: self.showShareFailure(String(localized: "未能生成图片，请稍后再试。"))
             }
         }
     }
@@ -513,7 +520,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         try? files.removeItem(at: folder)
         guard let data = TrialPaperView.shareImage(text, width: width, screenScale: screenScale)?.pngData() else { return nil }
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("稿纸.png")
+        let url = folder.appendingPathComponent(String(localized: "稿纸.png"))
         try data.write(to: url, options: .atomic)
         return url
     }
@@ -533,7 +540,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
 
     private func showShareFailure(_ message: String) {
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
+        alert.addAction(UIAlertAction(title: String(localized: "好"), style: .default))
         present(alert, animated: true)
     }
 
@@ -541,8 +548,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         guard let draftStore else { return }
         do {
             try draftStore.save(textView.text ?? "", selection: textView.selectedRange)
-            if navigationItem.prompt == "草稿尚未保存" { navigationItem.prompt = nil }
-        } catch { navigationItem.prompt = "草稿尚未保存" }
+            if navigationItem.prompt == String(localized: "草稿尚未保存") { navigationItem.prompt = nil }
+        } catch { navigationItem.prompt = String(localized: "草稿尚未保存") }
     }
 
     @objc private func togglePlayback() {

@@ -43,7 +43,7 @@ class NavigationBar(context: Context, title: String? = null) : FrameLayout(conte
 
     /** The system back button: closes the activity. */
     fun addBack(action: () -> Unit) =
-        add(glass(R.drawable.ic_chevron_backward, "返回", 23f, -1.3f, action), true, context.dp(44), context.dp(44))
+        add(glass(R.drawable.ic_chevron_backward, context.getString(R.string.back), 23f, -1.3f, action), true, context.dp(44), context.dp(44))
 
     /** An iOS 26 glass circle holding [icon] drawn [size] points wide. */
     fun glass(icon: Int, label: String, size: Float, shift: Float = 0f, action: () -> Unit): View =

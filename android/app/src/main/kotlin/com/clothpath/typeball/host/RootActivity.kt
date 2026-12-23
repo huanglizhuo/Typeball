@@ -69,8 +69,8 @@ class RootActivity : WorkbenchActivity() {
     }
 
     private fun home(): View {
-        val heading = WorkbenchStyle.title(this, "试打台")
-        val language = WorkbenchStyle.text(this, "中文拼音 · 英文", 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.muted(this))
+        val heading = WorkbenchStyle.title(this, getString(R.string.home_title))
+        val language = WorkbenchStyle.text(this, getString(R.string.home_languages), 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.muted(this))
         val header = LinearLayout(this).apply {
             addView(heading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(language, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -83,13 +83,13 @@ class RootActivity : WorkbenchActivity() {
             // SF Mono's advance is a little wider than the Android monospace face.
             textScaleX = 1.04f
         }
-        val caption = WorkbenchStyle.text(this, "试打示例", 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.redInk(this))
+        val caption = WorkbenchStyle.text(this, getString(R.string.home_sample_caption), 13f, WorkbenchStyle.Weight.SEMIBOLD, WorkbenchStyle.redInk(this))
         val sheet = WorkbenchStyle.column(this, listOf(caption, preview), 16f, floatArrayOf(22f, 23f, 22f, 24f))
         sheet.setBackgroundColor(WorkbenchStyle.paper(this))
         sheet.minimumHeight = dp(223)
 
-        val start = WorkbenchStyle.primary(this, "开始试打")
-        ViewCompat.setStateDescription(start, "在 App 内体验完整键盘")
+        val start = WorkbenchStyle.primary(this, getString(R.string.home_start))
+        ViewCompat.setStateDescription(start, getString(R.string.home_start_state))
         start.tag = "home.try"
         start.setOnClickListener { open("TrialActivity") }
         val chassis = WorkbenchStyle.column(this, listOf(start), padding = floatArrayOf(13f, 13f, 13f, 13f))
@@ -98,7 +98,7 @@ class RootActivity : WorkbenchActivity() {
             this, listOf(sheet, WorkbenchStyle.rule(this, WorkbenchStyle.ribbon, 6f), chassis), 0f, corner = 20f
         )
 
-        guide = WorkbenchRow(this, "启用键盘", "", R.drawable.ic_keyboard)
+        guide = WorkbenchRow(this, getString(R.string.guide_row), "", R.drawable.ic_keyboard)
         guide.tag = "home.guide"
         guide.setOnClickListener { open("GuideActivity") }
         val routes = WorkbenchStyle.column(this, listOf(WorkbenchStyle.rule(this), guide, WorkbenchStyle.rule(this)), 0f)
@@ -137,7 +137,7 @@ class RootActivity : WorkbenchActivity() {
         }
         val bar = NavigationBar(this)
         bar.add(brand, true)
-        val settings = bar.glass(R.drawable.ic_gearshape, "设置", 25.7f) { open("SettingsActivity") }
+        val settings = bar.glass(R.drawable.ic_gearshape, getString(R.string.settings), 25.7f) { open("SettingsActivity") }
         settings.tag = "home.settings"
         bar.add(settings, false, dp(44), dp(44))
         return bar
@@ -163,9 +163,9 @@ class RootActivity : WorkbenchActivity() {
 
     private fun refreshStatus() = guide.setDetail(
         when (KeyboardStatus.of(this)) {
-            KeyboardStatus.DISABLED -> "尚未启用 · 在其他 App 使用"
-            KeyboardStatus.ENABLED -> "已启用 · 尚未切换到 ClothType"
-            KeyboardStatus.SELECTED -> "已启用 · 当前输入法"
+            KeyboardStatus.DISABLED -> getString(R.string.status_disabled)
+            KeyboardStatus.ENABLED -> getString(R.string.status_enabled)
+            KeyboardStatus.SELECTED -> getString(R.string.status_selected)
         }
     )
 }

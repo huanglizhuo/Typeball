@@ -62,6 +62,13 @@ class EnglishLanguageModel(private val store: SqliteStore) {
 
     fun logFrequency(word: String): Double? = number("SELECT prob FROM grams WHERE ctx='' AND word=?", listOf(word))
 
+    /** 以 [letters] 开头、比它长的最常见的纯字母词。 */
+    fun completion(letters: String, atLeast: Double): String? = store.query(
+        "SELECT word,prob FROM grams WHERE ctx='' AND word>? AND word<? ORDER BY prob DESC,word LIMIT 4",
+        listOf(letters, "$letters{"),
+    ).map { (it[0] as String) to (it[1] as Number).toDouble() }
+        .firstOrNull { (word, probability) -> probability >= atLeast && word.all { it.isLetter() } }?.first
+
     fun logProbability(word: String, history: List<String>): Double {
         var penalty = 0.0
         for (i in history.indices) {

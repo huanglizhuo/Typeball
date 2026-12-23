@@ -25,6 +25,7 @@ class KeyboardSettingsTest {
         assertTrue(settings.hapticsEnabled)
         assertTrue(settings.keyPreviewEnabled)
         assertTrue(settings.automaticWordSpace)
+        assertTrue(settings.autoCorrect)
         assertTrue(settings.animatesCompletions)
         assertEquals(KeyboardTheme.SYSTEM, settings.theme)
         val system = Resources.getSystem().configuration.locales.toLanguageTags().split(",")
@@ -37,10 +38,12 @@ class KeyboardSettingsTest {
         settings.setSoundEnabled(false)
         settings.setHapticsEnabled(false)
         settings.automaticWordSpace = false
+        settings.autoCorrect = false
         settings.animatesCompletions = false
         settings.theme = KeyboardTheme.DARK
         settings.language = InputLanguage.CHINESE
         assertFalse(other.automaticWordSpace)
+        assertFalse(other.autoCorrect)
         assertFalse(other.animatesCompletions)
         assertEquals(KeyboardTheme.DARK, other.theme)
         assertEquals(InputLanguage.CHINESE, other.language)

@@ -67,9 +67,7 @@ public final class CandidateEngine {
         let prefix = Self.currentWord(in: context) ?? ""
         guard !prefix.isEmpty || last.isWhitespace else { return [] }
         let before = context.dropLast(prefix.count).suffix(160)
-        let clause = before.reversed().prefix { $0.isLetter || $0 == "'" || $0 == "’" || $0 == " " || $0 == "\t" }
-        let history = String(clause.reversed()).lowercased().replacingOccurrences(of: "’", with: "'")
-            .split(whereSeparator: \.isWhitespace).suffix(2).map(String.init)
+        let history = Self.history(before)
         let normalized = prefix.lowercased().replacingOccurrences(of: "’", with: "'")
         if let model {
             let words = model.ranked(history: history, prefix: normalized, limit: Self.maxCompletionCount)
@@ -105,6 +103,71 @@ public final class CandidateEngine {
         }
         if prefix.isEmpty { return nextWordItems(bodyBeforeTrailingWhitespace: String(before)) }
         return completionItems(forPrefix: prefix, nearbyKeys: nearbyKeys)
+    }
+
+    private static func history(_ before: Substring) -> [String] {
+        let clause = before.reversed().prefix { $0.isLetter || $0 == "'" || $0 == "’" || $0 == " " || $0 == "\t" }
+        return String(clause.reversed()).lowercased().replacingOccurrences(of: "’", with: "'")
+            .split(whereSeparator: \.isWhitespace).suffix(2).map(String.init)
+    }
+
+    // MARK: - R30 自动纠错
+
+    /// 「有把握」的界限，两个平台相同（随向量下发）。分数是 log10 概率加触点加分；
+    /// 由 iOS/Scripts/measure-correction.sh 量出。
+    static let correctionMinScore = -4.5
+    static let correctionMargin = 1.2
+
+    /// 按空格时可以纠的词；nil = 这个位置的词不能动。输入框类型由调用方判断。
+    static func correctableWord(before: String?, after: String?) -> String? {
+        guard let before, let word = currentWord(in: before), (3...32).contains(word.count),
+              word.first?.isLetter == true, word.last?.isLetter == true,
+              !word.dropFirst().contains(where: \.isUppercase) else { return nil }
+        if let next = after?.first, next.isLetter || next.isNumber { return nil }
+        let start = before.dropLast(word.count)
+        // 紧挨着数字、点、斜杠、@ 等的不是单独的词。
+        if let previous = start.last, !previous.isWhitespace, !"([{\"“‘".contains(previous) { return nil }
+        if word.first?.isUppercase == true,
+           !AutoCapitalize.shouldCapitalize(contextBefore: String(start), type: .sentences) { return nil }
+        return word
+    }
+
+    /// 一次编辑以内得分最高的词和它领先第二名多少；词认识、或没有候选时为 nil。
+    func correctionProposal(_ word: String, history: [String], nearbyKeys: [Int: String])
+        -> (word: String, score: Double, lead: Double)? {
+        let typed = word.lowercased().replacingOccurrences(of: "’", with: "'")
+        guard let model, model.logFrequency(typed) == nil, EnglishMix.shared.spelling(typed) == nil else { return nil }
+        var ranked: [(word: String, score: Double)] = []
+        for candidate in model.nearMatches(typed).filter({ Self.isOneEditAway(typed, from: $0) }).prefix(40) {
+            let score: Double = model.logProbability(of: candidate, history: history)
+            ranked.append((candidate, score + Self.touchBonus(typed, candidate, nearbyKeys)))
+        }
+        ranked.sort { $0.score == $1.score ? $0.word < $1.word : $0.score > $1.score }
+        guard let best = ranked.first else { return nil }
+        // 绝对界限不让前文的回退惩罚压低：和单看词频时取高者。
+        let alone = (model.logFrequency(best.word) ?? -12) + Self.touchBonus(typed, best.word, nearbyKeys)
+        return (best.word, max(best.score, alone), ranked.count > 1 ? best.score - ranked[1].score : .infinity)
+    }
+
+    /// 按空格会换成的词（大小写已按原词），连同要换掉几个字符；没把握时为 nil。
+    public func correction(before: String?, after: String?, nearbyKeys: [Int: String] = [:]) -> CandidateItem? {
+        guard let word = Self.correctableWord(before: before, after: after), let before,
+              let best = correctionProposal(word, history: Self.history(before.dropLast(word.count).suffix(160)),
+                                            nearbyKeys: nearbyKeys),
+              best.score >= Self.correctionMinScore, best.lead >= Self.correctionMargin else { return nil }
+        return item(word: best.word, prefix: word)
+    }
+
+    /// R31 这串拼音可以同时给出的英文词。
+    func englishOffers(_ letters: String) -> (equal: String?, completion: String?) {
+        EnglishMix.shared.offers(letters, model: model)
+    }
+
+    /// R30.5 让按空格会用的词出现在候选里；返回它的下标。
+    static func showing(_ correction: CandidateItem?, in items: [CandidateItem]) -> (items: [CandidateItem], strong: Int?) {
+        guard let correction else { return (items, nil) }
+        if let index = items.firstIndex(where: { $0.word == correction.word }) { return (items, index) }
+        return ([correction] + items.dropFirst(), 0)
     }
 
     /// 把候选应用到文本（测试与调用方共用的确定性语义：先删前缀再插入）。

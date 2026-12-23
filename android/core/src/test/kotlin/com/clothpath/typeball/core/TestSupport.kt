@@ -94,8 +94,14 @@ class FakeKeyboard : TypingKeyboardView {
     override var onCursorStep: ((Int) -> Unit)? = null
     override var onShiftHold: ((Boolean, Boolean) -> Unit)? = null
     override var onMechanism: ((SelectricSound) -> Unit)? = null
+    override var onHoldReplace: ((String) -> Unit)? = null
+    override var onDeleteSlide: ((Int) -> Unit)? = null
+    override var onDeleteSlideEnd: ((Boolean) -> Unit)? = null
     val animated = ArrayList<String>()
-    override fun backspace(context: String?) {}
+    val backspaces = ArrayList<String?>()
+    override fun backspace(context: String?) {
+        backspaces.add(context)
+    }
     override fun followCaret(fraction: Float, animated: Boolean) {}
     override fun animateKey(id: String, speed: Double, impact: () -> Unit) {
         animated.add(id)
@@ -125,10 +131,21 @@ class FakeContainer : TypingContainer {
     override var onSettingsTap: (() -> Unit)? = null
     override var onTheme: ((KeyboardTheme) -> Unit)? = null
     override var onAutoSpace: ((Boolean) -> Unit)? = null
+    override var onAutoCorrect: ((Boolean) -> Unit)? = null
     override var onMode: ((Boolean) -> Unit)? = null
     override var onSound: ((Boolean) -> Unit)? = null
     override var onHaptics: ((Boolean) -> Unit)? = null
     override var onKeyPreview: ((Boolean) -> Unit)? = null
+    override var onHoldForSymbols: ((Boolean) -> Unit)? = null
+    var selection: String? = null
+    override fun showPaste(preview: String?, perform: () -> Unit) {
+        undoTitle = "paste:$preview"
+        undo = perform
+    }
+    override fun showDeleteSelection(text: String?) {
+        selection = text
+    }
+
     override var onLearnsWords: ((Boolean) -> Unit)? = null
     override var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     override var onClearLearnedWords: (() -> Boolean)? = null
@@ -158,7 +175,9 @@ class FakeContainer : TypingContainer {
     override fun setSecureField(secure: Boolean) {
         fieldIsSecure = secure
     }
-    override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?) {
+    var strong: Int? = null
+    override fun setCandidateItems(items: List<CandidateItem>, currentWord: String?, strong: Int?) {
+        this.strong = strong
         this.items = items
     }
 
@@ -180,8 +199,8 @@ class FakeContainer : TypingContainer {
         shownLanguage = language
     }
 
-    override fun showCandidateUndo(title: String?, perform: () -> Unit) {
-        undoTitle = title
+    override fun showCandidateUndo(original: String?, perform: () -> Unit) {
+        undoTitle = original
         undo = perform
     }
 
@@ -199,6 +218,7 @@ class FakeContainer : TypingContainer {
 class FakeSettings : TypingSettings {
     override var language = InputLanguage.ENGLISH
     override var automaticWordSpace = true
+    override var autoCorrect = true
     override var animatesCompletions = true
     override var theme = KeyboardTheme.SYSTEM
     override var learnsWords = true
@@ -221,6 +241,12 @@ class FakeSettings : TypingSettings {
         keyPreviewEnabled = enabled
     }
 
+    override var holdForSymbols = true
+        private set
+    override fun setHoldForSymbols(enabled: Boolean) {
+        holdForSymbols = enabled
+    }
+
     override fun reload() {}
 }
 
@@ -238,7 +264,7 @@ class FakeSounds : KeyboardSounds {
 class FakeRime : RimeSession {
     private val table = mapOf(
         "ni" to listOf("你", "尼"), "nihao" to listOf("你好", "你"), "hao" to listOf("好"),
-        "yi" to List(120) { "一$it" },
+        "yi" to List(120) { "一$it" }, "app" to listOf("啊", "阿"),
     )
     private var input = ""
     private var chosen = ""

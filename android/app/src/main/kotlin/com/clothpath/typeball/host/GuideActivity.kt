@@ -29,12 +29,12 @@ class GuideActivity : WorkbenchActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val muted = WorkbenchStyle.muted(this)
-        val heading = WorkbenchStyle.title(this, "启用键盘")
-        val introduction = WorkbenchStyle.text(this, "让 ClothType 出现在其他 App 的输入法列表中。", 15f, color = muted)
+        val heading = WorkbenchStyle.title(this, getString(R.string.guide_row))
+        val introduction = WorkbenchStyle.text(this, getString(R.string.guide_intro), 15f, color = muted)
         val steps = listOf(
-            "启用 ClothType" to "点下方按钮打开系统输入法设置，开启 ClothType，并确认系统的提示。",
-            "切换到 ClothType" to "返回这里点「选择输入法」，或在打开键盘后点导航栏的键盘图标，选择 ClothType。",
-            "试一试" to "在下面的输入框里试打。"
+            getString(R.string.guide_step1_title) to getString(R.string.guide_step1),
+            getString(R.string.guide_step2_title) to getString(R.string.guide_step2),
+            getString(R.string.guide_step3_title) to getString(R.string.guide_step3)
         )
         val instructions = mutableListOf<View>()
         steps.forEachIndexed { index, (title, description) ->
@@ -43,7 +43,7 @@ class GuideActivity : WorkbenchActivity() {
         }
         addPractice((instructions.last() as LinearLayout).getChildAt(1) as LinearLayout)
 
-        open = WorkbenchStyle.primary(this, "打开系统设置", R.drawable.ic_arrow_up_right)
+        open = WorkbenchStyle.primary(this, getString(R.string.guide_open_settings), R.drawable.ic_arrow_up_right)
         open.tag = "guide.openSettings"
         open.setOnClickListener { openSystemSettings() }
         val deck = WorkbenchStyle.column(this, listOf(open), padding = floatArrayOf(13f, 13f, 13f, 13f))
@@ -58,13 +58,13 @@ class GuideActivity : WorkbenchActivity() {
         )
         sheet.setBackgroundColor(WorkbenchStyle.paper(this))
 
-        val privacy = WorkbenchStyle.text(this, "输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。", 13f, color = muted)
+        val privacy = WorkbenchStyle.text(this, getString(R.string.privacy), 13f, color = muted)
         val stack = WorkbenchStyle.column(this, listOf(heading, introduction, sheet, privacy), 13f)
         (sheet.layoutParams as LinearLayout.LayoutParams).topMargin = dp(22)
 
         val body = FrameLayout(this)
         WorkbenchStyle.place(stack, body)
-        val bar = NavigationBar(this, "启用指南")
+        val bar = NavigationBar(this, getString(R.string.guide_nav))
         bar.addBack { finish() }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -112,7 +112,7 @@ class GuideActivity : WorkbenchActivity() {
         }
         val appeared = word != null && success.visibility != View.VISIBLE
         success.visibility = if (word == null) View.GONE else View.VISIBLE
-        if (word != null) success.string = "✓ 收到「$word」，输入成功。"
+        if (word != null) success.string = getString(R.string.guide_success, word)
         if (appeared) success.post { success.requestRectangleOnScreen(Rect(0, 0, success.width, success.height)) }
     }
 
@@ -146,9 +146,9 @@ class GuideActivity : WorkbenchActivity() {
     /** The one button does the next step. */
     private fun refresh() {
         field.hint =
-            if (KeyboardSettings(this).language == InputLanguage.CHINESE) "输入 nihao，选「你好」" else "输入 hello 试试"
+            if (KeyboardSettings(this).language == InputLanguage.CHINESE) getString(R.string.guide_hint_chinese) else getString(R.string.guide_hint_english)
         val choose = KeyboardStatus.of(this) == KeyboardStatus.ENABLED
-        open.title = if (choose) "选择输入法" else "打开系统设置"
+        open.title = getString(if (choose) R.string.guide_choose else R.string.guide_open_settings)
         open.setIcon(if (choose) R.drawable.ic_arrow_right else R.drawable.ic_arrow_up_right)
     }
 

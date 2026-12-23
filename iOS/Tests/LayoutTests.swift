@@ -12,7 +12,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(rows[2].map(\.id).dropFirst().dropLast(), "zxcvbnm".map(String.init))
         XCTAssertEqual(rows[2].last?.id, FunctionKeyID.delete)
         XCTAssertEqual(rows[3].map(\.id), [FunctionKeyID.numbers, FunctionKeyID.nextKeyboard,
-                                          FunctionKeyID.space, FunctionKeyID.`return`])
+                                          FunctionKeyID.space, FunctionKeyID.`return`, ",", "."])
     }
 
     func testLettersLabelsAreUppercaseSerifStyle() {
@@ -39,7 +39,7 @@ final class LayoutTests: XCTestCase {
                        [".", ",", "&", "?", "!", "'", "’"])
         XCTAssertEqual(rows[2].last?.id, FunctionKeyID.delete)
         XCTAssertEqual(rows[3].map(\.id), [FunctionKeyID.letters, FunctionKeyID.nextKeyboard,
-                                          FunctionKeyID.space, FunctionKeyID.`return`])
+                                          FunctionKeyID.space, FunctionKeyID.`return`, ",", "."])
     }
 
     func testSymbolsPage() {
@@ -53,9 +53,9 @@ final class LayoutTests: XCTestCase {
     func testEveryPageBindsAllPhysicalSlots() {
         for page in KeyboardPage.allCases {
             let rows = KeyboardLayout.rows(page: page)
-            XCTAssertEqual(rows.map(\.count), [10, 9, 9, 4])
+            XCTAssertEqual(rows.map(\.count), [10, 9, 9, 6])
             XCTAssertEqual(rows[2].last?.id, FunctionKeyID.delete)
-            XCTAssertEqual(rows[3].suffix(2).map(\.id), [FunctionKeyID.space, FunctionKeyID.return])
+            XCTAssertEqual(rows[3].map(\.id).dropFirst(2), [FunctionKeyID.space, FunctionKeyID.return, ",", "."])
         }
     }
 
@@ -89,11 +89,11 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(numbers.contains(FunctionKeyID.symbols))
     }
 
-    /// 两个长键跨页中心对齐（空间格/回车在每页第 4 行末尾，结构一致）。
+    /// 两个长键跨页中心对齐（第 4 行结构一致；逗号句号排在回车之后，视觉上分在空格两侧）。
     func testSpaceAndReturnShareStructureAcrossPages() {
         for page in KeyboardPage.allCases {
             let last = KeyboardLayout.rows(page: page).last!
-            XCTAssertEqual(last.last?.id, FunctionKeyID.`return`)
+            XCTAssertEqual(last.suffix(3).map(\.id), [FunctionKeyID.`return`, ",", "."])
             XCTAssertTrue(last.contains { $0.id == FunctionKeyID.space })
         }
     }

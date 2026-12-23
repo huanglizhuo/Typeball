@@ -25,6 +25,7 @@ public struct KeyboardSettings {
     public static let soundEnabledKey = "clothtype.soundEnabled"
     public static let hapticsEnabledKey = "clothtype.hapticsEnabled"
     public static let keyPreviewEnabledKey = "clothtype.keyPreviewEnabled"
+    public static let holdForSymbolsKey = "clothtype.holdForSymbols"
     static let hadFullAccessKey = "clothtype.keyboardHadFullAccess"
 
     /// 实际使用的 suite；nil 表示本地模式（standard）。
@@ -36,6 +37,22 @@ public struct KeyboardSettings {
         get { flag("clothtype.automaticWordSpace") ?? true }
         nonmutating set { write(newValue, "clothtype.automaticWordSpace") }
     }
+
+    /// R30 空格时自动纠错，默认开启。
+    var autoCorrect: Bool {
+        get { flag("clothtype.autoCorrect") ?? true }
+        nonmutating set { write(newValue, "clothtype.autoCorrect") }
+    }
+
+    /// R32.2 剪贴板历史，默认关闭。关掉时记下时间：键盘据此删掉在那之前的未置顶内容。
+    var clipboardHistory: Bool {
+        get { flag("clothtype.clipboardHistory") ?? false }
+        nonmutating set {
+            write(newValue, "clothtype.clipboardHistory")
+            if !newValue { write(Date().timeIntervalSince1970, "clothtype.clipboardHistoryOffAt") }
+        }
+    }
+    var clipboardHistoryOffAt: TimeInterval? { read("clothtype.clipboardHistoryOffAt") as? TimeInterval }
 
     var animatesCompletions: Bool {
         get { flag("clothtype.animateCompletions") ?? true }
@@ -54,6 +71,11 @@ public struct KeyboardSettings {
     }
 
     /// 按键预览开关（R20），默认开启；同步方式与震动相同。
+    public var holdForSymbols: Bool {
+        get { flag(Self.holdForSymbolsKey) ?? true }
+        nonmutating set { write(newValue, Self.holdForSymbolsKey) }
+    }
+
     public var keyPreviewEnabled: Bool {
         get { flag(Self.keyPreviewEnabledKey) ?? true }
         nonmutating set { write(newValue, Self.keyPreviewEnabledKey) }

@@ -12,9 +12,9 @@ enum class SelectricSideKey {
     GLOBE, LANGUAGE, HIDDEN;
 
     companion object {
-        /** The system switch key wins over the language key. */
+        /** R26: the language key wins; a long press on it switches the input method. */
         operator fun invoke(showsGlobe: Boolean, showsLanguageKey: Boolean): SelectricSideKey =
-            if (showsGlobe) GLOBE else if (showsLanguageKey) LANGUAGE else HIDDEN
+            if (showsLanguageKey) LANGUAGE else if (showsGlobe) GLOBE else HIDDEN
     }
 }
 
@@ -75,25 +75,22 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
                 List(10) { 1f },
                 List(9) { 1f },
                 listOf(1.5f) + List(7) { 1f } + 1.5f,
-                listOf(1.4f, 1.1f, 5.5f, 2.0f),
+                // Without a side key its width goes to the space bar.
+                listOf(1.4f, if (showsSideKey) 1.1f else 0f, 1.0f, if (showsSideKey) 3.5f else 4.6f, 1.0f, 2.0f),
             )
-            val faces = ArrayList<LayoutRect>()
+            // Indexed by slot; the bottom row is not in slot order.
+            val faces = MutableList(slotCount) { LayoutRect.zero }
             val bands = ArrayList<LayoutRect>()
             weights.forEachIndexed { r, widths ->
                 var x = left + if (r == 1) column / 2 else 0f
                 val y = first + r * pitch
                 val edge = max(0f, left - column / 2)
                 bands.add(LayoutRect(edge, y - rowGap / 2, w - edge * 2, pitch))
-                for (width in widths) {
-                    faces.add(LayoutRect(x + gap / 2, y, width * column - gap, pitch - rowGap))
+                widths.forEachIndexed { i, width ->
+                    // An absent key keeps its slot, for live touches and page changes.
+                    if (width > 0) faces[slotRanges[r][i]] = LayoutRect(x + gap / 2, y, width * column - gap, pitch - rowGap)
                     x += width * column
                 }
-            }
-            // Preserve slot indices for live touches, the render strips and page
-            // changes. The wide cap occupies both sockets and their gap.
-            if (!showsSideKey) {
-                faces[space] = faces[globe].union(faces[space])
-                faces[globe] = LayoutRect.zero
             }
             keys = faces
             rows = bands
@@ -156,8 +153,14 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
         companion object {
             const val globe = 29
             const val space = 30
+            const val comma = 32
+            const val period = 33
+            const val slotCount = 34
             const val cameraSpan = 2.24f
-            val slotRanges = listOf(0 until 10, 10 until 19, 19 until 28, 28 until 32)
+            /** The slots of each row, left to right. */
+            val slotRanges: List<List<Int>> = listOf(
+                (0 until 10).toList(), (10 until 19).toList(), (19 until 28).toList(), listOf(28, globe, comma, space, period, 31),
+            )
         }
     }
 

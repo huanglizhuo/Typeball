@@ -36,6 +36,7 @@ internal class LabelView(context: Context) : View(context) {
     var minimumScale = 1f
     var truncation = TextUtils.TruncateAt.END
     var centered = true
+    var struck = false
 
     /** Where the text is centred, in pixels from the top; the whole view if null. */
     var textArea: Pair<Float, Float>? = null
@@ -85,6 +86,7 @@ internal class LabelView(context: Context) : View(context) {
         val width = paint.measureText(text)
         val (top, height) = textArea ?: (0f to this.height.toFloat())
         paint.color = color
+        paint.isStrikeThruText = struck
         paint.textAlign = if (centered) Paint.Align.CENTER else Paint.Align.LEFT
         val x = if (centered) this.width / 2f else 0f
         if (wraps && width > this.width + 0.5f && this.width > 0) {

@@ -2,12 +2,8 @@ package com.clothpath.typeball.core
 
 // 中文输入的状态与设置规则。
 
-/** 中文词库的加载状态；[message] 在中文模式下替代候选。 */
-enum class DictionaryStatus(val message: String?) {
-    PREPARING("正在准备中文词库…"),
-    FAILED("中文暂不可用，点此重试"),
-    READY(null),
-}
+/** 中文词库的加载状态；未就绪时，中文模式下以提示替代候选。 */
+enum class DictionaryStatus { PREPARING, FAILED, READY }
 
 /**
  * Loads the engines once. Callbacks run after every attempt and are kept until one succeeds,
@@ -40,11 +36,11 @@ class EngineLoader(private val install: (done: (Boolean) -> Unit) -> Unit) {
     }
 }
 
-/** “清除已学词语”的二次确认。[show] 收到按钮应显示的标题。 */
+/** “清除已学词语”的二次确认。[show] 收到按钮应显示哪一句。 */
 class ClearConfirmation(
     private val scheduler: Scheduler,
     private val clear: () -> Boolean,
-    private val show: (String) -> Unit,
+    private val show: (Prompt) -> Unit,
 ) {
     private var armed = false
     private var revert: Cancellable? = null
@@ -53,12 +49,12 @@ class ClearConfirmation(
         revert?.cancel()
         if (!armed) {
             armed = true
-            show(CONFIRM)
+            show(Prompt.CONFIRM)
             revert = scheduler.schedule(3.0, ::cancel)
             return
         }
         armed = false
-        show(if (clear()) CLEARED else FAILED)
+        show(if (clear()) Prompt.CLEARED else Prompt.FAILED)
         revert = scheduler.schedule(2.0, ::cancel)
     }
 
@@ -67,13 +63,8 @@ class ClearConfirmation(
         revert?.cancel()
         revert = null
         armed = false
-        show(TITLE)
+        show(Prompt.TITLE)
     }
 
-    companion object {
-        const val TITLE = "清除已学词语"
-        const val CONFIRM = "再点一次确认清除"
-        const val CLEARED = "已清除"
-        const val FAILED = "清除失败，请重试"
-    }
+    enum class Prompt { TITLE, CONFIRM, CLEARED, FAILED }
 }

@@ -10,9 +10,19 @@ object KeyboardLayout {
         Key(FunctionKeyID.nextKeyboard, "切换键盘"),
         Key(FunctionKeyID.space, "space"),
         Key(FunctionKeyID.`return`, "⏎"),
+        // R26: in slot order; they stand on either side of the space bar.
+        Key(",", ","),
+        Key(".", "."),
     )
 
     private val delete = Key(FunctionKeyID.delete, "⌫")
+
+    /** R28: what holding a letter gives: the character in the same slot on the 123 page. */
+    val holdSymbols: Map<String, String> by lazy {
+        fun characters(page: KeyboardPage) = rows(page).take(3).map { row -> row.map { it.id }.filter { it.length == 1 } }
+        characters(KeyboardPage.LETTERS).zip(characters(KeyboardPage.NUMBERS))
+            .flatMap { (letters, symbols) -> letters.zip(symbols) }.toMap()
+    }
 
     /** 生成指定页面的键阵行。shiftLocked 时 shift 键铭文换为 ⇪。 */
     fun rows(page: KeyboardPage, shiftLocked: Boolean = false): List<KeyRow> = when (page) {

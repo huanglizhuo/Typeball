@@ -1,5 +1,6 @@
 package com.clothpath.typeball.keyboard
 
+import com.clothpath.typeball.R
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
@@ -15,6 +16,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
+import com.clothpath.typeball.core.KeyboardLayout
+import com.clothpath.typeball.core.deleteSlideWords
+import com.clothpath.typeball.core.SelectricCharacterMap
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.Key
@@ -79,6 +83,18 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     override var onCursorMode: ((Boolean) -> Unit)? = null
     override var onCursorStep: ((Int) -> Unit)? = null
     override var confirmsAtImpact = false
+    override var onHoldReplace: ((String) -> Unit)? = null
+    override var onDeleteSlide: ((Int) -> Unit)? = null
+    override var onDeleteSlideEnd: ((Boolean) -> Unit)? = null
+
+    /** R28: the 长按输入符号 setting: the hold and the hints. */
+    var holdsForSymbols = true
+        set(value) {
+            if (field == value) return
+            field = value
+            selectric.showsHints = value
+            accessibility.invalidateRoot()
+        }
 
     // MARK: - Key preview (R20)
 
@@ -107,7 +123,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
                 // Function keys have word IDs; a character key's ID is the one character.
                 if (!stroke.previews || stroke.released || stroke.keyID.length != 1) return@mapNotNull null
                 val key = flatKeys.getOrNull(stroke.slot) ?: return@mapNotNull null
-                slotRect(stroke.slot)?.let { it to key.label }
+                slotRect(stroke.slot)?.let { it to (stroke.symbol ?: key.label) }
             }
         }
 
@@ -149,18 +165,22 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         var keys = rows.flatten()
         if (sideKey == SelectricSideKey.LANGUAGE) {
             keys = keys.map {
-                if (it.id != FunctionKeyID.nextKeyboard) it
-                else Key(FunctionKeyID.language, if (language == InputLanguage.CHINESE) "中" else "英")
+                // It wears the globe; the space bar says which language is in use.
+                if (it.id != FunctionKeyID.nextKeyboard) it else Key(FunctionKeyID.language, "")
             }
         }
-        if (language == InputLanguage.CHINESE) {
-            // 中文下这两个键打出省略号和破折号。
-            keys = keys.map {
-                when (it.id) {
-                    "^" -> Key(it.id, "…")
-                    "_" -> Key(it.id, "—")
-                    else -> it
-                }
+        val chinese = language == InputLanguage.CHINESE
+        keys = keys.mapIndexed { slot, it ->
+            when {
+                it.id == FunctionKeyID.space -> Key(it.id, context.getString(if (chinese) R.string.language_chinese else R.string.language_english))
+                !chinese -> it
+                // 中文下这两个键打出省略号和破折号。
+                it.id == "^" -> Key(it.id, "…")
+                it.id == "_" -> Key(it.id, "—")
+                // R26: the pair beside the space bar; the 123 page's own keys are as before.
+                slot == SelectricLayout.Keybed.comma -> Key(it.id, "，")
+                slot == SelectricLayout.Keybed.period -> Key(it.id, "。")
+                else -> it
             }
         }
         keys = keys.map { if (it.id == FunctionKeyID.`return`) Key(it.id, returnFace) else it }
@@ -217,6 +237,12 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         var holdsShift = false
         /** A finger is on this key and the keyboard has stayed on this page. */
         var previews = false
+        /** R28: held long enough; this goes in instead of the letter. */
+        var symbol: String? = null
+        /** R29: the finger came down on this key, not slid onto it. */
+        var direct = false
+        /** R29: words selected while ⌫ is dragged left; -1 outside that mode. */
+        var slideWords = -1
         /** A held Shift may still slide to another key until a second finger lands. */
         var slidable = false
     }
@@ -237,7 +263,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         selectric.followCaret(caretFraction, animated = false)
         addView(selectric)
 
-        inputModeButton.contentDescription = "切换键盘"
+        inputModeButton.contentDescription = context.getString(R.string.key_next_keyboard)
         inputModeButton.isClickable = true
         inputModeButton.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -364,6 +390,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             if (stroke.keyID == FunctionKeyID.delete) scheduleDeleteRepeat(stroke)
             if (stroke.keyID == FunctionKeyID.space) scheduleCursorMode(stroke)
             if (stroke.keyID == FunctionKeyID.language && onSwitchInputMethod != null) scheduleSwitch(stroke)
+            if (holdsForSymbols) KeyboardLayout.holdSymbols[stroke.keyID]?.let { scheduleSymbol(stroke, it) }
         }
         startDisplayLink()
     }
@@ -440,6 +467,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         val stroke = KeyStroke(slot, key.id)
         stroke.neighborID = neighbor
         stroke.lastCursorX = x
+        stroke.direct = true
         touchStrokes[pointer] = stroke
         onKeyContact?.invoke(stroke.keyID)
         stroke.previews = true
@@ -466,6 +494,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             }
             return
         }
+        if (slideDelete(stroke, x)) return
         // A Shift that is modifying another finger's letters stays held wherever it drifts.
         if (stroke.holdsShift && !stroke.slidable) return
         val keybed = selectric.keybed
@@ -510,7 +539,49 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             stroke.inCursorMode = false
             onCursorMode?.invoke(false)
         }
-        releaseStroke(stroke, commit = !cancelled && !cursor && !stroke.repeatFired)
+        val slid = stroke.slideWords >= 0
+        if (slid) onDeleteSlideEnd?.invoke(!cancelled)
+        releaseStroke(stroke, commit = !cancelled && !cursor && !slid && !stroke.repeatFired)
+    }
+
+    /** R29: true while this finger is selecting words; it then has no other use. */
+    private fun slideDelete(stroke: KeyStroke, x: Float): Boolean {
+        val entering = stroke.slideWords < 0
+        if (entering && (!stroke.direct || stroke.keyID != FunctionKeyID.delete || stroke.repeatFired || stroke.keyCommitted)) return false
+        val face = slotRect(stroke.slot) ?: return false
+        val words = deleteSlideWords(face.minX - 8 - x)
+        if (entering && words == 0) return false
+        if (words != stroke.slideWords) {
+            cancelTimers(stroke)
+            stroke.slideWords = words
+            onDeleteSlide?.invoke(words)
+        }
+        return true
+    }
+
+    /** The ball strikes a held symbol if it carries it; the press has already sounded. */
+    private fun strikeSymbol(symbol: String) {
+        if (SelectricCharacterMap(symbol, KeyboardPage.LETTERS) == null) return
+        selectric.prepareFeed(symbol)
+        selectricElement.select(symbol, at = mediaTime(), duration = if (reduceMotion) 0.0 else SPIN_DURATION)
+        selectricElement.strike(at = mediaTime())
+        startDisplayLink()
+    }
+
+    private fun scheduleSymbol(stroke: KeyStroke, symbol: String) {
+        val timer = Runnable {
+            if (stroke.released) return@Runnable
+            stroke.symbol = symbol
+            onLongPress?.invoke()
+            onPreviewsChanged?.invoke()
+            // The trial page has the letter already.
+            if (confirmsAtImpact && stroke.keyCommitted) {
+                strikeSymbol(symbol)
+                onHoldReplace?.invoke(symbol)
+            }
+        }
+        stroke.holdTimer = timer
+        timers.postDelayed(timer, ViewConfiguration.getLongPressTimeout().toLong())
     }
 
     private fun fireStrike(stroke: KeyStroke, now: Double) {
@@ -526,6 +597,11 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
 
     private fun commitKey(stroke: KeyStroke) {
         stroke.keyCommitted = true
+        stroke.symbol?.let {
+            strikeSymbol(it)
+            onKey?.invoke(it)
+            return
+        }
         if (isLetter(stroke.keyID)) onLetterContact?.invoke(stroke.keyID, stroke.neighborID)
         onKey?.invoke(stroke.keyID)
     }
@@ -545,6 +621,14 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
         for (stroke in activeStrokes.toList()) {
             if (stroke.released || stroke.isProgrammatic) continue
             stroke.slidable = false
+            if (stroke.slideWords >= 0) {
+                // R29.7: a second finger drops the selection; this finger types nothing.
+                stroke.slideWords = -1
+                stroke.direct = false
+                stroke.keyCommitted = true
+                onDeleteSlideEnd?.invoke(false)
+                continue
+            }
             if (stroke.inCursorMode || stroke.repeatFired) continue
             cancelTimers(stroke)
             if (stroke.keyCommitted) continue
@@ -672,7 +756,7 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
                     it()
                 }
                 if (confirmsAtImpact && !stroke.isProgrammatic && !stroke.keyCommitted && !stroke.inCursorMode &&
-                    !stroke.repeatFired && stroke.keyID != FunctionKeyID.space
+                    !stroke.repeatFired && stroke.keyID != FunctionKeyID.space && stroke.keyID != FunctionKeyID.delete
                 ) {
                     commitKey(stroke)
                 }
@@ -712,6 +796,11 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     /** Depth of each live stroke by key ID; for tests. */
     internal val strokeDepths: List<Pair<String, Float>> get() = activeStrokes.map { it.keyID to it.depth }
 
+    internal val strokeSlots: List<Int> get() = activeStrokes.map { it.slot }
+
+    /** What the cap of [slot] is lettered with; for tests. */
+    internal fun capLegend(slot: Int) = selectric.legend(slot)
+
     /** Frame of [slot] in this view, in pixels; for tests. */
     internal fun keyFrame(id: String): Rect? = flatKeys.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let(::pixelRect)
 
@@ -730,14 +819,15 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
     private inner class Keys : ExploreByTouchHelper(this@MechanicalKeyboardView) {
         private fun isKey(slot: Int): Boolean {
             val key = flatKeys.getOrNull(slot) ?: return false
-            return slot < 32 && key.id != FunctionKeyID.nextKeyboard && slotRect(slot)?.isEmpty == false
+            return key.id != FunctionKeyID.nextKeyboard && slotRect(slot)?.isEmpty == false
         }
 
         override fun getVirtualViewAt(x: Float, y: Float): Int =
             selectric.keybed.hit(LayoutPoint(x / density, y / density))?.takeIf(::isKey) ?: INVALID_ID
 
         override fun getVisibleVirtualViews(virtualViewIds: MutableList<Int>) {
-            for (slot in flatKeys.indices) if (isKey(slot)) virtualViewIds.add(slot)
+            // Left to right, not slot order.
+            for (slot in SelectricLayout.Keybed.slotRanges.flatten()) if (isKey(slot)) virtualViewIds.add(slot)
         }
 
         @Suppress("DEPRECATION")
@@ -752,38 +842,45 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
             node.setBoundsInParent(rect)
             node.viewIdResourceName = "mechanical.key.${key.id}"
             node.contentDescription = when (key.id) {
-                FunctionKeyID.delete -> "删除"
-                FunctionKeyID.shift -> "大写"
-                FunctionKeyID.space -> "空格"
-                FunctionKeyID.numbers -> "数字"
-                FunctionKeyID.letters -> "字母"
-                FunctionKeyID.symbols -> "符号"
-                FunctionKeyID.nextKeyboard -> "切换键盘"
-                FunctionKeyID.language -> "切换中英文"
-                FunctionKeyID.`return` -> if (key.label == "⏎") "换行" else key.label
+                FunctionKeyID.delete -> context.getString(R.string.key_delete)
+                FunctionKeyID.shift -> context.getString(R.string.key_shift)
+                FunctionKeyID.space -> context.getString(R.string.key_space)
+                FunctionKeyID.numbers -> context.getString(R.string.key_numbers)
+                FunctionKeyID.letters -> context.getString(R.string.key_letters)
+                FunctionKeyID.symbols -> context.getString(R.string.key_symbols)
+                FunctionKeyID.nextKeyboard -> context.getString(R.string.key_next_keyboard)
+                FunctionKeyID.language -> context.getString(R.string.key_language)
+                FunctionKeyID.`return` -> if (key.label == "⏎") context.getString(R.string.key_return) else key.label
                 else -> when (key.label) {
-                    "…" -> "省略号"
-                    "—" -> "破折号"
+                    "…" -> context.getString(R.string.key_ellipsis)
+                    "—" -> context.getString(R.string.key_dash)
                     else -> key.label.ifEmpty { key.id }
                 }
             }
             node.className = "android.widget.Button"
             node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK)
             node.isClickable = true
+            val symbol = if (holdsForSymbols) KeyboardLayout.holdSymbols[key.id] else null
+            if (symbol != null) {
+                node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, context.getString(R.string.enter_symbol, symbol)
+                ))
+                node.isLongClickable = true
+            }
             if (key.id == FunctionKeyID.language && onSwitchInputMethod != null) {
                 node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
-                    AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, "切换输入法"
+                    AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, context.getString(R.string.switch_input_method)
                 ))
                 node.isLongClickable = true
             }
             if (key.id == FunctionKeyID.language) {
-                node.stateDescription = if (language == InputLanguage.CHINESE) "中文" else "英文"
+                node.stateDescription = context.getString(if (language == InputLanguage.CHINESE) R.string.language_chinese else R.string.language_english)
             }
             if (key.id == FunctionKeyID.shift) {
                 node.isSelected = shiftState != ShiftState.OFF
                 node.stateDescription = when (shiftState) {
-                    ShiftState.ONE_SHOT -> "已开启"
-                    ShiftState.LOCKED -> "已锁定"
+                    ShiftState.ONE_SHOT -> context.getString(R.string.shift_on)
+                    ShiftState.LOCKED -> context.getString(R.string.shift_locked)
                     ShiftState.OFF -> null
                 }
             }
@@ -797,10 +894,12 @@ class MechanicalKeyboardView(context: Context, skin: TypewriterSkin = Typewriter
                 switch()
                 return true
             }
-            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false
+            val symbol = if (holdsForSymbols && action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK) KeyboardLayout.holdSymbols[key.id] else null
+            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK && symbol == null) return false
             onManualTouch?.invoke()
             val stroke = KeyStroke(virtualViewId, key.id)
             beginStroke(stroke)
+            stroke.symbol = symbol
             releaseStroke(stroke, commit = true)
             return true
         }

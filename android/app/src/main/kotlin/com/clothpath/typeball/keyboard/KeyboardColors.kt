@@ -18,6 +18,10 @@ internal class KeyboardColors private constructor(
     val wellShade: Int,
     val letterInk: Int,
     val functionInk: Int,
+    /** The language on the space bar: quieter than a letter, still 4.5:1 on the cap. */
+    val spaceLegend: Int,
+    /** R28: the hold symbol in a letter cap's corner; quieter than the letter. */
+    val holdHint: Int,
     val latchOn: Int,
     val latchOff: Int,
     val plate: Int,
@@ -28,13 +32,13 @@ internal class KeyboardColors private constructor(
         val LIGHT = KeyboardColors(
             dark = false, enamel = rgb(0xc0b8ac), edge = rgb(0xd9cdbf), paper = rgb(0xe1dcd2), ink = rgb(0x192932),
             highlight = 0.11f, wellLip = rgb(0xfffae8, 0.62f), wellShade = rgb(0x3b2917),
-            letterInk = rgb(0x19292e), functionInk = rgb(0xf7f3eb), latchOn = rgb(0xff833d), latchOff = rgb(0x172832),
+            letterInk = rgb(0x19292e), functionInk = rgb(0xf7f3eb), spaceLegend = rgb(0x3a464b), holdHint = rgb(0x55646b), latchOn = rgb(0xff833d), latchOff = rgb(0x172832),
             plate = rgb(0xefe9dc), plateInk = rgb(0x1b2a33), plateBorder = rgb(0x2a3038, 0.35f),
         )
         val DARK = KeyboardColors(
             dark = true, enamel = rgb(0x212427), edge = rgb(0x2a2e31), paper = rgb(0x14171a), ink = rgb(0xf3ebdc),
             highlight = 0.14f, wellLip = rgb(0x6b7175, 0.35f), wellShade = rgb(0),
-            letterInk = rgb(0xf3ebdc), functionInk = rgb(0xf3ebdc), latchOn = rgb(0xff833d), latchOff = rgb(0x0e161c),
+            letterInk = rgb(0xf3ebdc), functionInk = rgb(0xf3ebdc), spaceLegend = rgb(0xbfbab0), holdHint = rgb(0xa9a59c), latchOn = rgb(0xff833d), latchOff = rgb(0x0e161c),
             plate = rgb(0x5a6166), plateInk = rgb(0xf3ebdc), plateBorder = rgb(0, 0.45f),
         )
 

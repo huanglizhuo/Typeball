@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ART = Path(__file__).resolve().parents[1] / "MechanicalUI" / "selectric"
 OUT = ART / "dark"
-HOUSINGS = ["housing", "housing-both", "housing-wide"]
+HOUSINGS = ["housing", "housing-wide"]
 KEYS = ["ivory", "home", "navy", "shift", "mode", "globe", "return", "space", "space-wide"]
 LIGHT_CAPS = ["ivory", "home", "space", "space-wide"]
 LEGEND = "F3EBDC"

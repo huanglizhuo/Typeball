@@ -37,6 +37,14 @@ public final class MechanicalKeyboardView: UIView {
     public var onLetterContact: ((String, String?) -> Void)?
     public var onCursorMode: ((Bool) -> Void)?
     public var onCursorStep: ((Int) -> Void)?
+    /// R28 长按字母输入符号（设置开关）：开着时字母键面带小提示。
+    var holdForSymbols = false { didSet { if holdForSymbols != oldValue { configureKeys() } } }
+    var onSymbolHold: (() -> Void)?
+    /// 试打页的字母触底时就已上屏，长按到时间要把它换成符号。
+    var onSymbolReplace: ((String) -> Void)?
+    /// R29 在 ⌫ 上左滑：选中几个词；结束时删掉（true）或放弃。
+    var onWordDelete: ((Int) -> Void)?
+    var onWordDeleteEnd: ((Bool) -> Void)?
 
     /// 按键预览（R20）是否可以出现：设置开关与密码框，接触时询问。
     var allowsKeyPreview: () -> Bool = { true }
@@ -66,8 +74,8 @@ public final class MechanicalKeyboardView: UIView {
     func setSideKey(_ key: SelectricSideKey) {
         guard sideKey != key else { return }
         sideKey = key
-        if key != .globe && key != .both { releaseInputMode() }
-        inputModeButton.isHidden = key != .globe && key != .both
+        if key != .globe { releaseInputMode() }
+        inputModeButton.isHidden = key != .globe
         selectric.sideKey = key
         configureKeys()
         setNeedsLayout()
@@ -84,12 +92,15 @@ public final class MechanicalKeyboardView: UIView {
     private func configureKeys() {
         flatKeys = rows.flatMap { $0 }
         if sideKey == .language, let slot = flatKeys.firstIndex(where: { $0.id == FunctionKeyID.nextKeyboard }) {
-            flatKeys[slot] = (FunctionKeyID.language, language == .chinese ? "中" : "英")
+            flatKeys[slot] = (FunctionKeyID.language, "")
         }
-        if sideKey == .both {
-            flatKeys.append((FunctionKeyID.language, language == .chinese ? "中" : "英"))
-        }
+        // 空格键面写当前语言（R26.2）。
+        flatKeys = flatKeys.map { $0.id == FunctionKeyID.space ? ($0.id, language == .chinese ? String(localized: "中文") : String(localized: "英文")) : $0 }
         if language == .chinese {
+            // 底行的逗号、句号写中文标点；123 页上排的同名键照旧（R26.3）。
+            for slot in [SelectricLayout.Keybed.comma, SelectricLayout.Keybed.period] where flatKeys.indices.contains(slot) {
+                flatKeys[slot].label = ChinesePunctuation.convert(flatKeys[slot].id, after: nil)
+            }
             // 中文下这两个键打出省略号和破折号。
             flatKeys = flatKeys.map { key in
                 switch key.id {
@@ -100,6 +111,7 @@ public final class MechanicalKeyboardView: UIView {
             }
         }
         flatKeys = flatKeys.map { $0.id == FunctionKeyID.return ? ($0.id, returnLegend) : $0 }
+        selectric.hints = holdForSymbols && currentPage == "letters" ? KeyboardLayout.holdSymbols : [:]
         selectric.configure(flatKeys)
         rebuildAccessibilityElements()
     }
@@ -153,6 +165,13 @@ public final class MechanicalKeyboardView: UIView {
         var preview: KeyPreviewView?
         /// A held Shift may still slide to another key until a second finger lands.
         var slidable = false
+        var holdTimer: Timer?
+        /// 长按到时间后，抬起时代替字母上屏的符号。
+        var symbol: String?
+        /// 手指直接落在这个键上，不是从别处滑来。
+        var startedByTouch = false
+        /// R29 已进入按词删除时选中的词数。
+        var wordDelete: Int?
 
         init(slot: Int, keyID: String) {
             self.slot = slot
@@ -175,6 +194,8 @@ public final class MechanicalKeyboardView: UIView {
     private static let cursorHoldDelay: TimeInterval = 0.34
     private static let languageHoldDelay: TimeInterval = 0.5
     private static let cursorStepPoints: CGFloat = 12
+    private static let symbolHoldDelay: TimeInterval = 0.4
+    private static let wordDeleteSlop: CGFloat = 8
 
     // MARK: - Init
 
@@ -198,7 +219,7 @@ public final class MechanicalKeyboardView: UIView {
         selectric.followCaret(caretFraction, animated: false)
         addSubview(selectric)
 
-        inputModeButton.accessibilityLabel = "切换键盘"
+        inputModeButton.accessibilityLabel = String(localized: "切换键盘")
         inputModeButton.accessibilityIdentifier = "mechanical.key.nextKeyboard"
         inputModeButton.backgroundColor = .clear
         inputModeButton.addTarget(self, action: #selector(contactInputMode), for: .touchDown)
@@ -218,6 +239,7 @@ public final class MechanicalKeyboardView: UIView {
         for s in activeStrokes {
             s.repeatTimer?.invalidate()
             s.cursorTimer?.invalidate()
+            s.holdTimer?.invalidate()
         }
     }
 
@@ -240,7 +262,11 @@ public final class MechanicalKeyboardView: UIView {
         if selectric.isAnimating { startDisplayLink() }
     }
 
+    /// 测试观察字球的退格调用（R33）。
+    var onBackspace: ((String?) -> Void)?
+
     func backspace(context: String?) {
+        onBackspace?(context)
         selectric.element.backspace(context: context, at: CACurrentMediaTime())
         startDisplayLink()
     }
@@ -312,6 +338,9 @@ public final class MechanicalKeyboardView: UIView {
             if stroke.keyID == FunctionKeyID.delete { scheduleDeleteRepeat(for: stroke) }
             if stroke.keyID == FunctionKeyID.space { scheduleCursorMode(for: stroke) }
             if stroke.keyID == FunctionKeyID.language, onLanguageLongPress != nil { scheduleLanguageHold(for: stroke) }
+            if holdForSymbols, currentPage == "letters", let symbol = KeyboardLayout.holdSymbols[stroke.keyID] {
+                scheduleSymbolHold(symbol, for: stroke)
+            }
         }
         startDisplayLink()
     }
@@ -416,6 +445,7 @@ public final class MechanicalKeyboardView: UIView {
             let stroke = KeyStroke(slot: hit.slot, keyID: key.id)
             stroke.neighborID = hit.neighbor
             stroke.lastCursorX = pt.x
+            stroke.startedByTouch = true
             touchStrokes[ObjectIdentifier(touch)] = stroke
             onKeyContact?(key.id)
             beginStroke(stroke)
@@ -448,6 +478,25 @@ public final class MechanicalKeyboardView: UIView {
 
             // A Shift that is modifying another finger's letters stays held wherever it drifts.
             if stroke.holdsShift && !stroke.slidable { continue }
+
+            // R29：连删开始前从 ⌫ 向左滑出容差，就按词选择；之后不再换键。
+            if stroke.keyID == FunctionKeyID.delete, stroke.startedByTouch, !stroke.repeatFired,
+               let face = slotRect(at: stroke.slot) {
+                let past = face.minX - Self.wordDeleteSlop - pt.x
+                if past > 0, !stroke.keyCommitted {
+                    cancelTimers(stroke)
+                    stroke.keyCommitted = true
+                    stroke.wordDelete = 0
+                }
+                if let old = stroke.wordDelete {
+                    let count = SelectricLayout.wordDeleteCount(past: past)
+                    if count != old {
+                        stroke.wordDelete = count
+                        onWordDelete?(count)
+                    }
+                    continue
+                }
+            }
 
             // 8 pt 容差内留在原键；滑出左、右、下沿保留最后的键，向上进球头区才取消。
             if selectric.layout.holds(stroke.slot, at: pt) { continue }
@@ -523,6 +572,11 @@ public final class MechanicalKeyboardView: UIView {
 
     private func commitKey(_ stroke: KeyStroke) {
         stroke.keyCommitted = true
+        if let symbol = stroke.symbol {
+            strikeSymbol(symbol)
+            onKey?(symbol)
+            return
+        }
         if stroke.keyID.count == 1, stroke.keyID.first?.isLetter == true {
             onLetterContact?(stroke.keyID, stroke.neighborID)
         }
@@ -541,6 +595,40 @@ public final class MechanicalKeyboardView: UIView {
         stroke.repeatTimer = nil
         stroke.cursorTimer?.invalidate()
         stroke.cursorTimer = nil
+        stroke.holdTimer?.invalidate()
+        stroke.holdTimer = nil
+    }
+
+    private func endWordDelete(_ stroke: KeyStroke, commit: Bool) {
+        guard stroke.wordDelete != nil else { return }
+        stroke.wordDelete = nil
+        onWordDeleteEnd?(commit)
+    }
+
+    /// 字球上有这个符号才转过去敲；没有就保持原样。
+    private func strikeSymbol(_ symbol: String) {
+        let now = CACurrentMediaTime()
+        let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration
+        guard selectricElement.select(symbol, at: now, duration: spin) else { return }
+        selectric.prepareFeed(for: symbol)
+        selectricElement.strike(at: now)
+        startDisplayLink()
+    }
+
+    private func scheduleSymbolHold(_ symbol: String, for stroke: KeyStroke) {
+        let timer = Timer(timeInterval: Self.symbolHoldDelay, repeats: false) { [weak self, weak stroke] _ in
+            guard let self, let stroke, !stroke.released else { return }
+            if let preview = stroke.preview { preview.show(symbol, in: preview.frame) }
+            onSymbolHold?()
+            if stroke.keyCommitted {
+                strikeSymbol(symbol)
+                onSymbolReplace?(symbol)
+            } else {
+                stroke.symbol = symbol
+            }
+        }
+        stroke.holdTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// Another key is going down: keys still under earlier fingers are typed first,
@@ -548,6 +636,7 @@ public final class MechanicalKeyboardView: UIView {
     private func commitHeldStrokes() {
         for stroke in activeStrokes where !stroke.released && !stroke.isProgrammatic {
             stroke.slidable = false
+            endWordDelete(stroke, commit: false)
             if stroke.inCursorMode || stroke.repeatFired { continue }
             cancelTimers(stroke)
             if stroke.keyCommitted { continue }
@@ -558,6 +647,7 @@ public final class MechanicalKeyboardView: UIView {
 
     private func releaseStroke(_ stroke: KeyStroke, commit: Bool, slidToLetter: Bool = false) {
         cancelTimers(stroke)
+        endWordDelete(stroke, commit: commit)
         hideKeyPreview(stroke)
         stroke.released = true
         stroke.target = 0
@@ -673,7 +763,8 @@ public final class MechanicalKeyboardView: UIView {
                     impact()
                 }
                 if confirmsAtImpact, !stroke.isProgrammatic, !stroke.keyCommitted,
-                   !stroke.inCursorMode, !stroke.repeatFired, stroke.keyID != FunctionKeyID.space {
+                   !stroke.inCursorMode, !stroke.repeatFired, stroke.keyID != FunctionKeyID.space,
+                   stroke.keyID != FunctionKeyID.delete {
                     commitKey(stroke)
                 }
                 if stroke.isProgrammatic {
@@ -728,31 +819,39 @@ public final class MechanicalKeyboardView: UIView {
             elem.accessibilityLabel = key.label.isEmpty ? key.id : key.label
             elem.accessibilityTraits = .button
             switch key.id {
-            case FunctionKeyID.shift: elem.accessibilityLabel = "大写"
-            case FunctionKeyID.delete: elem.accessibilityLabel = "删除"
-            case FunctionKeyID.return: elem.accessibilityLabel = key.label == "⏎" ? "换行" : key.label
-            case FunctionKeyID.space: elem.accessibilityLabel = "空格"
-            case FunctionKeyID.numbers: elem.accessibilityLabel = "数字"
-            case FunctionKeyID.letters: elem.accessibilityLabel = "字母"
-            case FunctionKeyID.symbols: elem.accessibilityLabel = "符号"
-            case FunctionKeyID.nextKeyboard: elem.accessibilityLabel = "切换键盘"
+            case FunctionKeyID.shift: elem.accessibilityLabel = String(localized: "大写")
+            case FunctionKeyID.delete: elem.accessibilityLabel = String(localized: "删除")
+            case FunctionKeyID.return: elem.accessibilityLabel = key.label == "⏎" ? String(localized: "换行") : key.label
+            case FunctionKeyID.space: elem.accessibilityLabel = String(localized: "空格")
+            case FunctionKeyID.numbers: elem.accessibilityLabel = String(localized: "数字")
+            case FunctionKeyID.letters: elem.accessibilityLabel = String(localized: "字母")
+            case FunctionKeyID.symbols: elem.accessibilityLabel = String(localized: "符号")
+            case FunctionKeyID.nextKeyboard: elem.accessibilityLabel = String(localized: "切换键盘")
             case FunctionKeyID.language:
-                elem.accessibilityLabel = "切换中英文"
-                elem.accessibilityValue = language == .chinese ? "中文" : "英文"
+                elem.accessibilityLabel = String(localized: "切换中英文")
+                elem.accessibilityValue = language == .chinese ? String(localized: "中文") : String(localized: "英文")
                 if onLanguageLongPress != nil {
-                    elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "切换键盘") { [weak self] _ in
+                    elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "切换键盘")) { [weak self] _ in
                         guard let action = self?.onLanguageLongPress else { return false }
                         action()
                         return true
                     }]
                 }
             default:
-                if key.label == "…" { elem.accessibilityLabel = "省略号" }
-                if key.label == "—" { elem.accessibilityLabel = "破折号" }
+                if key.label == "…" { elem.accessibilityLabel = String(localized: "省略号") }
+                if key.label == "—" { elem.accessibilityLabel = String(localized: "破折号") }
+                if holdForSymbols, currentPage == "letters", let symbol = KeyboardLayout.holdSymbols[key.id] {
+                    elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "输入 \(symbol)")) { [weak self] _ in
+                        self?.onKeyContact?(symbol)
+                        self?.strikeSymbol(symbol)
+                        self?.onKey?(symbol)
+                        return true
+                    }]
+                }
             }
             if key.id == FunctionKeyID.shift, shiftState != .off {
                 elem.accessibilityTraits.insert(.selected)
-                elem.accessibilityValue = shiftState == .locked ? "已锁定" : "已开启"
+                elem.accessibilityValue = shiftState == .locked ? String(localized: "已锁定") : String(localized: "已开启")
             }
             elements.append(elem)
         }

@@ -31,7 +31,9 @@ targets:
       - path: ClothType/WorkbenchStyle.swift
       - path: Shared/Core/AutoCapitalize.swift
       - path: Shared/Core/CandidateEngine.swift
+      - path: Shared/Core/Clipboard.swift
       - path: Shared/Core/EnglishLanguageModel.swift
+      - path: Shared/Core/EnglishMix.swift
       - path: Shared/Core/KeyboardAppearance.swift
       - path: Shared/Core/KeyboardHeightReference.swift
       - path: Shared/Core/KeyboardInputEngine.swift
@@ -41,6 +43,7 @@ targets:
       - path: Shared/Core/SelectricLayout.swift
       - path: Shared/Core/TypingShortcuts.swift
       - path: Shared/Core/TypistTextProxy.swift
+      - path: Shared/UI/ClipboardListView.swift
       - path: Shared/UI/MachineSettingsView.swift
       - path: Shared/UI/TypistKeyboardContainerView.swift
       - path: Shared/UI/TypistKeyboardController.swift
@@ -90,7 +93,9 @@ targets:
       - path: KeyboardExtension/KeyboardViewController.swift
       - path: Shared/Core/AutoCapitalize.swift
       - path: Shared/Core/CandidateEngine.swift
+      - path: Shared/Core/Clipboard.swift
       - path: Shared/Core/EnglishLanguageModel.swift
+      - path: Shared/Core/EnglishMix.swift
       - path: Shared/Core/KeyboardAppearance.swift
       - path: Shared/Core/KeyboardHeightReference.swift
       - path: Shared/Core/KeyboardInputEngine.swift
@@ -100,6 +105,7 @@ targets:
       - path: Shared/Core/SelectricLayout.swift
       - path: Shared/Core/TypingShortcuts.swift
       - path: Shared/Core/TypistTextProxy.swift
+      - path: Shared/UI/ClipboardListView.swift
       - path: Shared/UI/MachineSettingsView.swift
       - path: Shared/UI/TypistKeyboardContainerView.swift
       - path: Shared/UI/TypistKeyboardController.swift
@@ -140,11 +146,14 @@ targets:
     platform: iOS
     sources:
       - path: Tests/AutoCapitalizeTests.swift
+      - path: Tests/AutoCorrectionTests.swift
       - path: Tests/CandidateEngineTests.swift
+      - path: Tests/ClipboardTests.swift
       - path: Tests/ControllerTests.swift
       - path: Tests/InputEngineTests.swift
       - path: Tests/KeyboardTouchTests.swift
       - path: Tests/LayoutTests.swift
+      - path: Tests/LocalizationTests.swift
       - path: Tests/PinyinEngineTests.swift
       - path: Tests/PinyinInterfaceTests.swift
       - path: Tests/SelectricLayoutTests.swift
@@ -155,7 +164,9 @@ targets:
       - path: Tests/TypingSimulator.swift
       - path: Shared/Core/AutoCapitalize.swift
       - path: Shared/Core/CandidateEngine.swift
+      - path: Shared/Core/Clipboard.swift
       - path: Shared/Core/EnglishLanguageModel.swift
+      - path: Shared/Core/EnglishMix.swift
       - path: Shared/Core/KeyboardAppearance.swift
       - path: Shared/Core/KeyboardHeightReference.swift
       - path: Shared/Core/KeyboardInputEngine.swift
@@ -169,6 +180,7 @@ targets:
       - path: MechanicalUI/SelectricElement.swift
       - path: MechanicalUI/SelectricFinish.swift
       - path: MechanicalUI/SelectricKeybedView.swift
+      - path: Shared/UI/ClipboardListView.swift
       - path: Shared/UI/MachineSettingsView.swift
       - path: Shared/UI/TypistKeyboardContainerView.swift
       - path: Shared/UI/TypistKeyboardController.swift
@@ -208,6 +220,9 @@ schemes:
         ClothType: all
     test:
       config: Debug
+      # 测试按中文界面写；App 本身跟随系统语言。
+      language: zh-Hans
+      region: CN
       targets:
         - ClothTypeInputUITests
   ClothType:
@@ -218,6 +233,8 @@ schemes:
       config: Debug
     test:
       config: Debug
+      language: zh-Hans
+      region: CN
       targets:
         - ClothTypeTests
   ClothTypeTests:
@@ -226,5 +243,7 @@ schemes:
         ClothTypeTests: all
     test:
       config: Debug
+      language: zh-Hans
+      region: CN
       targets:
         - ClothTypeTests

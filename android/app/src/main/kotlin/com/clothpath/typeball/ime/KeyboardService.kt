@@ -1,6 +1,7 @@
 package com.clothpath.typeball.ime
 
 import android.animation.ValueAnimator
+import android.content.ClipboardManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -9,12 +10,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.core.view.WindowCompat
 import com.clothpath.typeball.audio.KeyboardSoundBank
+import com.clothpath.typeball.core.FieldTraits
 import com.clothpath.typeball.core.TypingSession
+import com.clothpath.typeball.data.Clipboard
 import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import com.clothpath.typeball.data.MainScheduler
@@ -31,7 +35,10 @@ class KeyboardService : InputMethodService() {
     private lateinit var sounds: KeyboardSoundBank
     private lateinit var session: TypingSession
     private var container: TypistKeyboardContainerView? = null
-    private val proxy = InputConnectionProxy { currentInputConnection }
+    private lateinit var clipboard: Clipboard
+    private lateinit var watcher: ClipboardWatcher
+    private val clipboardChanged = ClipboardManager.OnPrimaryClipChangedListener { lookAtClipboard(isInputViewShown) }
+    private val proxy = InputConnectionProxy(this) { currentInputConnection }
     private val main = Handler(Looper.getMainLooper())
     /** As the input view was built. */
     private val configuration = Configuration()
@@ -44,6 +51,12 @@ class KeyboardService : InputMethodService() {
         configuration.setTo(resources.configuration)
         Art.preload(applicationContext, settings.theme.isDark(configuration.uiMode))
         sounds = KeyboardSoundBank(this)
+        clipboard = Clipboard(this)
+        watcher = ClipboardWatcher(this, clipboard) {
+            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                ?.substringBefore('/') == packageName
+        }
+        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipboardChanged)
         session = TypingSession(TypingSession.Host.KEYBOARD_EXTENSION, settings, sounds, MainScheduler)
         session.isReduceMotionEnabled = { !ValueAnimator.areAnimatorsEnabled() }
         session.onRetryDictionary = ::loadEngines
@@ -76,6 +89,8 @@ class KeyboardService : InputMethodService() {
         container.keyboardView.onSwitchInputMethod = {
             getSystemService(InputMethodManager::class.java).showInputMethodPicker()
         }
+        container.clipboard = clipboard
+        container.onPasteText = session::paste
         session.attach(container, proxy)
         window.window?.let {
             WindowCompat.setDecorFitsSystemWindows(it, false)
@@ -108,6 +123,7 @@ class KeyboardService : InputMethodService() {
         }
         session.reloadSettings()
         session.keyboardDidAppear()
+        lookAtClipboard(shown = true)
     }
 
     override fun onUpdateSelection(
@@ -121,7 +137,10 @@ class KeyboardService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         main.removeCallbacks(verify)
+        container?.showClipboard(false)
+        session.withdrawPaste()
         session.keyboardWillDisappear()
+        clipboard.history.items() // Expired text leaves the file.
     }
 
     /** The keyboard never covers the app with its own text field. */
@@ -135,9 +154,18 @@ class KeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         main.removeCallbacks(verify)
+        getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipboardChanged)
         sounds.release()
         Engines.forget(enginesChanged)
         super.onDestroy()
+    }
+
+    private fun lookAtClipboard(shown: Boolean) {
+        // A hidden keyboard is in no field; a password field it was last in still counts.
+        val offer = watcher.look(if (shown || proxy.traits.isPassword) proxy.traits else FieldTraits())
+        if (!shown) return
+        if (offer == null) session.withdrawPaste()
+        else session.offerPaste(offer.preview, offer.seconds, offer.text, offer.done)
     }
 
     /** English falls back to the word list until this has installed the assets. */

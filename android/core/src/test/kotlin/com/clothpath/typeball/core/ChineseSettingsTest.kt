@@ -74,30 +74,30 @@ class ChineseSettingsTest {
 
     @Test
     fun clearingTakesTwoTaps() {
-        val titles = ArrayList<String>()
+        val titles = ArrayList<ClearConfirmation.Prompt>()
         var clears = 0
         var succeeds = true
         val button = ClearConfirmation(scheduler, { clears++; succeeds }, { titles.add(it) })
         button.tap()
         scheduler.advance(3.1)
-        assertEquals(listOf("再点一次确认清除", "清除已学词语"), titles)
+        assertEquals(listOf(ClearConfirmation.Prompt.CONFIRM, ClearConfirmation.Prompt.TITLE), titles)
         button.tap()
         button.tap()
-        assertEquals("已清除", titles.last())
+        assertEquals(ClearConfirmation.Prompt.CLEARED, titles.last())
         assertEquals(1, clears)
         scheduler.advance(2.1)
-        assertEquals("清除已学词语", titles.last())
+        assertEquals(ClearConfirmation.Prompt.TITLE, titles.last())
 
         succeeds = false
         button.tap()
         button.tap()
-        assertEquals("清除失败，请重试", titles.last())
+        assertEquals(ClearConfirmation.Prompt.FAILED, titles.last())
 
         // Leaving the page disarms: the next tap only arms again.
         button.tap()
         button.cancel()
         button.tap()
-        assertEquals("再点一次确认清除", titles.last())
+        assertEquals(ClearConfirmation.Prompt.CONFIRM, titles.last())
         assertEquals(2, clears)
     }
 
@@ -136,7 +136,7 @@ class ChineseSettingsTest {
         type("n")
         assertEquals("n", proxy.text)
         session.dictionary = DictionaryStatus.FAILED
-        assertEquals("中文暂不可用，点此重试", container.status!!.message)
+        assertEquals(DictionaryStatus.FAILED, container.status)
         var retries = 0
         session.onRetryDictionary = { retries++ }
         container.onRetryDictionary!!()

@@ -1,5 +1,6 @@
 package com.clothpath.typeball.host
 
+import com.clothpath.typeball.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -12,6 +13,7 @@ import android.graphics.Shader
 import android.icu.text.Transliterator
 import android.os.Build
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
@@ -32,7 +34,7 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     private val density = resources.displayMetrics.density
     private val copy = TrialTextView(context)
     private val roll = TrialPaperRoll(context)
-    private val hint = WorkbenchStyle.text(context, "敲一个键，开始试打", 16f, color = WorkbenchStyle.Trial.hint)
+    private val hint = WorkbenchStyle.text(context, context.getString(R.string.trial_hint), 16f, color = WorkbenchStyle.Trial.hint)
     private val surface = Surface(context)
     private var feed: Choreographer.FrameCallback? = null
     private var feedStart = 0L
@@ -67,6 +69,7 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         hint.maxLines = 1
         hint.ellipsize = TextUtils.TruncateAt.END
         hint.gravity = Gravity.CENTER_VERTICAL
+        hint.setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, TypedValue.COMPLEX_UNIT_SP) // Whole at large text sizes, too.
         hint.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         editor.onScroll = { refreshRoll() }
         copy.onScroll = { refreshRoll() }

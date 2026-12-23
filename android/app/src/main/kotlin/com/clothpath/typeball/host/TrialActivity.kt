@@ -121,7 +121,7 @@ class TrialActivity : WorkbenchActivity() {
             draftStore = store
             if (saved == null) saveDraft()
         } catch (e: android.database.sqlite.SQLiteException) {
-            toolbar.prompt = "未能读取草稿"
+            toolbar.prompt = getString(R.string.draft_unread)
         }
         editor.filters = arrayOf(InputFilter { _, _, _, dest, from, to ->
             if (playback == null) null else dest.subSequence(from, to)
@@ -310,14 +310,14 @@ class TrialActivity : WorkbenchActivity() {
         val idle = playback == null
         return listOf(
             TrialToolbar.Item(
-                if (visible) "收起键盘" else "显示键盘",
+                getString(if (visible) R.string.hide_keyboard else R.string.show_keyboard),
                 if (visible) R.drawable.ic_keyboard_chevron_compact_down else R.drawable.ic_keyboard, idle,
             ) { if (visible) hideKeyboard() else showKeyboard() },
-            TrialToolbar.Item(if (wantsMechanical) "切换系统键盘" else "返回打字机键盘", R.drawable.ic_globe, idle) {
+            TrialToolbar.Item(getString(if (wantsMechanical) R.string.system_keyboard else R.string.typewriter_keyboard), R.drawable.ic_globe, idle) {
                 if (wantsMechanical) useSystemKeyboard() else returnToMechanicalKeyboard()
             },
-            TrialToolbar.Item("分享稿纸", R.drawable.ic_square_and_arrow_up, idle && editor.text.isNotEmpty()) { shareManuscript() },
-            TrialToolbar.Item("清空文稿", R.drawable.ic_trash, editor.text.isNotEmpty(), destructive = true) { clearManuscript() },
+            TrialToolbar.Item(getString(R.string.share_sheet), R.drawable.ic_square_and_arrow_up, idle && editor.text.isNotEmpty()) { shareManuscript() },
+            TrialToolbar.Item(getString(R.string.clear_text), R.drawable.ic_trash, editor.text.isNotEmpty(), destructive = true) { clearManuscript() },
         )
     }
 
@@ -329,9 +329,9 @@ class TrialActivity : WorkbenchActivity() {
         val manuscript = editor.text.toString()
         if (playback != null || sharing || manuscript.isEmpty()) return
         val bitmap = try {
-            paper.shareBitmap(manuscript) ?: return showShareFailure("文稿太长，无法放进一张图片。请删减后再分享。")
+            paper.shareBitmap(manuscript) ?: return showShareFailure(getString(R.string.share_too_long))
         } catch (e: OutOfMemoryError) {
-            return showShareFailure("内存不足，未能生成图片。")
+            return showShareFailure(getString(R.string.share_no_memory))
         }
         sharing = true
         // Compressing a long sheet is the slow part.
@@ -344,7 +344,7 @@ class TrialActivity : WorkbenchActivity() {
             main.post {
                 sharing = false
                 if (isDestroyed || !lifecycleResumed || playback != null) return@post
-                if (file == null) showShareFailure("未能生成图片，请稍后再试。") else presentShare(file)
+                if (file == null) showShareFailure(getString(R.string.share_failed)) else presentShare(file)
             }
         }
     }
@@ -355,7 +355,7 @@ class TrialActivity : WorkbenchActivity() {
         folder.deleteRecursively()
         folder.mkdirs()
         // A new name each time, so no receiver shows the previous sheet from its own cache.
-        val file = File(folder, "稿纸-${System.currentTimeMillis()}.png")
+        val file = File(folder, "${getString(R.string.share_file_name)}-${System.currentTimeMillis()}.png")
         file.outputStream().use { if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException() }
         bitmap.recycle()
         return file
@@ -368,18 +368,18 @@ class TrialActivity : WorkbenchActivity() {
         send.clipData = ClipData.newRawUri(null, uri)
         // A system keyboard is asked for again when the window has the focus back.
         menuClosing = true
-        startActivity(Intent.createChooser(send, "分享稿纸"))
+        startActivity(Intent.createChooser(send, getString(R.string.share_sheet)))
     }
 
     private fun showShareFailure(message: String) {
-        AlertDialog.Builder(this).setMessage(message).setPositiveButton("好", null).show()
+        AlertDialog.Builder(this).setMessage(message).setPositiveButton(R.string.ok, null).show()
     }
 
     // MARK: Document
 
     private fun updateDocumentActions() {
         val hasText = editor.text.isNotEmpty()
-        ViewCompat.setStateDescription(editor, if (hasText) null else "敲一个键，开始试打")
+        ViewCompat.setStateDescription(editor, if (hasText) null else getString(R.string.trial_hint))
         toolbar.setPlayEnabled(hasText)
     }
 
@@ -404,7 +404,7 @@ class TrialActivity : WorkbenchActivity() {
         clearedDraft = previous
         undoClearButton.visibility = View.VISIBLE
         if (getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
-            undoClearButton.announceForAccessibility("文稿已清空，可以撤销")
+            undoClearButton.announceForAccessibility(getString(R.string.cleared_announcement))
         } else {
             main.postDelayed(undoTimeout, 6000)
         }
@@ -426,7 +426,7 @@ class TrialActivity : WorkbenchActivity() {
     }
 
     private fun makeUndoButton() = TextView(this).apply {
-        text = "已清空 · 撤销"
+        text = getString(R.string.cleared_undo)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         setTextColor(-1)
         gravity = Gravity.CENTER
@@ -434,7 +434,7 @@ class TrialActivity : WorkbenchActivity() {
         minHeight = dp(44)
         setPadding(dp(12), 0, dp(12), 0)
         background = PaintDrawable(WorkbenchStyle.Trial.stageBottom).apply { setCornerRadius(dp(22f)) }
-        contentDescription = "撤销清空"
+        contentDescription = getString(R.string.undo_clear)
         visibility = View.GONE
         setOnClickListener { undoClear() }
     }
@@ -445,9 +445,9 @@ class TrialActivity : WorkbenchActivity() {
             val from = max(0, minOf(editor.selectionStart, editor.selectionEnd))
             val to = max(0, maxOf(editor.selectionStart, editor.selectionEnd))
             store.save(editor.text.toString(), from, to - from)
-            if (toolbar.prompt == "草稿尚未保存") toolbar.prompt = null
+            if (toolbar.prompt == getString(R.string.draft_unsaved)) toolbar.prompt = null
         } catch (e: android.database.sqlite.SQLiteException) {
-            toolbar.prompt = "草稿尚未保存"
+            toolbar.prompt = getString(R.string.draft_unsaved)
         }
     }
 
@@ -533,7 +533,10 @@ class TrialActivity : WorkbenchActivity() {
     }
 
     private fun prepareReplayKey(id: String) {
-        fun has(page: KeyboardPage) = KeyboardLayout.rows(page).any { row -> row.any { it.id == id } }
+        // The bottom row's , and . are on every page but no wheel there has them:
+        // a character is looked for above it, where the ball can strike it.
+        fun has(page: KeyboardPage) = KeyboardLayout.rows(page).let { if (id.length == 1) it.dropLast(1) else it }
+            .any { row -> row.any { it.id == id } }
         if (has(replayPage)) return
         val page = KeyboardPage.values().firstOrNull(::has) ?: return
         replayPage = page

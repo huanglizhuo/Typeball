@@ -40,6 +40,41 @@ class SharedVectorTest {
     private fun rect(r: LayoutRect) = listOf(r.minX, r.minY, r.width, r.height)
 
     @Test
+    fun gestures() {
+        val json = load("gestures")
+        val symbols = json.getJSONArray("holdSymbols")
+        assertEquals(
+            (0 until symbols.length()).map { symbols.getJSONArray(it).let { pair -> pair.getString(0) to pair.getString(1) } }.toMap(),
+            KeyboardLayout.holdSymbols,
+        )
+        val slides = json.getJSONArray("slideCounts")
+        for (i in 0 until slides.length()) {
+            val pair = slides.getJSONArray(i)
+            assertEquals("$pair", pair.getInt(1), deleteSlideWords(pair.getDouble(0).toFloat()))
+        }
+        // One word of the ⌫ slide is one step of the held ⌫ after a second (R10, R29.3).
+        val words = json.getJSONArray("wordSteps")
+        for (i in 0 until words.length()) {
+            val case = words.getJSONArray(i)
+            val context = case.getString(0)
+            val expected = case.getJSONArray(1).let { list -> (0 until list.length()).map { list.getInt(it) } }
+            val session = TypingSession(TypingSession.Host.KEYBOARD_EXTENSION, FakeSettings(), FakeSounds(), FakeScheduler())
+            val container = FakeContainer()
+            val proxy = FakeProxy(context)
+            session.attach(container, proxy)
+            var taken = 0
+            val steps = ArrayList<Int>()
+            for (count in 1..expected.size + 1) {
+                container.keyboardView.onDeleteSlide!!(count)
+                val length = container.selection.orEmpty().graphemeCount()
+                if (length > taken) steps.add(length - taken)
+                taken = length
+            }
+            assertEquals("$case", expected, steps)
+        }
+    }
+
+    @Test
     fun layout() {
         val json = load("layout")
         json.cases("rows").forEach { case ->
@@ -164,6 +199,47 @@ class SharedVectorTest {
         json.cases("fallback").forEach {
             val context = it.getString("context")
             same(it.get("items"), items(small.candidates(context, nearby(it.getJSONObject("nearby")))), "fallback '$context'")
+        }
+    }
+
+    private val mixedEngine by lazy {
+        CandidateEngine(englishStore, mixed = resources.resolve("mixed-words.txt").readText())
+    }
+
+    @Test
+    fun correction() {
+        val json = load("correction")
+        val limits = json.cases("limits")[0]
+        assertEquals(limits.getDouble("minScore"), CandidateEngine.CORRECTION_MIN_SCORE, 0.0)
+        assertEquals(limits.getDouble("margin"), CandidateEngine.CORRECTION_MARGIN, 0.0)
+        json.cases("cases").forEach {
+            fun text(key: String) = if (it.isNull(key)) null else it.getString(key)
+            val found = mixedEngine.correction(text("before"), text("after"), nearby(it.getJSONObject("nearby")))
+            assertEquals("word $it", text("word"), found?.word)
+            assertEquals("replaces $it", it.getInt("replaces"), found?.deleteCount ?: 0)
+        }
+    }
+
+    @Test
+    fun englishMix() {
+        val json = load("english-mix")
+        assertEquals(json.getJSONArray("syllables").values(), EnglishMix.syllables.sorted())
+        assertEquals(json.getJSONArray("minLogFrequency").getDouble(0), EnglishMix.MIN_LOG_FREQUENCY, 0.0)
+        json.getJSONArray("offers").arrays().forEach {
+            val letters = it.getString(0)
+            val found = mixedEngine.englishOffers(letters)
+            assertEquals("full $letters", it.getBoolean(1), EnglishMix.isFullPinyin(letters))
+            assertEquals("equal $letters", string(it, 2), found.equal)
+            assertEquals("completion $letters", string(it, 3), found.completion)
+        }
+        json.getJSONArray("merge").arrays().forEach {
+            val letters = it.getString(0)
+            val chinese = it.getJSONArray(1).values().map { word -> word as String }
+            val merged = EnglishMix.merge(letters, chinese, mixedEngine.englishOffers(letters))
+            val expected = it.getJSONArray(2).arrays().map { entry ->
+                entry.getString(0) to if (entry.isNull(1)) null else entry.getInt(1)
+            }
+            assertEquals("merge $it", expected, merged.map { entry -> entry.word to entry.index })
         }
     }
 

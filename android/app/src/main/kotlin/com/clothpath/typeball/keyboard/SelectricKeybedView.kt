@@ -21,7 +21,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The bay (carrier, ribbon and type element riding the rail, clipped) and the 32 caps.
+ * The bay (carrier, ribbon and type element riding the rail, clipped) and the 34 caps.
  * The art is drawn on the canvas; only the element is a child view.
  */
 internal class SelectricKeybedView(context: Context, private val skin: TypewriterSkin) : ViewGroup(context) {
@@ -35,6 +35,15 @@ internal class SelectricKeybedView(context: Context, private val skin: Typewrite
         set(value) {
             field = value
             for (cap in caps) cap.colors = value
+            invalidate()
+        }
+
+    /** R28: the hold symbol in the corner of each letter cap. */
+    var showsHints = true
+        set(value) {
+            if (field == value) return
+            field = value
+            for (cap in caps) cap.showsHint = value
             invalidate()
         }
 
@@ -79,6 +88,8 @@ internal class SelectricKeybedView(context: Context, private val skin: Typewrite
     fun setShiftState(state: ShiftState) {
         if (caps[19].setLatch(state != ShiftState.OFF)) invalidate()
     }
+
+    fun legend(slot: Int) = caps[slot].legend
 
     fun configure(keys: KeyRow) {
         val labels = keys.ifEmpty { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten() }

@@ -7,23 +7,26 @@ class CandidateEngine private constructor(
     private val model: EnglishLanguageModel?,
     private val fallback: List<String>,
     private val nextWords: Map<String, List<String>>,
+    private val mix: EnglishMix,
 ) {
     /**
      * [store] is english.sqlite, or null when it cannot be opened; [wordlist] (the text of
-     * wordlist.txt, one word per line by frequency) is then used instead.
+     * wordlist.txt, one word per line by frequency) is then used instead. [mixed] is the
+     * text of mixed-words.txt (R31).
      */
-    constructor(store: SqliteStore?, wordlist: String? = null) : this(
+    constructor(store: SqliteStore?, wordlist: String? = null, mixed: String = "") : this(
         store?.let { EnglishLanguageModel(it) },
         unique(
             wordlist?.takeIf { store == null }?.split("\n")?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }
                 .orEmpty(),
         ).ifEmpty { fallbackWords },
         defaultNextWords,
+        EnglishMix(mixed),
     )
 
     /** 测试用：注入确定词表。 */
     constructor(words: List<String>, nextWords: Map<String, List<String>> = emptyMap()) :
-        this(null, unique(words.map { it.lowercase() }), nextWords)
+        this(null, unique(words.map { it.lowercase() }), nextWords, EnglishMix())
 
     val words: List<String> get() = model?.vocabulary ?: fallback
     val vocabularyCount: Int get() = model?.vocabularyCount ?: fallback.size
@@ -35,10 +38,7 @@ class CandidateEngine private constructor(
         val prefix = currentWord(context) ?: ""
         if (prefix.isEmpty() && !last.isWhitespace) return emptyList()
         val before = context.dropLast(prefix.length).suffixGraphemes(160)
-        val clause = before.graphemes()
-            .takeLastWhile { it.isLetter || it == "'" || it == "’" || it == " " || it == "\t" }.joinToString("")
-        val history = clause.lowercase().replace('’', '\'').split(Regex("[ \t\\u00A0]+"))
-            .filter { it.isNotEmpty() }.takeLast(2)
+        val history = history(before)
         val normalized = prefix.lowercase().replace('’', '\'')
         val model = model
         if (model == null) {
@@ -71,6 +71,36 @@ class CandidateEngine private constructor(
         }
         return proposals.map { item(it, prefix) }
     }
+
+    // R30 and R31 only read, so the main thread may call these while a prediction runs.
+
+    /** 一次编辑以内得分最高的词和它领先第二名多少；词认识、或没有候选时为 null。 */
+    private fun proposal(word: String, history: List<String>, nearbyKeys: Map<Int, String>): Triple<String, Double, Double>? {
+        val model = model ?: return null
+        val typed = word.lowercase().replace('’', '\'')
+        if (model.logFrequency(typed) != null || mix.spelling(typed) != null) return null
+        val ranked = model.nearMatches(typed).filter { isOneEditAway(typed, it) }.take(40)
+            .map { it to model.logProbability(it, history) + touchBonus(typed, it, nearbyKeys) }
+            .sortedWith(byScore)
+        val best = ranked.firstOrNull() ?: return null
+        // 绝对界限不让前文的回退惩罚压低：和单看词频时取高者。
+        val alone = (model.logFrequency(best.first) ?: -12.0) + touchBonus(typed, best.first, nearbyKeys)
+        val lead = if (ranked.size > 1) best.second - ranked[1].second else Double.POSITIVE_INFINITY
+        return Triple(best.first, maxOf(best.second, alone), lead)
+    }
+
+    /** 按空格会换成的词（大小写已按原词），连同要换掉几个字符；没把握时为 null。 */
+    fun correction(before: String?, after: String?, nearbyKeys: Map<Int, String> = emptyMap()): CandidateItem? {
+        if (before == null) return null
+        val word = correctableWord(before, after) ?: return null
+        val history = history(before.dropLast(word.length).suffixGraphemes(160))
+        val (best, score, lead) = proposal(word, history, nearbyKeys) ?: return null
+        if (score < CORRECTION_MIN_SCORE || lead < CORRECTION_MARGIN) return null
+        return item(best, word)
+    }
+
+    /** R31 这串拼音可以同时给出的英文词。 */
+    fun englishOffers(letters: String): EnglishMix.Offers = mix.offers(letters, model)
 
     private fun nextWordItems(body: String): List<CandidateItem> {
         val lastWord = body.graphemes().joinToString("") { if (it.isNewline) " " else it }
@@ -114,6 +144,39 @@ class CandidateEngine private constructor(
             val fragment = context.suffixGraphemes(128).graphemes()
                 .takeLastWhile { it.isLetter || it == "'" || it == "’" }
             return if (fragment.any { it.isLetter }) fragment.joinToString("") else null
+        }
+
+        /** 「有把握」的界限，两个平台相同（随向量下发）。分数是 log10 概率加触点加分。 */
+        const val CORRECTION_MIN_SCORE = -4.5
+        const val CORRECTION_MARGIN = 1.2
+
+        private fun history(before: String): List<String> = before.graphemes()
+            .takeLastWhile { it.isLetter || it == "'" || it == "’" || it == " " || it == "\t" }.joinToString("")
+            .lowercase().replace('’', '\'').split(Regex("[ \t\\u00A0]+"))
+            .filter { it.isNotEmpty() }.takeLast(2)
+
+        /** 按空格时可以纠的词；null = 这个位置的词不能动。输入框类型由调用方判断。 */
+        private fun correctableWord(before: String, after: String?): String? {
+            val word = currentWord(before) ?: return null
+            if (word.length !in 3..32 || !word.first().isLetter() || !word.last().isLetter() ||
+                word.drop(1).any { it.isUpperCase() }
+            ) return null
+            if (after?.firstOrNull()?.isLetterOrDigit() == true) return null
+            val start = before.dropLast(word.length)
+            // 紧挨着数字、点、斜杠、@ 等的不是单独的词。
+            val previous = start.lastOrNull()
+            if (previous != null && !previous.isWhitespace() && previous !in "([{\"“‘") return null
+            if (word.first().isUpperCase() &&
+                !AutoCapitalize.shouldCapitalize(start, AutocapitalizationType.SENTENCES)
+            ) return null
+            return word
+        }
+
+        /** R30.5 让按空格会用的词出现在候选里；返回它的下标。 */
+        fun showing(correction: CandidateItem?, items: List<CandidateItem>): Pair<List<CandidateItem>, Int?> {
+            if (correction == null) return items to null
+            val index = items.indexOfFirst { it.word == correction.word }
+            return if (index >= 0) items to index else (listOf(correction) + items.drop(1)) to 0
         }
 
         /** 把候选应用到文本：先删前缀再插入。 */

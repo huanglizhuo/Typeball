@@ -22,6 +22,10 @@ enum KeyboardColor {
     static let shade = pair(UIColor(red: 0.23, green: 0.16, blue: 0.09, alpha: 1), .black)
     static let letterLegend = pair(UIColor(0x19292e), UIColor(0xf3ebdc))
     static let functionLegend = pair(UIColor(0xf7f3eb), UIColor(0xf3ebdc))
+    /// 空格键上的语言名：比字母铭文淡，键面上仍 ≥ 4.5:1。
+    static let spaceLegend = pair(UIColor(0x3a464b), UIColor(0xbfbab0))
+    /// 字母键右上角的长按提示：比字母淡，键面上仍 ≥ 3:1。
+    static let hintLegend = pair(UIColor(0x55646b), UIColor(0xa9a59c))
     static let latchOn = UIColor(0xff833d)
     static let latchOff = pair(UIColor(0x172832), UIColor(0x0e161c))
     static let previewPlate = pair(UIColor(0xefe9dc), UIColor(0x5a6166))
@@ -230,7 +234,6 @@ final class SelectricChassisView: UIView {
         self.sideKey = sideKey
         let name: String
         switch sideKey {
-        case .both: name = "housing-both"
         case .hidden: name = "housing-wide"
         default: name = "housing"
         }
@@ -339,7 +342,7 @@ final class SelectricKeycapView: UIView {
 
     static func keybed(skin: TypewriterSkin) -> [SelectricKeycapView] {
         var cache: [Shape: [UIImage]] = [:]
-        return (0..<32).map { index in
+        return (0..<34).map { index in
             let shape = Shape(slot: index)
             if cache[shape] == nil { cache[shape] = shape.frames(skin: skin) }
             return SelectricKeycapView(shape: shape, frames: cache[shape] ?? [])
@@ -353,10 +356,6 @@ final class SelectricKeycapView: UIView {
             if cache[cap.shape] == nil { cache[cap.shape] = cap.shape.frames(skin: skin, dark: dark) }
             cap.show(cache[cap.shape] ?? [])
         }
-    }
-
-    static func languageCap(skin: TypewriterSkin) -> SelectricKeycapView {
-        SelectricKeycapView(shape: .mode, frames: Shape.mode.frames(skin: skin))
     }
 
     private var shape: Shape
@@ -376,6 +375,7 @@ final class SelectricKeycapView: UIView {
     private let lower = UIImageView()
     private let upper = UIImageView()
     private let label = UILabel()
+    private let hint = UILabel()
     private let icon = UIImageView()
     private let latch = CALayer()
     private var latched = false
@@ -396,14 +396,17 @@ final class SelectricKeycapView: UIView {
         if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { colorLatch() }
     }
     private var currentDepth: CGFloat = 0
-    private var frameIndex = -1
+    private(set) var frameIndex = -1
 
     private init(shape: Shape, frames: [UIImage]) {
         self.shape = shape
         self.frames = frames
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        for view in [lower, upper, label, icon] { addSubview(view) }
+        for view in [lower, upper, label, hint, icon] { addSubview(view) }
+        hint.accessibilityIdentifier = "key.hint"
+        hint.textAlignment = .right
+        hint.textColor = KeyboardColor.hintLegend
         label.textAlignment = .center
         let lightCap = shape == .ivory || shape == .home
         label.textColor = lightCap ? KeyboardColor.letterLegend : KeyboardColor.functionLegend
@@ -418,18 +421,20 @@ final class SelectricKeycapView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(id: String, legend: String) {
+    func configure(id: String, legend: String, hint: String? = nil) {
+        self.hint.text = hint
         latch.isHidden = id != FunctionKeyID.shift
         let symbol: String?
         switch id {
         case FunctionKeyID.shift: symbol = legend == "⇪" ? "capslock.fill" : "shift"
         case FunctionKeyID.delete: symbol = "delete.left"
-        case FunctionKeyID.nextKeyboard: symbol = "globe"
+        case FunctionKeyID.nextKeyboard, FunctionKeyID.language: symbol = "globe"
         case FunctionKeyID.return: symbol = legend == "⏎" ? "return" : nil
         default: symbol = nil
         }
         icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(weight: .medium)) }
-        label.text = symbol == nil && id != FunctionKeyID.space ? legend : nil
+        label.text = symbol == nil ? legend : nil
+        if id == FunctionKeyID.space { label.textColor = KeyboardColor.spaceLegend }
         setNeedsLayout()
     }
 
@@ -442,9 +447,16 @@ final class SelectricKeycapView: UIView {
         upper.frame = lower.frame
         let multi = (label.text?.count ?? 0) > 1
         let size = min(23, side * 0.46, bounds.height * 0.34)
-        label.font = multi ? .systemFont(ofSize: min(19, size * 1.17), weight: .bold)
-                           : UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        if shape == .space || shape == .wideSpace {
+            // 语言名比字母小、淡，和其他多字铭文同一字族（R26.2）。
+            label.font = .systemFont(ofSize: min(14, size * 0.8), weight: .medium)
+        } else {
+            label.font = multi ? .systemFont(ofSize: min(19, size * 1.17), weight: .bold)
+                               : UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        }
         label.bounds.size = CGSize(width: max(1, bounds.width * (multi ? 0.88 : 0.8)), height: bounds.height)
+        hint.font = .systemFont(ofSize: min(12, side * 0.27), weight: .medium)
+        hint.bounds.size = CGSize(width: bounds.width * 0.4, height: hint.font.lineHeight)
         let iconSize = min(26, side * 0.49)
         icon.bounds.size = CGSize(width: min(bounds.width - 9, iconSize * 1.32), height: iconSize)
         updateTravel()
@@ -470,6 +482,7 @@ final class SelectricKeycapView: UIView {
         // Project the pitched stem and the height of the inlay into camera space.
         let travel = (0.55 + 1.36 * depth) * bounds.height / 43.9
         label.center = CGPoint(x: bounds.midX, y: bounds.midY + travel)
+        hint.center = CGPoint(x: bounds.width * 0.66, y: bounds.height * 0.22 + travel)
         icon.center = label.center
         if !latch.isHidden {
             CATransaction.begin()

@@ -6,6 +6,7 @@ final class CandidateBarView: UIView {
     var onWord: ((Int) -> Void)?
     private let undo = UIButton(type: .system)
     private let cursorLabel = UILabel()
+    private let deletionLabel = UILabel()
     let pinyinRow = CandidateList(grid: false)
     let expand = PinyinButton(type: .system)
     let retry = PinyinButton(type: .system)
@@ -18,7 +19,7 @@ final class CandidateBarView: UIView {
     var isExpanded = false { didSet { updateExpand() } }
     private func updateExpand() {
         expand.setImage(UIImage(systemName: isExpanded ? "chevron.up" : "chevron.down"), for: .normal)
-        expand.accessibilityLabel = isExpanded ? "收起候选" : "展开候选"
+        expand.accessibilityLabel = isExpanded ? String(localized: "收起候选") : String(localized: "展开候选")
     }
     var isUnavailable = false { didSet {
         if oldValue != isUnavailable { updateVisibility() }
@@ -33,20 +34,64 @@ final class CandidateBarView: UIView {
         undo.accessibilityLabel = undoTitle
         updateVisibility()
     } }
+    /// R32.1 系统的粘贴按钮：点它不弹系统询问，键盘在点之前读不到内容。
+    private(set) var pasteControl: UIPasteControl?
+    var onPasteProviders: (([NSItemProvider]) -> Void)?
+    func showPaste(_ visible: Bool) {
+        if visible, pasteControl == nil {
+            let configuration = UIPasteControl.Configuration()
+            configuration.displayMode = .iconAndLabel
+            configuration.cornerStyle = .capsule
+            configuration.baseBackgroundColor = KeyboardColor.paper
+            configuration.baseForegroundColor = KeyboardColor.ink
+            let control = UIPasteControl(configuration: configuration)
+            pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
+            control.target = self
+            control.accessibilityIdentifier = "clipboard.paste"
+            addSubview(control)
+            pasteControl = control
+            setNeedsLayout()
+        }
+        guard pasteOffered != visible else { return }
+        pasteOffered = visible
+        updateVisibility()
+    }
+    private var pasteOffered = false
+    override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
+        itemProviders.contains { $0.canLoadObject(ofClass: NSString.self) }
+    }
+    override func paste(itemProviders: [NSItemProvider]) { onPasteProviders?(itemProviders) }
+
     func showCursorMode(_ active: Bool) {
         cursorLabel.isHidden = !active
         updateVisibility()
     }
+    /// R29 将要删掉的文字：划掉显示，末尾总看得见。
+    func showDeletion(_ text: String?) {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingHead
+        style.alignment = .center
+        deletionLabel.attributedText = text.map {
+            NSAttributedString(string: $0.replacingOccurrences(of: "\n", with: "⏎"), attributes: [
+                .strikethroughStyle: NSUnderlineStyle.single.rawValue, .paragraphStyle: style,
+                .foregroundColor: KeyboardColor.ink, .font: UIFont.preferredFont(forTextStyle: .body)])
+        }
+        deletionLabel.isHidden = text == nil
+        updateVisibility()
+    }
     private func updateVisibility() {
-        let cursor = !cursorLabel.isHidden, composing = !preedit.isEmpty
+        let deleting = !deletionLabel.isHidden
+        let cursor = !cursorLabel.isHidden || deleting, composing = !preedit.isEmpty
         let taken = cursor || composing || isUnavailable
-        for word in words { word.isHidden = taken }
+        let pasting = pasteOffered && !taken && undoTitle == nil
+        for word in words { word.isHidden = taken || pasting }
+        pasteControl?.isHidden = !pasting
         undo.isHidden = taken || undoTitle == nil
         pinyinRow.isHidden = cursor || !composing
         preeditLabel.isHidden = pinyinRow.isHidden
         expand.isHidden = pinyinRow.isHidden || pinyin.isEmpty
         retry.isHidden = cursor || composing || !isUnavailable
-        onComposing?(!pinyinRow.isHidden || !retry.isHidden)
+        onComposing?(!pinyinRow.isHidden || !retry.isHidden || deleting)
     }
     func setPinyin(preedit: String, candidates: [String]) {
         guard preedit != self.preedit || candidates != pinyin else { return }
@@ -58,6 +103,13 @@ final class CandidateBarView: UIView {
         updateVisibility()
         layoutPinyin()
         pinyinRow.show(pinyin, restart: restart)
+    }
+    private func layoutPaste() {
+        guard let pasteControl else { return }
+        let size = pasteControl.intrinsicContentSize
+        let height = min(max(bounds.height - 4, 28), size.height)
+        pasteControl.frame = CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - height) / 2,
+                                    width: size.width, height: height)
     }
     private func layoutPinyin() {
         let unit = bounds.width / 390, line = bounds.height / 38
@@ -95,7 +147,7 @@ final class CandidateBarView: UIView {
 
         let ink = KeyboardColor.ink
         // The four recessed menu studs are part of the casting.
-        settings.accessibilityLabel = "键盘设置"
+        settings.accessibilityLabel = String(localized: "键盘设置")
         addSubview(settings)
 
         undo.setTitleColor(ink, for: .normal)
@@ -103,7 +155,7 @@ final class CandidateBarView: UIView {
         undo.isHidden = true
         undo.addAction(UIAction { [weak self] _ in self?.onUndo?() }, for: .touchUpInside)
 
-        cursorLabel.text = "左右滑动移动光标"
+        cursorLabel.text = String(localized: "左右滑动移动光标")
         cursorLabel.textAlignment = .center
         cursorLabel.textColor = ink
         cursorLabel.font = .preferredFont(forTextStyle: .footnote)
@@ -120,13 +172,16 @@ final class CandidateBarView: UIView {
         }
         addSubview(undo)
         addSubview(cursorLabel)
+        deletionLabel.isHidden = true
+        deletionLabel.accessibilityIdentifier = "delete.selection"
+        addSubview(deletionLabel)
 
         pinyinRow.onSelect = { [weak self] in self?.onPinyinCandidate?($0) }
         expand.tintColor = ink
         expand.accessibilityIdentifier = "pinyin.expand"
         expand.addAction(UIAction { [weak self] _ in self?.onExpand?() }, for: .touchUpInside)
         updateExpand()
-        retry.setTitle("中文暂不可用，点此重试", for: .normal)
+        retry.setTitle(String(localized: "中文暂不可用，点此重试"), for: .normal)
         retry.setTitleColor(ink, for: .normal)
         retry.titleLabel?.adjustsFontSizeToFitWidth = true
         retry.accessibilityIdentifier = "pinyin.retry"
@@ -146,20 +201,28 @@ final class CandidateBarView: UIView {
         super.layoutSubviews()
         let unit = bounds.width / 390
         settings.frame = CGRect(x: 0, y: 0, width: 51 * unit, height: bounds.height)
-        let font = UIFont.systemFont(ofSize: min(19, max(11, bounds.height * 0.392)), weight: .regular)
+        let font = wordFont(strong: false)
         for (i, button) in words.enumerated() {
             let x = 51 + 103 * CGFloat(i)
             button.frame = CGRect(x: x * unit, y: 0, width: 103 * unit, height: bounds.height)
-            button.titleLabel?.font = font
+            button.titleLabel?.font = wordFont(strong: button.tag == strong)
         }
         undo.frame = words[0].frame
         undo.titleLabel?.font = font
         cursorLabel.frame = words[0].frame.union(words[2].frame)
+        deletionLabel.frame = cursorLabel.frame.insetBy(dx: 4, dy: 0)
+        layoutPaste()
         layoutPinyin()
+    }
+    private func wordFont(strong: Bool) -> UIFont {
+        .systemFont(ofSize: min(19, max(11, bounds.height * 0.392)), weight: strong ? .semibold : .regular)
     }
     private var items: [CandidateItem] = []
     private var currentWord: String?
-    func setItems(_ items: [CandidateItem], currentWord: String?) {
+    /// R30.5 按空格会用的候选，半粗体。
+    private var strong: Int?
+    func setItems(_ items: [CandidateItem], currentWord: String?, strong: Int? = nil) {
+        self.strong = strong
         self.items = items
         self.currentWord = currentWord
         displayWords()
@@ -172,6 +235,7 @@ final class CandidateBarView: UIView {
             let item = items.indices.contains(index) ? items[index] : nil
             button.setTitle(index < 0 ? currentWord : item?.word, for: .normal)
             button.tag = index
+            button.titleLabel?.font = wordFont(strong: index == strong)
             button.isEnabled = index < 0 || item != nil
         }
     }
@@ -335,10 +399,12 @@ public final class TypistKeyboardContainerView: UIView {
     public let keyboardView = MechanicalKeyboardView()
     var onTheme: ((KeyboardTheme) -> Void)?
     var onAutoSpace: ((Bool) -> Void)?
+    var onAutoCorrect: ((Bool) -> Void)?
     var onMode: ((Bool) -> Void)?
     var onSound: ((Bool) -> Void)?
     var onHaptics: ((Bool) -> Void)?
     var onKeyPreview: ((Bool) -> Void)?
+    var onHoldForSymbols: ((Bool) -> Void)?
     var onCalibrate: (() -> Void)?
     var canCalibrate: (() -> Bool)?
     var bottomClearance: CGFloat = 0 { didSet { setNeedsLayout() } }
@@ -359,6 +425,25 @@ public final class TypistKeyboardContainerView: UIView {
     private(set) var isExpanded = false
     /// 网格的纸底，一直接到候选栏，不露出中间的字球槽。
     private let gridPaper = UIView()
+    var onPasteProviders: (([NSItemProvider]) -> Void)?
+    var onClipboardHistory: ((Bool) -> Void)?
+    var onOpenClipboard: (() -> Void)?
+    let clipboard = ClipboardListView()
+    func setClipboard(visible: Bool) {
+        if visible {
+            dismissSettingsPanel()
+            setExpanded(false)
+            keyboardView.cancelTouches()
+            keyboardView.cancelPlayback()
+            keyboardView.hideKeyPreviews()
+        }
+        clipboard.isHidden = !visible
+        keyboardView.isHidden = visible || isExpanded || isSettingsPanelVisible
+        if !visible { clipboard.cancelClear() }
+        setNeedsLayout()
+        layoutIfNeeded()
+        UIAccessibility.post(notification: .layoutChanged, argument: visible ? clipboard.close : candidateBar.settings)
+    }
     private var sideKey = SelectricSideKey.globe
     private func updateSideKey() {
         let next = SelectricSideKey(showsGlobe: showsGlobe, showsLanguageKey: showsLanguageKey)
@@ -424,7 +509,11 @@ public final class TypistKeyboardContainerView: UIView {
         grid.onSelect = { [weak self] in self?.onPinyinCandidate?($0) }
         grid.onNearEnd = { [weak self] in self?.onLoadMore?() }
         addSubview(grid)
+        clipboard.isHidden = true
+        clipboard.close.addAction(UIAction { [weak self] _ in self?.setClipboard(visible: false) }, for: .touchUpInside)
+        addSubview(clipboard)
         addSubview(candidateBar)
+        candidateBar.onPasteProviders = { [weak self] in self?.onPasteProviders?($0) }
         candidateBar.pinyinRow.onNearEnd = { [weak self] in self?.onLoadMore?() }
         candidateBar.onExpand = { [weak self] in
             guard let self else { return }
@@ -477,6 +566,7 @@ public final class TypistKeyboardContainerView: UIView {
         let cell: CGFloat = compact ? 34 : 44
         grid.style = CandidateList.Style(size: compact ? 17 : 20, textY: 0, textHeight: cell,
                                          highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 22)
+        clipboard.frame = gridPaper.frame
         panel?.frame = bounds
         panel?.bottomClearance = bottomClearance
     }
@@ -485,6 +575,7 @@ public final class TypistKeyboardContainerView: UIView {
         keyboardView.overrideUserInterfaceStyle = settings.theme.style
         panel?.overrideUserInterfaceStyle = settings.theme.style
         preferences = settings
+        keyboardView.holdForSymbols = settings.holdForSymbols
         if isSettingsPanelVisible { panel?.display(settings) }
         setNeedsLayout()
     }
@@ -501,11 +592,14 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.onUndo = perform
     }
     func showCursorMode(_ active: Bool) { candidateBar.showCursorMode(active) }
+    func showDeletion(_ text: String?) { candidateBar.showDeletion(text) }
     func setRows(_ rows: [KeyRow]) { keyboardView.rows = rows }
     func setShiftState(_ state: ShiftState) {
         keyboardView.setShiftState(state)
     }
-    func setCandidateItems(_ items: [CandidateItem], currentWord: String?) { candidateBar.setItems(items, currentWord: currentWord) }
+    func setCandidateItems(_ items: [CandidateItem], currentWord: String?, strong: Int? = nil) {
+        candidateBar.setItems(items, currentWord: currentWord, strong: strong)
+    }
     func setSettingsPanel(visible: Bool, isShared: Bool = false, fullAccess: Bool? = nil) {
         if visible {
             setExpanded(false)
@@ -518,13 +612,17 @@ public final class TypistKeyboardContainerView: UIView {
                 controls.onLanguage = { [weak self] in self?.onLanguage?($0) }
                 controls.onTheme = { [weak self] in self?.onTheme?($0) }
                 controls.onAutoSpace = { [weak self] in self?.onAutoSpace?($0) }
+                controls.onAutoCorrect = { [weak self] in self?.onAutoCorrect?($0) }
                 controls.onMode = { [weak self] in self?.onMode?($0) }
                 controls.onSound = { [weak self] in self?.onSound?($0) }
                 controls.onHaptics = { [weak self] in self?.onHaptics?($0) }
                 controls.onKeyPreview = { [weak self] in self?.onKeyPreview?($0) }
+                controls.onHoldForSymbols = { [weak self] in self?.onHoldForSymbols?($0) }
                 controls.onLearnsWords = { [weak self] in self?.onLearnsWords?($0) }
                 controls.onFuzzy = { [weak self] in self?.onFuzzy?($0) }
                 controls.onClearWords = { [weak self] in self?.onClearWords?() == true }
+                controls.onClipboardHistory = { [weak self] in self?.onClipboardHistory?($0) }
+                controls.onOpenClipboard = { [weak self] in self?.onOpenClipboard?() }
                 addSubview(controls)
                 panel = controls
             }
@@ -533,10 +631,12 @@ public final class TypistKeyboardContainerView: UIView {
             controls.bottomClearance = bottomClearance
             controls.showsCalibration = canCalibrate?() == true
             controls.setSoundNote(fullAccess == false
-                ? "想听击键声，需要在系统设置里为本键盘开启「完全访问」。它用于播放声音和同步设置，不联网。手机静音时没有声音。" : nil)
+                ? String(localized: "想听击键声，需要在系统设置里为本键盘开启「完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。") : nil)
             if let preferences { controls.display(preferences) }
             if !isSettingsPanelVisible { controls.resetScroll() }
             keyboardView.cancelPlayback()
+            setClipboard(visible: false)
+            controls.showsClipboard = onOpenClipboard != nil
         }
         let changed = isSettingsPanelVisible != visible
         isSettingsPanelVisible = visible

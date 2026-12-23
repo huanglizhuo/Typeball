@@ -3,19 +3,19 @@ import UIKit
 final class GuideViewController: UIViewController {
     private let addedBadge = GuideViewController.badge(1)
     private let addedStatus = WorkbenchStyle.text("", style: .footnote, size: 13, weight: .semibold)
-    private let open = WorkbenchStyle.primary("打开系统设置", icon: "arrow.up.right")
-    private let practice = WorkbenchStyle.primary("去试一试", icon: "arrow.down")
+    private let open = WorkbenchStyle.primary(String(localized: "打开系统设置"), icon: "arrow.up.right")
+    private let practice = WorkbenchStyle.primary(String(localized: "去试一试"), icon: "arrow.down")
     private let field = UITextField()
     private let success = WorkbenchStyle.text("", style: .subheadline, size: 15, weight: .semibold,
                                               color: WorkbenchStyle.action)
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "启用指南"
+        title = String(localized: "启用指南")
         view.backgroundColor = WorkbenchStyle.page
 
-        let heading = WorkbenchStyle.title("启用键盘")
-        let introduction = WorkbenchStyle.text("让 ClothType 出现在其他 App 的输入法列表中。",
+        let heading = WorkbenchStyle.title(String(localized: "启用键盘"))
+        let introduction = WorkbenchStyle.text(String(localized: "让 ClothType 出现在其他 App 的输入法列表中。"),
                                                 style: .subheadline, size: 15, color: WorkbenchStyle.muted)
 
         field.borderStyle = .roundedRect
@@ -33,17 +33,17 @@ final class GuideViewController: UIViewController {
         success.isHidden = true
 
         let instructions: [UIView] = [
-            stepRow(addedBadge, title: "添加 ClothType",
-                    description: "点「打开系统设置」，在打开的页面点「键盘」，打开 ClothType 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。",
+            stepRow(addedBadge, title: String(localized: "添加 ClothType"),
+                    description: String(localized: "点「打开系统设置」，在打开的页面点「键盘」，打开 ClothType 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。"),
                     extra: [addedStatus]),
             WorkbenchStyle.rule(),
-            stepRow(Self.badge(2), title: "允许完全访问（可选）",
-                    description: "想在其他 App 里听到击键声时，在同一页面打开「允许完全访问」。它用于播放声音和同步设置，不联网。手机静音时没有声音。"),
+            stepRow(Self.badge(2), title: String(localized: "允许完全访问（可选）"),
+                    description: String(localized: "想在其他 App 里听到击键声时，在同一页面打开「允许完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。")),
             WorkbenchStyle.rule(),
-            stepRow(Self.badge(3), title: "切换到 ClothType",
-                    description: "打开键盘后长按地球键，选择 ClothType。"),
+            stepRow(Self.badge(3), title: String(localized: "切换到 ClothType"),
+                    description: String(localized: "打开键盘后长按地球键，选择 ClothType。")),
             WorkbenchStyle.rule(),
-            stepRow(Self.badge(4), title: "试一试", description: "在下面的输入框里试打。", extra: [field, success])
+            stepRow(Self.badge(4), title: String(localized: "试一试"), description: String(localized: "在下面的输入框里试打。"), extra: [field, success])
         ]
 
         open.accessibilityIdentifier = "guide.openSettings"
@@ -59,7 +59,7 @@ final class GuideViewController: UIViewController {
         sheet.layer.cornerCurve = .continuous
         sheet.clipsToBounds = true
 
-        let privacy = WorkbenchStyle.text("输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。",
+        let privacy = WorkbenchStyle.text(String(localized: "输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"),
                                            style: .footnote, size: 13, color: WorkbenchStyle.muted)
         let stack = WorkbenchStyle.column([heading, introduction, sheet, privacy], spacing: 13)
         stack.setCustomSpacing(22, after: introduction)
@@ -81,11 +81,11 @@ final class GuideViewController: UIViewController {
         let enabled = KeyboardStatus.isEnabled
         addedBadge.text = enabled ? "✓" : "1"
         addedBadge.accessibilityLabel = "1"
-        addedStatus.text = enabled ? "已完成" : "未完成"
+        addedStatus.text = enabled ? String(localized: "已完成") : String(localized: "未完成")
         addedStatus.textColor = enabled ? WorkbenchStyle.action : WorkbenchStyle.redInk
         open.isHidden = enabled
         practice.isHidden = !enabled
-        field.placeholder = KeyboardSettings().language == .chinese ? "输入 nihao，选「你好」" : "输入 hello 试试"
+        field.placeholder = KeyboardSettings().language == .chinese ? String(localized: "输入 nihao，选「你好」") : String(localized: "输入 hello 试试")
         field.accessibilityLabel = field.placeholder
     }
 
@@ -97,7 +97,7 @@ final class GuideViewController: UIViewController {
         let wasHidden = success.isHidden
         success.isHidden = word == nil
         guard let word else { return }
-        success.text = "✓ 收到「\(word)」，输入成功。"
+        success.text = String(localized: "✓ 收到「\(word)」，输入成功。")
         if wasHidden {
             UIAccessibility.post(notification: .announcement, argument: success.text)
             view.layoutIfNeeded()

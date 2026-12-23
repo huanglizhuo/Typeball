@@ -13,6 +13,68 @@ final class SharedVectorTests: XCTestCase {
     func testCandidateVectors() throws { try check("candidates", candidateVectors()) }
     func testRuleVectors() throws { try check("rules", ruleVectors()) }
     func testKeyPreviewVectors() throws { try check("key-preview", keyPreviewVectors()) }
+    func testGestureVectors() throws { try check("gestures", gestureVectors()) }
+
+    func testCorrectionVectors() throws { try check("correction", correctionVectors()) }
+    func testMixedVectors() throws { try check("english-mix", mixedVectors()) }
+
+    /// R30：按空格时换成什么（null = 不动）。输入框类型的限制由各端自测。
+    private func correctionVectors() -> [String: [Any]] {
+        let engine = CandidateEngine()
+        let befores: [String?] = [nil, "", "teh", "Teh", "I saw teh", "I saw Teh", "Done. Teh", "TEH", "tEh", "te",
+            "helo3", "3helo", "wrold", "the wrold", "helllo", "recieve", "definately", "beutiful", "tomorow", "Tomorow",
+            "keybaord", "pockte", "hello", "typ", "nihao", "huang", "kubectl", "wifi", "iphone", "www.helo", "a@wrold",
+            "-wrold", "(wrold", "\"wrold", "“wrold", "wrold.", "wrold ", "line\nwrold", "你好wrold", "你好 wrold",
+            "i dont", "Im", "xqzv", "see you tomorow", "thank yuo"]
+        var cases: [Any] = []
+        func add(_ before: String?, _ after: String? = nil, _ nearby: [Int: String] = [:]) {
+            let found = engine.correction(before: before, after: after, nearbyKeys: nearby)
+            cases.append(["before": before ?? NSNull(), "after": after ?? NSNull(),
+                          "nearby": Dictionary(uniqueKeysWithValues: nearby.map { (String($0.key), $0.value) }),
+                          "word": found?.word ?? NSNull(), "replaces": found?.deleteCount ?? 0] as [String: Any])
+        }
+        befores.forEach { add($0) }
+        for after in ["", "ld", "2", " next", ".", "\n"] { add("wrold", after) }
+        add("vook", nil, [0: "b"])
+        add("gello", nil, [0: "h"])
+        return ["limits": [["minScore": CandidateEngine.correctionMinScore, "margin": CandidateEngine.correctionMargin]],
+                "cases": cases]
+    }
+
+    /// R31：哪些英文词、排第几。index 是它在中文候选里的下标，英文为 null。
+    private func mixedVectors() -> [String: [Any]] {
+        let engine = CandidateEngine()
+        let letters = ["a", "ni", "nh", "zg", "bj", "wd", "de", "ha", "women", "hen", "can", "fan", "lv", "ok", "app",
+                       "pdf", "ppt", "vip", "hi", "hello", "email", "iphone", "wifi", "github", "wechat", "ipho",
+                       "iph", "hell", "emai", "meet", "meeting", "xian", "xi'an", "shang", "hellp", "goog", "zzzz",
+                       "offic", "nihao", "th", "the"]
+        let offers = letters.map { text -> Any in
+            let found = engine.englishOffers(text)
+            return [text, EnglishMix.isFullPinyin(text), found.equal ?? NSNull(), found.completion ?? NSNull()] as [Any]
+        }
+        let chinese = ["甲", "乙", "丙", "丁"]
+        let merge = ["hello", "ok", "women", "ipho", "nh", "emai", "app", "can", "meet"].flatMap { text in
+            [0, 1, 4].map { count -> Any in
+                let found = engine.englishOffers(text), list = Array(chinese.prefix(count))
+                let merged = EnglishMix.merge(text, chinese: list, offers: found)
+                return [text, list, merged.map { [$0.word, $0.index ?? NSNull()] as [Any] }] as [Any]
+            }
+        }
+        return ["syllables": EnglishMix.syllables.sorted(),
+                "minLogFrequency": [EnglishMix.minLogFrequency], "offers": offers, "merge": merge]
+    }
+
+    /// R28 长按符号表；R29 一步删多少、滑多远选几个词。
+    private func gestureVectors() -> [String: [Any]] {
+        let symbols = "qwertyuiopasdfghjklzxcvbnm".map { [String($0), KeyboardLayout.holdSymbols[String($0)]!] as [Any] }
+        // 中文分词两端系统各自实现，这里只放结果一致的西文、数字、标点、空白与换行。
+        let contexts = ["", "a", "hello world", "hello world ", "one, two. ", "line one\nline two", "a\n\nb", "行\n   ",
+                        "wait... what?!", "pi is 3.14", "x = 42;", "it's fine", "tab\there", "   ", "ok 👍 go"]
+        let steps = contexts.map { [$0, TypistKeyboardController.wordDeleteSteps(contextBefore: $0)] as [Any] }
+        let distances: [CGFloat] = [-30, -0.5, 0, 0.5, 23.5, 24, 47.5, 48, 100]
+        return ["holdSymbols": symbols, "wordSteps": steps,
+                "slideCounts": distances.map { [Double($0), SelectricLayout.wordDeleteCount(past: $0)] as [Any] }]
+    }
 
     // MARK: - 布局
 

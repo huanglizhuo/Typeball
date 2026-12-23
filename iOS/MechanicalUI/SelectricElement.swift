@@ -319,18 +319,21 @@ final class SelectricElement: UIView {
         SCNTransaction.commit()
     }
 
-    func select(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval) {
+    /// 返回字球是否有这个字。
+    @discardableResult
+    func select(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval) -> Bool {
         let page = pendingPage ?? activePage
         if key == FunctionKeyID.return {
             ink = SelectricInk()
             if let home = SelectricCharacterMap(SelectricCharacterMap.initialGlyph(on: page), page: page) {
                 aim(at: home, inked: false, now: now, duration: duration * 2.6)
             }
-            return
+            return false
         }
-        guard let angles = ink.select(key, on: page) else { return }
+        guard let angles = ink.select(key, on: page) else { return false }
         awaitingStrike = duration > 0
         aim(at: angles, inked: true, now: now, duration: duration, audible: true)
+        return true
     }
 
     func backspace(context: String?, at now: CFTimeInterval) {

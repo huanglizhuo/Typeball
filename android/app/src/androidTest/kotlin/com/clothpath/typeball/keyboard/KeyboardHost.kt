@@ -78,6 +78,7 @@ internal class KeyboardHost : AutoCloseable {
 internal class FakeSettings(override var theme: KeyboardTheme = KeyboardTheme.LIGHT) : TypingSettings {
     override var language = InputLanguage.ENGLISH
     override var automaticWordSpace = true
+    override var autoCorrect = true
     override var animatesCompletions = true
     override var soundEnabled = true
         private set
@@ -85,6 +86,12 @@ internal class FakeSettings(override var theme: KeyboardTheme = KeyboardTheme.LI
         private set
     override var keyPreviewEnabled = true
         private set
+    override var holdForSymbols = true
+        private set
+    override fun setHoldForSymbols(enabled: Boolean) {
+        holdForSymbols = enabled
+    }
+
     override var learnsWords = true
     override var fuzzyPinyin = emptySet<FuzzyPinyin>()
 

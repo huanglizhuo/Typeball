@@ -1,5 +1,7 @@
 package com.clothpath.typeball.ime
 
+import android.content.Context
+import com.clothpath.typeball.R
 import android.text.InputType
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -22,7 +24,7 @@ import java.util.UUID
  * echo of an own edit, so it never changes just because a fixed-size window would have moved.
  * Never log anything read here.
  */
-class InputConnectionProxy(private val connection: () -> InputConnection?) : TypistTextProxy {
+class InputConnectionProxy(private val context: Context, private val connection: () -> InputConnection?) : TypistTextProxy {
     /** Called after every own edit, so that the owner can [verify] once typing pauses. */
     var onEdit: () -> Unit = {}
 
@@ -55,7 +57,7 @@ class InputConnectionProxy(private val connection: () -> InputConnection?) : Typ
         traits = traits(info)
         raw = info.inputType == InputType.TYPE_NULL
         enterAction = enterAction(info)
-        returnFace = enterFace(info)
+        returnFace = enterFace(context, info)
         fieldIdentity = FieldIdentity(info.packageName, info.fieldId, info.inputType)
         echoes.clear()
         before = null
@@ -264,20 +266,20 @@ class InputConnectionProxy(private val connection: () -> InputConnection?) : Typ
         }
 
         /** 键面取自 [enterAction] 同一个结果，保证显示的作用与按下后执行的一致。 */
-        fun enterFace(info: EditorInfo): String {
+        fun enterFace(context: Context, info: EditorInfo): String {
             val action = enterAction(info) ?: return "⏎"
             val label = info.actionLabel
             if (!label.isNullOrEmpty() && label.length <= 4) return label.toString()
-            return faceForAction(action) ?: "⏎"
+            return faceForAction(action)?.let(context::getString) ?: "⏎"
         }
 
-        private fun faceForAction(action: Int): String? = when (action) {
-            EditorInfo.IME_ACTION_GO -> "前往"
-            EditorInfo.IME_ACTION_SEARCH -> "搜索"
-            EditorInfo.IME_ACTION_SEND -> "发送"
-            EditorInfo.IME_ACTION_NEXT -> "下一项"
-            EditorInfo.IME_ACTION_DONE -> "完成"
-            EditorInfo.IME_ACTION_PREVIOUS -> "上一项"
+        private fun faceForAction(action: Int): Int? = when (action) {
+            EditorInfo.IME_ACTION_GO -> R.string.return_go
+            EditorInfo.IME_ACTION_SEARCH -> R.string.return_search
+            EditorInfo.IME_ACTION_SEND -> R.string.return_send
+            EditorInfo.IME_ACTION_NEXT -> R.string.return_next
+            EditorInfo.IME_ACTION_DONE -> R.string.return_done
+            EditorInfo.IME_ACTION_PREVIOUS -> R.string.return_previous
             else -> null
         }
 
@@ -319,7 +321,9 @@ class InputConnectionProxy(private val connection: () -> InputConnection?) : Typ
                 type and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES != 0 -> AutocapitalizationType.SENTENCES
                 else -> AutocapitalizationType.NONE
             }
-            return FieldTraits(keyboard, caps, password, noLearning)
+            val noSuggestions = kind == InputType.TYPE_CLASS_TEXT &&
+                type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+            return FieldTraits(keyboard, caps, password, noLearning, noSuggestions)
         }
     }
 }

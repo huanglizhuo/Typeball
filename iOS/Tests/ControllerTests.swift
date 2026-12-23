@@ -319,6 +319,46 @@ final class ControllerTests: XCTestCase {
         XCTAssertEqual(emptyHaptics, 0)
     }
 
+    // MARK: - R33 删到东西字球才动
+
+    private func ballCalls(_ body: () -> Void) -> [String?] {
+        var calls: [String?] = []
+        container.keyboardView.onBackspace = { calls.append($0) }
+        body()
+        container.keyboardView.onBackspace = nil
+        return calls
+    }
+
+    private func hold() {
+        for held in [0.42, 0.5, 0.59] { controller.handleDeleteRepeat(heldFor: held) }
+    }
+
+    func testBallStaysOnAnEmptyField() {
+        start("")
+        XCTAssertEqual(ballCalls { press("delete"); hold() }, [])
+    }
+
+    func testBallMovesOnEveryStepWhenContextIsUnknown() {
+        start("")
+        buffer.withholdsContext = true
+        XCTAssertEqual(ballCalls { press("delete"); hold() }.count, 4, "选区与拿不到上下文都是 nil")
+    }
+
+    func testBallMovesOnceForTheLastCharacter() {
+        start("a")
+        XCTAssertEqual(ballCalls { hold() }, [""])
+    }
+
+    func testBallAimsAtTheRemainingPinyin() {
+        start("正", language: .chinese)
+        press("w", "o")
+        XCTAssertEqual(ballCalls { press("delete"); press("delete") }, ["w", "正"])
+        start("", language: .chinese)
+        press("w", "o")
+        XCTAssertEqual(ballCalls { hold(); controller.textDidChange() }, ["w", ""])
+        XCTAssertEqual(ballCalls { container.keyboardView.onKeyContact?("delete"); hold() }, [])
+    }
+
     func testNewDeleteHoldResetsStopStateByContactNotHeldTime() {
         start("正文", language: .chinese)
         controller.setSoundEnabled(false)

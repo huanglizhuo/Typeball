@@ -22,6 +22,11 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = store.getBoolean("clothtype.automaticWordSpace", true)
         set(value) = store.edit().putBoolean("clothtype.automaticWordSpace", value).apply()
 
+    /** R30 空格时自动纠错，默认开启。 */
+    override var autoCorrect: Boolean
+        get() = store.getBoolean("clothtype.autoCorrect", true)
+        set(value) = store.edit().putBoolean("clothtype.autoCorrect", value).apply()
+
     override var animatesCompletions: Boolean
         get() = store.getBoolean("clothtype.animateCompletions", true)
         set(value) = store.edit().putBoolean("clothtype.animateCompletions", value).apply()
@@ -76,10 +81,20 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         store.edit().putBoolean(KEY_PREVIEW_ENABLED_KEY, enabled).apply()
     }
 
+    /** R28: 长按输入符号。默认开启。A snapshot, refreshed by [reload]. */
+    override var holdForSymbols: Boolean = true
+        private set
+
+    override fun setHoldForSymbols(enabled: Boolean) {
+        holdForSymbols = enabled
+        store.edit().putBoolean(HOLD_FOR_SYMBOLS_KEY, enabled).apply()
+    }
+
     override fun reload() {
         soundEnabled = store.getBoolean(SOUND_ENABLED_KEY, true)
         hapticsEnabled = store.getBoolean(HAPTICS_ENABLED_KEY, true)
         keyPreviewEnabled = store.getBoolean(KEY_PREVIEW_ENABLED_KEY, true)
+        holdForSymbols = store.getBoolean(HOLD_FOR_SYMBOLS_KEY, true)
     }
 
     companion object {
@@ -87,5 +102,6 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         const val SOUND_ENABLED_KEY = "clothtype.soundEnabled"
         const val HAPTICS_ENABLED_KEY = "clothtype.hapticsEnabled"
         const val KEY_PREVIEW_ENABLED_KEY = "clothtype.keyPreviewEnabled"
+        const val HOLD_FOR_SYMBOLS_KEY = "clothtype.holdForSymbols"
     }
 }

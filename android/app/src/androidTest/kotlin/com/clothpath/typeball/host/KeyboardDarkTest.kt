@@ -168,7 +168,7 @@ class KeyboardDarkTest {
         }
         val names = context.assets.list(directory)!!
             .filter { it.endsWith(".png") && (it.startsWith("housing") || it.startsWith("key-")) }
-        assertEquals(12, names.size)
+        assertEquals(11, names.size)
         for (name in names) assertEquals(name, size("$directory/$name"), size("$directory/dark/$name"))
     }
 

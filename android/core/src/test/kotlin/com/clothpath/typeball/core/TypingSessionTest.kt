@@ -50,7 +50,7 @@ class TypingSessionTest {
         scheduler.advance(1.0)
         assertEquals("my pocket ", proxy.text)
         assertEquals(listOf("k", "e", "t", " "), container.keyboardView.animated)
-        assertEquals("恢复 poc", container.undoTitle)
+        assertEquals("poc", container.undoTitle)
     }
 
     @Test
@@ -87,14 +87,14 @@ class TypingSessionTest {
         select()
         assertEquals("my pocket ", proxy.text)
         scheduler.advance(5.9)
-        assertEquals("恢复 poc", container.undoTitle)
+        assertEquals("poc", container.undoTitle)
         container.undo()
         assertEquals("my poc", proxy.text)
         assertNull(container.undoTitle)
 
         start("my ")
         select()
-        assertEquals("撤销插入", container.undoTitle)
+        assertEquals("", container.undoTitle)
         scheduler.advance(6.1)
         assertNull(container.undoTitle)
     }
@@ -449,6 +449,32 @@ class TypingSessionTest {
         assertEquals(InputLanguage.CHINESE, container.shownLanguage)
         press(FunctionKeyID.language)
         assertEquals(InputLanguage.CHINESE, settings.language)
+    }
+
+    /** R26: the keys beside the space bar are the same characters as those on the 123 page. */
+    @Test
+    fun commaAndFullStopBesideTheSpaceBar() {
+        start()
+        type("a,b.")
+        assertEquals("A,b.", proxy.text)
+
+        settings.language = InputLanguage.CHINESE
+        start()
+        type(",.")
+        assertEquals("，。", proxy.text)
+        start()
+        type("ni,")
+        assertEquals("你，", proxy.text)
+        type("ni.")
+        assertEquals("你，你。", proxy.text)
+
+        for (kind in listOf(KeyboardType.EMAIL_ADDRESS, KeyboardType.URL)) {
+            proxy.traits = FieldTraits(keyboardType = kind)
+            start("a")
+            session.textDidChange()
+            type(".,")
+            assertEquals("a.,", proxy.text)
+        }
     }
 
     @Test

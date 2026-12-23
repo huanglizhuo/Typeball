@@ -79,7 +79,7 @@ class KeyboardScreenshotTest {
             it.setCandidateItems(
                 listOf("the", "that", "this").map { w -> com.clothpath.typeball.core.CandidateItem(w, 0, w) }, "hel"
             )
-            it.showCandidateUndo("撤销") {}
+            it.showCandidateUndo("") {}
         }
         host.state("pinyin") {
             it.showsGlobe = false

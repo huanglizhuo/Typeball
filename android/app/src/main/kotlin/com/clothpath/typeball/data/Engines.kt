@@ -37,10 +37,12 @@ object Engines {
         app = context.applicationContext
         if (candidates == null) {
             val words = app.assets.open("wordlist.txt").bufferedReader().use { it.readText() }
-            candidates = CandidateEngine(null, words)
+            candidates = CandidateEngine(null, words, mixedWords())
         }
         loader.load(completion)
     }
+
+    private fun mixedWords() = app.assets.open("mixed-words.txt").bufferedReader().use { it.readText() }
 
     fun forget(completion: () -> Unit) = loader.forget(completion)
 
@@ -48,7 +50,7 @@ object Engines {
         AssetInstaller.installAsync(app) { result ->
             if (result != null) {
                 if (!openedDatabase) open(result.database)?.let {
-                    candidates = CandidateEngine(it)
+                    candidates = CandidateEngine(it, mixed = mixedWords())
                     openedDatabase = true
                 }
                 pinyin = try {

@@ -45,7 +45,7 @@ final class SelectricKeybedView: UIView {
         self.skin = skin
         support = UIImageView(image: plate("carrier"))
         ribbon = UIImageView(image: plate("ribbon"))
-        caps = SelectricKeycapView.keybed(skin: skin) + [SelectricKeycapView.languageCap(skin: skin)]
+        caps = SelectricKeycapView.keybed(skin: skin)
         element = SelectricElement(skin: skin)
         super.init(frame: .zero)
         isUserInteractionEnabled = false
@@ -73,7 +73,6 @@ final class SelectricKeybedView: UIView {
 
     private func applySideKey() {
         caps[SelectricLayout.Keybed.globe].isHidden = sideKey == .hidden
-        caps[SelectricLayout.Keybed.languageSlot].isHidden = sideKey != .both
         caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: sideKey == .hidden, skin: skin, dark: isDark)
     }
 
@@ -81,11 +80,14 @@ final class SelectricKeybedView: UIView {
         caps[19].setLatch(state != .off)
     }
 
+    /// R28 键面右上角的小字，按键 id。
+    var hints: [String: String] = [:]
+
     func configure(_ keys: KeyRow) {
         let labels = keys.isEmpty ? KeyboardLayout.rows(page: .letters).flatMap { $0 } : keys
         for i in caps.indices {
             let item = labels.indices.contains(i) ? labels[i] : (id: FunctionKeyID.language, label: "英")
-            caps[i].configure(id: item.id, legend: item.label)
+            caps[i].configure(id: item.id, legend: item.label, hint: hints[item.id])
         }
     }
 
