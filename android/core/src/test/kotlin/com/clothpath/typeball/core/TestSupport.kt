@@ -32,8 +32,24 @@ class FakeProxy(var text: String = "") : TypistTextProxy {
     override var returnFace: String = "⏎"
     override val contextBefore get() = if (hidden) null else stale ?: text
     override val contextAfter get() = after
-    override fun moveCursor(steps: Int) {}
+    /** Return performs the field's action instead of adding a line. */
+    var returnActs = false
+    override fun moveCursor(steps: Int) {
+        repeat(kotlin.math.abs(steps)) {
+            if (steps < 0 && text.isNotEmpty()) {
+                val rest = text.dropLastGraphemes(1)
+                after = text.substring(rest.length) + after
+                text = rest
+            } else if (steps > 0 && after.isNotEmpty()) {
+                val next = after.firstGrapheme()!!
+                text += next
+                after = after.substring(next.length)
+            }
+        }
+    }
+
     override fun insertText(text: String) {
+        if (returnActs && text == "\n") return
         this.text += text
     }
 
@@ -102,7 +118,11 @@ class FakeKeyboard : TypingKeyboardView {
     override fun backspace(context: String?) {
         backspaces.add(context)
     }
-    override fun followCaret(fraction: Float, animated: Boolean) {}
+    /** The cell each call sent the ball to. */
+    val carets = ArrayList<Int>()
+    override fun followCaret(fraction: Float, animated: Boolean) {
+        carets.add(Math.round(fraction * 18))
+    }
     override fun animateKey(id: String, speed: Double, impact: () -> Unit) {
         animated.add(id)
         impact()

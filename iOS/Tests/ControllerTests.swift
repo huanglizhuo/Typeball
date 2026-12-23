@@ -434,3 +434,299 @@ final class ControllerTests: XCTestCase {
         }
     }
 }
+
+/// R34 字球按敲击计步（仅真实键盘）。
+final class BallStepTests: XCTestCase {
+    private let buffer = TextBuffer()
+    private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 258))
+    private var controller: TypistKeyboardController!
+    /// 字球每换一格记一次。
+    private var moved: [Int] = []
+    private var cell = 0
+    private var calls = 0
+
+    private func start(_ text: String = "", language: InputLanguage = .english,
+                       host: TypistKeyboardController.Host = .keyboardExtension, animates: Bool = false) {
+        let settings = KeyboardSettings()
+        settings.language = language
+        settings.animatesCompletions = animates
+        settings.automaticWordSpace = true
+        buffer.text = text
+        PinyinEngineTests.engine?.reset()
+        container.keyboardView.onFollowCaret = { [unowned self] fraction in
+            calls += 1
+            let new = Int((fraction * 18).rounded())
+            if new != cell { cell = new; moved.append(new) }
+        }
+        controller = TypistKeyboardController(host: host, pinyin: { PinyinEngineTests.engine })
+        controller.attach(container: container, proxy: buffer)
+        controller.setSoundEnabled(false)
+        controller.hapticFeedback = {}
+    }
+
+    override func tearDown() {
+        TypistKeyboardController.clearProcessSavedCompositionForTesting()
+        PinyinEngineTests.engine?.reset()
+        for key in ["clothtype.language", "clothtype.animateCompletions", "clothtype.automaticWordSpace"] {
+            UserDefaults.standard.removeObject(forKey: key)
+            UserDefaults.standard.removeObject(forKey: key + ".changedAt")
+        }
+        super.tearDown()
+    }
+
+    private func press(_ keys: String...) { keys.forEach(controller.handleKey) }
+    private func type(_ text: String) {
+        for character in text { controller.handleKey(character == " " ? "space" : String(character)) }
+    }
+    private func moves(_ body: () -> Void) -> [Int] {
+        moved = []
+        body()
+        return moved
+    }
+    private func drag(_ steps: Int) { container.keyboardView.onCursorStep?(steps) }
+    private func slide(_ words: Int) {
+        container.keyboardView.onWordDelete?(words)
+        container.keyboardView.onWordDeleteEnd?(true)
+    }
+
+    func testWrapsAfterNineteenAndDeletesBackToEighteen() {
+        start()
+        type(String(repeating: "a", count: 18))
+        XCTAssertEqual(cell, 18)
+        XCTAssertEqual(moves { press("a") }, [0])
+        XCTAssertEqual(moves { press("delete") }, [18])
+    }
+
+    func testDeleteToKnownEmptyAndOnAnEmptyField() {
+        start()
+        XCTAssertEqual(moves { press("delete"); controller.handleDeleteRepeat(heldFor: 0.5) }, [])
+        type("abc")
+        buffer.text = "a" // 正文比计数短。
+        XCTAssertEqual(moves { press("delete") }, [0])
+        type("abc")
+        buffer.text = "a"
+        XCTAssertEqual(moves { controller.handleDeleteRepeat(heldFor: 0.5) }, [0])
+    }
+
+    func testUnknownContextStillCountsTypingAndDeleting() {
+        buffer.withholdsContext = true
+        start()
+        XCTAssertEqual(moves { press("a", "b") }, [1, 2])
+        XCTAssertEqual(moves { press("delete", "delete", "delete") }, [1, 0, 18])
+        XCTAssertEqual(moves { controller.handleDeleteRepeat(heldFor: 0.5) }, [17])
+    }
+
+    func testTruncatedOrStaleContextDoesNotMoveTheBall() {
+        start()
+        buffer.staleContext = "" // 迟到的 ""。
+        press("h")
+        XCTAssertEqual(cell, 1)
+        XCTAssertEqual(moves { controller.textDidChange() }, [])
+        buffer.staleContext = nil
+        type("ello")
+        XCTAssertEqual(cell, 5)
+        buffer.staleContext = "o" // 只给末尾一段。
+        XCTAssertEqual(moves { controller.textDidChange() }, [])
+        XCTAssertEqual(moves { press("a") }, [6])
+    }
+
+    func testHostEmptyingTheFieldReturnsTheBallButOtherChangesDoNot() {
+        start()
+        type("hello")
+        buffer.text = "he"
+        XCTAssertEqual(moves { controller.textDidChange() }, [], "点到别处")
+        buffer.text = "autofilled text"
+        XCTAssertEqual(moves { controller.textDidChange() }, [])
+        buffer.text = ""
+        buffer.contextAfter = "autofilled text"
+        XCTAssertEqual(moves { controller.textDidChange() }, [], "点到开头")
+        buffer.contextAfter = nil
+        buffer.text = "x"
+        controller.textDidChange()
+        buffer.text = ""
+        XCTAssertEqual(moves { controller.textDidChange() }, [0], "发出消息")
+    }
+
+    func testHostRemovingASelectionReturnsTheBall() {
+        start()
+        type("abc")
+        buffer.withholdsContext = true // 全选。
+        controller.textDidChange()
+        buffer.withholdsContext = false
+        buffer.text = "" // 剪切。
+        XCTAssertEqual(moves { controller.textDidChange() }, [0])
+    }
+
+    func testLateEmptyAfterTypingOverASelectionDoesNotReturnTheBall() {
+        for (language, keys) in [(InputLanguage.english, ["x"]), (.chinese, [","])] {
+            start(language: language)
+            type("abc")
+            if language == .chinese { press("space") }
+            buffer.withholdsContext = true
+            controller.textDidChange()
+            keys.forEach { press($0) }
+            buffer.withholdsContext = false
+            buffer.staleContext = ""
+            XCTAssertEqual(moves { controller.textDidChange() }, [])
+            XCTAssertEqual(cell, 4)
+            buffer.staleContext = nil
+            cell = 0
+        }
+    }
+
+    func testHostEmptyingTheFieldDuringACompositionReturnsTheBall() {
+        start("好", language: .chinese)
+        type("ni")
+        buffer.text = ""
+        XCTAssertEqual(moves { controller.textDidChange() }, [0])
+    }
+
+    func testCompositionInAnEmptyFieldStaysWhenEmptyIsReportedAgain() {
+        start(language: .chinese)
+        type("ni")
+        XCTAssertEqual(moves { controller.textDidChange() }, [])
+        XCTAssertEqual(cell, 2)
+        XCTAssertEqual(moves { press("delete") }, [1], "组合还在")
+    }
+
+    func testFieldChangeAndReappearanceReturnTheBall() {
+        buffer.documentID = UUID()
+        start()
+        type("abc")
+        XCTAssertEqual(moves { controller.textDidChange() }, [])
+        buffer.documentID = nil // 切换瞬间。
+        XCTAssertEqual(moves { controller.textDidChange() }, [])
+        buffer.documentID = UUID()
+        XCTAssertEqual(moves { controller.textDidChange() }, [0])
+        type("abc")
+        buffer.keyboardType = .URL
+        XCTAssertEqual(moves { controller.textDidChange() }, [0])
+        type("abc")
+        XCTAssertEqual(moves { controller.synchronizeField(force: true) }, [0])
+    }
+
+    func testReturnAsNewlineAndAsAction() {
+        for type in [UIReturnKeyType.default, .send] {
+            buffer.returnKeyType = type
+            start()
+            self.type("abc")
+            XCTAssertEqual(moves { press("return") }, [0])
+        }
+    }
+
+    func testPasteCountsCharactersAndRestartsAtNewlines() {
+        start()
+        XCTAssertEqual(moves { controller.pasteOffered(String(repeating: "字", count: 25), sensitive: true) }, [6])
+        XCTAssertEqual(moves { controller.pasteOffered("一\n二三\n四五六七", sensitive: true) }, [4])
+        XCTAssertEqual(moves { controller.restoreCandidate() }, [14], "撤销按删掉的字数退回")
+    }
+
+    func testSuggestionAtOnceAndKeyByKey() {
+        for animates in [false, true] {
+            start(animates: animates)
+            cell = 0
+            XCTAssertEqual(words, ["I’m", "I", "The"])
+            moved = []
+            controller.selectCandidate(at: 2)
+            let deadline = Date().addingTimeInterval(3)
+            while buffer.text != "The ", Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+            XCTAssertEqual(buffer.text, "The ")
+            XCTAssertEqual(moved, animates ? [1, 2, 3, 4] : [4])
+        }
+    }
+    private var words: [String] { controller.candidateItems.map(\.word) }
+
+    func testCorrectionAndItsUndoAreOneMovementEach() {
+        start()
+        type("teh")
+        XCTAssertEqual(moves { press("space") }, [4])
+        XCTAssertEqual(buffer.text, "The ")
+        XCTAssertEqual(moves { press("delete") }, [3])
+        XCTAssertEqual(buffer.text, "Teh")
+        type(" x")
+        XCTAssertEqual(moves { press("space") }, [6])
+        start()
+        type("teh ")
+        XCTAssertEqual(moves { controller.restoreCandidate() }, [3], "按钮撤销")
+    }
+
+    func testPinyinCountsLettersAndNotCommits() {
+        start(language: .chinese)
+        XCTAssertEqual(moves { type("nihao") }, [1, 2, 3, 4, 5])
+        XCTAssertEqual(moves { press("delete") }, [4])
+        XCTAssertEqual(moves { controller.handleDeleteRepeat(heldFor: 0.5) }, [3])
+        XCTAssertEqual(moves { press("space") }, [])
+        type("ni")
+        XCTAssertEqual(moves { container.onPinyinCandidate?(0) }, [])
+        type("ni")
+        XCTAssertEqual(moves { press("return") }, [], "回车只上屏字母")
+        type("ni")
+        let before = cell
+        XCTAssertEqual(moves { press("language") }, [])
+        press("language")
+        type("ni")
+        XCTAssertEqual(moves { press(",") }, [before + 3], "标点上屏拼音只计标点")
+        XCTAssertEqual(moves { press("^") }, [before + 5], "…… 是两个字")
+        XCTAssertEqual(moves { press("return") }, [0])
+    }
+
+    func testSlideDeleteOfWordsAndOfAComposition() {
+        start()
+        type("ab cd ef")
+        XCTAssertEqual(moves { slide(2) }, [3])
+        XCTAssertEqual(moves { controller.restoreCandidate() }, [8])
+        XCTAssertEqual(moves { slide(9) }, [0])
+        start("正文", language: .chinese)
+        cell = 0
+        type("ni")
+        XCTAssertEqual(moves { slide(1) }, [0])
+        XCTAssertEqual(buffer.text, "正文")
+    }
+
+    func testSpaceDragMovesTheBallAndStopsAtTheStart() {
+        start()
+        type("abcdef")
+        buffer.contextAfter = ""
+        buffer.onMove = { [unowned self] steps in
+            var all = buffer.text + (buffer.contextAfter ?? "")
+            let caret = max(0, min(all.count, buffer.text.count + steps))
+            buffer.text = String(all.prefix(caret))
+            all.removeFirst(caret)
+            buffer.contextAfter = all
+        }
+        XCTAssertEqual(moves { drag(-2) }, [4])
+        XCTAssertEqual(moves { drag(5) }, [6], "只计还有的两个字")
+        XCTAssertEqual(moves { drag(-9) }, [0])
+        drag(9)
+        buffer.contextAfter = nil // 文末。
+        XCTAssertEqual(moves { drag(3) }, [])
+        drag(-9)
+        buffer.onMove = nil
+        buffer.withholdsContext = true
+        buffer.contextAfter = nil
+        XCTAssertEqual(moves { drag(-1) }, [18])
+        XCTAssertEqual(moves { drag(3) }, [2])
+    }
+
+    func testRestoredPinyinCountsItsLetters() {
+        buffer.documentID = UUID()
+        start("开头", language: .chinese)
+        type("nihao")
+        controller.keyboardWillDisappear()
+        controller.synchronizeField(force: true)
+        XCTAssertEqual(cell, 0)
+        XCTAssertEqual(moves { controller.keyboardWillAppear() }, [5])
+    }
+
+    func testTrialPageNeverGetsCallsFromTheController() {
+        start(host: .inAppDemo)
+        type("teh ")
+        press("delete", "return")
+        controller.handleDeleteRepeat(heldFor: 0.5)
+        controller.pasteOffered("abc", sensitive: true)
+        drag(-1)
+        controller.textDidChange()
+        controller.synchronizeField(force: true)
+        XCTAssertEqual(calls, 0)
+    }
+}

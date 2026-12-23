@@ -16,6 +16,10 @@ final class TextBuffer: TypistTextProxy {
     var staleContext: String?
 
     var contextBefore: String? { withholdsContext ? nil : staleContext ?? text }
+    var contextAfter: String?
+    var documentID: UUID?
+    /// 模拟宿主移动光标。
+    var onMove: ((Int) -> Void)?
 
     func insertText(_ textToInsert: String) {
         text += textToInsert
@@ -25,7 +29,7 @@ final class TextBuffer: TypistTextProxy {
         if !text.isEmpty { text.removeLast() }
     }
 
-    func moveCursor(by steps: Int) {}
+    func moveCursor(by steps: Int) { onMove?(steps) }
 
     func reset() {
         text = ""

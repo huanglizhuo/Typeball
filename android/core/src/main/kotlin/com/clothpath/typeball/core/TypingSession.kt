@@ -1,6 +1,7 @@
 package com.clothpath.typeball.core
 
 import java.util.UUID
+import kotlin.math.abs
 
 /**
  * The rules of iOS TypistKeyboardController: input state machine, candidates, settings and
@@ -127,6 +128,12 @@ class TypingSession(
     /** R28.7: Shift and the automatic space as they were before the last letter. */
     private var beforeLetter: Pair<Pair<ShiftState, Boolean>, Pair<String, UUID?>?>? = null
 
+    /** R34：字球在行里的第几格（0…18），按自己的编辑计步，不再量正文；只有真实键盘用它。 */
+    private var column = 0
+    private var columnDocument: UUID? = null
+    /** 上次已知的光标前文字，用来认出应用清空了输入框。 */
+    private var contextSeen: String? = null
+
     private val traits: FieldTraits get() = proxy?.traits ?: FieldTraits()
 
     /** 连接容器视图与文本代理（可多次调用，例如重新聚焦）。 */
@@ -159,7 +166,7 @@ class TypingSession(
             this.container?.showCursorMode(active)
         }
         keyboard.onCursorStep = { steps ->
-            this.proxy?.moveCursor(steps)
+            moveCaret(steps)
             textDidChange()
         }
         container.onKey = {
@@ -291,7 +298,7 @@ class TypingSession(
                     )
                     return
                 }
-                if (event.insertedText in closingPunctuation) proxy.deleteBackward()
+                if (event.insertedText in closingPunctuation) delete()
             }
         }
         // R30：只有空格键、只有光标前的这个词。
@@ -305,11 +312,11 @@ class TypingSession(
         } else {
             spaceShortcut.reset()
         }
-        if (event.deleteCount > 0 || period) proxy?.deleteBackward()
+        if (event.deleteCount > 0 || period) delete()
         if (fix != null && typed != null && proxy != null) {
             applyCorrection(fix, typed, proxy)
         } else {
-            event.insertedText?.let { proxy?.insertText(if (period) ". " else it) }
+            event.insertedText?.let { insert(if (period) ". " else it) }
         }
         // R33：按下前就知道没有东西可删，球不动。
         if (keyID == FunctionKeyID.delete && event.deleteCount > 0 && typed != "") {
@@ -358,12 +365,12 @@ class TypingSession(
 
     private fun applyCorrection(fix: CandidateItem, typed: String, proxy: TypistTextProxy) {
         isEditingCandidate = true
-        proxy.deleteBackward(fix.deleteCount)
+        delete(fix.deleteCount)
         undo = CandidateUndo(
             typed.suffixGraphemes(fix.deleteCount), "", proxy.contextBefore.orEmpty(), proxy.contextAfter,
             proxy.documentID, isCorrection = true,
         )
-        proxy.insertText(fix.insertText + " ")
+        insert(fix.insertText + " ")
         updateUndo(fix.insertText + " ")
         pendingCorrection = undo
         isEditingCandidate = false
@@ -374,11 +381,11 @@ class TypingSession(
         val (shift, boundary) = beforeLetter ?: return
         val composing = pinyin?.takeIf { it.isComposing }
         if (composing != null) {
-            composing.deleteBackward()
+            composed(composing) { composing.deleteBackward() }
         } else {
             willPerformKey?.invoke(FunctionKeyID.delete)
             isEditingCandidate = true
-            proxy?.deleteBackward()
+            delete()
             isEditingCandidate = false
             didPerformKey?.invoke()
         }
@@ -413,6 +420,62 @@ class TypingSession(
         container?.setRows(engine.rows())
         container?.setShiftState(engine.shift)
         refreshCandidates()
+    }
+
+    // MARK: - 字球计步（R34）
+    // 改正文只经过这里（拼音上屏除外：见 commitPinyin 和 paste）。球在 refreshCandidates 里一次走到位。
+
+    private fun step(count: Int) {
+        column = (column + count).mod(19)
+    }
+
+    private fun replacingUnknown() {
+        // 打字盖掉了选区（或上下文本来就未知）：先前看到的文字不再作数。
+        if (proxy?.contextBefore == null) contextSeen = null
+    }
+
+    private fun insert(text: String) {
+        replacingUnknown()
+        proxy?.insertText(text)
+        val newline = text.indexOfLast { it.toString().isNewline }
+        if (newline >= 0) column = 0
+        step(text.substring(newline + 1).graphemeCount())
+    }
+
+    private fun delete(count: Int = 1) {
+        val proxy = proxy ?: return
+        // 删之前就知道前面是空的：什么也没删。
+        val empty = proxy.contextBefore == ""
+        if (count == 1) proxy.deleteBackward() else proxy.deleteBackward(count)
+        if (empty) return
+        if (proxy.contextBefore == "") column = 0 else step(-count)
+    }
+
+    private fun moveCaret(steps: Int) {
+        val proxy = proxy ?: return
+        val count = abs(steps)
+        // 知道光标那一侧剩下多少字时，只走那么多。
+        val there = if (steps < 0) {
+            proxy.contextBefore?.let { if (it.dropLastGraphemes(count).isEmpty()) it.graphemeCount() else count }
+        } else {
+            proxy.contextAfter?.graphemes()?.take(count)?.size
+        } ?: count
+        proxy.moveCursor(steps)
+        step(if (steps < 0) -there else there)
+        if (steps < 0 && proxy.contextBefore == "") column = 0
+    }
+
+    private inline fun composed(pinyin: PinyinEngine, change: () -> Unit) {
+        val length = pinyin.rawInput.length
+        change()
+        step(pinyin.rawInput.length - length)
+    }
+
+    private fun followField() {
+        if (proxy?.documentID == columnDocument) return
+        columnDocument = proxy?.documentID
+        column = 0
+        contextSeen = null
     }
 
     // MARK: - 中文
@@ -489,7 +552,7 @@ class TypingSession(
                 compositionStart = proxy?.contextBefore to proxy?.documentID
                 pinyin.fieldAllowsLearning = mayLearn // [pinyin] may have been assigned after the field started.
             }
-            pinyin.type(character.lowercase()[0])
+            composed(pinyin) { pinyin.type(character.lowercase()[0]) }
             refreshCandidates()
             return true
         }
@@ -499,20 +562,21 @@ class TypingSession(
                 FunctionKeyID.`return` -> commitPinyin(pinyin.rawInput)
                 else -> {
                     val converted = commitFirst(pinyin)
-                    commitPinyin(converted + ChinesePunctuation.convert(text, converted))
+                    val punctuation = ChinesePunctuation.convert(text, converted)
+                    commitPinyin(converted + punctuation, typed = punctuation)
                 }
             }
             return true
         }
         val punctuation = ChinesePunctuation.convert(text, proxy?.contextBefore)
         if (punctuation == text) return false
-        commitPinyin(punctuation)
+        commitPinyin(punctuation, typed = punctuation)
         return true
     }
 
     /** R33.5：球对准组合里剩下的最后一个字母；组合删空后回到正文。 */
     private fun deleteComposed(pinyin: PinyinEngine) {
-        pinyin.deleteBackward()
+        composed(pinyin) { pinyin.deleteBackward() }
         container?.keyboardView?.backspace(pinyin.rawInput.trimEnd('\'').ifEmpty { proxy?.contextBefore })
     }
 
@@ -529,11 +593,14 @@ class TypingSession(
         return EnglishMix.merge(letters, composition.candidates, offers)
     }
 
-    private fun commitPinyin(text: String) {
+    /** [typed] 是随这次上屏新打的标点；拼音字母在敲下时已经走过格。 */
+    private fun commitPinyin(text: String, typed: String = "") {
         pinyin?.reset()
         willPerformKey?.invoke("")
         isEditingCandidate = true
+        replacingUnknown()
         proxy?.insertText(text)
+        step(typed.graphemeCount())
         isEditingCandidate = false
         didPerformKey?.invoke()
         lastCommit = text
@@ -577,7 +644,7 @@ class TypingSession(
         val count = deleteRepeatCount(before, wordMode = now - downAt >= 1.0 && before != lastRepeatBefore)
         if (count <= 0) return
         willPerformKey?.invoke(FunctionKeyID.delete)
-        proxy?.deleteBackward(count)
+        delete(count)
         lastRepeatBefore = before
         if (before?.isEmpty() != true) vibrate()
         if (before != "") container?.keyboardView?.backspace(proxy?.contextBefore)
@@ -630,7 +697,7 @@ class TypingSession(
         container?.showDeleteSelection(null)
         if (!delete || done.stale || done.steps == 0) return
         if (done.pinyin != null) {
-            pinyin?.reset()
+            pinyin?.let { composed(it) { it.reset() } }
             refreshCandidates()
             return
         }
@@ -638,7 +705,7 @@ class TypingSession(
         if (proxy.contextBefore != done.before || proxy.contextAfter != done.after || proxy.documentID != done.document) return
         willPerformKey?.invoke(FunctionKeyID.delete)
         isEditingCandidate = true
-        proxy.deleteBackward(done.text.graphemeCount())
+        delete(done.text.graphemeCount())
         isEditingCandidate = false
         automaticBoundary = null
         spaceShortcut.reset()
@@ -700,7 +767,7 @@ class TypingSession(
             it.reset()
         }
         val readable = proxy.contextBefore != null
-        proxy.insertText(value)
+        insert(value)
         isEditingCandidate = false
         automaticBoundary = null
         spaceShortcut.reset()
@@ -761,6 +828,8 @@ class TypingSession(
     /** 宿主文本变化（文字、光标、选区）→ 旧候选失效，按新上下文重算。 */
     fun textDidChange() {
         if (isEditingCandidate) return
+        followField()
+        val seen = contextSeen
         if (undo != null && !undoMatches) clearUndo()
         slide?.let {
             if (proxy?.contextBefore != it.before || proxy?.documentID != it.document) {
@@ -774,6 +843,10 @@ class TypingSession(
         if (pendingText.isNotEmpty() && !completionContextMatches) stopCompletion()
         synchronizeField()
         discardMovedComposition()
+        // R34.10：应用清空了输入框（发送、清除按钮）。要看到从有到无，迟到的空不算。
+        if (!seen.isNullOrEmpty() && proxy?.contextBefore == "" && proxy?.contextAfter.isNullOrEmpty() &&
+            pinyin?.isComposing != true
+        ) column = 0
         refreshCandidates()
     }
 
@@ -800,12 +873,11 @@ class TypingSession(
 
     private fun refreshCandidates() {
         syncAutoShift()
+        followField()
         val context = proxy?.contextBefore
-        if (host == Host.KEYBOARD_EXTENSION && context != null) {
-            // A keyboard receives text, not the host's caret rectangle.
-            val line = context.substring(context.indexOfLast { it.toString().isNewline } + 1)
-            container?.keyboardView?.followCaret(line.graphemeCount() % 19 / 18f, animated = true)
-        }
+        if (context != null) contextSeen = context
+        // A keyboard receives text, not the host's caret rectangle, so it counts its own steps.
+        if (host == Host.KEYBOARD_EXTENSION) container?.keyboardView?.followCaret(column / 18f, animated = true)
         val composition = pinyin?.state ?: PinyinEngine.State()
         pinyinShown = mixed(composition)
         container?.setPinyin(composition.preedit, pinyinShown.map { it.word }, composition.hasMore)
@@ -898,7 +970,7 @@ class TypingSession(
         val text = item.word + if (addsSpaceAtEnd) " " else ""
         val suffix = text.substring(text.graphemes().take(shared).sumOf { it.length })
         isEditingCandidate = true
-        repeat(item.deleteCount - shared) { proxy?.deleteBackward() }
+        repeat(item.deleteCount - shared) { delete() }
         val before = proxy?.contextBefore
         if (before != null && (suffix.isNotEmpty() || shared < item.deleteCount)) {
             val original = context.suffixGraphemes(item.deleteCount)
@@ -910,7 +982,7 @@ class TypingSession(
         // 快捷输入原样一次插入（".com" 没有对应的键可演示）。
         val isShortcut = item.deleteCount == 0 && shortcuts?.contains(item.word) == true
         if (!settings.animatesCompletions || suffix.isEmpty() || isShortcut) {
-            if (suffix.isNotEmpty()) proxy?.insertText(suffix)
+            if (suffix.isNotEmpty()) insert(suffix)
             updateUndo(suffix)
             rememberAutomaticBoundary()
             isEditingCandidate = false
@@ -964,7 +1036,7 @@ class TypingSession(
         val character = pendingText.firstGrapheme()!!
         pendingText = pendingText.substring(character.length)
         isEditingCandidate = true
-        proxy?.insertText(character)
+        insert(character)
         updateUndo(character)
         expectedContext = proxy?.contextBefore
         isEditingCandidate = false
@@ -993,7 +1065,7 @@ class TypingSession(
             val withSpace = addsSpaceAtEnd
             stopCompletion()
             isEditingCandidate = true
-            proxy?.insertText(text)
+            insert(text)
             updateUndo(text)
             isEditingCandidate = false
             addsSpaceAtEnd = withSpace
@@ -1058,9 +1130,9 @@ class TypingSession(
         spaceShortcut.reset()
         isEditingCandidate = true
         val shared = commonPrefixCount(change.inserted, change.original)
-        repeat(change.inserted.graphemeCount() - shared) { proxy?.deleteBackward() }
+        repeat(change.inserted.graphemeCount() - shared) { delete() }
         val tail = change.original.graphemes().drop(shared).joinToString("")
-        if (tail.isNotEmpty()) proxy?.insertText(tail)
+        if (tail.isNotEmpty()) insert(tail)
         isEditingCandidate = false
         if (change.isCorrection) {
             rejectedCorrection = change.before.dropLast(change.inserted.length) + change.original to change.document
@@ -1126,6 +1198,8 @@ class TypingSession(
         audioActive = false
         holdShift(false)
         endSlide(false)
+        column = 0
+        if (host == Host.KEYBOARD_EXTENSION) container?.keyboardView?.followCaret(0f, animated = false)
         clearUndo()
         pinyin?.reset()
         deleteDownAt = null
@@ -1147,6 +1221,7 @@ class TypingSession(
 
     /** 键盘再次显示：同一输入框、光标前后文字未变且在一分钟内时，按原始字母重新打入拼音。 */
     fun keyboardDidAppear() {
+        followField()
         val saved = keptComposition ?: return
         keptComposition = null
         val pinyin = pinyin ?: return
@@ -1168,7 +1243,7 @@ class TypingSession(
         pinyin.reset()
         pinyin.fieldAllowsLearning = mayLearn
         compositionStart = before to proxy.documentID
-        for (c in saved.raw) pinyin.type(c)
+        composed(pinyin) { for (c in saved.raw) pinyin.type(c) }
         closeCandidateGrid()
         refreshCandidates()
     }

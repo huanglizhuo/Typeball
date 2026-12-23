@@ -256,7 +256,11 @@ public final class MechanicalKeyboardView: UIView {
         rebuildAccessibilityElements()
     }
 
+    /// 测试观察字球的位置（R34）。
+    var onFollowCaret: ((CGFloat) -> Void)?
+
     func followCaret(_ fraction: CGFloat, animated: Bool) {
+        onFollowCaret?(fraction)
         caretFraction = min(1, max(0, fraction))
         selectric.followCaret(caretFraction, animated: animated)
         if selectric.isAnimating { startDisplayLink() }
