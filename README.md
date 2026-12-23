@@ -1,6 +1,49 @@
+<img src="Design/Typeball/Icon/icon.svg" width="96" alt="Typeball 图标">
+
 # Typeball
 
-IBM Selectric 风格的机械打字机键盘，支持 iOS 和 Android。
+IBM Selectric 风格的机械打字机键盘，支持 iOS 和 Android。每按一个键，字球就转到那个字母，敲下去，再右移一格。
+
+<table>
+  <tr>
+    <th></th>
+    <th colspan="2">浅色</th>
+    <th colspan="2">深色</th>
+  </tr>
+  <tr>
+    <th>iOS</th>
+    <td><img src="Design/Previews/Screenshots/ios-home-light.webp" width="190" alt="iOS 首页，浅色"></td>
+    <td><img src="Design/Previews/Screenshots/ios-typing-light.webp" width="190" alt="iOS 试打页，浅色"></td>
+    <td><img src="Design/Previews/Screenshots/ios-home-dark.webp" width="190" alt="iOS 首页，深色"></td>
+    <td><img src="Design/Previews/Screenshots/ios-typing-dark.webp" width="190" alt="iOS 试打页，深色"></td>
+  </tr>
+  <tr>
+    <th>Android</th>
+    <td><img src="Design/Previews/Screenshots/android-home-light.webp" width="190" alt="Android 首页，浅色"></td>
+    <td><img src="Design/Previews/Screenshots/android-typing-light.webp" width="190" alt="Android 试打页，浅色"></td>
+    <td><img src="Design/Previews/Screenshots/android-home-dark.webp" width="190" alt="Android 首页，深色"></td>
+    <td><img src="Design/Previews/Screenshots/android-typing-dark.webp" width="190" alt="Android 试打页，深色"></td>
+  </tr>
+</table>
+
+## 功能
+
+- **中文拼音和英文**：点地球键切换中英文，长按切换系统输入法。中文模式下也能直接打出英文词。
+- **拼音容错**：自动处理 `zhogn` 这类错拼；平翘舌、前后鼻音、n/l 模糊音可以分别打开。
+- **英文纠错**：按空格时改正有把握的错词，紧接着按退格恢复原词。
+- **快捷手势**：长按字母输入数字和符号，按住空格移动光标，按住退格左滑删除整词。
+- **剪贴板**：刚复制的文字可以一键粘贴。历史记录默认关闭，打开后可以固定常用内容。
+- **外观**：深色和浅色默认跟随系统，也可以手动选；界面有简体中文和英文。
+- **反馈**：按键音、震动和按键预览都可以单独关闭。
+- **试打页**：在稿纸上打字，可以重播打字过程，或把稿纸分享成图片。
+
+## 隐私
+
+输入内容不会上传，Android 版没有申请联网权限。中文输入会在本机记住选过的词，可以在设置里关闭或清除。
+
+iOS 的“完全访问”是可选的，用于在其他 App 里播放按键音、同步设置和显示粘贴按钮，不开也能打字。
+
+## 目录
 
 | 目录 | 内容 |
 | --- | --- |
@@ -9,11 +52,13 @@ IBM Selectric 风格的机械打字机键盘，支持 iOS 和 Android。
 | `testdata/` | 两端共用的测试向量，由 iOS 测试生成 |
 | `Design/Typeball/` | 字球、键帽与机械窗口的 Blender 源文件及导出脚本 |
 | `Design/Typeball/Icon/` | 图标与首页标志的 SVG；`export.sh` 写出两端的 PNG |
-| `Design/Previews/` | 预览图与视频 |
+| `Design/Previews/` | 预览图与视频；`Screenshots/` 是上面的 App 截图 |
 
 `.blend` 文件由 Git LFS 管理，克隆前先运行 `git lfs install`。
 
 ## 构建
+
+最低支持 iOS 16 和 Android 8.0（API 26）。
 
 拼音引擎和词库不入库，首次克隆后先各生成一次（需要联网、Xcode、cmake ≥ 3.25）：
 
@@ -21,6 +66,8 @@ IBM Selectric 风格的机械打字机键盘，支持 iOS 和 Android。
 bash iOS/Scripts/build-librime.sh        # 从源码编译 librime
 bash iOS/Scripts/build-pinyin-data.sh    # 裁剪并预编译万象词库；加 --check 检查质量
 ```
+
+### iOS
 
 工程配置写在 `iOS/project.yml`，直接修改它；增删源文件或改配置后运行脚本重新生成工程：
 
