@@ -139,18 +139,41 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         updateVisibility()
     }
 
+    /** R39 借光标提示的那一行。只在栏里没有别的内容时出现（返回 true）；之后任何内容都把它撤掉。 */
+    fun showSwitchHint(): Boolean {
+        if (preedit.isNotEmpty() || status != null || undoTitle != null || items.isNotEmpty() ||
+            currentWord != null || cursorShown || selection.text.isNotEmpty()
+        ) return false
+        hinting = true
+        cursorLabel.text = context.getString(R.string.switch_hint)
+        updateVisibility()
+        return true
+    }
+
+    fun hideSwitchHint() {
+        if (!hinting) return
+        hinting = false
+        cursorLabel.text = context.getString(R.string.cursor_hint)
+        updateVisibility()
+    }
+
+    private var hinting = false
+
     fun showCursorMode(active: Boolean) {
+        hideSwitchHint()
         cursorShown = active
         updateVisibility()
     }
 
     fun showSelection(text: String?) {
+        if (text != null) hideSwitchHint()
         selection.text = text?.replace("\n", "⏎").orEmpty()
         updateVisibility()
     }
 
     private fun updateVisibility() {
         val composing = preedit.isNotEmpty()
+        val cursorShown = cursorShown || hinting // 两种提示占同一行。
         fun show(view: View, visible: Boolean) {
             view.visibility = if (visible) VISIBLE else INVISIBLE
         }
@@ -167,12 +190,13 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         val selecting = selection.text.isNotEmpty()
         show(selection, selecting)
         if (selecting) for (view in words + listOf(undo, message, pinyinRow, preeditLabel, expand)) show(view, false)
-        onComposing?.invoke(!cursorShown && (composing || explaining || selecting))
+        onComposing?.invoke(hinting || !cursorShown && (composing || explaining || selecting)) // 长提示压过分隔线。
     }
 
     fun setStatus(status: DictionaryStatus?) {
         if (status == this.status) return
         this.status = status
+        if (status != null) hideSwitchHint()
         message.text = when (status) {
             DictionaryStatus.PREPARING -> context.getString(R.string.dictionary_preparing)
             DictionaryStatus.FAILED -> context.getString(R.string.dictionary_failed)
@@ -185,6 +209,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean) {
         this.hasMore = hasMore
         if (preedit == this.preedit && candidates == pinyin) return
+        if (preedit.isNotEmpty()) hideSwitchHint()
         // Appended candidates leave the row where the finger has it.
         val appends = preedit == this.preedit && candidates.size > pinyin.size &&
             candidates.subList(0, pinyin.size) == pinyin
@@ -281,6 +306,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private var strong: Int? = null
 
     fun setItems(items: List<CandidateItem>, currentWord: String?, strong: Int? = null) {
+        if (items.isNotEmpty() || currentWord != null) hideSwitchHint()
         this.strong = strong
         this.items = items
         this.currentWord = currentWord
@@ -304,6 +330,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     }
 
     fun updateUndo(title: String?) {
+        if (title != null) hideSwitchHint()
         undoTitle = title
         undo.text = title ?: ""
         updateVisibility()

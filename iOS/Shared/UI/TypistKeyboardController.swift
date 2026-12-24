@@ -3,10 +3,10 @@ import UIKit
 private actor PredictionWorker {
     private lazy var engine = CandidateEngine()
 
-    func lookup(_ context: String, after: String?, correcting: Bool, nearbyKeys: [Int: String])
+    func lookup(_ context: String, after: String?, correcting: Bool, nearbyKeys: [Int: String], keeping kept: [String])
         -> (items: [CandidateItem], strong: Int?) {
         guard !Task.isCancelled else { return ([], nil) }
-        let correction = correcting ? engine.correction(before: context, after: after, nearbyKeys: nearbyKeys) : nil
+        let correction = correcting ? engine.correction(before: context, after: after, nearbyKeys: nearbyKeys, keeping: kept) : nil
         return CandidateEngine.showing(correction, in: engine.candidates(contextBefore: context, nearbyKeys: nearbyKeys))
     }
 }
@@ -77,6 +77,7 @@ public final class TypistKeyboardController: NSObject {
     /// R21：组合里每个字母落点偏向的邻键；删掉的尾部留着不管，用时按拼音长度截取。
     private var pinyinNeighbors: [Character?] = []
     private var undoExpiry: Timer?
+    private var switchHintExpiry: Timer?
     private var lettersTyped = 0
     private var contact: (key: String, neighbor: String?)?
     private var wordContacts: [Int: String] = [:]
@@ -132,6 +133,9 @@ public final class TypistKeyboardController: NSObject {
         container.keyboardView.onLanguageLongPress = switchKeyboard.map { action in
             { [weak self] in
                 self?.vibrateKey()
+                // R39 长按过就不再提示。
+                self?.settings.switchHintCount = 3
+                self?.hideSwitchHint()
                 action()
             }
         }
@@ -249,8 +253,10 @@ public final class TypistKeyboardController: NSObject {
 
     /// MechanicalKeyboardView 抬起提交（onKey）。
     public func handleKey(_ keyID: String) {
+        hideSwitchHint()
         if keyID == FunctionKeyID.language {
             setLanguage(language == .chinese ? .english : .chinese)
+            offerSwitchHint()
             return
         }
         finishPendingCompletion()
@@ -364,7 +370,8 @@ public final class TypistKeyboardController: NSObject {
 
     private func correction() -> CandidateItem? {
         guard correctionAllowed, let proxy else { return nil }
-        return candidates.correction(before: proxy.contextBefore, after: proxy.contextAfter, nearbyKeys: nearbyKeys)
+        return candidates.correction(before: proxy.contextBefore, after: proxy.contextAfter, nearbyKeys: nearbyKeys,
+                                     keeping: settings.keptWords)
     }
 
     private func apply(_ fix: CandidateItem, to typed: String, proxy: TypistTextProxy) {
@@ -707,7 +714,11 @@ public final class TypistKeyboardController: NSObject {
 
     /// 让引擎跟上设置。切换方案会丢掉组合，所以先把拼音按字母上屏。
     private func configurePinyin() {
-        guard let pinyin else { return }
+        guard let pinyin else {
+            // 没有引擎也要跟着清撤销过的词。
+            if host == .keyboardExtension { settings.applyPendingClear { false } }
+            return
+        }
         let learns = settings.learnsWords, fuzzy = settings.fuzzyPinyin
         if pinyin.isComposing, learns != pinyin.learns || fuzzy != pinyin.fuzzy { commitPinyin(pinyin.rawInput) }
         pinyin.configure(learns: learns, fuzzy: fuzzy)
@@ -717,6 +728,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func clearLearnedWords() -> Bool {
         Self.savedComposition = nil
+        settings.forgetKeptWords()
         retryPinyin()
         guard let pinyin else { return false }
         if pinyin.isComposing { commitPinyin(pinyin.rawInput) }
@@ -1013,9 +1025,10 @@ public final class TypistKeyboardController: NSObject {
         container?.candidateBar.setItems(candidateItems, currentWord: current)
         guard !numeric, let context, !context.isEmpty else { return }
         let nearbyKeys = nearbyKeys, after = proxy?.contextAfter, correcting = correctionAllowed
+        let kept = settings.keptWords
         let worker = predictions
         predictionTask = Task { @MainActor [weak self] in
-            let found = await worker.lookup(context, after: after, correcting: correcting, nearbyKeys: nearbyKeys)
+            let found = await worker.lookup(context, after: after, correcting: correcting, nearbyKeys: nearbyKeys, keeping: kept)
             guard !Task.isCancelled, let self, self.candidateContextSnapshot == context else { return }
             self.candidateItems = found.items
             self.container?.candidateBar.setItems(found.items, currentWord: current, strong: found.strong)
@@ -1184,6 +1197,22 @@ public final class TypistKeyboardController: NSObject {
         guard let change = undo, matches(change) else { clearUndo(); return }
         restore(change)
     }
+    /// R39 点地球键切了语言、候选栏又空着时，提示长按换输入法。只有键盘里的地球键能长按。
+    private func offerSwitchHint() {
+        guard settings.switchHintCount < 3, container?.keyboardView.onLanguageLongPress != nil,
+              container?.candidateBar.showSwitchHint() == true else { return }
+        settings.switchHintCount += 1
+        switchHintExpiry = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+            self?.hideSwitchHint()
+        }
+    }
+
+    private func hideSwitchHint() {
+        switchHintExpiry?.invalidate()
+        switchHintExpiry = nil
+        container?.candidateBar.hideSwitchHint()
+    }
+
     private func restore(_ change: CandidateUndo) {
         stopCompletion()
         clearUndo()
@@ -1198,6 +1227,8 @@ public final class TypistKeyboardController: NSObject {
         isEditingCandidate = false
         if change.isCorrection {
             rejectedCorrection = (String(change.before.dropLast(change.inserted.count)) + change.original, change.document)
+            // R37 关掉“记住选过的词”或密码框里不记。
+            if settings.learnsWords, proxy?.isSecureTextEntry != true { settings.keepWord(change.original) }
         }
         candidateContextSnapshot = nil
         refreshCandidates()
@@ -1265,6 +1296,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 键盘收起：停止声音（计划要求收起后无循环声）。
     public func keyboardWillDisappear() {
+        hideSwitchHint()
         endWordDelete(commit: false)
         clipboardTimer?.invalidate()
         clipboardTimer = nil

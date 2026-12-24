@@ -89,6 +89,7 @@ class TypingSession(
     /** R21：组合里每个字母落点偏向的邻键；删掉的尾部留着不管，用时按拼音长度截取。 */
     private var pinyinNeighbors: List<Char?> = emptyList()
     private var undoExpiry: Cancellable? = null
+    private var switchHintExpiry: Cancellable? = null
     private var contact: Pair<String, String?>? = null
     private val wordContacts = HashMap<Int, String>()
     private var contactContext: String? = null
@@ -256,8 +257,10 @@ class TypingSession(
 
     /** 抬起提交（onKey）。 */
     fun handleKey(keyID: String) {
+        hideSwitchHint()
         if (keyID == FunctionKeyID.language) {
             setLanguage(if (language == InputLanguage.CHINESE) InputLanguage.ENGLISH else InputLanguage.CHINESE)
+            offerSwitchHint()
             return
         }
         finishPendingCompletion()
@@ -368,7 +371,7 @@ class TypingSession(
 
     private fun correction(): CandidateItem? {
         if (!correctionAllowed) return null
-        return candidates?.correction(proxy?.contextBefore, proxy?.contextAfter, nearbyKeys)
+        return candidates?.correction(proxy?.contextBefore, proxy?.contextAfter, nearbyKeys, settings.keptWords)
     }
 
     private fun applyCorrection(fix: CandidateItem, typed: String, proxy: TypistTextProxy) {
@@ -521,6 +524,26 @@ class TypingSession(
         pinyin.configure(settings.learnsWords, settings.fuzzyPinyin)
     }
 
+    /** R39 点地球键切了语言、候选栏又空着时，提示长按换输入法。 */
+    private fun offerSwitchHint() {
+        val container = container ?: return
+        if (settings.switchHintCount >= 3 || !container.canHoldToSwitch || !container.showSwitchHint()) return
+        settings.switchHintCount++
+        switchHintExpiry = scheduler.schedule(2.5) { hideSwitchHint() }
+    }
+
+    private fun hideSwitchHint() {
+        switchHintExpiry?.cancel()
+        switchHintExpiry = null
+        container?.hideSwitchHint()
+    }
+
+    /** R39 长按地球键换了输入法：以后不再提示。 */
+    fun didHoldSwitchKey() {
+        settings.switchHintCount = 3
+        hideSwitchHint()
+    }
+
     private fun showDictionaryStatus() {
         val missing = language == InputLanguage.CHINESE && pinyin == null
         container?.setDictionaryStatus(dictionary.takeIf { missing && it != DictionaryStatus.READY })
@@ -528,6 +551,7 @@ class TypingSession(
 
     fun clearLearnedWords(): Boolean {
         keptComposition = null
+        settings.forgetKeptWords()
         val cleared = pinyin?.clearLearnedWords() ?: return false
         refreshCandidates()
         return cleared
@@ -939,10 +963,11 @@ class TypingSession(
         val nearbyKeys = nearbyKeys
         val after = proxy?.contextAfter
         val correcting = correctionAllowed
+        val kept = settings.keptWords
         var strong: Int? = null
         val generation = predictionGeneration
         predictionTask = scheduler.background({
-            val correction = if (correcting) candidates.correction(context, after, nearbyKeys) else null
+            val correction = if (correcting) candidates.correction(context, after, nearbyKeys, kept) else null
             val (items, index) = CandidateEngine.showing(correction, candidates.candidates(context, nearbyKeys))
             strong = index
             items
@@ -1156,6 +1181,8 @@ class TypingSession(
         isEditingCandidate = false
         if (change.isCorrection) {
             rejectedCorrection = change.before.dropLast(change.inserted.length) + change.original to change.document
+            // R37 关掉“记住选过的词”或不许学习的输入框里不记。
+            if (settings.learnsWords && mayLearn) settings.keepWord(change.original)
         }
         candidateContextSnapshot = null
         refreshCandidates()
@@ -1213,6 +1240,7 @@ class TypingSession(
             null
         }
         audioActive = false
+        hideSwitchHint()
         holdShift(false)
         endSlide(false)
         column = 0

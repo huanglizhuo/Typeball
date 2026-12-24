@@ -214,6 +214,15 @@ class FakeContainer : TypingContainer {
     }
 
     override fun showCursorMode(active: Boolean) {}
+    override var canHoldToSwitch = false
+    var switchHint = false
+    override fun showSwitchHint(): Boolean {
+        switchHint = items.isEmpty() && preedit.isEmpty() && status == null && undoTitle == null
+        return switchHint
+    }
+    override fun hideSwitchHint() {
+        switchHint = false
+    }
     override fun applyAppearance(settings: TypingSettings) {}
     override fun setSettingsPanel(visible: Boolean) {
         isSettingsPanelVisible = visible
@@ -231,6 +240,8 @@ class FakeSettings : TypingSettings {
     override var animatesCompletions = true
     override var theme = KeyboardTheme.SYSTEM
     override var learnsWords = true
+    override var keptWords = emptyList<String>()
+    override var switchHintCount = 0
     override var fuzzyPinyin = emptySet<FuzzyPinyin>()
     override var soundEnabled = true
     override var hapticsEnabled = true

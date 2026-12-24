@@ -445,6 +445,9 @@ final class BallStepTests: XCTestCase {
     private var cell = 0
     private var calls = 0
 
+    // 默认设置写在标准域里：撤销过的词不能留给别的用例。
+    override func setUp() { KeyboardSettings().forgetKeptWords() }
+
     private func start(_ text: String = "", language: InputLanguage = .english,
                        host: TypistKeyboardController.Host = .keyboardExtension, animates: Bool = false) {
         let settings = KeyboardSettings()
@@ -467,6 +470,7 @@ final class BallStepTests: XCTestCase {
     override func tearDown() {
         TypistKeyboardController.clearProcessSavedCompositionForTesting()
         PinyinEngineTests.engine?.reset()
+        KeyboardSettings().forgetKeptWords()
         for key in ["clothtype.language", "clothtype.animateCompletions", "clothtype.automaticWordSpace"] {
             UserDefaults.standard.removeObject(forKey: key)
             UserDefaults.standard.removeObject(forKey: key + ".changedAt")
@@ -645,6 +649,7 @@ final class BallStepTests: XCTestCase {
         XCTAssertEqual(buffer.text, "Teh")
         type(" x")
         XCTAssertEqual(moves { press("space") }, [6])
+        KeyboardSettings().forgetKeptWords() // R37 撤销过的词不再纠。
         start()
         type("teh ")
         XCTAssertEqual(moves { controller.restoreCandidate() }, [3], "按钮撤销")

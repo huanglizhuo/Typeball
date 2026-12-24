@@ -93,16 +93,41 @@ public struct KeyboardSettings {
     var learnedWordsClearedAt: TimeInterval? { read("clothtype.learnedWordsClearedAt") as? TimeInterval }
     /// 本进程的词典清到了哪一次。只存本地，不共享。
     private static let clearedMarkKey = "clothtype.learnedWordsClearedMark"
+    private static let keptClearedMarkKey = "clothtype.keptWordsClearedMark"
+
+    /// R37 撤销过纠正的词（小写，最近的在后）。和词典一样各进程一份，不进 App Group。
+    var keptWords: [String] { local.stringArray(forKey: "clothtype.keptWords") ?? [] }
+
+    func keepWord(_ word: String) {
+        let word = word.lowercased()
+        local.set(Array((keptWords.filter { $0 != word } + [word]).suffix(500)), forKey: "clothtype.keptWords")
+    }
+
+    func forgetKeptWords() { local.removeObject(forKey: "clothtype.keptWords") }
+
+    /// R39 换输入法提示已出现的次数；长按过就记满 3。
+    var switchHintCount: Int {
+        get { local.integer(forKey: "clothtype.switchHintCount") }
+        set { local.set(newValue, forKey: "clothtype.switchHintCount") }
+    }
 
     /// 本进程刚清除了自己的词典。`writable` 表示能否写共享存储；能写才记下时间通知另一侧。
     func recordLearnedWordsClear(writable: Bool) {
         if writable { write(Date().timeIntervalSince1970, "clothtype.learnedWordsClearedAt") }
-        if let at = learnedWordsClearedAt { local.set(at, forKey: Self.clearedMarkKey) }
+        guard let at = learnedWordsClearedAt else { return }
+        local.set(at, forKey: Self.clearedMarkKey)
+        local.set(at, forKey: Self.keptClearedMarkKey)
     }
 
     /// App 里清除过而本进程还没清时执行 `clear`；成功才记下，否则下次再试。
     func applyPendingClear(_ clear: () -> Bool) {
-        guard let at = learnedWordsClearedAt, at != local.double(forKey: Self.clearedMarkKey), clear() else { return }
+        guard let at = learnedWordsClearedAt else { return }
+        // 撤销过的词不靠拼音引擎，单独记账：引擎清除失败重试时不再删一遍。
+        if at != local.double(forKey: Self.keptClearedMarkKey) {
+            forgetKeptWords()
+            local.set(at, forKey: Self.keptClearedMarkKey)
+        }
+        guard at != local.double(forKey: Self.clearedMarkKey), clear() else { return }
         local.set(at, forKey: Self.clearedMarkKey)
     }
 

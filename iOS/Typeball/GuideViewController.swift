@@ -59,7 +59,7 @@ final class GuideViewController: UIViewController {
         sheet.layer.cornerCurve = .continuous
         sheet.clipsToBounds = true
 
-        let privacy = WorkbenchStyle.text(String(localized: "输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"),
+        let privacy = WorkbenchStyle.text(String(localized: "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"),
                                            style: .footnote, size: 13, color: WorkbenchStyle.muted)
         let stack = WorkbenchStyle.column([heading, introduction, sheet, privacy], spacing: 13)
         stack.setCustomSpacing(22, after: introduction)

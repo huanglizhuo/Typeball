@@ -65,6 +65,97 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertEqual(buffer.text, "Teh world", "隔了别的键，⌫ 只删字")
     }
 
+    // MARK: - R37
+
+    private var stored: KeyboardSettings { KeyboardSettings(suiteName: suite) }
+
+    func testUndoneWordIsKeptEverywhereInAnyCase() {
+        start("I saw ")
+        type("teh ")
+        delete()
+        XCTAssertEqual(stored.keptWords, ["teh"])
+        start("Then Teh")
+        settle()
+        XCTAssertFalse(bar.words.contains { $0.titleLabel!.font.fontDescriptor.symbolicTraits.contains(.traitBold) },
+                       "不加粗纠正")
+        type(" ")
+        XCTAssertEqual(buffer.text, "Then Teh ")
+    }
+
+    func testUndoNotKeptWhenNotLearningOrSecure() {
+        var settings = stored
+        settings.learnsWords = false
+        start()
+        type("teh ")
+        controller.restoreCandidate()
+        XCTAssertEqual(buffer.text, "Teh")
+        XCTAssertEqual(stored.keptWords, [])
+        settings.learnsWords = true
+        start()
+        type("teh ")
+        buffer.secure = true
+        controller.restoreCandidate()
+        XCTAssertEqual(stored.keptWords, [])
+    }
+
+    func testKeptWordsCapAndClearing() {
+        let settings = stored
+        for i in 0...500 { settings.keepWord("w\(i)") }
+        settings.keepWord("W1")
+        XCTAssertEqual(settings.keptWords.count, 500)
+        XCTAssertEqual(settings.keptWords.first, "w2")
+        XCTAssertEqual(settings.keptWords.last, "w1")
+        start()
+        XCTAssertTrue(container.actions.onClearWords?() != nil)
+        XCTAssertEqual(stored.keptWords, [])
+    }
+
+    func testAppClearReachesKeyboardEvenWithoutEngine() {
+        let app = stored
+        app.keepWord("teh")
+        app.recordLearnedWordsClear(writable: true)
+        app.keepWord("teh")
+        // 模拟键盘进程还没跟上这次清除。
+        UserDefaults(suiteName: suite)?.removeObject(forKey: "clothtype.keptWordsClearedMark")
+        controller = TypistKeyboardController(host: .keyboardExtension, settings: stored, pinyin: { nil })
+        controller.attach(container: container, proxy: buffer)
+        XCTAssertEqual(stored.keptWords, [])
+        stored.keepWord("teh")
+        controller.attach(container: container, proxy: buffer)
+        controller.reloadSettings()
+        XCTAssertEqual(stored.keptWords, ["teh"], "只清一次")
+    }
+
+    // MARK: - R39
+
+    func testGlobeHint() {
+        start()
+        controller.handleKey("language")
+        XCTAssertFalse(bar.showsSwitchHint, "试打页和没有长按的地方不提示")
+        controller = nil
+        var settings = stored
+        settings.language = .chinese
+        start(language: .chinese)
+        controller.switchKeyboard = {}
+        controller.attach(container: container, proxy: buffer)
+        controller.handleKey("language") // 英文空框有开头词
+        XCTAssertFalse(bar.showsSwitchHint)
+        controller.handleKey("language")
+        XCTAssertTrue(bar.showsSwitchHint)
+        XCTAssertEqual(stored.switchHintCount, 1)
+        controller.handleKey("shift")
+        XCTAssertFalse(bar.showsSwitchHint, "按任意键就撤")
+        for _ in 0..<8 { controller.handleKey("language") }
+        XCTAssertEqual(stored.switchHintCount, 3)
+        XCTAssertFalse(bar.showsSwitchHint)
+        settings.switchHintCount = 0
+        controller.handleKey("language")
+        controller.handleKey("language")
+        container.keyboardView.onLanguageLongPress?()
+        XCTAssertEqual(stored.switchHintCount, 3)
+        XCTAssertFalse(bar.showsSwitchHint)
+    }
+
     func testDoubleSpaceStillGivesAFullStop() {
         start()
         type("teh  ")

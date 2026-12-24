@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardTheme
+import com.clothpath.typeball.core.forgetKeptWords
+import com.clothpath.typeball.core.keepWord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +50,18 @@ class KeyboardSettingsTest {
         other.reload()
         assertFalse(other.soundEnabled)
         assertFalse(other.hapticsEnabled)
+
+        // R37/R39：撤销过的词按顺序保存，提示次数跨实例可见。
+        assertEquals(emptyList<String>(), settings.keptWords)
+        settings.keepWord("Teh")
+        settings.keepWord("wrold")
+        settings.keepWord("teh")
+        assertEquals(listOf("wrold", "teh"), other.keptWords)
+        settings.forgetKeptWords()
+        assertEquals(emptyList<String>(), other.keptWords)
+        assertEquals(0, settings.switchHintCount)
+        settings.switchHintCount = 3
+        assertEquals(3, other.switchHintCount)
 
         // 震动开关与原有按键音键值互不影响。
         settings.hapticsEnabled = true

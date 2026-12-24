@@ -26,9 +26,9 @@
     <string name="guide_hint_chinese">输入 nihao，选「你好」</string>
     <string name="guide_hint_english">输入 hello 试试</string>
     <string name="guide_success">✓ 收到「%1$s」，输入成功。</string>
-    <string name="privacy">输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。键盘可提供粘贴刚复制的文字；只有开启剪贴板历史后，复制的文字才会保存，且仅在本机。</string>
+    <string name="privacy">输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。键盘可提供粘贴刚复制的文字；只有开启剪贴板历史后，复制的文字才会保存，且仅在本机。</string>
     <string name="licences">开源许可</string>
-    <string name="settings_footer">这些偏好与键盘共用，改动即时生效。\n\n输入内容不会上传。中文输入会在本机记住你选过的词，可在设置中关闭或清除。键盘可提供粘贴刚复制的文字；只有开启剪贴板历史后，复制的文字才会保存，且仅在本机。\n\n拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。\n\n字体 Arimo 与 Liberation Mono（SIL OFL 1.1）。\n%1$s</string>
+    <string name="settings_footer">这些偏好与键盘共用，改动即时生效。\n\n输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。键盘可提供粘贴刚复制的文字；只有开启剪贴板历史后，复制的文字才会保存，且仅在本机。\n\n拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。\n\n字体 Arimo 与 Liberation Mono（SIL OFL 1.1）。\n%1$s</string>
     <string name="trial">试打</string>
     <string name="replay">重播</string>
     <string name="stop">停止</string>
@@ -88,6 +88,8 @@
     <string name="undo_insert">撤销插入</string>
     <string name="undo_restore">恢复 %1$s</string>
     <string name="cursor_hint">左右滑动移动光标</string>
+    <string name="switch_hint">长按地球键换输入法</string>
+    <string name="subtype_label">中文、英文</string>
     <string name="expand_candidates">展开候选</string>
     <string name="collapse_candidates">收起候选</string>
     <string name="key_delete">删除</string>

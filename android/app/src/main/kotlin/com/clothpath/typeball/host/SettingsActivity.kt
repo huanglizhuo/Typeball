@@ -10,6 +10,7 @@ import android.text.style.ClickableSpan
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.clothpath.typeball.core.forgetKeptWords
 import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import com.clothpath.typeball.keyboard.MachineSettingsView
@@ -40,7 +41,10 @@ class SettingsActivity : WorkbenchActivity() {
         controls.actions.onFuzzyPinyin = { settings.fuzzyPinyin = it }
         // The keyboard applies both when it next appears; clearing needs the engine now.
         Engines.load(this) {}
-        controls.actions.onClearLearnedWords = { Engines.pinyin?.clearLearnedWords() == true }
+        controls.actions.onClearLearnedWords = {
+            settings.forgetKeptWords()
+            Engines.pinyin?.clearLearnedWords() == true
+        }
         controls.setHint(hint)
         linkLicences(controls.footer)
 

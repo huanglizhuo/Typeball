@@ -351,6 +351,7 @@ PinyinEngine
 | `clothtype.keptWords` | [String]（R37），只存本机，App 与键盘各一份 | 空 |
 | `clothtype.switchHintCount` | Int（R39），只存本机 | 0 |
 | `clothtype.learnedWordsClearedAt` | 时间戳，iOS 经 App Group 传给键盘 | 无 |
+| `clothtype.keptWordsClearedMark` | 时间戳（R37，仅 iOS），只存本机：本进程的撤回记录清到了哪一次 | 无 |
 
 ---
 
@@ -541,3 +542,17 @@ T9 已由用户确认，T8 合并后派发；前后对比截图经用户同意�
 - 完全没有原候选时，纠错显示在最前，但空格仍不提交它。
 
 未验证：真机上的误触样本和延迟；R22（未做）。
+
+### 5.11 R37–R39（T23）
+
+代码已审查，与 T11 合并后重新测试。两端正式版都能编译（Android 未签名，iOS 只编译了模拟器版）。
+
+- iOS：299 项单元测试跑了两遍全量。`testChineseSymbolAfterPinyin` 两遍都失败，改动前的代码全量跑三遍也都失败；`testTheTouchedKeyOfTwoWithOneIdGoesDown` 失败一遍，它在按下 0.15 秒后检查动画帧，机器忙时会来不及，改动前的三遍里没有出现。这两项所在的类单独跑三遍全部通过。
+- Android：157 项核心测试通过。设备测试 113 项，107 项通过、1 项跳过、5 项失败：
+  - `theOpenGridLeavesTheBarAFingerTall`、`aReopenedGridStartsAtTheTopBelowTheBar`：改动前同样失败，164 dp 高时首行与收起键重叠 1 px。
+  - `aThreeFingerRollCommitsEachKeyOnce`、`aSecondFingerDecidesBetweenLetterAndSymbol`：模拟器太慢，长按先触发。交替各跑 12 次，合并后失败 8 次，改动前失败 5 次；这两项测的按键视图和输入规则没有改动。
+  - `typesQuicklyIntoALongDraft`：每键 37 ms，上限 32 ms，当时模拟器在后台更新应用；重跑通过。
+- 换键盘提示在 Android 模拟器上看过；文字较长，会压过候选栏分隔线，提示期间隐藏分隔线。
+- 英文模式的候选栏常有预测词，所以提示多在切到中文时出现。
+
+未验证：真机；iOS 系统键盘列表里 `zh-Hans` 的显示，以及密码等只收 ASCII 的输入框；iOS 提示的外观；Android 输入法选择框；iOS 界面测试；Android 压缩后的正式版运行。

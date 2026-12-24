@@ -27,7 +27,7 @@
 			<key>IsASCIICapable</key>
 			<true/>
 			<key>PrimaryLanguage</key>
-			<string>en-US</string>
+			<string>zh-Hans</string>
 			<key>RequestsOpenAccess</key>
 			<true/>
 		</dict>

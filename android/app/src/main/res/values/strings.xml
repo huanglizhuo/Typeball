@@ -27,9 +27,9 @@
     <string name="guide_hint_chinese">Type nihao, choose 你好</string>
     <string name="guide_hint_english">Try typing hello</string>
     <string name="guide_success">✓ Got “%1$s”. It works.</string>
-    <string name="privacy">What you type is never uploaded. Chinese input remembers the words you choose on this device; you can turn this off or clear them in Settings. The keyboard can offer to paste what you just copied; copied text is kept, on this device only, if you turn on Clipboard history.</string>
+    <string name="privacy">What you type is never uploaded. Words you choose, and words whose correction you undo, are remembered on this device; you can turn this off or clear them in Settings. The keyboard can offer to paste what you just copied; copied text is kept, on this device only, if you turn on Clipboard history.</string>
     <string name="licences">Open source licences</string>
-    <string name="settings_footer">These settings are shared with the keyboard and take effect at once.\n\nWhat you type is never uploaded. Chinese input remembers the words you choose on this device; you can turn this off or clear them in Settings. The keyboard can offer to paste what you just copied; copied text is kept, on this device only, if you turn on Clipboard history.\n\nPinyin engine: librime (BSD-3-Clause). Dictionary: 万象拼音 rime_wanxiang (amzxyz, CC BY 4.0), reduced.\n\nFonts: Arimo and Liberation Mono (SIL OFL 1.1).\n%1$s</string>
+    <string name="settings_footer">These settings are shared with the keyboard and take effect at once.\n\nWhat you type is never uploaded. Words you choose, and words whose correction you undo, are remembered on this device; you can turn this off or clear them in Settings. The keyboard can offer to paste what you just copied; copied text is kept, on this device only, if you turn on Clipboard history.\n\nPinyin engine: librime (BSD-3-Clause). Dictionary: 万象拼音 rime_wanxiang (amzxyz, CC BY 4.0), reduced.\n\nFonts: Arimo and Liberation Mono (SIL OFL 1.1).\n%1$s</string>
     <string name="trial">Try typing</string>
     <string name="replay">Replay</string>
     <string name="stop">Stop</string>
@@ -89,6 +89,8 @@
     <string name="undo_insert">Undo insert</string>
     <string name="undo_restore">Restore %1$s</string>
     <string name="cursor_hint">Slide to move the cursor</string>
+    <string name="switch_hint">Hold the globe key to change keyboards</string>
+    <string name="subtype_label">Chinese, English</string>
     <string name="expand_candidates">Show all candidates</string>
     <string name="collapse_candidates">Hide candidates</string>
     <string name="key_delete">Delete</string>

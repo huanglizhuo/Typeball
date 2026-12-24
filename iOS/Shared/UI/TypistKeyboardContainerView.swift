@@ -22,6 +22,7 @@ final class CandidateBarView: UIView {
         expand.accessibilityLabel = isExpanded ? String(localized: "收起候选") : String(localized: "展开候选")
     }
     var isUnavailable = false { didSet {
+        if isUnavailable { hideSwitchHint() }
         if oldValue != isUnavailable { updateVisibility() }
     } }
     /// 打中文时候选的点击高度：至少 40 pt，横屏的矮栏至少 32 pt，超出部分伸进键区上方的字球槽。
@@ -34,6 +35,7 @@ final class CandidateBarView: UIView {
     private(set) var pasteControl: UIPasteControl?
     var onPasteProviders: (([NSItemProvider]) -> Void)?
     func showPaste(_ visible: Bool) {
+        if visible { hideSwitchHint() }
         if visible, pasteControl == nil {
             let configuration = UIPasteControl.Configuration()
             configuration.displayMode = .iconAndLabel
@@ -58,12 +60,34 @@ final class CandidateBarView: UIView {
     }
     override func paste(itemProviders: [NSItemProvider]) { onPasteProviders?(itemProviders) }
 
+    /// R39 借光标提示的那一行。只在栏里没有别的内容时出现（返回 true）；之后任何内容都把它撤掉。
+    func showSwitchHint() -> Bool {
+        guard preedit.isEmpty, !isUnavailable, undoTitle == nil, !pasteOffered, items.isEmpty, currentWord == nil,
+              cursorLabel.isHidden, deletionLabel.isHidden else { return false }
+        hinting = true
+        cursorLabel.text = String(localized: "长按地球键换输入法")
+        cursorLabel.isHidden = false
+        updateVisibility()
+        return true
+    }
+    func hideSwitchHint() {
+        guard hinting else { return }
+        hinting = false
+        cursorLabel.text = String(localized: "左右滑动移动光标")
+        cursorLabel.isHidden = true
+        updateVisibility()
+    }
+    private var hinting = false
+    var showsSwitchHint: Bool { hinting }
+
     func showCursorMode(_ active: Bool) {
+        hideSwitchHint()
         cursorLabel.isHidden = !active
         updateVisibility()
     }
     /// R29 将要删掉的文字：划掉显示，末尾总看得见。
     func showDeletion(_ text: String?) {
+        if text != nil { hideSwitchHint() }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingHead
         style.alignment = .center
@@ -87,10 +111,11 @@ final class CandidateBarView: UIView {
         preeditLabel.isHidden = pinyinRow.isHidden
         expand.isHidden = pinyinRow.isHidden || pinyin.isEmpty
         retry.isHidden = cursor || composing || !isUnavailable
-        onComposing?(!pinyinRow.isHidden || !retry.isHidden || deleting)
+        onComposing?(!pinyinRow.isHidden || !retry.isHidden || deleting || hinting) // 长提示压过分隔线。
     }
     func setPinyin(preedit: String, candidates: [String]) {
         guard preedit != self.preedit || candidates != pinyin else { return }
+        if !preedit.isEmpty { hideSwitchHint() }
         // 加载更多只在末尾追加：保持滚动位置。
         let restart = preedit != self.preedit || !candidates.starts(with: pinyin)
         self.preedit = preedit
@@ -218,6 +243,7 @@ final class CandidateBarView: UIView {
     /// R30.5 按空格会用的候选，半粗体。
     private var strong: Int?
     func setItems(_ items: [CandidateItem], currentWord: String?, strong: Int? = nil) {
+        if !items.isEmpty || currentWord != nil { hideSwitchHint() }
         self.strong = strong
         self.items = items
         self.currentWord = currentWord
@@ -236,6 +262,7 @@ final class CandidateBarView: UIView {
         }
     }
     func updateUndo(_ title: String?) {
+        if title != nil { hideSwitchHint() }
         undoTitle = title
         undo.setTitle(title, for: .normal)
         undo.accessibilityLabel = title
@@ -586,7 +613,9 @@ public final class TypistKeyboardContainerView: UIView {
             controls.overrideUserInterfaceStyle = preferences?.theme.style ?? .unspecified
             controls.frame = bounds
             controls.bottomClearance = bottomClearance
+#if DEBUG
             controls.showsCalibration = canCalibrate?() == true
+#endif
             controls.setSoundNote(fullAccess == false
                 ? String(localized: "想听击键声，需要在系统设置里为本键盘开启「完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。") : nil)
             if let preferences { controls.display(preferences) }

@@ -87,6 +87,7 @@ class KeyboardService : InputMethodService() {
         container.showsGlobe = false
         container.onDarkChanged = ::styleNavigationBar
         container.keyboardView.onSwitchInputMethod = {
+            session.didHoldSwitchKey()
             getSystemService(InputMethodManager::class.java).showInputMethodPicker()
         }
         container.clipboard = clipboard

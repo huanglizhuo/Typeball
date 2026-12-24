@@ -85,6 +85,8 @@ internal class FakeSettings(override var theme: KeyboardTheme = KeyboardTheme.LI
     override var keyPreviewEnabled = true
     override var holdForSymbols = true
     override var learnsWords = true
+    override var keptWords = emptyList<String>()
+    override var switchHintCount = 0
     override var fuzzyPinyin = emptySet<FuzzyPinyin>()
 
     override fun reload() = Unit

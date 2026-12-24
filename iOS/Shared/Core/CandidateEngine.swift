@@ -150,8 +150,11 @@ public final class CandidateEngine {
     }
 
     /// 按空格会换成的词（大小写已按原词），连同要换掉几个字符；没把握时为 nil。
-    public func correction(before: String?, after: String?, nearbyKeys: [Int: String] = [:]) -> CandidateItem? {
+    public func correction(before: String?, after: String?, nearbyKeys: [Int: String] = [:],
+                           keeping kept: [String] = []) -> CandidateItem? {
+        // R37 撤销过纠正的词哪里都不再改。
         guard let word = Self.correctableWord(before: before, after: after), let before,
+              !kept.contains(word.lowercased()),
               let best = correctionProposal(word, history: Self.history(before.dropLast(word.count).suffix(160)),
                                             nearbyKeys: nearbyKeys),
               best.score >= Self.correctionMinScore, best.lead >= Self.correctionMargin else { return nil }

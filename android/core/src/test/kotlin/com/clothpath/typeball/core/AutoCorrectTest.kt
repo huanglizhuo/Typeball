@@ -1,6 +1,8 @@
 package com.clothpath.typeball.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -64,6 +66,93 @@ class AutoCorrectTest {
         assertEquals("I saw wrold", proxy.text)
         delete()
         assertEquals("I saw wrol", proxy.text)
+    }
+
+    @Test
+    fun anUndoneWordIsKeptEverywhereInAnyCase() {
+        start("I saw teh")
+        space()
+        delete()
+        assertEquals(listOf("teh"), settings.keptWords)
+
+        start("Then Teh")
+        assertNull(container.strong)
+        space()
+        assertEquals("Then Teh ", proxy.text)
+
+        // 清除已学词之后照常纠正。
+        session.clearLearnedWords()
+        start("we met teh")
+        space()
+        assertEquals("we met the ", proxy.text)
+    }
+
+    @Test
+    fun theUndoButtonKeepsTheWordOnlyWhereLearningIsAllowed() {
+        // 每次换一段文字：同一处撤销过的本来就不再纠。
+        for ((text, learns, traits) in listOf(
+            Triple("teh", false, FieldTraits()),
+            Triple("I saw teh", true, FieldTraits(noPersonalizedLearning = true)),
+        )) {
+            settings.learnsWords = learns
+            start(text, traits)
+            space()
+            container.undo()
+            assertEquals(text, proxy.text)
+            assertEquals(emptyList<String>(), settings.keptWords)
+        }
+        settings.learnsWords = true
+        start("we met teh")
+        space()
+        container.undo()
+        assertEquals(listOf("teh"), settings.keptWords)
+    }
+
+    @Test
+    fun atMost500KeptWordsTheOldestGoFirst() {
+        for (i in 0..500) settings.keepWord("w$i")
+        settings.keepWord("W1")
+        assertEquals(500, settings.keptWords.size)
+        assertEquals("w2", settings.keptWords.first())
+        assertEquals("w1", settings.keptWords.last())
+    }
+
+    @Test
+    fun theGlobeHintShowsThreeTimesAndGoesOnAKeyPress() {
+        start()
+        val language = { press(FunctionKeyID.language) }
+        language()
+        assertFalse(container.switchHint) // 试打页不能长按。
+        container.canHoldToSwitch = true
+        settings.language = InputLanguage.CHINESE
+        start()
+        language() // 英文空框有开头词，不提示。
+        assertFalse(container.switchHint)
+        language()
+        assertTrue(container.switchHint)
+        press("n")
+        assertFalse(container.switchHint)
+        delete()
+        repeat(6) { language() }
+        assertEquals(3, settings.switchHintCount)
+        assertFalse(container.switchHint)
+
+        settings.switchHintCount = 0
+        language()
+        language()
+        session.didHoldSwitchKey()
+        assertEquals(3, settings.switchHintCount)
+        assertFalse(container.switchHint)
+    }
+
+    @Test
+    fun theGlobeHintGoesAfterAWhile() {
+        container.canHoldToSwitch = true
+        start()
+        press(FunctionKeyID.language)
+        assertTrue(container.switchHint)
+        scheduler.advance(2.6)
+        assertFalse(container.switchHint)
     }
 
     @Test

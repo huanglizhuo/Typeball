@@ -40,6 +40,14 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = store.getBoolean("clothtype.learnsWords", true)
         set(value) = store.edit().putBoolean("clothtype.learnsWords", value).apply()
 
+    override var keptWords: List<String>
+        get() = store.getString("clothtype.keptWords", null)?.split('\n').orEmpty()
+        set(value) = store.edit().putString("clothtype.keptWords", value.joinToString("\n").ifEmpty { null }).apply()
+
+    override var switchHintCount: Int
+        get() = store.getInt("clothtype.switchHintCount", 0)
+        set(value) = store.edit().putInt("clothtype.switchHintCount", value).apply()
+
     override var fuzzyPinyin: Set<FuzzyPinyin>
         get() = FuzzyPinyin.parse(store.getString("clothtype.fuzzyPinyin", null))
         set(value) = store.edit().putString("clothtype.fuzzyPinyin", FuzzyPinyin.letters(value)).apply()

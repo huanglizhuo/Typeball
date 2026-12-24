@@ -354,6 +354,10 @@ class TypistKeyboardContainerView(context: Context) :
 
     override fun showCursorMode(active: Boolean) = candidateBar.showCursorMode(active)
 
+    override val canHoldToSwitch: Boolean get() = keyboardView.onSwitchInputMethod != null
+    override fun showSwitchHint() = candidateBar.showSwitchHint()
+    override fun hideSwitchHint() = candidateBar.hideSwitchHint()
+
     override fun setRows(rows: List<KeyRow>) {
         keyboardView.rows = rows
     }

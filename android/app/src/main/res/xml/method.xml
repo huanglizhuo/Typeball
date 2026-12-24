@@ -5,6 +5,7 @@
     <!-- One subtype, as on iOS: the keyboard switches Chinese/English itself. -->
     <subtype
         android:imeSubtypeMode="keyboard"
+        android:label="@string/subtype_label"
         android:isAsciiCapable="true"
         android:languageTag="en-US" />
 </input-method>

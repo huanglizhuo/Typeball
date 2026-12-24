@@ -90,9 +90,16 @@ class CandidateEngine private constructor(
     }
 
     /** 按空格会换成的词（大小写已按原词），连同要换掉几个字符；没把握时为 null。 */
-    fun correction(before: String?, after: String?, nearbyKeys: Map<Int, String> = emptyMap()): CandidateItem? {
+    fun correction(
+        before: String?,
+        after: String?,
+        nearbyKeys: Map<Int, String> = emptyMap(),
+        keeping: List<String> = emptyList(),
+    ): CandidateItem? {
         if (before == null) return null
         val word = correctableWord(before, after) ?: return null
+        // R37 撤销过纠正的词哪里都不再改。
+        if (word.lowercase() in keeping) return null
         val history = history(before.dropLast(word.length).suffixGraphemes(160))
         val (best, score, lead) = proposal(word, history, nearbyKeys) ?: return null
         if (score < CORRECTION_MIN_SCORE || lead < CORRECTION_MARGIN) return null

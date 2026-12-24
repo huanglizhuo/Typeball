@@ -34,6 +34,12 @@ interface TypingSettings {
     /** R28: holding a letter gives a symbol. */
     var holdForSymbols: Boolean
     var learnsWords: Boolean
+
+    /** R37 撤销过纠正的词（小写，最近的在后）。 */
+    var keptWords: List<String>
+
+    /** R39 换输入法提示已出现的次数；长按过就记满 3。 */
+    var switchHintCount: Int
     var fuzzyPinyin: Set<FuzzyPinyin>
 
     /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
@@ -94,8 +100,24 @@ class SettingsActions {
     var onClearLearnedWords: (() -> Boolean)? = null
 }
 
+fun TypingSettings.keepWord(word: String) {
+    val lower = word.lowercase()
+    keptWords = (keptWords - lower + lower).takeLast(500)
+}
+
+fun TypingSettings.forgetKeptWords() {
+    keptWords = emptyList()
+}
+
 /** The members of TypistKeyboardContainerView that the controller touches. */
 interface TypingContainer {
+    /** R39 地球键能长按换输入法（试打页不能）。 */
+    val canHoldToSwitch: Boolean
+
+    /** 只在候选栏没有别的内容时显示提示并返回 true。 */
+    fun showSwitchHint(): Boolean
+    fun hideSwitchHint()
+
     val keyboardView: TypingKeyboardView
     val isSettingsPanelVisible: Boolean
 

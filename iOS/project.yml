@@ -84,7 +84,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
           NSExtensionAttributes:
             RequestsOpenAccess: true
-            PrimaryLanguage: en-US
+            PrimaryLanguage: zh-Hans
             IsASCIICapable: true
     settings:
       base:
