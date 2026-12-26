@@ -4,10 +4,13 @@
 #
 #   build-pinyin-data.sh           build
 #   build-pinyin-data.sh --check   run the quality and latency check (builds first if needed)
+#   build-pinyin-data.sh --next    build only the next-word table (R44), leaving the rest alone
+#   build-pinyin-data.sh --check-next    measure it on next-check.tsv (builds it first if needed)
 #   build-pinyin-data.sh --check-touch   measure neighbour-key correction (R21) on synthetic mis-hits
 #
 #   WANXIANG_SRC=<checkout>   use a local rime_wanxiang checkout instead of downloading
 #   MIN_WEIGHT=<n>            word frequency threshold, for tuning
+#   NEXT_MIN_SCORE=<n>        next-word pruning, for tuning
 set -euo pipefail
 
 ios=$(cd "$(dirname "$0")/.." && pwd)
@@ -93,7 +96,8 @@ open(f"{out}/default.yaml", "w", encoding="utf-8").write(default)
 PY
 }
 
-build() {
+# Pinned sources into $work/wanxiang, the character set into $work/charset.txt.
+sources() {
   mkdir "$work/wanxiang" "$work/charset" "$work/data" "$work/user"
   local path sha
   while read -r path sha; do
@@ -147,7 +151,15 @@ PY
   local count
   count=$(wc -l <"$work/charset.txt")
   ((count >= 8105 && count < 8300)) || { echo "unexpected charset size $count" >&2; exit 1; }
+}
 
+next_table() { # after sources
+  mkdir -p "$out"
+  python3 -I "$ios/Scripts/pinyin_dict.py" next "$work/wanxiang" "$work/charset.txt" "$out/next.sqlite"
+}
+
+build() {
+  sources
   local d=$work/data
   schemas "$d"
   python3 -I "$ios/Scripts/pinyin_dict.py" build "$work/wanxiang" "$work/charset.txt" \
@@ -160,6 +172,7 @@ PY
   # The keyboard never runs maintenance, so it only ever reads build/.
   cp "$d/build/default.yaml" "$d/build/"clothtype_pinyin*.schema.yaml "$d/build/"clothtype_pinyin*.prism.bin \
     "$d/build/clothtype_pinyin.table.bin" "$out/build/"
+  next_table
   echo "weight >= $min_weight:"
   (cd "$out" && find . -type f | sort | xargs stat -f '%10z  %N')
   du -sh "$out"
@@ -168,7 +181,7 @@ PY
 case ${1:-} in
   '') build ;;
   --check)
-    [[ -d $out ]] || build
+    [[ -d $out/build ]] || build
     mkdir "$work/check-user"
     status=0
     for schema in clothtype_pinyin clothtype_pinyin_znl; do
@@ -181,8 +194,16 @@ case ${1:-} in
     [[ ! -e $work/check-user/build ]] || { echo "librime compiled data at run time" >&2; status=1; }
     exit $status
     ;;
+  --next)
+    sources
+    next_table
+    ;;
+  --check-next)
+    [[ -f $out/next.sqlite ]] || { sources; next_table; }
+    python3 -I "$ios/Scripts/pinyin_dict.py" next-check "$out/next.sqlite" "$src/next-check.tsv"
+    ;;
   --check-touch)
-    [[ -d $out ]] || build
+    [[ -d $out/build ]] || build
     touch_part() { # part, probability that a correctly hit letter is flagged
       mkdir "$work/touch-$1-$2"
       "$work/bin/pinyin-tool" touch "$out" "$work/touch-$1-$2" "$src/check.tsv" \
@@ -200,5 +221,5 @@ case ${1:-} in
     # Timed last, with nothing else of ours running.
     for p in 0.35 1.0; do touch_part latency "$p"; done
     ;;
-  *) echo "usage: $0 [--check|--check-touch]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--check|--next|--check-next|--check-touch]" >&2; exit 2 ;;
 esac
