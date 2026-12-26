@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.Trace
 import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -16,6 +17,8 @@ import android.view.inputmethod.InputMethodManager
 import androidx.core.view.WindowCompat
 import com.clothpath.typeball.audio.KeyboardSoundBank
 import com.clothpath.typeball.core.FieldTraits
+import com.clothpath.typeball.core.KeyboardPerfSpan
+import com.clothpath.typeball.core.KeyboardPerfTrace
 import com.clothpath.typeball.core.TypingSession
 import com.clothpath.typeball.data.Clipboard
 import com.clothpath.typeball.data.Engines
@@ -47,6 +50,9 @@ class KeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        KeyboardPerfTrace.spanListener = { span, begin ->
+            if (begin) Trace.beginSection(span.traceName) else Trace.endSection()
+        }
         settings = KeyboardSettings(this)
         configuration.setTo(resources.configuration)
         Art.preload(applicationContext, settings.theme.isDark(configuration.uiMode))
@@ -114,21 +120,23 @@ class KeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        loadEngines()
-        styleNavigationBar()
-        // An app that replaces its own text restarts input; page and shift stay.
-        // Many apps rebuild their page for a new light or dark, and start input again (R25).
-        // ponytail: told apart by time; an app slower than this gets a new field's page.
-        val rebuilt = SystemClock.uptimeMillis() - modeChangedAt < 3_000
-        if (restarting) {
-            session.textDidChange()
-        } else {
-            session.synchronizeField(force = !rebuilt)
-            session.textDidChange()
+        KeyboardPerfTrace.measure(KeyboardPerfSpan.KEYBOARD_APPEAR) {
+            loadEngines()
+            styleNavigationBar()
+            // An app that replaces its own text restarts input; page and shift stay.
+            // Many apps rebuild their page for a new light or dark, and start input again (R25).
+            // ponytail: told apart by time; an app slower than this gets a new field's page.
+            val rebuilt = SystemClock.uptimeMillis() - modeChangedAt < 3_000
+            if (restarting) {
+                session.textDidChange()
+            } else {
+                session.synchronizeField(force = !rebuilt)
+                session.textDidChange()
+            }
+            session.reloadSettings()
+            session.keyboardDidAppear()
+            lookAtClipboard(shown = true)
         }
-        session.reloadSettings()
-        session.keyboardDidAppear()
-        lookAtClipboard(shown = true)
     }
 
     override fun onUpdateSelection(
@@ -158,6 +166,7 @@ class KeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        KeyboardPerfTrace.spanListener = null
         main.removeCallbacks(verify)
         getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipboardChanged)
         sounds.release()

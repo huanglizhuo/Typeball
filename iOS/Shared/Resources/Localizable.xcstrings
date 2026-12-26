@@ -162,29 +162,6 @@
     }
    }
   },
-  "候选词补打": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Typing a suggestion"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "候选词补打"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "候选词补打"
-     }
-    }
-   }
-  },
   "停止": {
    "extractionState": "manual",
    "localizations": {
@@ -2163,29 +2140,6 @@
     }
    }
   },
-  "直接输入": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "At once"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "直接输入"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "直接输入"
-     }
-    }
-   }
-  },
   "省略号": {
    "extractionState": "manual",
    "localizations": {
@@ -2968,29 +2922,6 @@
     }
    }
   },
-  "逐键输入": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Key by key"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "逐键输入"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "逐键输入"
-     }
-    }
-   }
-  },
   "重播": {
    "extractionState": "manual",
    "localizations": {
@@ -3125,6 +3056,75 @@
      "stringUnit": {
       "state": "translated",
       "value": "长按输入符号"
+     }
+    }
+   }
+  },
+  "关闭": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Off"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "关闭"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "关闭"
+     }
+    }
+   }
+  },
+  "开启": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "On"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启"
+     }
+    }
+   }
+  },
+  "候选动画": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Candidate animation"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "候选动画"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "候选动画"
      }
     }
    }

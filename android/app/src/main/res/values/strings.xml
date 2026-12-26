@@ -58,9 +58,9 @@
     <string name="section_typing">Typing and sound</string>
     <string name="section_chinese">Chinese input</string>
     <string name="input_language">Typing language</string>
-    <string name="candidate_mode">Typing a suggestion</string>
-    <string name="mode_direct">At once</string>
-    <string name="mode_keys">Key by key</string>
+    <string name="candidate_mode">Candidate animation</string>
+    <string name="mode_direct">Off</string>
+    <string name="mode_keys">On</string>
     <string name="auto_space">Space after suggestion</string>
     <string name="key_sound">Key sounds</string>
     <string name="key_haptics">Key haptics</string>

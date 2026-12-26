@@ -31,4 +31,9 @@ interface TypistTextProxy {
     fun deleteBackward(count: Int) {
         repeat(count) { deleteBackward() }
     }
+
+    /** Pairs a host batch edit on one connection. Implementations must end on the instance that began. */
+    fun beginBatchEdit() {}
+
+    fun endBatchEdit() {}
 }

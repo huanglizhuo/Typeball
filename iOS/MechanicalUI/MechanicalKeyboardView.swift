@@ -185,6 +185,7 @@ public final class MechanicalKeyboardView: UIView {
     private weak var inputModeStroke: KeyStroke?
     private var touchStrokes: [ObjectIdentifier: KeyStroke] = [:]
     private var displayLink: CADisplayLink?
+    private var touchPendingFirstFrame = false
     private var lastTick: CFTimeInterval = 0
 
     private static let pressDuration: CFTimeInterval = 0.055
@@ -444,6 +445,8 @@ public final class MechanicalKeyboardView: UIView {
             stroke.startedByTouch = true
             stroke.pressedAt = touch.timestamp
             touchStrokes[ObjectIdentifier(touch)] = stroke
+            KeyboardPerfTrace.shared.mark(.touch)
+            touchPendingFirstFrame = true
             onKeyContact?(key.id)
             beginStroke(stroke)
             if stroke.keyID == FunctionKeyID.shift {
@@ -775,6 +778,10 @@ public final class MechanicalKeyboardView: UIView {
         }
 
         renderActiveMotion(at: now)
+        if touchPendingFirstFrame {
+            touchPendingFirstFrame = false
+            KeyboardPerfTrace.shared.mark(.keyDownFirstFrame)
+        }
 
         // Held keys stay at the lower stop. Release, repeat and caret events
         // wake the link again when there is something to draw.

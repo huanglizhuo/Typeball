@@ -14,7 +14,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         applyTheme()
         NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
             name: .keyboardAppearanceChanged, object: nil)
-        let navigation = UINavigationController(rootViewController: RootViewController())
+        let root = ProcessInfo.processInfo.arguments.contains("-ct-perf-host")
+            ? PerformanceHostViewController() : RootViewController()
+        let navigation = UINavigationController(rootViewController: root)
         WorkbenchStyle.style(navigation)
         window?.rootViewController = navigation
         window?.makeKeyAndVisible()

@@ -23,6 +23,9 @@ class FieldsActivity : Activity() {
             isFocusableInTouchMode = true
         }
         val status = TextView(this).apply { tag = "status"; text = "-" }
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !dark
         column.addView(status)
         val text = InputType.TYPE_CLASS_TEXT
         fun field(name: String, type: Int, options: Int = 0) = EditText(this).apply {
@@ -34,11 +37,24 @@ class FieldsActivity : Activity() {
             setOnEditorActionListener { _, action, _ -> status.text = "action=$action"; true }
             column.addView(this)
         }
-        field("plain", text or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        field("plain", text or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        field("multiline", text or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        field("url", text or InputType.TYPE_TEXT_VARIATION_URI)
+        field("email", text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         field("search", text, EditorInfo.IME_ACTION_SEARCH)
         field("password", text or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         field("number", InputType.TYPE_CLASS_NUMBER)
+        field("number_password", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         field("private", text, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+        PartialField(this).also { partial ->
+            partial.tag = "partial"
+            partial.id = View.generateViewId()
+            partial.hint = "partial"
+            partial.inputType = text
+            partial.imeOptions = EditorInfo.IME_ACTION_DONE
+            partial.setOnEditorActionListener { _, action, _ -> status.text = "action=$action"; true }
+            column.addView(partial)
+        }
         val terminal = Terminal(this, status).apply { tag = "terminal" }
         column.addView(terminal, LinearLayout.LayoutParams.MATCH_PARENT, 100)
         setContentView(column)
@@ -47,6 +63,22 @@ class FieldsActivity : Activity() {
             target.postDelayed({
                 getSystemService(InputMethodManager::class.java).showSoftInput(target, 0)
             }, 500)
+        }
+    }
+
+    /** Returns only a short tail of context before the caret, like hosts that withhold full text. */
+    class PartialField(context: Context) : EditText(context) {
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+            val base = super.onCreateInputConnection(outAttrs) ?: return null
+            return object : android.view.inputmethod.InputConnectionWrapper(base, false) {
+                override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? {
+                    val text = super.getTextBeforeCursor(minOf(n, 12), flags) ?: return null
+                    return text.takeLast(12)
+                }
+
+                override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? =
+                    super.getTextAfterCursor(minOf(n, 8), flags)?.take(8)
+            }
         }
     }
 

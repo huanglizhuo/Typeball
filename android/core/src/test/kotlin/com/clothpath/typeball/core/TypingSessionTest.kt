@@ -40,21 +40,26 @@ class TypingSessionTest {
     }
 
     @Test
-    fun completionTypesOneCharacterAtATime() {
+    fun extensionCommitsFullSuffixAtOnceAndAnimatesVisuallyOnly() {
         start("my poc")
         assertEquals(listOf("pocket", "pockets"), container.words)
         select()
-        assertEquals("my pock", proxy.text)
+        assertEquals("my pocket ", proxy.text)
+        assertEquals(listOf("ket "), proxy.insertedPayloads)
+        assertEquals(listOf("k"), container.keyboardView.animated)
+        assertEquals("poc", container.undoTitle)
         scheduler.advance(0.115)
-        assertEquals("my pocke", proxy.text)
+        assertEquals("my pocket ", proxy.text)
+        assertEquals(listOf("k", "e"), container.keyboardView.animated)
         scheduler.advance(1.0)
+        scheduler.runBackground()
         assertEquals("my pocket ", proxy.text)
         assertEquals(listOf("k", "e", "t", " "), container.keyboardView.animated)
-        assertEquals("poc", container.undoTitle)
+        assertEquals("动画不再向宿主插入任何字符", listOf("ket "), proxy.insertedPayloads)
     }
 
     @Test
-    fun aKeyFinishesThePendingCompletionAndCaretMovesAbandonIt() {
+    fun aKeyAfterCandidateLeavesCommittedWordAndCaretMoveKeepsIt() {
         start("my poc")
         select()
         press("a", gap = 0.01)

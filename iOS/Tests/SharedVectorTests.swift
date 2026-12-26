@@ -11,6 +11,14 @@ final class SharedVectorTests: XCTestCase {
     func testLayoutVectors() throws { try check("layout", layoutVectors()) }
     func testSelectricVectors() throws { try check("selectric", selectricVectors()) }
     func testCandidateVectors() throws { try check("candidates", candidateVectors()) }
+    func testCandidateCommitVectors() throws {
+        let cases: [Any] = CandidateCommitHarness.scenarios().map { scenario -> Any in
+            var dict = scenario
+            dict["expected"] = CandidateCommitHarness.run(scenario)
+            return dict
+        }
+        try check("candidate-commit", ["cases": cases])
+    }
     func testRuleVectors() throws { try check("rules", ruleVectors()) }
     func testKeyPreviewVectors() throws { try check("key-preview", keyPreviewVectors()) }
     func testGestureVectors() throws { try check("gestures", gestureVectors()) }

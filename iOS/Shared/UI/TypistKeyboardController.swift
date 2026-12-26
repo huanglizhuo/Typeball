@@ -50,7 +50,18 @@ public final class TypistKeyboardController: NSObject {
     public var fullAccessProvider: (() -> Bool)?
 
     private var completionTimer: Timer?
+    /// 仅试打台逐字演示的剩余文字；真实键盘点选即完整提交，不写入此字段。
     private var pendingText: Substring = ""
+    /// 01c：真实键盘补打动画只驱动画面，字符在点选时已一次提交。定时器工厂可注入可控时钟。
+    var completionTicker: (TimeInterval, @escaping () -> Void) -> (() -> Void) = { interval, action in
+        let timer = Timer(timeInterval: interval, repeats: true) { _ in action() }
+        timer.fireDate = Date(timeIntervalSinceNow: timer.timeInterval)
+        RunLoop.main.add(timer, forMode: .common)
+        return { timer.invalidate() }
+    }
+    private var completionAnimationCancel: (() -> Void)?
+    private var completionAnimationChars: [Character] = []
+    private var completionAnimationActive: Bool { completionAnimationCancel != nil || !completionAnimationChars.isEmpty }
     private var addsSpaceAtEnd = false
     private var automaticBoundary: (context: String, document: UUID?)?
     private var expectedContext: String?
@@ -962,6 +973,7 @@ public final class TypistKeyboardController: NSObject {
         isEditingCandidate = true
         forgetUnknownContext()
         proxy?.insertText(text)
+        if !text.isEmpty { KeyboardPerfTrace.shared.mark(.textCommit) }
         countInsert(typing)
         isEditingCandidate = false
         didPerformKey?()
@@ -1137,7 +1149,7 @@ public final class TypistKeyboardController: NSObject {
            proxy?.contextBefore != pending.context || proxy?.documentID != pending.document { digitMark = nil }
         if let boundary = automaticBoundary,
            proxy?.contextBefore != boundary.context || proxy?.documentID != boundary.document { automaticBoundary = nil }
-        if !pendingText.isEmpty && !completionContextMatches { stopCompletion() }
+        if (!pendingText.isEmpty || completionAnimationActive) && !completionContextMatches { stopCompletion() }
         synchronizeField()
         synchronizeReturnFace()
         discardMovedComposition()
@@ -1172,6 +1184,7 @@ public final class TypistKeyboardController: NSObject {
     private func insertText(_ text: String) {
         forgetUnknownContext()
         proxy?.insertText(text)
+        if !text.isEmpty { KeyboardPerfTrace.shared.mark(.textCommit) }
         countInsert(text)
     }
 
@@ -1213,6 +1226,10 @@ public final class TypistKeyboardController: NSObject {
     // MARK: - 候选
 
     private func refreshCandidates() {
+        KeyboardPerfTrace.shared.measure(.candidatesRefresh) { refreshCandidatesBody() }
+    }
+
+    private func refreshCandidatesBody() {
         syncAutoShift()
         let context = proxy?.contextBefore
         if let context { lastKnownContext = context }
@@ -1277,11 +1294,19 @@ public final class TypistKeyboardController: NSObject {
         container?.candidateBar.setItems(candidateItems, currentWord: nil)
     }
 
+    /// 测试用：同步放置候选并记录快照，随后走正式 selectCandidate 路径。
+    func placeCandidatesForTesting(_ items: [CandidateItem]) {
+        candidateItems = items
+        candidateContextSnapshot = proxy?.contextBefore
+        candidatePage = engine.page
+        container?.candidateBar.setItems(items, currentWord: proxy?.contextBefore.flatMap { CandidateEngine.currentWord(in: $0) })
+    }
+
     /// 点选候选：先与生成候选时的上下文快照比对（D3：移光标/选区变化后旧候选失效），
     /// 不一致或宿主已不给上下文（选区激活等）时直接丢弃重算，避免误删选区或前文。
     /// 一致时只替换当前词前缀。
     public func selectCandidate(at index: Int) {
-
+        KeyboardPerfTrace.shared.mark(.touch)
         guard let context = proxy?.contextBefore, context == candidateContextSnapshot else {
             refreshCandidates()
             return
@@ -1323,14 +1348,20 @@ public final class TypistKeyboardController: NSObject {
             undo = CandidateUndo(original: original, inserted: String(original.prefix(shared)),
                                  before: before, after: proxy?.contextAfter, document: proxy?.documentID)
         }
-        // 快捷输入原样一次插入（".com" 没有对应的键可演示）。
+        // 快捷输入原样一次插入（".com" 没有对应的键可演示）。真实键盘始终一次提交完整后缀，
+        // 不在代理里留未提交字符，也不依赖定时器补字；补打动画只驱动键帽与字球画面。
         let isShortcut = item.deleteCount == 0 && shortcuts?.contains(item.word) == true
-        if !settings.animatesCompletions || suffix.isEmpty || isShortcut {
-            if !suffix.isEmpty { insertText(String(suffix)) }
-            updateUndo(appending: String(suffix))
-            rememberAutomaticBoundary()
-            isEditingCandidate = false
-            refreshCandidates()
+        if host == .keyboardExtension || !settings.animatesCompletions || suffix.isEmpty || isShortcut {
+            KeyboardPerfTrace.shared.measure(.candidateCommit) {
+                if !suffix.isEmpty { insertText(String(suffix)) }
+                updateUndo(appending: String(suffix))
+                rememberAutomaticBoundary()
+                isEditingCandidate = false
+                refreshCandidates()
+            }
+            if host == .keyboardExtension, settings.animatesCompletions, !suffix.isEmpty, !isShortcut {
+                startCompletionAnimation(String(suffix))
+            }
             return
         }
         if engine.page != .letters {
@@ -1349,6 +1380,30 @@ public final class TypistKeyboardController: NSObject {
             completionTimer = timer
             RunLoop.main.add(timer, forMode: .common)
         }
+    }
+
+    private func startCompletionAnimation(_ text: String) {
+        stopCompletionAnimationVisuals()
+        completionAnimationChars = Array(text)
+        expectedContext = proxy?.contextBefore
+        expectedDocument = proxy?.documentID
+        stepCompletionAnimation()
+        guard !completionAnimationChars.isEmpty else { return }
+        completionAnimationCancel = completionTicker(0.115) { [weak self] in self?.stepCompletionAnimation() }
+    }
+
+    private func stepCompletionAnimation() {
+        guard !completionAnimationChars.isEmpty else { stopCompletionAnimationVisuals(); return }
+        guard completionContextMatches else { stopCompletion(); return }
+        let character = completionAnimationChars.removeFirst()
+        container?.keyboardView.animateCompletionCharacter(character)
+        if completionAnimationChars.isEmpty { stopCompletionAnimationVisuals() }
+    }
+
+    private func stopCompletionAnimationVisuals() {
+        completionAnimationCancel?()
+        completionAnimationCancel = nil
+        completionAnimationChars.removeAll()
     }
 
     private var completionContextMatches: Bool {
@@ -1502,6 +1557,7 @@ public final class TypistKeyboardController: NSObject {
     func stopCompletion() {
         completionTimer?.invalidate()
         completionTimer = nil
+        stopCompletionAnimationVisuals()
         pendingText = ""
         addsSpaceAtEnd = false
         expectedContext = nil
@@ -1607,6 +1663,8 @@ public final class TypistKeyboardController: NSObject {
 
     /// 键盘再次出现：满足 R14 条件时把原始字母重新输入引擎以恢复拼音和候选。
     public func keyboardWillAppear() {
+        KeyboardPerfTrace.shared.mark(.keyboardFocus)
+        defer { KeyboardPerfTrace.shared.mark(.keyboardReady) }
         isDismissed = false
         startClipboard()
         guard Self.savedComposition != nil else { return }

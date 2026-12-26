@@ -240,3 +240,92 @@ class InputConnectionProxyTest {
         assertEquals(identity, field.proxy.fieldIdentity)
     }
 }
+
+/** Batch edit boundaries and failure-stop behaviour against wrapped real InputConnections. */
+@RunWith(AndroidJUnit4::class)
+class InputConnectionBatchTest {
+    private val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private class TrackingConnection(base: InputConnection, var failCommit: Boolean = false) :
+        android.view.inputmethod.InputConnectionWrapper(base, false) {
+        var begins = 0
+        var ends = 0
+        val commits = ArrayList<String>()
+
+        override fun beginBatchEdit(): Boolean {
+            begins += 1
+            return super.beginBatchEdit()
+        }
+
+        override fun endBatchEdit(): Boolean {
+            ends += 1
+            return super.endBatchEdit()
+        }
+
+        override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+            if (failCommit) return false
+            commits.add(text.toString())
+            return super.commitText(text, newCursorPosition)
+        }
+    }
+
+    private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+
+    @Test
+    fun batchUsesOriginalConnectionEvenIfProxySourceChanges() = onMain {
+        val view = android.widget.EditText(appContext)
+        view.inputType = android.text.InputType.TYPE_CLASS_TEXT
+        view.setText("ab")
+        view.setSelection(2)
+        val info = android.view.inputmethod.EditorInfo().apply { inputType = view.inputType; initialSelStart = 2; initialSelEnd = 2 }
+        val base = view.onCreateInputConnection(info)!!
+        val wrapperA = TrackingConnection(base)
+        val wrapperB = TrackingConnection(base)
+        var current: android.view.inputmethod.InputConnection = wrapperA
+        val proxy = InputConnectionProxy(appContext) { current }.apply { start(info, false) }
+
+        proxy.beginBatchEdit()
+        proxy.beginBatchEdit() // nested batch
+        current = wrapperB   // field/editor switched or proxy would hand back another connection
+        proxy.insertText("c")
+        proxy.endBatchEdit()
+        proxy.endBatchEdit()
+
+        assertEquals(listOf("c"), wrapperA.commits)
+        assertTrue("batch must not write to a different connection", wrapperB.commits.isEmpty())
+        assertEquals(1, wrapperA.begins)
+        assertEquals(1, wrapperA.ends)
+        assertEquals(0, wrapperB.begins)
+        assertEquals(0, wrapperB.ends)
+        assertEquals("abc", view.text.toString())
+        assertEquals("abc", proxy.contextBefore)
+    }
+
+    @Test
+    fun failedEditInsideBatchStopsLaterBatchEditsAndResetsAfterEnd() = onMain {
+        val view = android.widget.EditText(appContext)
+        view.inputType = android.text.InputType.TYPE_CLASS_TEXT
+        view.setText("ab")
+        view.setSelection(2)
+        val info = android.view.inputmethod.EditorInfo().apply { inputType = view.inputType; initialSelStart = 2; initialSelEnd = 2 }
+        val base = view.onCreateInputConnection(info)!!
+        val wrapper = TrackingConnection(base).apply { failCommit = true }
+        val proxy = InputConnectionProxy(appContext) { wrapper }.apply { start(info, false) }
+
+        proxy.beginBatchEdit()
+        proxy.insertText("zzz")
+        proxy.insertText("after")
+        proxy.endBatchEdit()
+
+        assertEquals("ab", view.text.toString())
+        assertEquals("ab", proxy.contextBefore)
+        assertEquals(1, wrapper.begins)
+        assertEquals(1, wrapper.ends)
+
+        // Outside the failed batch the proxy works normally again.
+        wrapper.failCommit = false
+        proxy.insertText("!")
+        assertEquals("ab!", view.text.toString())
+        assertEquals("ab!", proxy.contextBefore)
+    }
+}

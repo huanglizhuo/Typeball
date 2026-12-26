@@ -63,7 +63,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let appearance: Appearance?
     private let list = UITableView(frame: .zero, style: .insetGrouped)
     private let language = UISegmentedControl(items: [String(localized: "中文"), String(localized: "英文")])
-    private let mode = UISegmentedControl(items: [String(localized: "直接输入"), String(localized: "逐键输入")])
+    private let mode = UISegmentedControl(items: [String(localized: "关闭"), String(localized: "开启")])
     private let themes = UISegmentedControl(items: KeyboardTheme.allCases.map(\.title))
     private let autoSpace = UISwitch()
     private let autoCorrect = UISwitch()
@@ -177,7 +177,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         clipboardRows = [row(String(localized: "剪贴板历史"), clipboardHistory)]
         if !inApp { clipboardRows.insert(row(nil, openClipboard), at: 0) }
         calibration.setTitle(inApp ? String(localized: "校准系统键盘高度") : String(localized: "应用本次高度校准"), for: .normal)
-        var input = [row(String(localized: "输入语言"), language), row(String(localized: "候选词补打"), mode), row(String(localized: "确认单词后加空格"), autoSpace), row(String(localized: "自动纠错"), autoCorrect), row(String(localized: "按键音"), sound)]
+        var input = [row(String(localized: "输入语言"), language), row(String(localized: "候选动画"), mode), row(String(localized: "确认单词后加空格"), autoSpace), row(String(localized: "自动纠错"), autoCorrect), row(String(localized: "按键音"), sound)]
         if UIDevice.current.userInterfaceIdiom != .pad { input.append(row(String(localized: "按键震动"), haptics)) }
         input.append(row(String(localized: "按键预览"), keyPreview))
         input.append(row(String(localized: "长按输入符号"), holdForSymbols))

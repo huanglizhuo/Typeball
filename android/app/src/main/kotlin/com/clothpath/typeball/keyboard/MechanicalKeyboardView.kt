@@ -17,6 +17,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import com.clothpath.typeball.core.KeyboardLayout
+import com.clothpath.typeball.core.KeyboardPerfEvent
+import com.clothpath.typeball.core.KeyboardPerfTrace
 import com.clothpath.typeball.core.deleteSlideWords
 import com.clothpath.typeball.core.SelectricCharacterMap
 import com.clothpath.typeball.core.FunctionKeyID
@@ -254,6 +256,7 @@ class MechanicalKeyboardView(context: Context) :
     private val timers = Handler(Looper.getMainLooper())
     private var linked = false
     private var lastTick = 0.0
+    private var touchPendingFirstFrame = false
     private val frame = Choreographer.FrameCallback { tick(it / 1e9) }
 
     private val accessibility = Keys()
@@ -472,6 +475,8 @@ class MechanicalKeyboardView(context: Context) :
         stroke.direct = true
         stroke.pressedAt = time
         touchStrokes[pointer] = stroke
+        KeyboardPerfTrace.mark(KeyboardPerfEvent.TOUCH)
+        touchPendingFirstFrame = true
         onKeyContact?.invoke(stroke.keyID)
         stroke.previews = true
         beginStroke(stroke)
@@ -789,6 +794,10 @@ class MechanicalKeyboardView(context: Context) :
         }
 
         renderActiveMotion(now)
+        if (touchPendingFirstFrame) {
+            touchPendingFirstFrame = false
+            KeyboardPerfTrace.mark(KeyboardPerfEvent.KEY_DOWN_FIRST_FRAME)
+        }
 
         // Held keys stay at the lower stop. Release, repeat and caret events
         // wake the loop again when there is something to draw.

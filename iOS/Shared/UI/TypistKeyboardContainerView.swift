@@ -248,6 +248,7 @@ final class CandidateBarView: UIView {
         self.items = items
         self.currentWord = currentWord
         displayWords()
+        if !items.isEmpty { KeyboardPerfTrace.shared.mark(.candidatesShown) }
     }
     private func displayWords() {
         setNeedsLayout()
@@ -466,6 +467,7 @@ public final class TypistKeyboardContainerView: UIView {
     func setPinyin(preedit: String, candidates: [String]) {
         let old = (preedit: candidateBar.preedit, words: candidateBar.pinyin)
         candidateBar.setPinyin(preedit: preedit, candidates: candidates)
+        if !candidates.isEmpty { KeyboardPerfTrace.shared.mark(.candidatesShown) }
         guard isExpanded else { return }
         // 组合结束或清空就收起；部分选词后留着，显示剩余拼音的候选。
         if candidateBar.pinyin.isEmpty { setExpanded(false) }

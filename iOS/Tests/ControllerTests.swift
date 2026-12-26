@@ -625,18 +625,26 @@ final class BallStepTests: XCTestCase {
         XCTAssertEqual(moves { controller.restoreCandidate() }, [14], "撤销按删掉的字数退回")
     }
 
-    func testSuggestionAtOnceAndKeyByKey() {
+    func testSuggestionCommitsAtOnceAndMovesOnce() {
         for animates in [false, true] {
             start(animates: animates)
             cell = 0
             XCTAssertEqual(words, ["I’m", "I", "The"])
             moved = []
             controller.selectCandidate(at: 2)
-            let deadline = Date().addingTimeInterval(3)
-            while buffer.text != "The ", Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
-            XCTAssertEqual(buffer.text, "The ")
-            XCTAssertEqual(moved, animates ? [1, 2, 3, 4] : [4])
+            XCTAssertEqual(buffer.text, "The ", "回调结束即读到完整单词")
+            XCTAssertEqual(moved, [4], "候选上屏只按净位移走一次")
         }
+    }
+
+    func testDemoStillTypesSuggestionKeyByKey() {
+        start(host: .inAppDemo, animates: true)
+        cell = 0
+        moved = []
+        controller.selectCandidate(at: 2)
+        let deadline = Date().addingTimeInterval(3)
+        while buffer.text != "The ", Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertEqual(buffer.text, "The ")
     }
     private var words: [String] { controller.candidateItems.map(\.word) }
 

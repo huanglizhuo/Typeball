@@ -72,3 +72,88 @@ enum TypingSimulator {
         return buffer.text
     }
 }
+
+/// 04a/01a 脚本化模拟宿主：真实维护光标前后两段文字，可模拟部分上下文、发送、切框与只读代理计数。
+final class ScriptedHostProxy: TypistTextProxy {
+    var text: String // 光标前全文（宿主真实文档前段）
+    var after: String // 光标后全文
+    var documentID: UUID? = UUID()
+    var keyboardType: UIKeyboardType = .default
+    var autocapitalizationType: UITextAutocapitalizationType = .sentences
+    var returnKeyType: UIReturnKeyType = .default
+    var secure = false
+    var isSecureTextEntry: Bool { secure }
+    var withholdsContext = false
+    var partialWindow: Int?
+    var inserts = 0
+    var deletes = 0
+    var insertedPayloads: [String] = []
+
+    var fullDocument: String { text + after }
+
+    init(text: String = "", after: String = "") {
+        self.text = text
+        self.after = after
+    }
+
+    var contextBefore: String? {
+        if withholdsContext { return nil }
+        return partialWindow.map { String(text.suffix($0)) } ?? text
+    }
+    var contextAfter: String? { after }
+
+    func insertText(_ newText: String) {
+        text += newText
+        inserts += 1
+        insertedPayloads.append(newText)
+    }
+
+    func deleteBackward() {
+        if !text.isEmpty { text.removeLast() }
+        deletes += 1
+    }
+
+    func moveCursor(by steps: Int) {
+        if steps < 0 {
+            for _ in 0..<min(-steps, text.count) { after = String(text.removeLast()) + after }
+        } else {
+            for _ in 0..<min(steps, after.count) { text.append(after.removeFirst()) }
+        }
+    }
+}
+
+/// 可控时钟下的重复定时器工厂：只由 advance(to:) 推进，用于确定性验证 0/50/115 ms。
+final class ManualTicker {
+    private struct Entry {
+        let id: UUID
+        let interval: TimeInterval
+        var next: TimeInterval
+        var cancelled: Bool
+        let action: () -> Void
+    }
+    private(set) var now: TimeInterval = 0
+    private(set) var createdTimers = 0
+    private var entries: [Entry] = []
+
+    func factory(_ interval: TimeInterval, _ action: @escaping () -> Void) -> () -> Void {
+        createdTimers += 1
+        let id = UUID()
+        entries.append(Entry(id: id, interval: interval, next: now + interval, cancelled: false, action: action))
+        return { [weak self] in
+            guard let self, let index = self.entries.firstIndex(where: { $0.id == id }) else { return }
+            self.entries[index].cancelled = true
+        }
+    }
+
+    func advance(to target: TimeInterval) {
+        while let index = entries.indices
+            .filter({ !entries[$0].cancelled && entries[$0].next <= target })
+            .min(by: { entries[$0].next < entries[$1].next }) {
+            now = entries[index].next
+            entries[index].next += entries[index].interval
+            let action = entries[index].action
+            action()
+        }
+        now = target
+    }
+}

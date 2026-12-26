@@ -114,21 +114,54 @@ class InputConnectionProxy(private val context: Context, private val connection:
         return true
     }
 
+    /** Inside a batch, every edit uses the exact connection that began it, never a newer one. */
+    private var batchConnection: InputConnection? = null
+    private var batchDepth = 0
+    private var batchFailed = false
+
+    override fun beginBatchEdit() {
+        if (batchDepth == 0) {
+            batchFailed = false
+            val current = connection()
+            batchConnection = if (current != null && current.beginBatchEdit()) current else null
+        }
+        batchDepth += 1
+    }
+
+    override fun endBatchEdit() {
+        if (batchDepth == 0) return
+        batchDepth -= 1
+        if (batchDepth == 0) {
+            batchConnection?.endBatchEdit()
+            batchConnection = null
+            batchFailed = false
+        }
+    }
+
+    private fun editConnection(): InputConnection? {
+        if (batchDepth > 0) return if (batchFailed) null else batchConnection
+        return connection()
+    }
+
+    private fun refused() {
+        if (batchDepth > 0) batchFailed = true
+    }
+
     override fun insertText(text: String) {
-        val connection = connection() ?: return
+        val connection = editConnection() ?: return
         if (raw) {
             val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray())
             if (text == "\n") sendKey(KeyEvent.KEYCODE_ENTER)
-            else if (events == null) connection.commitText(text, 1)
-            else events.forEach { connection.sendKeyEvent(it) }
+            else if (events == null) { if (!connection.commitText(text, 1)) refused() }
+            else events.forEach { if (!connection.sendKeyEvent(it)) { refused(); return } }
             return
         }
         val action = enterAction
         if (text == "\n" && action != null) {
-            connection.performEditorAction(action)
+            if (!connection.performEditorAction(action)) refused()
             return
         }
-        if (!connection.commitText(text, 1)) return
+        if (!connection.commitText(text, 1)) { refused(); return }
         before?.append(text)
         selected = false
         if (selStart >= 0) expect(selStart + text.length)
@@ -136,9 +169,9 @@ class InputConnectionProxy(private val context: Context, private val connection:
     }
 
     override fun deleteBackward() {
-        val connection = connection() ?: return
+        val connection = editConnection() ?: return
         if (selected) {
-            if (!connection.commitText("", 1)) return
+            if (!connection.commitText("", 1)) { refused(); return }
             selected = false
             if (selStart >= 0) expect(selStart)
             onEdit()
@@ -152,7 +185,7 @@ class InputConnectionProxy(private val context: Context, private val connection:
             return
         }
         val length = cached.substring(maxOf(0, cached.length - CLUSTER)).lastGrapheme()!!.length
-        if (!connection.deleteSurroundingText(length, 0)) return
+        if (!connection.deleteSurroundingText(length, 0)) { refused(); return }
         cached.setLength(cached.length - length)
         if (selStart >= 0) expect(maxOf(0, selStart - length))
         refill()
@@ -164,15 +197,18 @@ class InputConnectionProxy(private val context: Context, private val connection:
             if (count > 0) deleteBackward()
             return
         }
-        val connection = connection() ?: return
+        val connection = editConnection() ?: return
         val cached = before
         if (raw || cached.isNullOrEmpty()) {
-            repeat(count) { sendKey(KeyEvent.KEYCODE_DEL) }
+            repeat(count) {
+                if (batchFailed) return
+                sendKey(KeyEvent.KEYCODE_DEL)
+            }
             onEdit()
             return
         }
         val length = cached.length - cached.toString().dropLastGraphemes(count).length
-        if (length <= 0 || !connection.deleteSurroundingText(length, 0)) return
+        if (length <= 0 || !connection.deleteSurroundingText(length, 0)) { refused(); return }
         cached.setLength(cached.length - length)
         if (selStart >= 0) expect(maxOf(0, selStart - length))
         refill()
@@ -241,12 +277,12 @@ class InputConnectionProxy(private val context: Context, private val connection:
     private fun refill() {
         val cached = before ?: return
         if (cached.length >= CHECK || (selStart >= 0 && cached.length >= selStart)) return
-        val more = connection()?.getTextBeforeCursor(WINDOW, 0)?.toString() ?: return
+        val more = editConnection()?.getTextBeforeCursor(WINDOW, 0)?.toString() ?: return
         if (more.length > cached.length && more.endsWith(cached)) before = StringBuilder(more)
     }
 
     private fun sendKey(code: Int) {
-        val connection = connection() ?: return
+        val connection = editConnection() ?: return
         connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }

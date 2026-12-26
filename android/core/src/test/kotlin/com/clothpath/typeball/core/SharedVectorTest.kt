@@ -203,6 +203,23 @@ class SharedVectorTest {
     private fun nearby(json: JSONObject) = json.keySet().associate { it.toInt() to json.getString(it) }
 
     @Test
+    fun candidateCommit() {
+        val json = load("candidate-commit")
+        val cases = json.getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            val expected = c.getJSONObject("expected")
+            val expectedTexts = expected.getJSONArray("texts").let { arr ->
+                List(arr.length()) { arr.getString(it) }
+            }
+            val actual = runCommitScenario(c)
+            assertEquals(c.getString("name"), expectedTexts, actual["texts"])
+            assertEquals(c.getString("name"), expected.getInt("inserts"), actual["inserts"])
+            assertEquals(c.getString("name"), expected.getInt("deletes"), actual["deletes"])
+        }
+    }
+
+    @Test
     fun candidates() {
         val json = load("candidates")
         val engine = CandidateEngine(englishStore)

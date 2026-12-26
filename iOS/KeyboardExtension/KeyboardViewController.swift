@@ -121,14 +121,16 @@ final class KeyboardViewController: UIInputViewController {
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        container.showsGlobe = needsInputModeSwitchKey
-        let audioAllowed = hasFullAccess
-        if audioAllowed { KeyboardSettings().recordFullAccess() }
-        controller.fullAccessProvider = { audioAllowed }
-        controller.synchronizeField(force: true)
-        controller.textDidChange()
-        controller.reloadSettings()
-        controller.keyboardWillAppear()
+        KeyboardPerfTrace.shared.measure(.keyboardAppear) {
+            container.showsGlobe = needsInputModeSwitchKey
+            let audioAllowed = hasFullAccess
+            if audioAllowed { KeyboardSettings().recordFullAccess() }
+            controller.fullAccessProvider = { audioAllowed }
+            controller.synchronizeField(force: true)
+            controller.textDidChange()
+            controller.reloadSettings()
+            controller.keyboardWillAppear()
+        }
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {

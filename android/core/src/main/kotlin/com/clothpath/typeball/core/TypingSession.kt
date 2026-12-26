@@ -66,7 +66,11 @@ class TypingSession(
     private var proxy: TypistTextProxy? = null
 
     private var completionTimer: Cancellable? = null
+    /** 仅试打台逐字演示的剩余文字；真实键盘点选即完整提交，不写入此字段。 */
     private var pendingText = ""
+    private val completionAnimationChars = ArrayList<String>()
+    private var completionAnimationTimer: Cancellable? = null
+    private val completionAnimationActive: Boolean get() = completionAnimationTimer != null || completionAnimationChars.isNotEmpty()
     private var addsSpaceAtEnd = false
     private var automaticBoundary: Pair<String, UUID?>? = null
     private var lettersTyped = 0
@@ -494,6 +498,7 @@ class TypingSession(
     private fun insert(text: String) {
         replacingUnknown()
         proxy?.insertText(text)
+        if (text.isNotEmpty()) KeyboardPerfTrace.mark(KeyboardPerfEvent.TEXT_COMMIT)
         val newline = text.indexOfLast { it.toString().isNewline }
         if (newline >= 0) column = 0
         step(text.substring(newline + 1).graphemeCount())
@@ -759,6 +764,7 @@ class TypingSession(
         isEditingCandidate = true
         replacingUnknown()
         proxy?.insertText(text)
+        if (text.isNotEmpty()) KeyboardPerfTrace.mark(KeyboardPerfEvent.TEXT_COMMIT)
         step(typed.graphemeCount())
         isEditingCandidate = false
         didPerformKey?.invoke()
@@ -1135,7 +1141,7 @@ class TypingSession(
         automaticBoundary?.let {
             if (proxy?.contextBefore != it.first || proxy?.documentID != it.second) automaticBoundary = null
         }
-        if (pendingText.isNotEmpty() && !completionContextMatches) stopCompletion()
+        if ((pendingText.isNotEmpty() || completionAnimationActive) && !completionContextMatches) stopCompletion()
         synchronizeField()
         discardMovedComposition()
         // R34.10：应用清空了输入框（发送、清除按钮）。要看到从有到无，迟到的空不算。
@@ -1164,9 +1170,14 @@ class TypingSession(
     private fun showFixed(words: List<String>, suffix: String) {
         candidateItems = words.map { CandidateItem(it, 0, it + suffix) }
         container?.setCandidateItems(candidateItems, null)
+        if (candidateItems.isNotEmpty()) KeyboardPerfTrace.mark(KeyboardPerfEvent.CANDIDATES_SHOWN)
     }
 
     private fun refreshCandidates() {
+        KeyboardPerfTrace.measure(KeyboardPerfSpan.CANDIDATES_REFRESH) { refreshCandidatesBody() }
+    }
+
+    private fun refreshCandidatesBody() {
         syncAutoShift()
         followField()
         val context = proxy?.contextBefore
@@ -1177,6 +1188,7 @@ class TypingSession(
             else pinyin?.state ?: PinyinEngine.State()
         pinyinShown = mixed(composition)
         container?.setPinyin(composition.preedit, pinyinShown.map { it.word }, composition.hasMore)
+        if (pinyinShown.isNotEmpty()) KeyboardPerfTrace.mark(KeyboardPerfEvent.CANDIDATES_SHOWN)
         if (composition.candidates.isEmpty()) closeCandidateGrid()
         showDictionaryStatus()
         if (traits.isPassword ||
@@ -1236,8 +1248,17 @@ class TypingSession(
             if (generation == predictionGeneration && candidateContextSnapshot == context) {
                 candidateItems = items
                 container?.setCandidateItems(items, current, strong)
+                if (items.isNotEmpty()) KeyboardPerfTrace.mark(KeyboardPerfEvent.CANDIDATES_SHOWN)
             }
         }
+    }
+
+    /** 测试用：同步放置候选并记录快照，随后走正式 selectCandidate 路径。 */
+    internal fun placeCandidatesForTesting(items: List<CandidateItem>) {
+        candidateItems = items
+        candidateContextSnapshot = proxy?.contextBefore
+        candidatePage = engine.page
+        container?.setCandidateItems(items, proxy?.contextBefore?.let { CandidateEngine.currentWord(it) })
     }
 
     /**
@@ -1245,6 +1266,7 @@ class TypingSession(
      * 一致时只替换当前词前缀。[index] -1 keeps the typed word.
      */
     fun selectCandidate(index: Int) {
+        KeyboardPerfTrace.mark(KeyboardPerfEvent.TOUCH)
         val context = proxy?.contextBefore
         if (context == null || context != candidateContextSnapshot) {
             refreshCandidates()
@@ -1281,24 +1303,38 @@ class TypingSession(
             proxy?.contextAfter?.firstGrapheme()?.isWhitespace != true
         val text = item.word + if (addsSpaceAtEnd) " " else ""
         val suffix = text.substring(text.graphemes().take(shared).sumOf { it.length })
-        isEditingCandidate = true
-        repeat(item.deleteCount - shared) { delete() }
-        val before = proxy?.contextBefore
-        if (before != null && (suffix.isNotEmpty() || shared < item.deleteCount)) {
-            val original = context.suffixGraphemes(item.deleteCount)
-            undo = CandidateUndo(
-                original, original.graphemes().take(shared).joinToString(""),
-                before, proxy?.contextAfter, proxy?.documentID,
-            )
-        }
-        // 快捷输入原样一次插入（".com" 没有对应的键可演示）。
+        // 快捷输入原样一次插入（".com" 没有对应的键可演示）。真实键盘始终一次提交完整后缀，
+        // 不在会话里留未提交字符，也不依赖定时器补字；补打动画只驱动键帽与字球画面。
         val isShortcut = item.deleteCount == 0 && shortcuts?.contains(item.word) == true
-        if (!settings.animatesCompletions || suffix.isEmpty() || isShortcut) {
-            if (suffix.isNotEmpty()) insert(suffix)
-            updateUndo(suffix)
-            rememberAutomaticBoundary()
-            isEditingCandidate = false
-            refreshCandidates()
+        val immediate = host == Host.KEYBOARD_EXTENSION || !settings.animatesCompletions || suffix.isEmpty() || isShortcut
+        if (immediate) proxy?.beginBatchEdit()
+        try {
+            isEditingCandidate = true
+            repeat(item.deleteCount - shared) { delete() }
+            val before = proxy?.contextBefore
+            if (before != null && (suffix.isNotEmpty() || shared < item.deleteCount)) {
+                val original = context.suffixGraphemes(item.deleteCount)
+                undo = CandidateUndo(
+                    original, original.graphemes().take(shared).joinToString(""),
+                    before, proxy?.contextAfter, proxy?.documentID,
+                )
+            }
+            if (immediate) {
+                KeyboardPerfTrace.measure(KeyboardPerfSpan.CANDIDATE_COMMIT) {
+                    if (suffix.isNotEmpty()) insert(suffix)
+                    updateUndo(suffix)
+                    rememberAutomaticBoundary()
+                    isEditingCandidate = false
+                    refreshCandidates()
+                }
+            }
+        } finally {
+            if (immediate) proxy?.endBatchEdit()
+        }
+        if (immediate) {
+            if (host == Host.KEYBOARD_EXTENSION && settings.animatesCompletions && suffix.isNotEmpty() && !isShortcut) {
+                startCompletionAnimation(suffix)
+            }
             return
         }
         if (engine.page != KeyboardPage.LETTERS) {
@@ -1319,6 +1355,35 @@ class TypingSession(
             scheduleCompletion()
             typeNextCharacter()
         }
+    }
+
+    private fun startCompletionAnimation(text: String) {
+        stopCompletionAnimationVisuals()
+        completionAnimationChars.addAll(text.graphemes())
+        expectedContext = proxy?.contextBefore
+        expectedDocument = proxy?.documentID
+        stepCompletionAnimation()
+    }
+
+    private fun scheduleCompletionAnimationStep() {
+        completionAnimationTimer = scheduler.schedule(0.115) {
+            completionAnimationTimer = null
+            stepCompletionAnimation()
+        }
+    }
+
+    private fun stepCompletionAnimation() {
+        if (completionAnimationChars.isEmpty()) { stopCompletionAnimationVisuals(); return }
+        if (!completionContextMatches) { stopCompletion(); return }
+        val character = completionAnimationChars.removeAt(0)
+        container?.keyboardView?.animateCompletionCharacter(character)
+        if (completionAnimationChars.isEmpty()) stopCompletionAnimationVisuals() else scheduleCompletionAnimationStep()
+    }
+
+    private fun stopCompletionAnimationVisuals() {
+        completionAnimationTimer?.cancel()
+        completionAnimationTimer = null
+        completionAnimationChars.clear()
     }
 
     private val completionContextMatches: Boolean
@@ -1482,6 +1547,7 @@ class TypingSession(
     fun stopCompletion() {
         completionTimer?.cancel()
         completionTimer = null
+        stopCompletionAnimationVisuals()
         pendingText = ""
         addsSpaceAtEnd = false
         expectedContext = null
@@ -1564,9 +1630,14 @@ class TypingSession(
 
     /** 键盘再次显示：同一输入框、光标前后文字未变且在一分钟内时，按原始字母重新打入拼音。 */
     fun keyboardDidAppear() {
-        isDismissed = false
-        followField()
-        restoreKeptComposition()
+        KeyboardPerfTrace.mark(KeyboardPerfEvent.KEYBOARD_FOCUS)
+        try {
+            isDismissed = false
+            followField()
+            restoreKeptComposition()
+        } finally {
+            KeyboardPerfTrace.mark(KeyboardPerfEvent.KEYBOARD_READY)
+        }
     }
 
     private fun restoreKeptComposition() {

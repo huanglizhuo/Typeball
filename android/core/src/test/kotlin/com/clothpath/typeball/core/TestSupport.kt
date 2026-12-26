@@ -39,14 +39,26 @@ fun nextStore(vararg rows: Pair<String, String>): SqliteStore {
 class FakeProxy(var text: String = "") : TypistTextProxy {
     var after = ""
     var hidden = false
+    var partialWindow: Int? = null
+    val insertedPayloads = ArrayList<String>()
+    var deletes = 0
+        private set
+    val batchEvents = ArrayList<String>()
+    private var batchDepth = 0
+    val isBatchOpen: Boolean get() = batchDepth > 0
     /** A lagging host: keeps reporting this after an insert. */
     var stale: String? = null
     override var documentID: UUID? = UUID.randomUUID()
     override var traits = FieldTraits()
     override var fieldIdentity = FieldIdentity("test.pkg", 101, 1)
     override var returnFace: String = "⏎"
-    override val contextBefore get() = if (hidden) null else stale ?: text
+    override val contextBefore get(): String? {
+        val raw = if (hidden) null else stale ?: text
+        return if (raw != null && partialWindow != null) raw.takeLast(partialWindow!!) else raw
+    }
     override val contextAfter get() = after
+    override fun beginBatchEdit() { batchDepth += 1; batchEvents.add("begin") }
+    override fun endBatchEdit() { batchDepth -= 1; batchEvents.add("end") }
     /** Return performs the field's action instead of adding a line. */
     var returnActs = false
     override fun moveCursor(steps: Int) {
@@ -66,10 +78,12 @@ class FakeProxy(var text: String = "") : TypistTextProxy {
     override fun insertText(text: String) {
         if (returnActs && text == "\n") return
         this.text += text
+        insertedPayloads.add(text)
     }
 
     override fun deleteBackward() {
         text = text.dropLastGraphemes(1)
+        deletes += 1
     }
 }
 

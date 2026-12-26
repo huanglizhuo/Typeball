@@ -221,12 +221,13 @@ class BallStepTest {
     }
 
     @Test
-    fun aSuggestionTravelsKeyByKeyOrAtOnce() {
+    fun aSuggestionMovesOnceWithOrWithoutCompletionAnimation() {
+        settings.animatesCompletions = true
         start()
         type("poc")
         val word = container.words[0]
-        assertEquals(listOf(4), moves { container.onCandidateSelected!!(0) })
-        assertEquals(List(word.length - 3) { 5 + it }, moves { scheduler.advance(2.0) })
+        assertEquals(listOf(word.length + 1), moves { container.onCandidateSelected!!(0) })
+        assertEquals("纯表现动画不再推动纸车", emptyList<Int>(), moves { scheduler.advance(2.0) })
         assertEquals(word.length + 1, cell)
 
         settings.animatesCompletions = false

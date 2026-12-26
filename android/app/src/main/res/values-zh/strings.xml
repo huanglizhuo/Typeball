@@ -57,9 +57,9 @@
     <string name="section_typing">输入与声音</string>
     <string name="section_chinese">中文输入</string>
     <string name="input_language">输入语言</string>
-    <string name="candidate_mode">候选词补打</string>
-    <string name="mode_direct">直接输入</string>
-    <string name="mode_keys">逐键输入</string>
+    <string name="candidate_mode">候选动画</string>
+    <string name="mode_direct">关闭</string>
+    <string name="mode_keys">开启</string>
     <string name="auto_space">确认单词后加空格</string>
     <string name="key_sound">按键音</string>
     <string name="key_haptics">按键震动</string>
