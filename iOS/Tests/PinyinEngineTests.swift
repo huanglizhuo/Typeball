@@ -276,6 +276,27 @@ final class PinyinEngineTests: XCTestCase {
         XCTAssertEqual(first(input), original)
     }
 
+    /// R43.2：撤回后排序与上屏前一样；之后别的上屏也不会让记忆补写进去。
+    func testRevertLearningForgetsTheJustLearnedPhrase() {
+        let input = "pangqiuzhe"
+        func ranking() -> [String] {
+            type(input)
+            defer { engine.reset() }
+            return engine.state.candidates
+        }
+        for revert in [false, true] {
+            XCTAssertTrue(engine.clearLearnedWords())
+            let before = ranking()
+            let phrase = commitUnusual(input)
+            XCTAssertNotEqual(phrase, before.first)
+            if revert { engine.revertLearning() }
+            type("nihao")
+            _ = engine.commitFirst()
+            reopen()
+            XCTAssertEqual(ranking() == before, revert)
+        }
+    }
+
     func testMissingVariantNeverLeavesLearningOn() throws {
         let file = Self.data.appendingPathComponent("build/clothtype_pinyin_zl_private.schema.yaml")
         let saved = try Data(contentsOf: file)

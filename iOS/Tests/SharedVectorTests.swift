@@ -18,6 +18,21 @@ final class SharedVectorTests: XCTestCase {
     func testCorrectionVectors() throws { try check("correction", correctionVectors()) }
     func testMixedVectors() throws { try check("english-mix", mixedVectors()) }
 
+    func testPunctuationVectors() throws { try check("punctuation", punctuationVectors()) }
+
+    /// R41：[标点, 光标前文, 上屏的字, 是否还可能改成全角]。
+    private func punctuationVectors() -> [String: [Any]] {
+        let befores: [String?] = [nil, "", "3", "一共30", "10", "1", "12", "  1", "1a", "a1", "第1", "好\n2", "3\n好",
+                                  "好\n", "３", "½", "3 ", "3.", "好", "abc", "他说“3"]
+        let marks = [".", ",", ":", ";", "?", "\""]
+        return ["cases": befores.flatMap { before in
+            marks.map { mark -> Any in
+                [mark, before ?? NSNull(), ChinesePunctuation.convert(mark, after: before),
+                 ChinesePunctuation.isRevisable(mark, after: before ?? "")] as [Any]
+            }
+        }]
+    }
+
     /// R30：按空格时换成什么（null = 不动）。输入框类型的限制由各端自测。
     private func correctionVectors() -> [String: [Any]] {
         let engine = CandidateEngine()

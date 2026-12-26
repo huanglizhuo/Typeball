@@ -268,11 +268,15 @@ class FakeRime : RimeSession {
     )
     private var input = ""
     private var chosen = ""
+    /** Pinyin already converted by a partial choice; librime keeps it in the input. */
+    private var selected = ""
     private var commit: String? = null
     var schema = "clothtype_pinyin"
     /** Schemas that fail to load. */
     val missing = HashSet<String>()
     var deletions = 0
+    /** R43.2: BackSpace with nothing composing takes back what was just learned. */
+    var reverts = 0
     val learns: Boolean get() = !schema.endsWith("_private")
 
     override fun selectSchema(schema: String): Boolean {
@@ -289,12 +293,19 @@ class FakeRime : RimeSession {
     }
 
     override fun processKey(keycode: Int): Boolean {
+        if (keycode == 0xff08) {
+            check(input.isEmpty())
+            reverts++
+            return false
+        }
         input += keycode.toChar()
         return true
     }
 
-    override fun getInput() = input
+    override fun getInput() = selected + input
     override fun setInput(input: String) {
+        chosen = ""
+        selected = ""
         this.input = input
     }
 
@@ -303,10 +314,12 @@ class FakeRime : RimeSession {
         // "nihao" → 你 leaves "hao" to convert.
         if (input == "nihao" && word == "你") {
             chosen = word
+            selected = "ni"
             input = "hao"
         } else {
             commit = chosen + word
             chosen = ""
+            selected = ""
             input = ""
         }
         return true
@@ -320,6 +333,7 @@ class FakeRime : RimeSession {
     override fun clearComposition() {
         input = ""
         chosen = ""
+        selected = ""
     }
 
     override fun getCommit() = commit.also { commit = null }

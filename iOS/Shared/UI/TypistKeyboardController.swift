@@ -65,7 +65,16 @@ public final class TypistKeyboardController: NSObject {
         var document: UUID?
         var isCorrection = false
         var isPaste = false
+        /// R43：非空时撤销的是拼音上屏，original 是拼音，回到组合里而不是正文。
+        var pinyin: (neighbors: [Character?], mark: Int, learned: Bool)?
     }
+    /// R41：数字后先上半角的标点和当时的光标前文。
+    private struct DigitMark {
+        let mark: String
+        let context: String
+        let document: UUID?
+    }
+    private var digitMark: DigitMark?
     private var undo: CandidateUndo?
     /// R30.6 紧接着按 ⌫ 可以撤回的纠错；撤销按钮过期了也还在。
     private var pendingCorrection: CandidateUndo?
@@ -182,6 +191,7 @@ public final class TypistKeyboardController: NSObject {
         container.onPinyinCandidate = { [weak self] index in
             guard let self, pinyinShown.indices.contains(index) else { self?.refreshCandidates(); return }
             let choice = pinyinShown[index]
+            let letters = pinyin?.rawInput ?? ""
             let text: String? = if let correction = choice.correction {
                 pinyin?.select(correction)
             } else if let index = choice.index {
@@ -190,7 +200,7 @@ public final class TypistKeyboardController: NSObject {
                 choice.word
             }
             guard let text else { refreshCandidates(); return }
-            commitPinyin(text)
+            commitConverted(text, letters: letters, learned: choice.index != nil || choice.correction != nil)
         }
         container.actions.onLanguage = { [weak self] in
             // 设置面板改的是长期选择，不只是当前输入框。
@@ -293,17 +303,22 @@ public final class TypistKeyboardController: NSObject {
         lastLetter = nil
         let memory = engine.shiftMemory, boundaryBefore = automaticBoundary, raw = pinyin?.rawInput ?? ""
         let waiting = held.count
+        var widened: DigitMark?
         defer {
             if keyID.count == 1, keyID.first?.isLetter == true {
                 lastLetter = LetterEntry(memory: memory, boundary: boundaryBefore,
-                    composed: held.count != waiting || (pinyin?.rawInput ?? "") != raw, after: proxy?.contextBefore)
+                    composed: held.count != waiting || (pinyin?.rawInput ?? "") != raw, after: proxy?.contextBefore, widened: widened)
             }
         }
 
         let event = engine.handleKey(keyID)
         if event.insertedText?.first?.isLetter == true { lettersTyped += 1 }
+        // R41：改全角要赶在扣住、组词和上屏之前。
+        if event.deleteCount > 0 { digitMark = nil }
+        widened = settleDigitMark(before: event.insertedText)
         let neighbor = tapped?.key == keyID ? tapped?.neighbor?.first : nil
         if isLoadingPinyin, hold(event, keyID: keyID, neighbor: neighbor) { return }
+        defer { rememberDigitMark(event.insertedText) }
         if isChinese, handlePinyin(event, keyID: keyID, neighbor: neighbor) {
             if event.shiftChanged { container?.keyboardView.setShiftState(engine.shift) }
             return
@@ -407,6 +422,8 @@ public final class TypistKeyboardController: NSObject {
         /// 进了拼音组合，还是直接写进正文。
         let composed: Bool
         let after: String?
+        /// 这个字母让数字后的标点改成了全角。
+        let widened: DigitMark?
     }
     private var lastLetter: LetterEntry?
 
@@ -425,6 +442,13 @@ public final class TypistKeyboardController: NSObject {
             deleteText(1)
             isEditingCandidate = false
             didPerformKey?()
+        }
+        if let widened = last.widened {
+            // 换成的符号未必该让它变全角：先改回半角，由符号决定。
+            willPerformKey?("")
+            swapLast(with: widened.mark)
+            didPerformKey?()
+            digitMark = widened
         }
         engine.shiftMemory = last.memory
         automaticBoundary = last.boundary
@@ -595,6 +619,7 @@ public final class TypistKeyboardController: NSObject {
         contactContext = nil
         commitAsTyped()
         willPerformKey?("")
+        settleDigitMark(before: text)
         isEditingCandidate = true
         insertText(text)
         undo = CandidateUndo(original: "", inserted: text, before: proxy.contextBefore ?? "",
@@ -641,6 +666,7 @@ public final class TypistKeyboardController: NSObject {
         finishPendingCompletion()
         clearUndo()
         commitAsTyped()
+        digitMark = nil
         if fieldLanguage != nil { fieldLanguage = new } else { settings.language = new }
         automaticBoundary = nil
         spaceShortcut.reset()
@@ -680,12 +706,12 @@ public final class TypistKeyboardController: NSObject {
         }
         if composing {
             switch keyID {
-            case FunctionKeyID.space: commitPinyin(commitFirst())
             case FunctionKeyID.return: commitPinyin(pinyin.rawInput)
             default:
+                let letters = pinyin.rawInput, learned = englishFirst == nil
                 let converted = commitFirst()
-                let mark = ChinesePunctuation.convert(text, after: converted)
-                commitPinyin(converted + mark, typing: mark)
+                let mark = keyID == FunctionKeyID.space ? "" : ChinesePunctuation.convert(text, after: converted)
+                commitConverted(converted, letters: letters, mark: mark, learned: learned)
             }
             return true
         }
@@ -703,9 +729,52 @@ public final class TypistKeyboardController: NSObject {
 
     /// 空格取首选：可能是英文词（R31.4）。
     private func commitFirst() -> String {
+        englishFirst ?? pinyin?.commitFirst() ?? ""
+    }
+
+    private var englishFirst: String? {
         // 没有原候选时纠错会排在最前，空格也不能上它（R21.2）。
-        if let first = pinyinShown.first, first.index == nil, first.correction == nil { return first.word }
-        return pinyin?.commitFirst() ?? ""
+        guard let first = pinyinShown.first, first.index == nil, first.correction == nil else { return nil }
+        return first.word
+    }
+
+    /// 拼音转换上屏，并给出「恢复 <拼音>」（R43）。learned：经 librime 上屏，可能刚记住了词。
+    private func commitConverted(_ converted: String, letters: String, mark: String = "", learned: Bool) {
+        let kept = neighbors(letters.count)
+        commitPinyin(converted + mark, typing: mark)
+        // R43.4 原样上屏的不给恢复；密码框里不把拼音显示出来。
+        guard converted != letters, let proxy, !proxy.isSecureTextEntry else { return }
+        clearUndo()
+        undo = CandidateUndo(original: letters, inserted: "", before: "", after: proxy.contextAfter,
+            document: proxy.documentID, pinyin: (kept, mark.count, learned && pinyin?.learns == true))
+        updateUndo(appending: converted + mark)
+    }
+
+    /// 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。返回改掉的记录。
+    @discardableResult
+    private func settleDigitMark(before next: String?) -> DigitMark? {
+        guard let pending = digitMark, let next = next?.first else { return nil }
+        digitMark = nil
+        guard !(next.isASCII && next.isNumber), next != " ", let proxy,
+              proxy.contextBefore == pending.context, proxy.documentID == pending.document else { return nil }
+        swapLast(with: ChinesePunctuation.convert(pending.mark, after: nil))
+        return pending
+    }
+
+    private func rememberDigitMark(_ text: String?) {
+        guard isChinese, let text, let context = proxy?.contextBefore, context.hasSuffix(text),
+              ChinesePunctuation.isRevisable(text, after: String(context.dropLast(text.count))) else { return }
+        digitMark = DigitMark(mark: text, context: context, document: proxy?.documentID)
+    }
+
+    /// 换掉光标前的最后一个字。
+    private func swapLast(with text: String) {
+        isEditingCandidate = true
+        deleteText(1)
+        insertText(text)
+        isEditingCandidate = false
+        // 这是自己改的：扣住的键不能当成光标移动过而丢掉。
+        if !held.isEmpty { heldStart = (proxy?.contextBefore, proxy?.documentID) }
     }
 
     private func neighbors(_ count: Int) -> [Character?] {
@@ -819,6 +888,11 @@ public final class TypistKeyboardController: NSObject {
         for key in keys {
             switch key {
             case let .key(event, id, neighbor):
+                clearUndo()
+                willPerformKey?(id)
+                settleDigitMark(before: event.insertedText)
+                didPerformKey?()
+                defer { rememberDigitMark(event.insertedText) }
                 if !asTyped, isChinese, handlePinyin(event, keyID: id, neighbor: neighbor) { continue }
                 willPerformKey?(id)
                 inputDirectly(event, keyID: id, before: proxy?.contextBefore, tapped: nil)
@@ -917,6 +991,7 @@ public final class TypistKeyboardController: NSObject {
     /// MechanicalKeyboardView 长按退格连删（onDeleteRepeat），heldFor 为手指按住时长。
     public func handleDeleteRepeat(heldFor: TimeInterval = 0) {
         pendingCorrection = nil
+        digitMark = nil
         clearUndo()
         if !held.isEmpty {
             held.append(.deleteRepeat(heldFor: heldFor))
@@ -1055,6 +1130,8 @@ public final class TypistKeyboardController: NSObject {
     public func textDidChange() {
         guard !isEditingCandidate else { return }
         if undo != nil && !undoMatches { clearUndo() }
+        if let pending = digitMark,
+           proxy?.contextBefore != pending.context || proxy?.documentID != pending.document { digitMark = nil }
         if let boundary = automaticBoundary,
            proxy?.contextBefore != boundary.context || proxy?.documentID != boundary.document { automaticBoundary = nil }
         if !pendingText.isEmpty && !completionContextMatches { stopCompletion() }
@@ -1119,6 +1196,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     private func moveCursor(by steps: Int) {
+        digitMark = nil
         // 文末的 UIKit 通常给 nil 而不是 ""：光标前已知时，后面的 nil 就是没有字。
         let before = proxy?.contextBefore
         let known = steps < 0 ? before : proxy?.contextAfter ?? before.map { _ in "" }
@@ -1221,6 +1299,7 @@ public final class TypistKeyboardController: NSObject {
         clearUndo()
         stopCompletion()
         spaceShortcut.reset()
+        if item.deleteCount == 0 { settleDigitMark(before: item.insertText) }
         let shared = item.sharedPrefixLength(in: context)
         automaticBoundary = nil
         addsSpaceAtEnd = shortcuts == nil && settings.automaticWordSpace &&
@@ -1369,8 +1448,13 @@ public final class TypistKeyboardController: NSObject {
     private func restore(_ change: CandidateUndo) {
         stopCompletion()
         clearUndo()
+        digitMark = nil
         automaticBoundary = nil
         spaceShortcut.reset()
+        if let made = change.pinyin {
+            restoreComposition(change, made.neighbors, mark: made.mark, learned: made.learned)
+            return
+        }
         isEditingCandidate = true
         let shared = zip(change.inserted, change.original).prefix { $0 == $1 }.count
         let removed = change.inserted.dropFirst(shared).count
@@ -1384,6 +1468,24 @@ public final class TypistKeyboardController: NSObject {
             if settings.learnsWords, proxy?.isSecureTextEntry != true { settings.keepWord(change.original) }
         }
         candidateContextSnapshot = nil
+        refreshCandidates()
+    }
+
+    /// R43：删掉刚上屏的文字，拼音、候选和邻键记录回到组合里。
+    private func restoreComposition(_ change: CandidateUndo, _ neighbors: [Character?], mark: Int, learned: Bool) {
+        guard let pinyin, let proxy else { return }
+        willPerformKey?("")
+        isEditingCandidate = true
+        for _ in change.inserted { proxy.deleteBackward() }
+        // R34：拼音字母敲下时计过步，只退回标点的。
+        step(-mark)
+        if learned { pinyin.revertLearning() }
+        pinyin.restore(change.original)
+        pinyinNeighbors = neighbors
+        compositionStart = (proxy.contextBefore, proxy.documentID)
+        lastCommit = ""
+        isEditingCandidate = false
+        didPerformKey?()
         refreshCandidates()
     }
 
@@ -1471,6 +1573,7 @@ public final class TypistKeyboardController: NSObject {
             Self.savedComposition = nil
         }
         isDismissed = true
+        digitMark = nil
         held = []
         audioActive = false
         holdShift(false)

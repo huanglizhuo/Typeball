@@ -40,6 +40,16 @@ class SharedVectorTest {
     private fun rect(r: LayoutRect) = listOf(r.minX, r.minY, r.width, r.height)
 
     @Test
+    fun digitPunctuation() {
+        load("punctuation").getJSONArray("cases").arrays().forEach {
+            val mark = it.getString(0)
+            val before = string(it, 1)
+            assertEquals("$it", it.getString(2), ChinesePunctuation.convert(mark, before))
+            assertEquals("$it", it.getBoolean(3), ChinesePunctuation.isRevisable(mark, before ?: ""))
+        }
+    }
+
+    @Test
     fun gestures() {
         val json = load("gestures")
         val symbols = json.getJSONArray("holdSymbols")

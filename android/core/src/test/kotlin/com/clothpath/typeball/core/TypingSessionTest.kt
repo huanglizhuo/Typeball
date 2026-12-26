@@ -849,6 +849,18 @@ class TypingSessionTest {
     }
 
     @Test
+    fun restoringACorrectionBringsBackItsNeighbours() {
+        startChinese()
+        tap("nihso", at = 3, neighbor = "a")
+        val shown = container.pinyin
+        container.onPinyinCandidate!!(shown.indexOf("你好"))
+        assertEquals("nihso", container.undoTitle)
+        container.undo()
+        assertEquals("", proxy.text)
+        assertEquals(shown, container.pinyin)
+    }
+
+    @Test
     fun neighboursFollowTypingAndDeletion() {
         startChinese()
         tap("nihs", at = 3, neighbor = "a")

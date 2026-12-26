@@ -278,6 +278,18 @@ final class PinyinEngine {
         return text
     }
 
+    /// R43.2：组合为空时 librime 收到退格，撤回约 3 秒内刚记住的那次。组合中的退格是删字母，不走这里。
+    func revertLearning() {
+        guard !isComposing else { return }
+        _ = api.process_key?(session, 0xff08, 0)
+    }
+
+    /// R43.1：把上屏前的整串拼音打回去，之前的逐词选择不保留。
+    func restore(_ letters: String) {
+        retype(letters)
+        refresh()
+    }
+
     func reset() {
         api.clear_composition?(session)
         refresh()
@@ -362,6 +374,14 @@ enum ChinesePunctuation {
         case "'", "’": return opens("‘", "’", context) ? "‘" : "’"
         default: return text
         }
+    }
+
+    /// R41：这个标点先上了半角，下一个键还可能让它改成全角。
+    static func isRevisable(_ mark: String, after context: String) -> Bool {
+        guard [".", ",", ":"].contains(mark), convert(mark, after: context) == mark else { return false }
+        // R41.3 行首只有数字的 "." 是编号。
+        let line = context.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? ""
+        return mark != "." || !line.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     /// 上下文里最近的一个引号若是左引号，则这次闭合。

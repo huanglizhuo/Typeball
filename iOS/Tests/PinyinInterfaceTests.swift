@@ -90,6 +90,17 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertTrue(bar.preedit.isEmpty)
     }
 
+    func testRestoringACorrectionBringsBackItsNeighbours() throws {
+        start()
+        tap("nihso", at: 3, neighbor: "a")
+        let shown = bar.pinyin
+        container.onPinyinCandidate?(try XCTUnwrap(shown.firstIndex(of: "你好")))
+        XCTAssertEqual(bar.undoTitle, "恢复 nihso")
+        controller.restoreCandidate()
+        XCTAssertEqual(proxy.text, "")
+        XCTAssertEqual(bar.pinyin, shown)
+    }
+
     func testNeighboursFollowTypingAndDeletion() {
         start()
         // 删掉偏向的字母后重打（不带落点），旧落点不能沿用。
@@ -697,6 +708,176 @@ final class PinyinLoadingTests: XCTestCase {
             default: controller.handleKey(key)
             }
         }
+    }
+
+    // MARK: - R41
+
+    func testDigitMarkFollowsTheNextKey() {
+        for (script, expected) in [
+            ("numbers 3 . 1 4", "3.14"),
+            ("numbers 1 0 : 3 0", "10:30"),
+            ("numbers 3 0 , letters r a n space", "30，然"),
+            ("numbers 3 0 , return", "30，\n"),
+            ("numbers 3 0 , ?", "30，？"),
+            ("numbers 3 0 , space letters a", "30, "),
+            ("numbers 1 . letters n i space", "1.你"),
+            ("numbers 3 0 , letters numbers letters a", "30，"),
+            ("numbers 3 0 , delete letters a", "30"),
+            ("numbers 3 0 , language a language", "30,a"),
+            ("numbers 3 0 , letters q hold:5", "30,5"),
+            ("numbers 3 0 , letters q hold:!", "30，！"),
+        ] {
+            start(ready: true)
+            press(script)
+            XCTAssertEqual(buffer.text, expected, script)
+            start()
+            press(script)
+            finish?(engine)
+            XCTAssertEqual(buffer.text, expected, "加载中：" + script)
+        }
+    }
+
+    func testDigitMarkIsLeftAloneAfterTheUserMovedOrTheHostEdited() {
+        start(ready: true)
+        press("numbers 3 0 , letters")
+        buffer.text = "改过30,"
+        controller.textDidChange()
+        buffer.text = "30,"
+        press("a")
+        XCTAssertEqual(buffer.text, "30,")
+
+        // 宿主没回调时，前文对不上也不动。
+        start(ready: true)
+        press("numbers 3 0 , letters")
+        buffer.text = "别处"
+        press("a")
+        XCTAssertEqual(buffer.text, "别处")
+
+        start(ready: true)
+        press("numbers 3 0 , letters")
+        buffer.documentID = UUID()
+        press("a")
+        XCTAssertEqual(buffer.text, "30,")
+
+        start(ready: true)
+        press("numbers 3 0 , letters")
+        controller.pasteOffered("12", sensitive: false)
+        XCTAssertEqual(buffer.text, "30,12")
+        start(ready: true)
+        press("numbers 3 0 , letters")
+        controller.pasteOffered("元", sensitive: false)
+        XCTAssertEqual(buffer.text, "30，元")
+    }
+
+    // MARK: - R43
+
+    /// 经界面走一遍：点「恢复」撤回刚记住的词；普通退格从不撤回。
+    func testOnlyRestoreTakesBackTheLearnedWord() {
+        for restore in [true, false] {
+            XCTAssertTrue(engine.clearLearnedWords())
+            var stored = settings
+            stored.language = .chinese
+            stored.setSoundEnabled(false)
+            stored.learnsWords = true
+            buffer.text = ""
+            controller = TypistKeyboardController(host: .inAppDemo, settings: stored) { [unowned self] _, _, done in
+                engine.configure(learns: true, fuzzy: [])
+                done(engine)
+            }
+            controller.attach(container: container, proxy: buffer)
+            let word = "p a n g q i u z h e"
+            press(word)
+            let before = bar.pinyin
+            // 逐字挑靠后的单字，直到上屏。
+            while !bar.preedit.isEmpty {
+                let singles = bar.pinyin.indices.filter { bar.pinyin[$0].count == 1 }
+                container.onPinyinCandidate?(singles[min(6, singles.count - 1)])
+            }
+            if restore { controller.restoreCandidate() } else { press("delete delete delete") }
+            engine.reset()
+            // 别的词上屏后，librime 才把上一次的记忆写死。
+            buffer.text = ""
+            controller.attach(container: container, proxy: buffer)
+            press("return n i h a o space")
+            buffer.text = ""
+            press(word)
+            XCTAssertEqual(bar.pinyin == before, restore)
+            engine.reset()
+        }
+        XCTAssertTrue(engine.clearLearnedWords())
+    }
+
+    func testRestoreBringsBackThePinyinAfterSpaceTapAndPunctuation() {
+        for finishing in ["space", ",", "numbers 3", "tap"] {
+            start(ready: true)
+            press("n i h a o")
+            let shown = bar.pinyin
+            if finishing == "tap" { container.onPinyinCandidate?(0) } else { press(finishing) }
+            XCTAssertFalse(buffer.text.isEmpty, finishing)
+            XCTAssertEqual(bar.undoTitle, "恢复 nihao", finishing)
+            controller.restoreCandidate()
+            XCTAssertEqual(buffer.text, "", finishing)
+            XCTAssertEqual(bar.preedit, "ni hao", finishing)
+            XCTAssertEqual(bar.pinyin, shown, finishing)
+            XCTAssertNil(bar.undoTitle)
+            press("space")
+            XCTAssertEqual(buffer.text, "你好", finishing)
+        }
+    }
+
+    /// 只覆盖一部分拼音的候选不上屏；最后上屏后恢复的是整串拼音，之前的逐词选择不保留。
+    func testRestoreAfterAPartialSelectionBringsBackAllLetters() {
+        start(ready: true)
+        press("n i h a o")
+        let all = bar.pinyin
+        container.onPinyinCandidate?(all.firstIndex(of: "你")!)
+        XCTAssertEqual(buffer.text, "")
+        XCTAssertNil(bar.undoTitle)
+        press("space")
+        XCTAssertEqual(bar.undoTitle, "恢复 nihao")
+        controller.restoreCandidate()
+        XCTAssertEqual(buffer.text, "")
+        XCTAssertEqual(bar.preedit, "ni hao")
+        XCTAssertEqual(bar.pinyin, all)
+    }
+
+    func testNothingToRestoreAfterRawCommitsOrPlainPunctuation() {
+        for script in ["n i return", "n i language", ",", "numbers 3 ."] {
+            start(ready: true)
+            press(script)
+            XCTAssertNil(bar.undoTitle, script)
+        }
+    }
+
+    func testRestoreGoesAwayAndNeverTouchesOtherText() {
+        start(ready: true)
+        press("n i space delete")
+        XCTAssertNil(bar.undoTitle)
+        XCTAssertEqual(buffer.text, "")
+
+        start(ready: true)
+        press("n i space")
+        press("w")
+        XCTAssertNil(bar.undoTitle)
+
+        start(ready: true)
+        press("n i space")
+        buffer.text = "别处"
+        controller.restoreCandidate()
+        XCTAssertEqual(buffer.text, "别处")
+        XCTAssertNil(bar.undoTitle)
+
+        start(ready: true)
+        press("n i space")
+        buffer.documentID = UUID()
+        controller.textDidChange()
+        XCTAssertNil(bar.undoTitle)
+
+        start(ready: true)
+        buffer.secure = true
+        press("n i space")
+        XCTAssertNil(bar.undoTitle)
+        buffer.secure = false
     }
 
     func testHeldKeysEndUpAsIfTheEngineHadBeenReady() {

@@ -40,6 +40,164 @@ class EngineLoadingTest {
         scheduler.runBackground()
     }
 
+    private fun candidate(word: String) = container.onPinyinCandidate!!(container.pinyin.indexOf(word))
+
+    @Test
+    fun digitMarkFollowsTheNextKey() {
+        for ((script, expected) in listOf(
+            "numbers 3 . 1 4" to "3.14",
+            "numbers 1 0 : 3 0" to "10:30",
+            "numbers 3 0 , letters h a o space" to "30，好",
+            "numbers 3 0 , return" to "30，\n",
+            "numbers 3 0 , ?" to "30，？",
+            "numbers 3 0 , space letters a" to "30, ",
+            "numbers 1 . letters n i space" to "1.你",
+            "numbers 3 0 , letters numbers letters a" to "30，",
+            "numbers 3 0 , delete letters a" to "30",
+            "numbers 3 0 , language a language" to "30,a",
+            "numbers 3 0 , letters q hold:5" to "30,5",
+            "numbers 3 0 , letters q hold:!" to "30，！",
+        )) {
+            start(ready = true)
+            press(script)
+            assertEquals(script, expected, proxy.text)
+            start()
+            press(script)
+            arrive()
+            assertEquals("loading: $script", expected, proxy.text)
+        }
+    }
+
+    @Test
+    fun digitMarkIsLeftAloneAfterTheUserMovedOrTheHostEdited() {
+        start(ready = true)
+        press("numbers 3 0 , letters")
+        proxy.text = "改过30,"
+        session.textDidChange()
+        proxy.text = "30,"
+        press("a")
+        assertEquals("30,", proxy.text)
+
+        // 宿主没回调时，前文对不上也不动。
+        start(ready = true)
+        press("numbers 3 0 , letters")
+        proxy.text = "别处"
+        press("a")
+        assertEquals("别处", proxy.text)
+
+        start(ready = true)
+        press("numbers 3 0 , letters")
+        proxy.documentID = java.util.UUID.randomUUID()
+        press("a")
+        assertEquals("30,", proxy.text)
+
+        start(ready = true)
+        press("numbers 3 0 , letters")
+        session.paste("12")
+        assertEquals("30,12", proxy.text)
+        start(ready = true)
+        press("numbers 3 0 , letters")
+        session.paste("元")
+        assertEquals("30，元", proxy.text)
+    }
+
+    @Test
+    fun restoreBringsBackThePinyinAfterSpaceTapAndPunctuation() {
+        for (finishing in listOf("space", ",", "numbers 3", "tap")) {
+            val rime = FakeRime()
+            start()
+            arrive(rime)
+            press("n i h a o")
+            val shown = container.pinyin
+            val preedit = container.preedit
+            if (finishing == "tap") candidate("你好") else press(finishing)
+            assertTrue(finishing, proxy.text.isNotEmpty())
+            assertEquals(finishing, "nihao", container.undoTitle)
+            assertEquals(0, rime.reverts)
+            container.undo()
+            assertEquals(finishing, "", proxy.text)
+            assertEquals(finishing, preedit, container.preedit)
+            assertEquals(finishing, shown, container.pinyin)
+            assertNull(container.undoTitle)
+            assertEquals(finishing, 1, rime.reverts)
+            press("letters space")
+            assertEquals(finishing, "你好", proxy.text)
+        }
+    }
+
+    /** 只覆盖一部分拼音的候选不上屏；最后上屏后恢复的是整串拼音，之前的逐词选择不保留。 */
+    @Test
+    fun restoreAfterAPartialSelectionBringsBackAllLetters() {
+        start(ready = true)
+        press("n i h a o")
+        val all = container.pinyin
+        candidate("你")
+        assertEquals("", proxy.text)
+        assertNull(container.undoTitle)
+        press("space")
+        assertEquals("nihao", container.undoTitle)
+        container.undo()
+        assertEquals("", proxy.text)
+        assertEquals("nihao", container.preedit)
+        assertEquals(all, container.pinyin)
+    }
+
+    @Test
+    fun nothingToRestoreAfterRawCommitsOrPlainPunctuation() {
+        for (script in listOf("n i return", "n i language", ",", "numbers 3 .")) {
+            start(ready = true)
+            press(script)
+            assertNull(script, container.undoTitle)
+        }
+    }
+
+    @Test
+    fun restoreGoesAwayAndNeverTouchesOtherText() {
+        val rime = FakeRime()
+        start()
+        arrive(rime)
+        press("n i space delete")
+        assertNull(container.undoTitle)
+        assertEquals("", proxy.text)
+        assertEquals(0, rime.reverts)
+
+        start(ready = true)
+        press("n i space w")
+        assertNull(container.undoTitle)
+
+        start(ready = true)
+        press("n i space")
+        proxy.text = "别处"
+        container.undo()
+        assertEquals("别处", proxy.text)
+        assertNull(container.undoTitle)
+
+        start(ready = true)
+        press("n i space")
+        proxy.documentID = java.util.UUID.randomUUID()
+        session.textDidChange()
+        assertNull(container.undoTitle)
+
+        start(ready = true)
+        proxy.traits = FieldTraits(isPassword = true)
+        session.textDidChange()
+        press("n i space")
+        assertNull(container.undoTitle)
+    }
+
+    @Test
+    fun nothingIsRevertedWhereNothingWasLearned() {
+        val rime = FakeRime()
+        start()
+        proxy.traits = FieldTraits(noPersonalizedLearning = true)
+        arrive(rime)
+        press("n i space")
+        container.undo()
+        assertEquals("", proxy.text)
+        assertEquals("ni", container.preedit)
+        assertEquals(0, rime.reverts)
+    }
+
     private fun result() = Triple(proxy.text, container.preedit, container.pinyin)
 
     @Test

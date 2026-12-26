@@ -117,10 +117,9 @@ class PinyinEngine(
     }
 
     /**
-     * 当前配置的方案；加载不了时退回同样记词状态的无模糊音方案。都不行则停在不可用的方案上：
-     * 宁可打不了中文，也不能在不该记词时记词。
+     * 按当前配置选方案；新建的会话还没有方案，交出去之前要调用一次。加载不了时退回同样记词状态的
+     * 无模糊音方案。都不行则停在不可用的方案上：宁可打不了中文，也不能在不该记词时记词。
      */
-    /** 按当前配置选方案；新建的会话还没有方案，交出去之前要调用一次。 */
     fun selectSchema() = rime.selectSchema(schema(fuzzy)) || rime.selectSchema(schema(emptySet()))
 
     private inline fun switching(change: () -> Unit) {
@@ -237,6 +236,17 @@ class PinyinEngine(
         return text
     }
 
+    /** R43.2：组合为空时 librime 收到退格，撤回约 3 秒内刚记住的那次。组合中的退格是删字母，不走这里。 */
+    fun revertLearning() {
+        if (!isComposing) rime.processKey(BACKSPACE)
+    }
+
+    /** R43.1：把上屏前的整串拼音打回去，之前的逐词选择不保留。 */
+    fun restore(letters: String) {
+        retype(letters)
+        refresh()
+    }
+
     fun reset() {
         rime.clearComposition()
         refresh()
@@ -255,6 +265,8 @@ class PinyinEngine(
 
         /** 原拼音和换过字母的拼音都只看前这么多个候选。 */
         const val SCANNED = 10
+
+        const val BACKSPACE = 0xff08
     }
 }
 
@@ -284,6 +296,14 @@ object ChinesePunctuation {
             "'", "’" -> if (opens('‘', '’', after)) "‘" else "’"
             else -> text
         }
+    }
+
+    /** R41：这个标点先上了半角，下一个键还可能让它改成全角。 */
+    fun isRevisable(mark: String, after: String): Boolean {
+        if ((mark != "." && mark != "," && mark != ":") || convert(mark, after) != mark) return false
+        // R41.3 行首只有数字的 "." 是编号。
+        val line = after.substring(after.indexOfLast { it.toString().isNewline } + 1)
+        return mark != "." || !line.all { it in '0'..'9' }
     }
 
     /** 上下文里最近的一个引号若是左引号，则这次闭合。 */

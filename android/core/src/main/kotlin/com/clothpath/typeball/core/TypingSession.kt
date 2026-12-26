@@ -81,7 +81,18 @@ class TypingSession(
         val after: String?,
         val document: UUID?,
         val isCorrection: Boolean = false,
+        /** R43：非空时撤销的是拼音上屏，[original] 是拼音，回到组合里而不是正文。 */
+        val pinyin: Converted? = null,
     )
+
+    private data class Converted(val neighbors: List<Char?>, val mark: Int, val learned: Boolean)
+
+    /** R41：数字后先上半角的标点和当时的光标前文。 */
+    private data class DigitMark(val mark: String, val context: String, val document: UUID?)
+
+    private var digitMark: DigitMark? = null
+    /** 刚按下的字母让数字后的标点改成了全角（R28.7 换符号时要改回来）。 */
+    private var widenedByLast: DigitMark? = null
 
     private var undo: CandidateUndo? = null
     /** R30.6 紧接着按 ⌫ 可以撤回的纠错；撤销按钮过期了也还在。 */
@@ -210,6 +221,7 @@ class TypingSession(
         }
         container.onPinyinCandidate = { index ->
             val choice = pinyinShown.getOrNull(index)
+            val letters = pinyin?.rawInput.orEmpty()
             val text = choice?.let { entry ->
                 when {
                     entry.correction != null -> pinyin?.select(entry.correction)
@@ -217,7 +229,11 @@ class TypingSession(
                     else -> entry.word
                 }
             }
-            if (text == null) refreshCandidates() else commitPinyin(text)
+            if (choice == null || text == null) {
+                refreshCandidates()
+            } else {
+                commitConverted(text, letters, learned = choice.index != null || choice.correction != null)
+            }
         }
         container.actions.onLanguage = {
             // 设置面板改的是长期选择，不只是当前输入框。
@@ -300,12 +316,16 @@ class TypingSession(
         val event = engine.handleKey(keyID, at = scheduler.now())
         if (event.insertedText?.firstOrNull()?.isLetter() == true) lettersTyped += 1
         val neighbor = tapped?.takeIf { it.first == keyID }?.second?.first()
+        // R41：改全角要赶在扣住、组词和上屏之前。
+        if (event.deleteCount > 0) digitMark = null
+        widenedByLast = settleDigitMark(event.insertedText)
         if (isLoading && hold(event, keyID, neighbor)) return
         if (isChinese && handlePinyin(event, keyID, neighbor)) {
             if (event.shiftChanged) container?.setShiftState(engine.shift)
-            return
+        } else {
+            inputDirectly(event, keyID, tapped)
         }
-        inputDirectly(event, keyID, tapped)
+        rememberDigitMark(event.insertedText)
     }
 
     /** 不经拼音的直接输入。 */
@@ -417,6 +437,13 @@ class TypingSession(
             isEditingCandidate = false
             didPerformKey?.invoke()
         }
+        widenedByLast?.let {
+            // 换成的符号未必该让它变全角：先改回半角，由符号决定。
+            willPerformKey?.invoke("")
+            swapLast(it.mark)
+            didPerformKey?.invoke()
+            digitMark = it
+        }
         automaticBoundary = boundary
         if (engine.restoreShift(shift)) container?.setShiftState(engine.shift)
         handleKey(symbol)
@@ -480,6 +507,7 @@ class TypingSession(
     }
 
     private fun moveCaret(steps: Int) {
+        digitMark = null
         val proxy = proxy ?: return
         val count = abs(steps)
         // 知道光标那一侧剩下多少字时，只走那么多。
@@ -521,6 +549,7 @@ class TypingSession(
         finishPendingCompletion()
         clearUndo()
         commitAsTyped()
+        digitMark = null
         if (fieldLanguage != null) fieldLanguage = new else settings.language = new
         automaticBoundary = null
         spaceShortcut.reset()
@@ -618,12 +647,13 @@ class TypingSession(
         }
         if (composing) {
             when (keyID) {
-                FunctionKeyID.space -> commitPinyin(commitFirst(pinyin))
                 FunctionKeyID.`return` -> commitPinyin(pinyin.rawInput)
                 else -> {
+                    val letters = pinyin.rawInput
+                    val learned = englishFirst == null
                     val converted = commitFirst(pinyin)
-                    val punctuation = ChinesePunctuation.convert(text, converted)
-                    commitPinyin(converted + punctuation, typed = punctuation)
+                    val mark = if (keyID == FunctionKeyID.space) "" else ChinesePunctuation.convert(text, converted)
+                    commitConverted(converted, letters, mark, learned)
                 }
             }
             return true
@@ -647,9 +677,59 @@ class TypingSession(
     }
 
     /** 空格取首选：可能是英文词（R31.4）。 */
-    private fun commitFirst(pinyin: PinyinEngine): String =
-        // 没有原候选时纠错会排在最前，空格也不能上它（R21.2）。
-        pinyinShown.firstOrNull()?.takeIf { it.index == null && it.correction == null }?.word ?: pinyin.commitFirst()
+    private fun commitFirst(pinyin: PinyinEngine): String = englishFirst ?: pinyin.commitFirst()
+
+    // 没有原候选时纠错会排在最前，空格也不能上它（R21.2）。
+    private val englishFirst: String?
+        get() = pinyinShown.firstOrNull()?.takeIf { it.index == null && it.correction == null }?.word
+
+    /** 拼音转换上屏，并给出「恢复 <拼音>」（R43）。[learned]：经 librime 上屏，可能刚记住了词。 */
+    private fun commitConverted(
+        converted: String, letters: String, mark: String = "", learned: Boolean,
+    ) {
+        val kept = neighbors(letters.length)
+        commitPinyin(converted + mark, typed = mark)
+        // R43.4 原样上屏的不给恢复；密码框里不把拼音显示出来。
+        val proxy = proxy
+        if (converted == letters || proxy == null || traits.isPassword) return
+        clearUndo()
+        undo = CandidateUndo(
+            letters, "", "", proxy.contextAfter, proxy.documentID,
+            pinyin = Converted(kept, mark.graphemeCount(), learned && pinyin?.learns == true),
+        )
+        updateUndo(converted + mark)
+    }
+
+    /** 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。返回改掉的记录。 */
+    private fun settleDigitMark(next: String?): DigitMark? {
+        val pending = digitMark ?: return null
+        val first = next?.firstOrNull() ?: return null
+        digitMark = null
+        val proxy = proxy ?: return null
+        if (first in '0'..'9' || first == ' ' || proxy.contextBefore != pending.context ||
+            proxy.documentID != pending.document
+        ) return null
+        swapLast(ChinesePunctuation.convert(pending.mark, null))
+        return pending
+    }
+
+    private fun rememberDigitMark(text: String?) {
+        val context = proxy?.contextBefore
+        if (!isChinese || text == null || context == null || !context.endsWith(text) ||
+            !ChinesePunctuation.isRevisable(text, context.dropLast(text.length))
+        ) return
+        digitMark = DigitMark(text, context, proxy?.documentID)
+    }
+
+    /** 换掉光标前的最后一个字。 */
+    private fun swapLast(text: String) {
+        isEditingCandidate = true
+        delete()
+        insert(text)
+        isEditingCandidate = false
+        // 这是自己改的：扣住的键不能当成光标移动过而丢掉。
+        if (held.isNotEmpty()) heldStart = proxy?.contextBefore to proxy?.documentID
+    }
 
     private fun neighbors(count: Int) = List(count) { pinyinNeighbors.getOrNull(it) }
 
@@ -764,11 +844,16 @@ class TypingSession(
             for (key in keys) {
                 when (key) {
                     is Held.Key -> {
+                        clearUndo()
+                        willPerformKey?.invoke(key.id)
+                        settleDigitMark(key.event.insertedText)
+                        didPerformKey?.invoke()
                         willPerformKey?.invoke(key.id)
                         if (asTyped || !isChinese || !handlePinyin(key.event, key.id, key.neighbor)) {
                             inputDirectly(key.event, key.id, null)
                         }
                         didPerformKey?.invoke()
+                        rememberDigitMark(key.event.insertedText)
                     }
                     is Held.Erase -> {
                         val composer = pinyin
@@ -821,6 +906,7 @@ class TypingSession(
     }
 
     private fun deleteRepeat(heldFor: Double) {
+        digitMark = null
         clearUndo()
         if (held.isNotEmpty()) {
             held.add(Held.DeleteRepeat(heldFor))
@@ -963,6 +1049,7 @@ class TypingSession(
         typed()
         replay(takeHeld(), asTyped = true)
         clearUndo()
+        settleDigitMark(value)
         isEditingCandidate = true
         pinyin?.takeIf { it.isComposing }?.let {
             // Unfinished pinyin (from the list only) goes in as typed, as with Return.
@@ -1034,6 +1121,9 @@ class TypingSession(
         followField()
         val seen = contextSeen
         if (undo != null && !undoMatches) clearUndo()
+        digitMark?.let {
+            if (proxy?.contextBefore != it.context || proxy?.documentID != it.document) digitMark = null
+        }
         slide?.let {
             if (proxy?.contextBefore != it.before || proxy?.documentID != it.document) {
                 it.stale = true
@@ -1168,6 +1258,7 @@ class TypingSession(
         clearUndo()
         stopCompletion()
         spaceShortcut.reset()
+        if (item.deleteCount == 0) settleDigitMark(item.insertText)
         val shared = item.sharedPrefixLength(context)
         automaticBoundary = null
         addsSpaceAtEnd = shortcuts == null && settings.automaticWordSpace &&
@@ -1331,8 +1422,13 @@ class TypingSession(
     private fun restore(change: CandidateUndo) {
         stopCompletion()
         clearUndo()
+        digitMark = null
         automaticBoundary = null
         spaceShortcut.reset()
+        change.pinyin?.let {
+            restoreComposition(change, it)
+            return
+        }
         isEditingCandidate = true
         val shared = commonPrefixCount(change.inserted, change.original)
         repeat(change.inserted.graphemeCount() - shared) { delete() }
@@ -1345,6 +1441,25 @@ class TypingSession(
             if (settings.learnsWords && mayLearn) settings.keepWord(change.original)
         }
         candidateContextSnapshot = null
+        refreshCandidates()
+    }
+
+    /** R43：删掉刚上屏的文字，拼音、候选和邻键记录回到组合里。 */
+    private fun restoreComposition(change: CandidateUndo, made: Converted) {
+        val composer = pinyin ?: return
+        val proxy = proxy ?: return
+        willPerformKey?.invoke("")
+        isEditingCandidate = true
+        proxy.deleteBackward(change.inserted.graphemeCount())
+        // R34：拼音字母敲下时走过格，只退回标点的。
+        step(-made.mark)
+        if (made.learned) composer.revertLearning()
+        composer.restore(change.original)
+        pinyinNeighbors = made.neighbors
+        compositionStart = proxy.contextBefore to proxy.documentID
+        lastCommit = ""
+        isEditingCandidate = false
+        didPerformKey?.invoke()
         refreshCandidates()
     }
 
@@ -1404,6 +1519,7 @@ class TypingSession(
             null
         }
         isDismissed = true
+        digitMark = null
         held.clear()
         audioActive = false
         hideSwitchHint()

@@ -23,8 +23,7 @@ final class SettingsActions {
     var onKeyPreview: ((Bool) -> Void)?
     var onLearnsWords: ((Bool) -> Void)?
     var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
-    /// 返回是否清除成功。
-    /// 引擎可能还在加载，结果经回调给出。
+    /// 清除已学词语；引擎可能还在加载，是否成功经回调给出。
     var onClearWords: ((@escaping (Bool) -> Void) -> Void)?
     var onClipboardHistory: ((Bool) -> Void)?
     var onOpenClipboard: (() -> Void)?
