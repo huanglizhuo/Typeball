@@ -123,7 +123,7 @@ NEXT_BLOCKED = """
 死 亡 病 癌 瘤 残 疯 尸 怀孕 流产 堕胎 不孕 离婚 出轨 小三 分手 家暴 虐 绑架 拐卖 奴隶 卖身 包养 偷情
 暴力 暴打 打人 打架 杀 砍 捅 枪 炸弹 爆炸 恐怖 袭击 遇害 身亡 吸毒 毒品 赌博 犯罪 罪 嫌疑 被捕 坐牢 监狱
 贪污 腐败 受贿 失业 下岗 破产 入侵 战争 独立 分裂 问号
-去世 遗体 受伤 伤势 扭伤 损伤 劈腿 嫌弃 吵架 痴呆 骤停 结石 生前""".split()
+去世 遗体 受伤 伤势 扭伤 损伤 劈腿 嫌弃 吵架 痴呆 骤停 结石 生前 过世 逝世""".split()
 
 # Places stay as plain places: after their names only these neutral words are offered.
 # The people of a place ("中国人") are a nationality: nothing after those.
@@ -306,7 +306,7 @@ def next_check(path, sentences_path):
             print(f"  always {label} {five}: {next_metrics(half, lambda t: five)}")
 
     print(f"== size: {os.path.getsize(path)} bytes, "
-          f"{db.execute('SELECT count(*) FROM next').fetchone()[0]} contexts")
+          f"{db.execute('SELECT count(*) FROM next').fetchone()[0]} rows, stop rows included")
     texts = [("".join(c[:i])) for c in clauses(sentences) for i in range(1, len(c))]
 
     def timed(lookup):
