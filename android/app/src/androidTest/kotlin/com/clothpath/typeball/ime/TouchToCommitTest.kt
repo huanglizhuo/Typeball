@@ -43,8 +43,7 @@ class TouchToCommitTest {
     private lateinit var activity: FieldsActivity
     private lateinit var field: EditText
 
-    /** As the input method speaks: the system's language, which a test cannot set for it. */
-    /** The keyboard speaks the device's language; the runner's zh-CN reaches Resources.getSystem() too. */
+    /** The keyboard speaks the device's language, not the runner's zh-CN, which reaches Resources.getSystem() too. */
     private fun keyboardText(id: Int): String = context.createConfigurationContext(Configuration().apply {
         fontScale = 0f
         setLocales(

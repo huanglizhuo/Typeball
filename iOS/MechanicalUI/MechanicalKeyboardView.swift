@@ -166,6 +166,8 @@ public final class MechanicalKeyboardView: UIView {
         /// A held Shift may still slide to another key until a second finger lands.
         var slidable = false
         var holdTimer: Timer?
+        /// 按下事件的时间。
+        var pressedAt: TimeInterval = 0
         /// 长按到时间后，抬起时代替字母上屏的符号。
         var symbol: String?
         /// 手指直接落在这个键上，不是从别处滑来。
@@ -404,13 +406,13 @@ public final class MechanicalKeyboardView: UIView {
     }
 
     // The host handles the keyboard switch. Only animate the cap here.
-    @objc private func pressInputMode() {
+    @objc private func pressInputMode(_ sender: UIControl, event: UIEvent?) {
         guard inputModeStroke == nil,
               let slot = flatKeys.firstIndex(where: { $0.id == FunctionKeyID.nextKeyboard }) else { return }
         let stroke = KeyStroke(slot: slot, keyID: FunctionKeyID.nextKeyboard)
         stroke.keyCommitted = true
         stroke.strikeFired = true
-        commitHeldStrokes()
+        commitHeldStrokes(at: event?.timestamp ?? CACurrentMediaTime())
         inputModeStroke = stroke
         activeStrokes.append(stroke)
         startDisplayLink()
@@ -430,7 +432,7 @@ public final class MechanicalKeyboardView: UIView {
         }
         for touch in ordered {
             // Committing may change the page, so hit testing comes after it.
-            commitHeldStrokes()
+            commitHeldStrokes(at: touch.timestamp)
             let pt = touch.location(in: self)
             guard let hit = hitTestSlot(at: pt), flatKeys.indices.contains(hit.slot) else { continue }
             let key = flatKeys[hit.slot]
@@ -440,6 +442,7 @@ public final class MechanicalKeyboardView: UIView {
             stroke.neighborID = hit.neighbor
             stroke.lastCursorX = pt.x
             stroke.startedByTouch = true
+            stroke.pressedAt = touch.timestamp
             touchStrokes[ObjectIdentifier(touch)] = stroke
             onKeyContact?(key.id)
             beginStroke(stroke)
@@ -517,6 +520,7 @@ public final class MechanicalKeyboardView: UIView {
                 let next = KeyStroke(slot: targetSlot, keyID: key.id)
                 next.neighborID = neighbor(for: targetSlot, x: pt.x)
                 next.lastCursorX = pt.x
+                next.pressedAt = touch.timestamp
                 touchStrokes[tid] = next
                 beginStroke(next)
                 next.pressedShift = stroke.pressedShift
@@ -533,6 +537,7 @@ public final class MechanicalKeyboardView: UIView {
     public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
             guard let stroke = touchStrokes.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
+            dropEarlySymbol(stroke, at: touch.timestamp)
             liftStroke(stroke, commit: !stroke.repeatFired)
         }
     }
@@ -611,15 +616,24 @@ public final class MechanicalKeyboardView: UIView {
         }
     }
 
+    /// R28：主线程晚到时定时器可能先走；按事件时间还不到长按时限的，仍打字母。
+    private func dropEarlySymbol(_ stroke: KeyStroke, at time: TimeInterval) {
+        guard stroke.symbol != nil, time - stroke.pressedAt < Self.symbolHoldDelay else { return }
+        stroke.symbol = nil
+        // 预览里已经换成符号；第二指可能没按中任何键，这里要自己换回。
+        if let preview = stroke.preview { preview.show(flatKeys[stroke.slot].label, in: preview.frame) }
+    }
+
     /// Another key is going down: keys still under earlier fingers are typed first,
     /// in press order (the order of `activeStrokes`). Their caps stay down.
-    private func commitHeldStrokes() {
+    private func commitHeldStrokes(at time: TimeInterval) {
         for stroke in activeStrokes where !stroke.released && !stroke.isProgrammatic {
             stroke.slidable = false
             endWordDelete(stroke, commit: false)
             if stroke.inCursorMode || stroke.repeatFired { continue }
             cancelTimers(stroke)
             if stroke.keyCommitted { continue }
+            dropEarlySymbol(stroke, at: time)
             if !stroke.strikeFired { fireStrike(stroke, at: CACurrentMediaTime()) }
             if stroke.keyID == FunctionKeyID.shift { pressShift(stroke) } else { commitKey(stroke) }
         }

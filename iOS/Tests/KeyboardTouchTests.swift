@@ -58,13 +58,22 @@ final class KeyboardTouchTests: XCTestCase {
         return finger
     }
 
-    private func up(_ finger: FakeTouch) { view.touchesEnded([finger], with: nil) }
+    private func up(_ finger: FakeTouch) {
+        finger.time = max(finger.time, clock)
+        view.touchesEnded([finger], with: nil)
+    }
     private func cancel(_ finger: FakeTouch) { view.touchesCancelled([finger], with: nil) }
     private func move(_ finger: FakeTouch, to id: String) {
         finger.point = center(id)
+        finger.time = max(finger.time, clock)
         view.touchesMoved([finger], with: nil)
     }
-    private func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+    private func wait(_ seconds: TimeInterval) {
+        stall(seconds)
+        clock += seconds
+    }
+    /// 主线程晚到：定时器走过了，之后送到的触摸时间戳仍在原处。
+    private func stall(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
     /// 候选网格盖住键区时，按着的手指作废，按住的 Shift 也松开。
     func testCancelledFingersNeverType() {
@@ -789,6 +798,29 @@ extension KeyboardTouchTests {
         XCTAssertEqual(keys, ["&", "d"])
     }
 
+    func testALiftOrSecondFingerBeforeTheHoldTimeStaysALetterHoweverLateItIsHandled() {
+        holding()
+        let q = down("q")
+        stall(0.6)
+        up(q)
+        XCTAssertEqual(keys, ["q"], "抬起的时间在长按之前")
+        events = []
+        let a = down("a")
+        stall(0.6)
+        let b = down("b")
+        XCTAssertEqual(keys, ["a"], "第二指的时间在长按之前")
+        up(a); up(b)
+        events = []
+        let c = down("c")
+        stall(0.6)
+        let miss = touch("c")
+        miss.point.y = -20
+        view.touchesBegan([miss], with: nil)
+        XCTAssertEqual(keys, ["c"])
+        XCTAssertEqual(previews, [keyLabel("c")], "预览换回字母")
+        up(c)
+    }
+
     func testSlidingOffAFiredHoldDropsTheSymbol() {
         holding()
         let finger = down("a")
@@ -1060,5 +1092,6 @@ final class HoldAndWordDeleteTests: XCTestCase {
 
 private final class HoldTouch: UITouch {
     var point = CGPoint.zero
+    override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
     override func location(in view: UIView?) -> CGPoint { point }
 }
