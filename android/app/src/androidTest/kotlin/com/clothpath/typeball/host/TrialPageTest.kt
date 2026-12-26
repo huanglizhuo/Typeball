@@ -19,6 +19,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class TrialPageTest {
@@ -52,6 +53,9 @@ class TrialPageTest {
         val page = open()
         page.on { paper.loadDraft(WRAPPING, 0, 0) }
         page.on {
+            // Nineteen columns are the page of a 390 wide iPhone; a wider screen fits more.
+            val width = (390 * resources.displayMetrics.density).roundToInt()
+            paper.layout(paper.left, paper.top, paper.left + width, paper.bottom)
             val layout = editor.layout
             val lines = (0 until layout.lineCount).map { editor.text.substring(layout.getLineStart(it), layout.getLineEnd(it)) }
             assertEquals(

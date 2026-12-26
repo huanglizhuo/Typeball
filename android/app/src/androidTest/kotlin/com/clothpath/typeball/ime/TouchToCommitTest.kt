@@ -1,11 +1,13 @@
 package com.clothpath.typeball.ime
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Rect
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
@@ -35,15 +37,20 @@ class TouchToCommitTest {
     private val context = instrumentation.targetContext
     private val ime = "${context.packageName}/.ime.KeyboardService" // the short form is its id
     private lateinit var previousIme: String
+    private var restoreSoftKeyboard: () -> Any = {}
     private val prefs = context.getSharedPreferences(KeyboardSettings.SUITE_NAME, Context.MODE_PRIVATE)
     private var previousLanguage: String? = null
     private lateinit var activity: FieldsActivity
     private lateinit var field: EditText
 
     /** As the input method speaks: the system's language, which a test cannot set for it. */
+    /** The keyboard speaks the device's language; the runner's zh-CN reaches Resources.getSystem() too. */
     private fun keyboardText(id: Int): String = context.createConfigurationContext(Configuration().apply {
         fontScale = 0f
-        setLocales(Resources.getSystem().configuration.locales)
+        setLocales(
+            if (Build.VERSION.SDK_INT >= 33) context.getSystemService(LocaleManager::class.java).systemLocales
+            else Resources.getSystem().configuration.locales,
+        )
     }).getString(id)
 
     private fun shell(command: String): String =
@@ -60,6 +67,7 @@ class TouchToCommitTest {
         previousLanguage = prefs.getString("clothtype.language", null)
         KeyboardSettings(context).language = InputLanguage.ENGLISH
         previousIme = shell("settings get secure default_input_method")
+        restoreSoftKeyboard = showSoftKeyboard(::shell)
         shell("ime enable $ime")
         shell("ime set $ime")
         // No learning from this field, so a run leaves nothing behind.
@@ -87,6 +95,7 @@ class TouchToCommitTest {
     fun restore() {
         instrumentation.runOnMainSync { activity.finish() }
         shell("ime set $previousIme")
+        restoreSoftKeyboard()
         prefs.edit().putString("clothtype.language", previousLanguage).commit() // null removes it
     }
 
