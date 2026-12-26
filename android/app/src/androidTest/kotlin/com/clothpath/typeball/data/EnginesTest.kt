@@ -186,4 +186,38 @@ class EnginesTest {
             assertNotEquals(data, userData())
         }
     }
+
+    @Test
+    fun nextWordsComeFromTheInstalledDatabase() {
+        load()
+        instrumentation.runOnMainSync {
+            val pinyin = Engines.pinyin!!
+            assertEquals(listOf("的", "我们", "是", "早上", "晚上"), pinyin.nextWords("今天"))
+            assertEquals(emptyList<String>(), pinyin.nextWords("中国人"))
+        }
+    }
+
+    /** R43.2 on real librime: reverting right after a commit leaves the ranking as it was. */
+    @Test
+    fun revertingACommitForgetsIt() {
+        load()
+        val input = "pangqiuzhe"
+        instrumentation.runOnMainSync {
+            val pinyin = Engines.pinyin!!
+            pinyin.configure(learns = true, fuzzy = emptySet())
+            assertTrue(pinyin.clearLearnedWords())
+            val ranking = pinyin.candidatesFor(input)
+            val phrase = pinyin.commitUnusual(input)
+            pinyin.revertLearning()
+            assertEquals(ranking, pinyin.candidatesFor(input))
+            pinyin.configure(learns = false, fuzzy = emptySet())
+            pinyin.configure(learns = true, fuzzy = emptySet())
+            assertEquals(ranking, pinyin.candidatesFor(input))
+
+            // Control: the same commit without the revert is remembered.
+            assertEquals(phrase, pinyin.commitUnusual(input))
+            assertEquals(phrase, pinyin.candidatesFor(input).first())
+            assertTrue(pinyin.clearLearnedWords())
+        }
+    }
 }

@@ -21,6 +21,26 @@ final class PinyinEngineTests: XCTestCase {
 
     private func type(_ text: String) { for character in text { XCTAssertTrue(engine.type(character)) } }
 
+    /// R44 打包进应用的后续词表。
+    func testBundledNextWords() throws {
+        let table = try XCTUnwrap(engine.nextTable)
+        XCTAssertEqual(table.nextWords(after: "今天"), ["的", "我们", "是", "早上", "晚上"])
+        XCTAssertEqual(table.nextWords(after: "abc今天"), table.nextWords(after: "今天"))
+        XCTAssertEqual(table.nextWords(after: "中国人"), [], "空行不退回更短的后缀")
+        XCTAssertFalse(table.nextWords(after: "人").isEmpty)
+        XCTAssertEqual(table.nextWords(after: "今天。"), [])
+
+        let broken = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("not a database".utf8).write(to: broken)
+        defer { try? FileManager.default.removeItem(at: broken) }
+        XCTAssertEqual(EnglishLanguageModel(url: broken)?.nextWords(after: "今天") ?? [], [])
+        XCTAssertNil(EnglishLanguageModel(url: broken.appendingPathExtension("missing")))
+
+        let start = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<1000 { _ = table.nextWords(after: "我们喜欢") }
+        print("R44 nextWords: \(CFAbsoluteTimeGetCurrent() - start) ms per lookup")
+    }
+
     func testWordAndSentence() {
         type("nihao")
         XCTAssertEqual(engine.state.preedit, "ni hao")

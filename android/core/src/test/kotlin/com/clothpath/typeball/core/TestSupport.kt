@@ -8,16 +8,31 @@ val repo = File(checkNotNull(System.getProperty("repo")) { "run through Gradle" 
 val resources = repo.resolve("iOS/Shared/Resources")
 
 val englishStore: SqliteStore by lazy {
-    val connection = DriverManager.getConnection("jdbc:sqlite:file:${resources.resolve("english.sqlite")}?mode=ro")
-    SqliteStore { sql, parameters ->
-        connection.prepareStatement(sql).use { statement ->
-            parameters.forEachIndexed { i, value -> statement.setString(i + 1, value) }
-            statement.executeQuery().use { row ->
-                val columns = row.metaData.columnCount
-                buildList { while (row.next()) add(List(columns) { row.getObject(it + 1) }) }
-            }
+    store(DriverManager.getConnection("jdbc:sqlite:file:${resources.resolve("english.sqlite")}?mode=ro"))
+}
+
+private fun store(connection: java.sql.Connection) = SqliteStore { sql, parameters ->
+    connection.prepareStatement(sql).use { statement ->
+        parameters.forEachIndexed { i, value -> statement.setString(i + 1, value) }
+        statement.executeQuery().use { row ->
+            val columns = row.metaData.columnCount
+            buildList { while (row.next()) add(List(columns) { row.getObject(it + 1) }) }
         }
     }
+}
+
+/** An in-memory next.sqlite (R44) holding [rows] of context to words. */
+fun nextStore(vararg rows: Pair<String, String>): SqliteStore {
+    val connection = DriverManager.getConnection("jdbc:sqlite::memory:")
+    connection.createStatement().execute("CREATE TABLE next (context TEXT PRIMARY KEY, words TEXT NOT NULL) WITHOUT ROWID")
+    connection.prepareStatement("INSERT INTO next VALUES (?, ?)").use { insert ->
+        for ((context, words) in rows) {
+            insert.setString(1, context)
+            insert.setString(2, words)
+            insert.execute()
+        }
+    }
+    return store(connection)
 }
 
 /** An editor. Set [context] to null to model a host that withholds it. */

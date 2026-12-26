@@ -44,6 +44,8 @@ final class PinyinEngine {
     }
 
     private(set) var state = State()
+    /// R44 后续词表，随引擎在后台打开；缺了就不联想。
+    var nextTable: EnglishLanguageModel?
     private(set) var learns = true
     private(set) var fuzzy: Set<FuzzyPinyin> = []
     private let api: RimeApi
@@ -58,6 +60,7 @@ final class PinyinEngine {
         guard let api = rime_get_api()?.pointee else { return nil }
         self.api = api
         self.userDirectory = userDirectory
+        nextTable = EnglishLanguageModel(url: dataDirectory.appendingPathComponent("next.sqlite"))
         do {
             try FileManager.default.createDirectory(at: userDirectory, withIntermediateDirectories: true)
         } catch { return nil }
@@ -347,6 +350,23 @@ final class PinyinLoader {
             }
         }
     }
+}
+
+/// R44 查后续词的规则。
+enum NextWords {
+    /// 光标前连续汉字的末 1 到 3 个字（按整字算）；最后一个不是汉字就没有。
+    static func contexts(_ before: String) -> [String] {
+        var tail = "", found: [String] = []
+        for scalar in before.unicodeScalars.reversed().prefix(3) {
+            guard scalar.properties.isIdeographic else { break }
+            tail = String(scalar) + tail
+            found.append(tail)
+        }
+        return found
+    }
+
+    /// 空行切出来是没有词，不是一个空词。
+    static func split(_ row: String) -> [String] { row.split(separator: " ").map(String.init) }
 }
 
 /// 中文模式下的标点：半角键位输出全角标点。

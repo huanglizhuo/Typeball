@@ -57,6 +57,19 @@ class PinyinEngine(
     learns: Boolean = true,
     fuzzy: Set<FuzzyPinyin> = emptySet(),
 ) {
+    /** R44 后续词表，随引擎在后台打开；缺了就不联想。 */
+    var nextTable: SqliteStore? = null
+
+    /** R44 最长的上下文说了算，空行表示什么也不给。 */
+    fun nextWords(before: String): List<String> {
+        val contexts = NextWords.contexts(before)
+        val table = nextTable ?: return emptyList()
+        if (contexts.isEmpty()) return emptyList()
+        val marks = contexts.joinToString(",") { "?" }
+        val sql = "SELECT words FROM next WHERE context IN ($marks) ORDER BY length(context) DESC LIMIT 1"
+        return NextWords.split(table.query(sql, contexts).firstOrNull()?.firstOrNull() as? String ?: "")
+    }
+
     /** [hasMore]: there are candidates after these; [loadMore] appends them. */
     data class State(
         val preedit: String = "",
@@ -309,4 +322,23 @@ object ChinesePunctuation {
     /** 上下文里最近的一个引号若是左引号，则这次闭合。 */
     private fun opens(left: Char, right: Char, context: String?) =
         context?.lastOrNull { it == left || it == right } != left
+}
+
+/** R44 查后续词的规则。 */
+object NextWords {
+    /** 光标前连续汉字的末 1 到 3 个字（按整字算）；最后一个不是汉字就没有。 */
+    fun contexts(before: String): List<String> {
+        var start = before.length
+        val found = ArrayList<String>()
+        while (found.size < 3 && start > 0) {
+            val point = before.codePointBefore(start)
+            if (!Character.isIdeographic(point)) break
+            start -= Character.charCount(point)
+            found.add(before.substring(start))
+        }
+        return found
+    }
+
+    /** 空行切出来是没有词，不是一个空词。 */
+    fun split(row: String): List<String> = row.split(' ').filter { it.isNotEmpty() }
 }

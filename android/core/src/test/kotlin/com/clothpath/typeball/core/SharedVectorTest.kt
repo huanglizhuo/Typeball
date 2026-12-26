@@ -40,6 +40,18 @@ class SharedVectorTest {
     private fun rect(r: LayoutRect) = listOf(r.minX, r.minY, r.width, r.height)
 
     @Test
+    fun nextWordRules() {
+        val json = load("next-words")
+        fun strings(a: org.json.JSONArray) = List(a.length()) { a.getString(it) }
+        json.getJSONArray("contexts").arrays().forEach {
+            assertEquals("$it", strings(it.getJSONArray(1)), NextWords.contexts(it.getString(0)))
+        }
+        json.getJSONArray("split").arrays().forEach {
+            assertEquals("$it", strings(it.getJSONArray(1)), NextWords.split(it.getString(0)))
+        }
+    }
+
+    @Test
     fun digitPunctuation() {
         load("punctuation").getJSONArray("cases").arrays().forEach {
             val mark = it.getString(0)

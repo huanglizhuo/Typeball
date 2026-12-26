@@ -98,6 +98,8 @@ public final class TypistKeyboardController: NSObject {
     private var isLoadingPinyin = false
     /// 只对当前输入框生效的语言；nil 时用设置里的选择。
     private var fieldLanguage: InputLanguage?
+    /// 网址、邮箱、数字等默认英文的输入框：切成中文也不联想（R44.3）。
+    private var isEnglishField = false
     private var compositionStart: (context: String?, document: UUID?)?
     private struct SavedComposition {
         let raw: String
@@ -1096,8 +1098,9 @@ public final class TypistKeyboardController: NSObject {
         restartBall()
         automaticBoundary = nil
         lastKeyboardType = type
-        fieldLanguage = type.prefersNumbers || [.URL, .emailAddress, .asciiCapable, .asciiCapableNumberPad].contains(type)
-            ? .english : nil
+        isEnglishField = type.prefersNumbers ||
+            [.URL, .emailAddress, .asciiCapable, .asciiCapableNumberPad].contains(type)
+        fieldLanguage = isEnglishField ? .english : nil
         applyLanguage()
         spaceShortcut.reset()
         engine.reset()
@@ -1224,10 +1227,12 @@ public final class TypistKeyboardController: NSObject {
         container?.candidateBar.isUnavailable = language == .chinese && pinyin == nil && !isLoadingPinyin
         if isChinese, engine.page == .letters || !composition.preedit.isEmpty {
             predictionTask?.cancel()
-            candidateItems = []
-            candidateContextSnapshot = nil
             lastNumeric = nil
-            container?.candidateBar.setItems([], currentWord: nil)
+            // R44 没在打拼音时给后续词；不记录，也不经 librime。
+            let next = composition.preedit.isEmpty && !isEnglishField && proxy?.isSecureTextEntry != true
+                ? context.flatMap { pinyin?.nextTable?.nextWords(after: $0) } ?? [] : []
+            candidateContextSnapshot = next.isEmpty ? nil : context
+            offer(next)
             return
         }
         let numeric = lastKeyboardType?.prefersNumbers == true
@@ -1300,8 +1305,13 @@ public final class TypistKeyboardController: NSObject {
         stopCompletion()
         spaceShortcut.reset()
         if item.deleteCount == 0 { settleDigitMark(before: item.insertText) }
-        let shared = item.sharedPrefixLength(in: context)
         automaticBoundary = nil
+        // R44.1 后续词整个上屏，接着联想：不加空格、不逐字演示、不给撤销。
+        if isChinese, engine.page == .letters {
+            commitPinyin(item.word, typing: item.word)
+            return
+        }
+        let shared = item.sharedPrefixLength(in: context)
         addsSpaceAtEnd = shortcuts == nil && settings.automaticWordSpace &&
             proxy?.contextAfter?.first?.isWhitespace != true
         let suffix = (item.word + (addsSpaceAtEnd ? " " : "")).dropFirst(shared)

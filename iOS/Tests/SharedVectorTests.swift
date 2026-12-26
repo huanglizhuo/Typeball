@@ -20,6 +20,16 @@ final class SharedVectorTests: XCTestCase {
 
     func testPunctuationVectors() throws { try check("punctuation", punctuationVectors()) }
 
+    func testNextWordVectors() throws { try check("next-words", nextWordVectors()) }
+
+    /// R44：[光标前文, 要查的上下文] 和 [表里的一行, 词]。
+    private func nextWordVectors() -> [String: [Any]] {
+        let befores = ["", "好", "你好", "我们喜欢", "中国人民", "abc", "好a", "好，", "好 ", "好\n", "a中国", "好\n你",
+                       "𠀀好", "好𠀀", "好😀", "😀好", "〇", "あ好", "好あ", "好\u{FE00}"]
+        return ["contexts": befores.map { [$0, NextWords.contexts($0)] as [Any] },
+                "split": ["", "的", "的 们 可以"].map { [$0, NextWords.split($0)] as [Any] }]
+    }
+
     /// R41：[标点, 光标前文, 上屏的字, 是否还可能改成全角]。
     private func punctuationVectors() -> [String: [Any]] {
         let befores: [String?] = [nil, "", "3", "一共30", "10", "1", "12", "  1", "1a", "a1", "第1", "好\n2", "3\n好",

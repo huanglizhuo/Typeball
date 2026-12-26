@@ -820,6 +820,89 @@ class TypingSessionTest {
         press(letter.toString())
     }
 
+    // R44
+
+    private fun startNext(text: String = "") {
+        settings.language = InputLanguage.CHINESE
+        session.pinyin!!.nextTable = nextStore(
+            "好" to "短", "你好" to "好的 意思 运 大 的", "好的" to "啊 呢", "国" to "短", "中国" to "人 队", "中国人" to "",
+        )
+        start(text)
+    }
+
+    @Test
+    fun nextWordsFollowACommitAndChain() {
+        startNext()
+        type("nihao ")
+        assertEquals(listOf("好的", "意思", "运", "大", "的"), container.words)
+        assertEquals("nihao", container.undoTitle)
+        assertNull(container.strong)
+        select()
+        // 整个上屏，不加空格、不逐字演示。
+        assertEquals("你好好的", proxy.text)
+        assertNull(container.undoTitle)
+        assertEquals(listOf("啊", "呢"), container.words)
+        select(1)
+        assertEquals("你好好的呢", proxy.text)
+        assertEquals(emptyList<String>(), container.words)
+        press("space")
+        assertEquals("你好好的呢 ", proxy.text)
+    }
+
+    @Test
+    fun spaceStaysASpaceWithNextWords() {
+        startNext("中国")
+        assertEquals(listOf("人", "队"), container.words)
+        press("space")
+        assertEquals("中国 ", proxy.text)
+    }
+
+    @Test
+    fun nextWordsHideWhileComposingAndOnStopRows() {
+        startNext("中国")
+        press("n")
+        assertEquals(emptyList<String>(), container.words)
+        press("delete")
+        assertEquals(listOf("人", "队"), container.words)
+        for (text in listOf("中国人", "中国。", "abc", "")) {
+            proxy.text = text
+            session.textDidChange()
+            assertEquals(text, emptyList<String>(), container.words)
+        }
+        proxy.text = "中国"
+        proxy.hidden = true
+        session.textDidChange()
+        assertEquals(emptyList<String>(), container.words)
+    }
+
+    @Test
+    fun noNextWordsInSecureOrAddressFields() {
+        for (traits in listOf(FieldTraits(isPassword = true)) + listOf(
+            KeyboardType.URL, KeyboardType.EMAIL_ADDRESS, KeyboardType.ASCII_CAPABLE, KeyboardType.NUMBER_PAD,
+        ).map { FieldTraits(keyboardType = it) }) {
+            proxy.traits = traits
+            proxy.documentID = java.util.UUID.randomUUID()
+            startNext("中国")
+            session.textDidChange()
+            // 在这些框里切成中文也不联想。
+            if (!traits.isPassword) press("language")
+            press("letters")
+            proxy.text = "中国"
+            session.textDidChange()
+            assertTrue("$traits", "人" !in container.words)
+        }
+    }
+
+    @Test
+    fun noNextWordsWithoutTheTable() {
+        settings.language = InputLanguage.CHINESE
+        start()
+        type("nihao ")
+        assertEquals("你好", proxy.text)
+        assertEquals(emptyList<String>(), container.words)
+        assertEquals("nihao", container.undoTitle)
+    }
+
     private fun startChinese() {
         settings.language = InputLanguage.CHINESE
         start()

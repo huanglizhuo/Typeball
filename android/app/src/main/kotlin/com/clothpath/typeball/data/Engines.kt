@@ -82,6 +82,7 @@ object Engines {
                 NativeRimeSession.create(shared, File(app.filesDir, "Rime"))
                     ?.let { PinyinEngine(it, learns, fuzzy) }
                     ?.takeIf { it.selectSchema() }
+                    ?.also { it.nextTable = open(File(shared, "next.sqlite")) } // R44
             } catch (e: LinkageError) {
                 Log.e("Engines", "librime is missing", e)
                 null
@@ -100,7 +101,7 @@ object Engines {
                 file.path, null, SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
             )
         } catch (e: SQLiteException) {
-            Log.e("Engines", "Cannot open the word database", e)
+            Log.e("Engines", "Cannot open ${file.name}", e)
             return null
         }
         return SqliteStore { sql, parameters ->

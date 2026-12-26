@@ -112,6 +112,8 @@ class TypingSession(
     private var candidateItems: List<CandidateItem> = emptyList()
     /** 只对当前输入框生效的语言；null 时用设置里的选择。 */
     private var fieldLanguage: InputLanguage? = null
+    /** 网址、邮箱、数字等默认英文的输入框：切成中文也不联想（R44.3）。 */
+    private var isEnglishField = false
     private var compositionStart: Pair<String?, UUID?>? = null
     private var lastCommit = ""
     private class KeptComposition(
@@ -1103,9 +1105,9 @@ class TypingSession(
         automaticBoundary = null
         lastTraits = field
         val type = new.keyboardType
-        fieldLanguage = if (new.isPassword || type.prefersNumbers || type == KeyboardType.URL ||
+        isEnglishField = new.isPassword || type.prefersNumbers || type == KeyboardType.URL ||
             type == KeyboardType.EMAIL_ADDRESS || type == KeyboardType.ASCII_CAPABLE
-        ) InputLanguage.ENGLISH else null
+        fieldLanguage = if (isEnglishField) InputLanguage.ENGLISH else null
         applyLanguage()
         spaceShortcut.reset()
         engine.reset()
@@ -1181,6 +1183,14 @@ class TypingSession(
             (isChinese && (engine.page == KeyboardPage.LETTERS || composition.preedit.isNotEmpty()))
         ) {
             hideCandidates()
+            // R44 没在打拼音时给后续词（密码框算在 isEnglishField 里）；不记录，也不经 librime。
+            if (composition.preedit.isEmpty() && !isEnglishField && context != null) {
+                val next = pinyin?.nextWords(context).orEmpty()
+                if (next.isNotEmpty()) {
+                    candidateContextSnapshot = context
+                    showFixed(next, "")
+                }
+            }
             return
         }
         val numeric = lastTraits?.keyboardType?.prefersNumbers == true
@@ -1259,6 +1269,12 @@ class TypingSession(
         stopCompletion()
         spaceShortcut.reset()
         if (item.deleteCount == 0) settleDigitMark(item.insertText)
+        // R44.1 后续词整个上屏，接着联想：不加空格、不逐字演示、不给撤销。
+        if (isChinese && engine.page == KeyboardPage.LETTERS) {
+            automaticBoundary = null
+            commitPinyin(item.word, typed = item.word)
+            return
+        }
         val shared = item.sharedPrefixLength(context)
         automaticBoundary = null
         addsSpaceAtEnd = shortcuts == null && settings.automaticWordSpace &&

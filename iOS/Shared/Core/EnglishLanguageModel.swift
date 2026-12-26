@@ -8,9 +8,12 @@ final class EnglishLanguageModel {
     private var statements: [String: OpaquePointer] = [:]
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-    init?(bundle: Bundle) {
-        guard let url = bundle.url(forResource: "english", withExtension: "sqlite"),
-              sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
+    convenience init?(bundle: Bundle) {
+        guard let url = bundle.url(forResource: "english", withExtension: "sqlite") else { return nil }
+        self.init(url: url)
+    }
+    init?(url: URL) {
+        guard sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
         sqlite3_exec(database, "PRAGMA cache_size=-512", nil, nil, nil)
     }
     deinit {
@@ -34,6 +37,15 @@ final class EnglishLanguageModel {
         return output
     }
     private func word(_ stmt: OpaquePointer) -> String { String(cString: sqlite3_column_text(stmt, 0)) }
+    /// R44 next.sqlite：最长的上下文说了算，空行表示什么也不给。缺表或坏库时是空的。
+    func nextWords(after context: String) -> [String] {
+        let contexts = NextWords.contexts(context)
+        guard !contexts.isEmpty else { return [] }
+        let marks = contexts.map { _ in "?" }.joined(separator: ",")
+        let sql = "SELECT words FROM next WHERE context IN (\(marks)) ORDER BY length(context) DESC LIMIT 1"
+        let rows = query(sql, contexts) { sqlite3_column_text($0, 0).map { String(cString: $0) } ?? "" }
+        return NextWords.split(rows.first ?? "")
+    }
     var vocabularyCount: Int { query("SELECT count(*) FROM grams WHERE ctx=''") { Int(sqlite3_column_int($0, 0)) }.first ?? 0 }
     var vocabulary: [String] { query("SELECT word FROM grams WHERE ctx=''", row: word) }
 

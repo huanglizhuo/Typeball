@@ -880,6 +880,81 @@ final class PinyinLoadingTests: XCTestCase {
         buffer.secure = false
     }
 
+    // MARK: - R44
+
+    private var next: [String] { controller.candidateItems.map(\.word) }
+    private func table(_ context: String) -> [String] { engine.nextTable!.nextWords(after: context) }
+
+    func testNextWordsFollowACommitAndChain() {
+        start(ready: true)
+        press("n i h a o space")
+        XCTAssertFalse(next.isEmpty)
+        XCTAssertEqual(next, table("你好"))
+        // 恢复按钮占第一格，后续词排在后面。
+        XCTAssertEqual(bar.undoTitle, "恢复 nihao")
+        XCTAssertEqual(bar.words[1].currentTitle, next[0])
+        XCTAssertEqual(bar.words[2].currentTitle, next[1])
+
+        var text = "你好"
+        for _ in 0..<2 {
+            text += next[0]
+            controller.selectCandidate(at: 0)
+            XCTAssertEqual(buffer.text, text, "整个上屏，不加空格")
+            XCTAssertEqual(next, table(text))
+            XCTAssertNil(bar.undoTitle)
+        }
+        XCTAssertFalse(next.isEmpty)
+        XCTAssertEqual(bar.words[0].currentTitle, next[0])
+        press("space")
+        XCTAssertEqual(buffer.text, text + " ", "空格还是空格")
+        XCTAssertEqual(next, [])
+    }
+
+    func testNextWordsHideWhileComposingAndOnStopRows() {
+        start(ready: true)
+        buffer.text = "中国"
+        controller.textDidChange()
+        XCTAssertFalse(next.isEmpty)
+        press("n")
+        XCTAssertEqual(next, [])
+        press("delete")
+        XCTAssertEqual(next, table("中国"))
+        press("numbers")
+        XCTAssertNotEqual(next, table("中国"))
+        press("letters")
+        XCTAssertEqual(next, table("中国"))
+        for text in ["中国人", "中国。", "abc"] {
+            buffer.text = text
+            controller.textDidChange()
+            XCTAssertEqual(next, [], text)
+        }
+        XCTAssertEqual(bar.words[0].currentTitle ?? "", "")
+    }
+
+    func testNoNextWordsInSecureOrAddressFields() {
+        for type: UIKeyboardType? in [nil, .URL, .emailAddress, .asciiCapable, .numberPad] {
+            buffer.secure = type == nil
+            buffer.keyboardType = type ?? .default
+            start(ready: true)
+            if type != nil { press("language") }
+            press("letters")
+            buffer.text = "中国"
+            controller.textDidChange()
+            XCTAssertEqual(next, [], "\(String(describing: type))")
+        }
+    }
+
+    func testNoNextWordsWithoutTheTable() {
+        let kept = engine.nextTable
+        engine.nextTable = nil
+        defer { engine.nextTable = kept }
+        start(ready: true)
+        press("n i h a o space")
+        XCTAssertEqual(buffer.text, "你好")
+        XCTAssertEqual(next, [])
+        XCTAssertEqual(bar.undoTitle, "恢复 nihao")
+    }
+
     func testHeldKeysEndUpAsIfTheEngineHadBeenReady() {
         for script in [
             "n i h a o space w o",
