@@ -31,7 +31,7 @@ final class ClipboardTests: XCTestCase {
         settings.language = .english
         settings.clipboardHistory = on
         settings.setSoundEnabled(false)
-        controller = TypistKeyboardController(host: host, settings: settings, pinyin: { nil })
+        controller = TypistKeyboardController(host: host, settings: settings, pinyin: { $2(nil) })
         controller.pasteboardState = { [unowned self] in reads += 1; return pasteboard }
         controller.clipboardOffer = ClipboardOffer(store: store)
         controller.clipboardHistory = history

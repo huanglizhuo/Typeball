@@ -15,7 +15,7 @@ final class ControllerTests: XCTestCase {
         buffer.text = text
         buffer.keyboardType = type
         PinyinEngineTests.engine?.reset()
-        controller = TypistKeyboardController(pinyin: { PinyinEngineTests.engine })
+        controller = TypistKeyboardController(pinyin: { $2(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
     }
 
@@ -461,7 +461,7 @@ final class BallStepTests: XCTestCase {
             let new = Int((fraction * 18).rounded())
             if new != cell { cell = new; moved.append(new) }
         }
-        controller = TypistKeyboardController(host: host, pinyin: { PinyinEngineTests.engine })
+        controller = TypistKeyboardController(host: host, pinyin: { $2(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
         controller.setSoundEnabled(false)
         controller.hapticFeedback = {}

@@ -24,7 +24,8 @@ final class SettingsActions {
     var onLearnsWords: ((Bool) -> Void)?
     var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
     /// 返回是否清除成功。
-    var onClearWords: (() -> Bool)?
+    /// 引擎可能还在加载，结果经回调给出。
+    var onClearWords: ((@escaping (Bool) -> Void) -> Void)?
     var onClipboardHistory: ((Bool) -> Void)?
     var onOpenClipboard: (() -> Void)?
 }
@@ -341,7 +342,10 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             showClear(String(localized: "再点一次确认清除"), for: 3)
         } else {
             clearArmed = false
-            showClear(actions.onClearWords?() == true ? String(localized: "已清除") : String(localized: "清除失败，请重试"), for: 2)
+            let report: (Bool) -> Void = { [weak self] cleared in
+                self?.showClear(cleared ? String(localized: "已清除") : String(localized: "清除失败，请重试"), for: 2)
+            }
+            if let clear = actions.onClearWords { clear(report) } else { report(false) }
         }
     }
     /// 离开页面时撤掉待确认状态。

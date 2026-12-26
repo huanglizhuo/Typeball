@@ -226,7 +226,7 @@ final class KeyboardTouchTests: XCTestCase {
         settings.language = .english
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         let buffer = TextBuffer()
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { nil })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $2(nil) })
         controller.attach(container: container, proxy: buffer)
         container.layoutIfNeeded()
         container.keyboardView.layoutIfNeeded()
@@ -348,7 +348,7 @@ final class KeyboardTouchTests: XCTestCase {
         settings.language = .english
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         let buffer = TextBuffer()
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { nil })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $2(nil) })
         var count = 0
         controller.hapticFeedback = { count += 1 }
         controller.attach(container: container, proxy: buffer)
@@ -495,7 +495,7 @@ final class KeyboardTouchTests: XCTestCase {
         settings.language = .english
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         let field = UITextView()
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { nil })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $2(nil) })
         controller.attach(container: container, proxy: TextViewProxy(textView: field))
         container.layoutIfNeeded()
         let keyboard = container.keyboardView
@@ -618,7 +618,7 @@ final class KeyboardTouchTests: XCTestCase {
             settings.hapticsEnabled = haptics
             let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
             container.showsLanguageKey = true
-            let controller = TypistKeyboardController(host: .keyboardExtension, settings: settings, pinyin: { nil })
+            let controller = TypistKeyboardController(host: .keyboardExtension, settings: settings, pinyin: { $2(nil) })
             var ticks = 0, switches = 0
             controller.hapticFeedback = { ticks += 1 }
             controller.switchKeyboard = { switches += 1 }
@@ -632,7 +632,7 @@ final class KeyboardTouchTests: XCTestCase {
         }
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         container.showsLanguageKey = true
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: KeyboardSettings(suiteName: suite), pinyin: { nil })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: KeyboardSettings(suiteName: suite), pinyin: { $2(nil) })
         controller.attach(container: container, proxy: TextViewProxy(textView: UITextView()))
         container.layoutIfNeeded()
         XCTAssertNotNil(languageElement(container.keyboardView))
@@ -904,7 +904,7 @@ final class HoldAndWordDeleteTests: XCTestCase {
         settings.holdForSymbols = true
         buffer.text = text
         PinyinEngineTests.engine?.reset()
-        controller = TypistKeyboardController(host: host, pinyin: { PinyinEngineTests.engine })
+        controller = TypistKeyboardController(host: host, pinyin: { $2(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
         controller.setSoundEnabled(false)
         controller.hapticFeedback = { [unowned self] in haptics += 1 }
@@ -940,8 +940,11 @@ final class HoldAndWordDeleteTests: XCTestCase {
             .first { $0.accessibilityIdentifier == "mechanical.key.\(id)" }!
         let finger = HoldTouch()
         finger.point = CGPoint(x: element.accessibilityFrameInContainerSpace.midX, y: element.accessibilityFrameInContainerSpace.midY)
+        // 按下震一次，长按到时再震一次：等长按真的到时，不赌固定时长（主线程忙时定时器会迟到）。
+        let fired = haptics + 2
         view.touchesBegan([finger], with: nil)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while haptics < fired, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
         view.touchesEnded([finger], with: nil)
     }
 

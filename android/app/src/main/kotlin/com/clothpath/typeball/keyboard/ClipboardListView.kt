@@ -45,10 +45,10 @@ internal class ClipboardListView(context: Context) : LinearLayout(context) {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup) = row(items[position])
     }
     private val list = ListView(context)
-    private val confirmation: ClearConfirmation = ClearConfirmation(MainScheduler, {
+    private val confirmation: ClearConfirmation = ClearConfirmation(MainScheduler, { done ->
         history?.clear()
         reload()
-        true
+        done(true)
     }, {
         clearAll.text = context.getString(if (it == ClearConfirmation.Prompt.CONFIRM) R.string.clear_all_confirm else R.string.clear_all)
     })

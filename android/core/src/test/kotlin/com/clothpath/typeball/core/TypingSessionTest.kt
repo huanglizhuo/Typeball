@@ -1007,7 +1007,7 @@ class TypingSessionTest {
         // 收起期间清除已学词语（无论从会话回调还是直接在共享引擎上清除）。
         composeInChinese("ni")
         session.keyboardWillDisappear()
-        container.actions.onClearLearnedWords!!()
+        container.actions.onClearLearnedWords!! {}
         scheduler.advance(1.0)
         session.keyboardDidAppear()
         assertEquals("", container.preedit)

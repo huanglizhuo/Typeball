@@ -97,7 +97,7 @@ class SettingsActions {
     var onLearnsWords: ((Boolean) -> Unit)? = null
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     /** False if the words could not be cleared. */
-    var onClearLearnedWords: (() -> Boolean)? = null
+    var onClearLearnedWords: ((done: (Boolean) -> Unit) -> Unit)? = null
 }
 
 fun TypingSettings.keepWord(word: String) {

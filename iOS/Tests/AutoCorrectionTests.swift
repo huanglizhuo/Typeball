@@ -27,7 +27,7 @@ final class AutoCorrectionTests: XCTestCase {
         settings.setSoundEnabled(false)
         buffer.text = text
         PinyinEngineTests.engine?.reset()
-        controller = TypistKeyboardController(host: host, settings: settings, pinyin: { PinyinEngineTests.engine })
+        controller = TypistKeyboardController(host: host, settings: settings, pinyin: { $2(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
         controller.hapticFeedback = {}
         container.layoutIfNeeded()
@@ -107,7 +107,7 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertEqual(settings.keptWords.first, "w2")
         XCTAssertEqual(settings.keptWords.last, "w1")
         start()
-        XCTAssertTrue(container.actions.onClearWords?() != nil)
+        container.actions.onClearWords? { _ in }
         XCTAssertEqual(stored.keptWords, [])
     }
 
@@ -118,7 +118,7 @@ final class AutoCorrectionTests: XCTestCase {
         app.keepWord("teh")
         // 模拟键盘进程还没跟上这次清除。
         UserDefaults(suiteName: suite)?.removeObject(forKey: "clothtype.keptWordsClearedMark")
-        controller = TypistKeyboardController(host: .keyboardExtension, settings: stored, pinyin: { nil })
+        controller = TypistKeyboardController(host: .keyboardExtension, settings: stored, pinyin: { $2(nil) })
         controller.attach(container: container, proxy: buffer)
         XCTAssertEqual(stored.keptWords, [])
         stored.keepWord("teh")

@@ -39,7 +39,7 @@ class EngineLoader(private val install: (done: (Boolean) -> Unit) -> Unit) {
 /** “清除已学词语”的二次确认。[show] 收到按钮应显示哪一句。 */
 class ClearConfirmation(
     private val scheduler: Scheduler,
-    private val clear: () -> Boolean,
+    private val clear: (done: (Boolean) -> Unit) -> Unit,
     private val show: (Prompt) -> Unit,
 ) {
     private var armed = false
@@ -54,8 +54,10 @@ class ClearConfirmation(
             return
         }
         armed = false
-        show(if (clear()) Prompt.CLEARED else Prompt.FAILED)
-        revert = scheduler.schedule(2.0, ::cancel)
+        clear { cleared ->
+            show(if (cleared) Prompt.CLEARED else Prompt.FAILED)
+            revert = scheduler.schedule(2.0, ::cancel)
+        }
     }
 
     /** 离开页面：复原。 */

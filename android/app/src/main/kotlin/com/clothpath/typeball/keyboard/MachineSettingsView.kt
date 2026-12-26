@@ -60,10 +60,10 @@ class MachineSettingsView(
     private val history: Switch
     private val historyNote: TextView
     private val historyConfirmation = ClearConfirmation(
-        MainScheduler, {
+        MainScheduler, { done ->
             clipboard.enabled = false
             set(history, false)
-            true
+            done(true)
         }, {
             historyNote.setText(
                 if (it == ClearConfirmation.Prompt.CONFIRM) R.string.clipboard_off_confirm else R.string.clipboard_explain
@@ -80,7 +80,7 @@ class MachineSettingsView(
     private val fuzzy: List<Switch>
     private val clearButton: Button
     private val confirmation = ClearConfirmation(
-        MainScheduler, { actions.onClearLearnedWords?.invoke() == true }, {
+        MainScheduler, { done -> actions.onClearLearnedWords?.invoke(done) ?: done(false) }, {
             title(
                 clearButton, context.getString(
                     when (it) {

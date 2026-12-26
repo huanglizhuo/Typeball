@@ -50,8 +50,8 @@ final class PinyinInterfaceTests: XCTestCase {
         var settings = keyboardStore
         settings.language = .chinese
         settings.setSoundEnabled(false)
-        controller = TypistKeyboardController(host: host, settings: settings) { [unowned self] in
-            available ? engine : nil
+        controller = TypistKeyboardController(host: host, settings: settings) { [unowned self] _, _, done in
+            done(available ? engine : nil)
         }
         controller.attach(container: container, proxy: proxy)
         container.layoutIfNeeded()
@@ -256,7 +256,7 @@ final class PinyinInterfaceTests: XCTestCase {
         var settings = keyboardStore
         settings.language = .chinese
         settings.setSoundEnabled(false)
-        let second = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in engine }
+        let second = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in $2(engine) }
         second.nowProvider = { clock }
         second.attach(container: newContainer, proxy: proxy)
         proxy.docID = UUID() // documentIdentifier 在真机收起后也会变，周围文字未变即可
@@ -267,7 +267,7 @@ final class PinyinInterfaceTests: XCTestCase {
         // 模拟进程被杀：进程内内存清空后不再恢复。
         second.keyboardWillDisappear()
         TypistKeyboardController.clearProcessSavedCompositionForTesting()
-        let third = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in engine }
+        let third = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in $2(engine) }
         third.nowProvider = { clock }
         third.attach(container: newContainer, proxy: proxy)
         third.keyboardWillAppear()
@@ -413,7 +413,7 @@ final class PinyinInterfaceTests: XCTestCase {
     func testClearNeedsTwoTapsAndReportsTheResult() {
         let view = MachineSettingsView(inApp: false)
         var calls = 0, succeeds = true
-        view.actions.onClearWords = { calls += 1; return succeeds }
+        view.actions.onClearWords = { calls += 1; $0(succeeds) }
         var title: String? { view.clearWords.title(for: .normal) }
         view.tapClearWords()
         XCTAssertEqual(title, "再点一次确认清除")
@@ -440,7 +440,9 @@ final class PinyinInterfaceTests: XCTestCase {
     func testClearingInTheKeyboardPanelKeepsTypingWorking() {
         start(.keyboardExtension)
         type("ni")
-        XCTAssertEqual(container.actions.onClearWords?(), true)
+        var cleared = false
+        container.actions.onClearWords? { cleared = $0 }
+        XCTAssertTrue(cleared)
         XCTAssertEqual(proxy.text, "ni")
         XCTAssertGreaterThan(mark, 0)
         type("nihao")
@@ -636,5 +638,238 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertTrue(retried.type("n"))
         XCTAssertFalse(retried.state.candidates.isEmpty)
         retried.reset()
+    }
+}
+
+/// R42：引擎还在后台加载时键盘照常可用，扣住的键加载完按原顺序补打。
+final class PinyinLoadingTests: XCTestCase {
+    private let suite = "typeball.tests.loading"
+    private var engine: PinyinEngine!
+    private let buffer = TextBuffer()
+    private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
+    private var controller: TypistKeyboardController!
+    /// 测试说加载完才加载完。
+    private var finish: ((PinyinEngine?) -> Void)?
+
+    override func setUpWithError() throws {
+        engine = try XCTUnwrap(PinyinEngineTests.engine)
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        TypistKeyboardController.clearProcessSavedCompositionForTesting()
+        // 空输入框要有文档标识，留着的组词才认得回来（R14.3）。
+        buffer.documentID = UUID()
+    }
+
+    override func tearDown() {
+        engine.configure(learns: true, fuzzy: [])
+        engine.reset()
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        TypistKeyboardController.clearProcessSavedCompositionForTesting()
+        super.tearDown()
+    }
+
+    private var settings: KeyboardSettings {
+        let defaults = UserDefaults(suiteName: suite)!
+        return KeyboardSettings(local: defaults, shared: defaults)
+    }
+    private var bar: CandidateBarView { container.candidateBar }
+
+    private func start(ready: Bool = false, host: TypistKeyboardController.Host = .inAppDemo) {
+        var stored = settings
+        stored.language = .chinese
+        stored.setSoundEnabled(false)
+        // 不记词：两遍打字的候选顺序才一样。
+        stored.learnsWords = false
+        engine.configure(learns: false, fuzzy: [])
+        engine.reset()
+        buffer.text = ""
+        finish = nil
+        controller = TypistKeyboardController(host: host, settings: stored) { [unowned self] _, _, done in
+            if ready { done(engine) } else { finish = done }
+        }
+        controller.attach(container: container, proxy: buffer)
+    }
+
+    private func press(_ keys: String) {
+        for key in keys.split(separator: " ").map(String.init) {
+            switch key {
+            case "repeat": controller.handleDeleteRepeat()
+            case let key where key.hasPrefix("hold:"): container.keyboardView.onSymbolReplace?(String(key.dropFirst(5)))
+            default: controller.handleKey(key)
+            }
+        }
+    }
+
+    func testHeldKeysEndUpAsIfTheEngineHadBeenReady() {
+        for script in [
+            "n i h a o space w o",
+            "n i numbers , letters h a o numbers . letters m a delete space",
+            "x i numbers ' letters a n return",
+            "n i h a o delete delete delete space delete",
+            "w o hold:, z hold:.",
+            "n i space h a o space delete repeat repeat",
+            "numbers . letters n i space space numbers 1 2 space",
+            "n i shift h a o space",
+        ] {
+            start(ready: true)
+            press(script)
+            let expected = (buffer.text, bar.preedit, bar.pinyin)
+            start()
+            press(script)
+            finish?(engine)
+            XCTAssertEqual(buffer.text, expected.0, script)
+            XCTAssertEqual(bar.preedit, expected.1, script)
+            XCTAssertEqual(bar.pinyin, expected.2, script)
+        }
+    }
+
+    func testHeldLettersAreShownWhileLoading() {
+        start()
+        XCTAssertFalse(bar.isUnavailable, "加载中不是不可用")
+        press("n i h a o")
+        XCTAssertEqual(bar.preedit, "nihao")
+        XCTAssertTrue(bar.pinyin.isEmpty)
+        XCTAssertEqual(buffer.text, "")
+        press("delete")
+        XCTAssertEqual(bar.preedit, "niha")
+    }
+
+    func testFailureTypesEveryHeldKey() {
+        start()
+        press("n i h a o space space n i")
+        finish?(nil)
+        XCTAssertEqual(buffer.text, "nihao  ni")
+        XCTAssertTrue(bar.preedit.isEmpty)
+        XCTAssertTrue(bar.isUnavailable)
+        // 重试同样先扣住。
+        container.onRetryPinyin?()
+        XCTAssertFalse(bar.isUnavailable)
+        press("space w o")
+        finish?(engine)
+        XCTAssertEqual(bar.preedit, "wo")
+    }
+
+    func testLanguageKeyCommitsHeldLettersAsTyped() {
+        start()
+        press("n i language")
+        XCTAssertEqual(buffer.text, "ni")
+        XCTAssertTrue(bar.preedit.isEmpty)
+        finish?(engine)
+        XCTAssertEqual(buffer.text, "ni")
+    }
+
+    func testMovedCursorAndAnotherFieldDropHeldKeys() {
+        start()
+        press("n i")
+        buffer.text = "别处"
+        controller.textDidChange()
+        XCTAssertTrue(bar.preedit.isEmpty)
+        finish?(engine)
+        XCTAssertEqual(buffer.text, "别处")
+
+        // 宿主没来得及回调，加载完时再比一次。
+        start()
+        press("n i")
+        buffer.documentID = UUID()
+        finish?(engine)
+        XCTAssertEqual(buffer.text, "")
+        XCTAssertTrue(bar.preedit.isEmpty)
+    }
+
+    func testDismissedWhileLoadingKeepsHeldLettersLikeAComposition() {
+        for ready in [false, true] {
+            start(host: .keyboardExtension)
+            press("n i")
+            controller.keyboardWillDisappear()
+            XCTAssertTrue(bar.preedit.isEmpty)
+            if ready { finish?(engine) }
+            XCTAssertEqual(buffer.text, "")
+            controller.keyboardWillAppear()
+            XCTAssertEqual(bar.preedit, "ni", "ready=\(ready)")
+            if !ready { finish?(engine) }
+            XCTAssertEqual(bar.pinyin.first, "你")
+            press("space")
+            XCTAssertEqual(buffer.text, "你")
+            TypistKeyboardController.clearProcessSavedCompositionForTesting()
+        }
+    }
+
+    func testNewControllerKeepsACompositionUntilItsEngineArrives() {
+        start(ready: true, host: .keyboardExtension)
+        press("n i")
+        controller.keyboardWillDisappear()
+        start(host: .keyboardExtension)
+        controller.keyboardWillAppear()
+        finish?(engine)
+        XCTAssertEqual(bar.preedit, "ni")
+    }
+
+    func testHeldLettersAreNotKeptForASecureField() {
+        start(host: .keyboardExtension)
+        press("n i")
+        buffer.secure = true
+        controller.keyboardWillDisappear()
+        buffer.secure = false
+        controller.keyboardWillAppear()
+        finish?(engine)
+        XCTAssertTrue(bar.preedit.isEmpty)
+    }
+
+    func testClearingWhileLoadingWaitsAndNeverSucceedsWithoutAnEngine() {
+        var waiting: [(PinyinEngine?) -> Void] = []
+        controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in waiting.append(done) }
+        controller.attach(container: container, proxy: buffer)
+        var result: Bool?
+        container.actions.onClearWords? { result = $0 }
+        XCTAssertNil(result)
+        waiting.forEach { $0(nil) }
+        XCTAssertEqual(result, false)
+    }
+
+    func testOverlappingLoadsJoinAndFailuresAreNotCached() {
+        let lock = NSLock()
+        var made = 0
+        var next: PinyinEngine?
+        let loader = PinyinLoader { _, _ in
+            lock.lock(); defer { lock.unlock() }
+            made += 1
+            return next
+        }
+        func twice() -> [PinyinEngine?] {
+            var results: [PinyinEngine?] = []
+            let done = expectation(description: "loaded")
+            done.expectedFulfillmentCount = 2
+            for _ in 0..<2 {
+                loader.load(learns: false, fuzzy: []) { results.append($0); done.fulfill() }
+            }
+            wait(for: [done], timeout: 10)
+            return results
+        }
+        XCTAssertEqual(twice().compactMap { $0 }.count, 0)
+        XCTAssertEqual(made, 1)
+        next = engine
+        XCTAssertEqual(twice().compactMap { $0 }.count, 2)
+        XCTAssertEqual(made, 2)
+        var immediate = false
+        loader.load(learns: false, fuzzy: []) { immediate = $0 === self.engine }
+        XCTAssertTrue(immediate)
+    }
+
+    func testRealEngineIsMadeOffTheMainThreadAndUsedOnIt() {
+        let loader = PinyinLoader { learns, fuzzy in
+            XCTAssertFalse(Thread.isMainThread)
+            return PinyinEngine(dataDirectory: PinyinEngineTests.data, userDirectory: PinyinEngineTests.user,
+                                learns: learns, fuzzy: fuzzy)
+        }
+        let done = expectation(description: "loaded")
+        var loaded: PinyinEngine?
+        loader.load(learns: false, fuzzy: [.nl]) {
+            XCTAssertTrue(Thread.isMainThread)
+            loaded = $0
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 30)
+        XCTAssertEqual(loaded?.learns, false)
+        "nihao".forEach { _ = loaded?.type($0) }
+        XCTAssertEqual(loaded?.commitFirst(), "你好")
     }
 }

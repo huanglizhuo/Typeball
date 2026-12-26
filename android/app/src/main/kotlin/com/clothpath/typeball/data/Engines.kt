@@ -4,6 +4,8 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.clothpath.typeball.core.CandidateEngine
 import com.clothpath.typeball.core.DictionaryStatus
@@ -12,6 +14,7 @@ import com.clothpath.typeball.core.PinyinEngine
 import com.clothpath.typeball.core.RimeSession
 import com.clothpath.typeball.core.SqliteStore
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * The word database and librime, shared by the input method and the app. Main thread only.
@@ -46,6 +49,14 @@ object Engines {
 
     fun forget(completion: () -> Unit) = loader.forget(completion)
 
+    /** Like [load], but [completion] runs once only. */
+    fun loadOnce(context: Context, completion: () -> Unit) = load(context, object : () -> Unit {
+        override fun invoke() {
+            forget(this)
+            completion()
+        }
+    })
+
     private fun install(done: (Boolean) -> Unit) {
         AssetInstaller.installAsync(app) { result ->
             if (result != null) {
@@ -53,14 +64,33 @@ object Engines {
                     candidates = CandidateEngine(it, mixed = mixedWords())
                     openedDatabase = true
                 }
-                pinyin = try {
-                    NativeRimeSession.create(result.pinyinData, File(app.filesDir, "Rime"))?.let(::PinyinEngine)
-                } catch (e: LinkageError) {
-                    Log.e("Engines", "librime is missing", e)
-                    null
-                }
+                createPinyin(result.pinyinData, done)
+            } else {
+                done(false)
             }
-            done(pinyin != null)
+        }
+    }
+
+    // librime 建引擎和读方案要几十到上百毫秒：放到后台线程，建好后只在主线程用（R42.1）。
+    private fun createPinyin(shared: File, done: (Boolean) -> Unit) {
+        // 第一次就选对方案：关了记词时绝不碰记词方案。
+        val settings = KeyboardSettings(app)
+        val learns = settings.learnsWords
+        val fuzzy = settings.fuzzyPinyin
+        thread(name = "RimeLoader") {
+            val engine = try {
+                NativeRimeSession.create(shared, File(app.filesDir, "Rime"))
+                    ?.let { PinyinEngine(it, learns, fuzzy) }
+                    ?.takeIf { it.selectSchema() }
+            } catch (e: LinkageError) {
+                Log.e("Engines", "librime is missing", e)
+                null
+            }
+            if (engine == null) Log.e("Engines", "librime cannot load the pinyin schema")
+            Handler(Looper.getMainLooper()).post {
+                pinyin = engine
+                done(engine != null)
+            }
         }
     }
 
@@ -127,14 +157,12 @@ class NativeRimeSession private constructor(private var id: Long) : RimeSession 
         // 方案和用户词典保留旧名，学过的词才还在。
         private const val SCHEMA = "clothtype_pinyin"
 
+        /** Blocks; call off the main thread. No schema is selected yet. */
         fun create(shared: File, user: File): NativeRimeSession? {
+            check(Looper.myLooper() != Looper.getMainLooper())
             RimeNative.initialize(shared, user)
             val id = RimeNative.createSession()
-            if (id == 0L || !RimeNative.selectSchema(id, SCHEMA)) {
-                Log.e("Engines", "librime cannot load the pinyin schema")
-                return null
-            }
-            return NativeRimeSession(id)
+            return if (id == 0L) null else NativeRimeSession(id)
         }
     }
 }

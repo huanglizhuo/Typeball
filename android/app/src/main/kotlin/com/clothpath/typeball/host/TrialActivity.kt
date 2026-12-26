@@ -160,6 +160,10 @@ class TrialActivity : WorkbenchActivity() {
         }
         updateDocumentActions()
         controller.onRetryDictionary = ::loadEngines
+        controller.loadDictionary = { done ->
+            loadEngines()
+            Engines.loadOnce(this, done)
+        }
         loadEngines()
     }
 

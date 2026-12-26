@@ -41,9 +41,9 @@ class SettingsActivity : WorkbenchActivity() {
         controls.actions.onFuzzyPinyin = { settings.fuzzyPinyin = it }
         // The keyboard applies both when it next appears; clearing needs the engine now.
         Engines.load(this) {}
-        controls.actions.onClearLearnedWords = {
+        controls.actions.onClearLearnedWords = { done ->
             settings.forgetKeptWords()
-            Engines.pinyin?.clearLearnedWords() == true
+            Engines.loadOnce(this) { done(Engines.pinyin?.clearLearnedWords() == true) }
         }
         controls.setHint(hint)
         linkLicences(controls.footer)

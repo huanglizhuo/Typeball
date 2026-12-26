@@ -52,7 +52,11 @@ interface RimeSession {
 }
 
 /** 全拼输入。 */
-class PinyinEngine(private val rime: RimeSession) {
+class PinyinEngine(
+    private val rime: RimeSession,
+    learns: Boolean = true,
+    fuzzy: Set<FuzzyPinyin> = emptySet(),
+) {
     /** [hasMore]: there are candidates after these; [loadMore] appends them. */
     data class State(
         val preedit: String = "",
@@ -69,9 +73,9 @@ class PinyinEngine(private val rime: RimeSession) {
     var state = State()
         private set
 
-    private var userLearns = true
+    private var userLearns = learns
 
-    var fuzzy: Set<FuzzyPinyin> = emptySet()
+    var fuzzy: Set<FuzzyPinyin> = fuzzy.toSet()
         private set
 
     /** Password and no-learning fields set this to false; it wins over [configure]. */
@@ -116,7 +120,8 @@ class PinyinEngine(private val rime: RimeSession) {
      * 当前配置的方案；加载不了时退回同样记词状态的无模糊音方案。都不行则停在不可用的方案上：
      * 宁可打不了中文，也不能在不该记词时记词。
      */
-    private fun selectSchema() = rime.selectSchema(schema(fuzzy)) || rime.selectSchema(schema(emptySet()))
+    /** 按当前配置选方案；新建的会话还没有方案，交出去之前要调用一次。 */
+    fun selectSchema() = rime.selectSchema(schema(fuzzy)) || rime.selectSchema(schema(emptySet()))
 
     private inline fun switching(change: () -> Unit) {
         val before = schema(fuzzy)

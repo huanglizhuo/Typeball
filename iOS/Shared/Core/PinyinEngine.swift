@@ -8,7 +8,7 @@ enum FuzzyPinyin: String, CaseIterable {
     case nl = "l"    // n/l
 }
 
-/// 全拼输入：对 librime C API 的最小封装。librime 是进程级单例，只在主线程使用。
+/// 全拼输入：对 librime C API 的最小封装。librime 是进程级单例：在哪个线程创建都行（见 PinyinLoader），之后只在主线程使用。
 final class PinyinEngine {
 
     struct State: Equatable {
@@ -34,18 +34,13 @@ final class PinyinEngine {
     /// 原拼音和换过字母的拼音都只看前这么多个候选。
     private static let scanned = 10
 
-    /// 词库缺失或无法加载时为 nil，键盘退回英文。失败不缓存，下次访问再试。
-    static var shared: PinyinEngine? {
-        if instance == nil { instance = bundled() }
-        return instance
-    }
-    private static var instance: PinyinEngine?
-
-    private static func bundled() -> PinyinEngine? {
+    /// 随应用打包的词库；缺失或无法加载时为 nil。只经 PinyinLoader 调用。
+    fileprivate static func bundled(learns: Bool, fuzzy: Set<FuzzyPinyin>) -> PinyinEngine? {
         guard let data = Bundle.keyboardResources.url(forResource: "pinyin-data", withExtension: nil),
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
-        return PinyinEngine(dataDirectory: data, userDirectory: support.appendingPathComponent("Rime"))
+        return PinyinEngine(dataDirectory: data, userDirectory: support.appendingPathComponent("Rime"),
+                            learns: learns, fuzzy: fuzzy)
     }
 
     private(set) var state = State()
@@ -56,7 +51,10 @@ final class PinyinEngine {
     private var session: RimeSessionId = 0
     private static let batch = 50
 
-    init?(dataDirectory: URL, userDirectory: URL) {
+    /// 一开始就按 learns 与 fuzzy 选方案：不记词时从不加载记词方案，也不必加载两次。
+    init?(dataDirectory: URL, userDirectory: URL, learns: Bool = true, fuzzy: Set<FuzzyPinyin> = []) {
+        self.learns = learns
+        self.fuzzy = fuzzy
         guard let api = rime_get_api()?.pointee else { return nil }
         self.api = api
         self.userDirectory = userDirectory
@@ -306,6 +304,36 @@ final class PinyinEngine {
             preedit: context.composition.preedit.map { String(cString: $0) } ?? "",
             candidates: page,
             hasMore: !page.isEmpty && !candidates(from: page.count, limit: 1).isEmpty)
+    }
+}
+
+/// R42：引擎在后台线程创建，回主线程交付，之后只在主线程使用。已经建好就当场回调；
+/// 同时到来的请求并入正在进行的一次；失败不缓存。load 只在主线程调用。
+final class PinyinLoader {
+    typealias Load = (_ learns: Bool, _ fuzzy: Set<FuzzyPinyin>, _ completion: @escaping (PinyinEngine?) -> Void) -> Void
+
+    static let shared = PinyinLoader { PinyinEngine.bundled(learns: $0, fuzzy: $1) }
+
+    private let make: (Bool, Set<FuzzyPinyin>) -> PinyinEngine?
+    private var engine: PinyinEngine?
+    private var waiting: [(PinyinEngine?) -> Void] = []
+
+    init(make: @escaping (Bool, Set<FuzzyPinyin>) -> PinyinEngine?) { self.make = make }
+
+    /// 交付的引擎可能是按别人的配置建的：用之前先 configure。
+    func load(learns: Bool, fuzzy: Set<FuzzyPinyin>, completion: @escaping (PinyinEngine?) -> Void) {
+        if let engine { return completion(engine) }
+        waiting.append(completion)
+        guard waiting.count == 1 else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [make] in
+            let made = make(learns, fuzzy)
+            DispatchQueue.main.async {
+                self.engine = made
+                let callbacks = self.waiting
+                self.waiting = []
+                callbacks.forEach { $0(made) }
+            }
+        }
     }
 }
 

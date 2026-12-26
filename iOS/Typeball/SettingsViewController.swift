@@ -37,13 +37,15 @@ final class SettingsViewController: UIViewController {
         // 试打页每次出现都重读设置并配置引擎，这里只需写入。
         controls.actions.onLearnsWords = { [weak self] in self?.settings.learnsWords = $0 }
         controls.actions.onFuzzy = { [weak self] in self?.settings.fuzzyPinyin = $0 }
-        controls.actions.onClearWords = { [weak self] in
-            guard let self else { return false }
+        controls.actions.onClearWords = { [weak self] done in
+            guard let self else { return done(false) }
             settings.forgetKeptWords()
-            let cleared = PinyinEngine.shared?.clearLearnedWords() == true
-            // 引擎清除失败也记时间：键盘据此清它自己那份撤销过的词和词典。
-            settings.recordLearnedWordsClear(writable: true)
-            return cleared
+            PinyinLoader.shared.load(learns: settings.learnsWords, fuzzy: settings.fuzzyPinyin) { [settings] engine in
+                let cleared = engine?.clearLearnedWords() == true
+                // 引擎清除失败也记时间：键盘据此清它自己那份撤销过的词和词典。
+                settings.recordLearnedWordsClear(writable: true)
+                done(cleared)
+            }
         }
 #if DEBUG
         controls.showsCalibration = traitCollection.userInterfaceIdiom == .phone

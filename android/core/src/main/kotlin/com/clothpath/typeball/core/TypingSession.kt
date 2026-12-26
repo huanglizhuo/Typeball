@@ -21,15 +21,19 @@ class TypingSession(
         set(value) {
             field = value
             configurePinyin()
+            if (value != null) finishLoading()
         }
 
     /** Why there is no [pinyin], shown in Chinese mode. */
     var dictionary = DictionaryStatus.PREPARING
         set(value) {
             field = value
+            if (value == DictionaryStatus.FAILED && pinyin == null) finishLoading()
             showDictionaryStatus()
         }
     var onRetryDictionary: (() -> Unit)? = null
+    /** 宿主的引擎加载入口；回调时本会话已经拿到引擎（或加载失败）。 */
+    var loadDictionary: ((done: () -> Unit) -> Unit)? = null
     var isCandidateGridOpen = false
         private set
 
@@ -101,6 +105,8 @@ class TypingSession(
     private var lastCommit = ""
     private class KeptComposition(
         val raw: String,
+        /** 加载中扣住的键（R42）；非空时 [raw] 不用。 */
+        val held: List<Held>,
         val beforeTail: String,
         val afterHead: String,
         val keyboardType: KeyboardType,
@@ -183,6 +189,7 @@ class TypingSession(
                 deleteDownAt = scheduler.now()
                 deleteRepeatPinyinDone = false
                 lastRepeatBefore = null
+                if (held.isNotEmpty()) held.add(Held.DeleteTouch)
             }
             playStrikeSound(keyID, strikeGain(keyID))
             vibrate()
@@ -265,7 +272,7 @@ class TypingSession(
         }
         finishPendingCompletion()
         val change = pendingCorrection
-        if (keyID == FunctionKeyID.delete && change != null && matches(change)) {
+        if (keyID == FunctionKeyID.delete && held.isEmpty() && change != null && matches(change)) {
             willPerformKey?.invoke(keyID)
             restore(change)
             didPerformKey?.invoke()
@@ -292,10 +299,17 @@ class TypingSession(
         beforeLetter = if (keyID.length == 1 && keyID[0].isLetter()) engine.shiftSnapshot() to automaticBoundary else null
         val event = engine.handleKey(keyID, at = scheduler.now())
         if (event.insertedText?.firstOrNull()?.isLetter() == true) lettersTyped += 1
-        if (isChinese && handlePinyin(event, keyID, tapped?.takeIf { it.first == keyID }?.second?.first())) {
+        val neighbor = tapped?.takeIf { it.first == keyID }?.second?.first()
+        if (isLoading && hold(event, keyID, neighbor)) return
+        if (isChinese && handlePinyin(event, keyID, neighbor)) {
             if (event.shiftChanged) container?.setShiftState(engine.shift)
             return
         }
+        inputDirectly(event, keyID, tapped)
+    }
+
+    /** 不经拼音的直接输入。 */
+    private fun inputDirectly(event: InputEvent, keyID: String, tapped: Pair<String, String?>?) {
         val boundary = automaticBoundary
         val proxy = proxy
         if (boundary != null && proxy != null && (event.insertedText != null || event.deleteCount > 0)) {
@@ -312,11 +326,11 @@ class TypingSession(
                 if (event.insertedText in closingPunctuation) delete()
             }
         }
-        // R30：只有空格键、只有光标前的这个词。
-        val fix = if (keyID == FunctionKeyID.space && event.insertedText == " ") correction() else null
+        // R30：只有空格键、只有光标前的这个词。补打扣住的键时不纠错、不出句号：打的是拼音，时间也不是按下的时间。
+        val fix = if (!isReplaying && keyID == FunctionKeyID.space && event.insertedText == " ") correction() else null
         val typed = proxy?.contextBefore
         var period = false
-        if (keyID == FunctionKeyID.space && !isChinese && !traits.isPassword) {
+        if (!isReplaying && keyID == FunctionKeyID.space && !isChinese && !traits.isPassword) {
             // 连按两次空格出句号：第一下之后正文里是纠正过的词。
             val current = if (fix != null && typed != null) typed.dropLastGraphemes(fix.deleteCount) + fix.insertText else typed
             period = spaceShortcut.shouldInsertPeriod(current, scheduler.now(), traits.keyboardType)
@@ -330,7 +344,7 @@ class TypingSession(
             event.insertedText?.let { insert(if (period) ". " else it) }
         }
         // R33：按下前就知道没有东西可删，球不动。
-        if (keyID == FunctionKeyID.delete && event.deleteCount > 0 && typed != "") {
+        if (!isReplaying && keyID == FunctionKeyID.delete && event.deleteCount > 0 && typed != "") {
             container?.keyboardView?.backspace(proxy?.contextBefore)
         }
         val new = if (tapped != null && tapped.first == keyID) proxy?.contextBefore else null
@@ -391,7 +405,10 @@ class TypingSession(
     private fun replaceLetter(symbol: String) {
         val (shift, boundary) = beforeLetter ?: return
         val composing = pinyin?.takeIf { it.isComposing }
-        if (composing != null) {
+        if (held.isNotEmpty()) {
+            // 字母还扣着：删除也排进队里，长按的结果才和引擎早已就绪一样。
+            held.add(Held.Erase(1))
+        } else if (composing != null) {
             composed(composing) { composing.deleteBackward() }
         } else {
             willPerformKey?.invoke(FunctionKeyID.delete)
@@ -493,7 +510,9 @@ class TypingSession(
 
     private val language: InputLanguage
         get() = if (traits.isPassword) InputLanguage.ENGLISH else fieldLanguage ?: settings.language
-    private val isChinese: Boolean get() = language == InputLanguage.CHINESE && pinyin != null
+    private val isLoading: Boolean get() = pinyin == null && dictionary == DictionaryStatus.PREPARING
+    /** 加载中的中文还是中文：不出英文候选、不自动大写。 */
+    private val isChinese: Boolean get() = language == InputLanguage.CHINESE && (pinyin != null || isLoading)
     private val mayLearn: Boolean get() = !traits.isPassword && !traits.noPersonalizedLearning
 
     /** 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。 */
@@ -501,7 +520,7 @@ class TypingSession(
         if (new != InputLanguage.CHINESE) keptComposition = null
         finishPendingCompletion()
         clearUndo()
-        pinyin?.let { if (it.isComposing) commitPinyin(it.rawInput) }
+        commitAsTyped()
         if (fieldLanguage != null) fieldLanguage = new else settings.language = new
         automaticBoundary = null
         spaceShortcut.reset()
@@ -510,6 +529,8 @@ class TypingSession(
 
     private fun applyLanguage() {
         configurePinyin()
+        // 按语言键时扣住的字母已经上屏；走到这里还扣着的，是换到了强制英文的输入框。
+        if (language != InputLanguage.CHINESE) held.clear()
         if (!isChinese) pinyin?.reset()
         container?.setLanguage(language)
         onLanguageChanged?.invoke(language)
@@ -549,12 +570,17 @@ class TypingSession(
         container?.setDictionaryStatus(dictionary.takeIf { missing && it != DictionaryStatus.READY })
     }
 
-    fun clearLearnedWords(): Boolean {
+    /** R42.5 引擎还没好就排在加载后面；没有引擎不能算清掉了。 */
+    fun clearLearnedWords(done: (Boolean) -> Unit = {}) {
         keptComposition = null
         settings.forgetKeptWords()
-        val cleared = pinyin?.clearLearnedWords() ?: return false
-        refreshCandidates()
-        return cleared
+        val clear = {
+            val cleared = pinyin?.clearLearnedWords() == true
+            if (cleared) refreshCandidates()
+            done(cleared)
+        }
+        val load = loadDictionary
+        if (pinyin != null || load == null) clear() else load(clear)
     }
 
     private fun setCandidateGrid(open: Boolean) {
@@ -567,7 +593,8 @@ class TypingSession(
 
     /** 拼音组合优先处理按键；返回 false 时走与英文相同的直接输入。 */
     private fun handlePinyin(event: InputEvent, keyID: String, neighbor: Char?): Boolean {
-        val pinyin = pinyin ?: return false
+        // 标点转全角用不到引擎。
+        val pinyin = pinyin ?: return isLoading && commitPunctuation(event)
         val composing = pinyin.isComposing
         if (composing && event.deleteCount > 0) {
             deleteComposed(pinyin)
@@ -601,6 +628,12 @@ class TypingSession(
             }
             return true
         }
+        return commitPunctuation(event)
+    }
+
+    /** 没在组词时的中文标点。 */
+    private fun commitPunctuation(event: InputEvent): Boolean {
+        val text = event.insertedText ?: return false
         val punctuation = ChinesePunctuation.convert(text, proxy?.contextBefore)
         if (punctuation == text) return false
         commitPinyin(punctuation, typed = punctuation)
@@ -653,26 +686,149 @@ class TypingSession(
 
     /** 光标移动或换了输入框就放弃组合。宿主可能稍后才报告上一次上屏的文字，那不算移动。 */
     private fun discardMovedComposition() {
+        dropHeldIfMoved()
         val pinyin = pinyin ?: return
         val start = compositionStart ?: return
         if (!pinyin.isComposing) return
+        val anchor = anchor(start)
+        if (anchor == null) pinyin.reset() else compositionStart = anchor
+    }
+
+    /** 光标还在 [start] 处则返回它（远端输入框可能开始组词后才给上下文，这时补上）；移动过返回 null。 */
+    private fun anchor(start: Pair<String?, UUID?>): Pair<String?, UUID?>? {
         val context = proxy?.contextBefore
         val sameDocument = proxy?.documentID == start.second
-        // A remote field may report its context only after composing began.
-        if (sameDocument && start.first == null) {
-            compositionStart = context to start.second
-            return
+        if (sameDocument && start.first == null) return context to start.second
+        return start.takeIf {
+            sameDocument &&
+                (context == start.first || (lastCommit.isNotEmpty() && context?.endsWith(lastCommit) == true))
         }
-        val anchored = sameDocument &&
-            (context == start.first || (lastCommit.isNotEmpty() && context?.endsWith(lastCommit) == true))
-        if (!anchored) pinyin.reset()
+    }
+
+    // MARK: - 引擎加载（R42）
+
+    private sealed interface Held {
+        class Key(val event: InputEvent, val id: String, val neighbor: Char?) : Held
+        /** 长按换符号、左滑删拼音：抹掉末尾这么多个字母。 */
+        class Erase(val count: Int) : Held
+        object DeleteTouch : Held
+        class DeleteRepeat(val heldFor: Double) : Held
+    }
+
+    /** 加载中扣住的按键：从第一个拼音字母起按顺序排队，加载结束后补打。 */
+    private val held = ArrayList<Held>()
+    private var heldStart: Pair<String?, UUID?>? = null
+    private var isReplaying = false
+    private var isDismissed = false
+
+    /** 扣住了就返回 true。不上字也不删字的键（Shift、翻页、设置）照常处理。 */
+    private fun hold(event: InputEvent, keyID: String, neighbor: Char?): Boolean {
+        if (language != InputLanguage.CHINESE || (event.insertedText == null && event.deleteCount <= 0)) return false
+        if (held.isEmpty()) {
+            val first = event.insertedText?.firstOrNull() ?: return false
+            if (first !in 'a'..'z') return false
+            heldStart = proxy?.contextBefore to proxy?.documentID
+        }
+        held.add(Held.Key(event, keyID, neighbor))
+        if (event.deleteCount > 0) container?.keyboardView?.backspace(heldText)
+        if (event.pageChanged || event.shiftChanged) {
+            container?.setRows(engine.rows())
+            container?.setShiftState(engine.shift)
+        }
+        refreshCandidates()
+        return true
+    }
+
+    /** 扣住的键打出来的样子，显示在预编辑里。 */
+    private val heldText: String
+        get() = held.fold("") { text, key ->
+            when (key) {
+                is Held.Key -> (if (key.event.deleteCount > 0) text.dropLast(1) else text) +
+                    key.event.insertedText.orEmpty()
+                is Held.Erase -> text.dropLast(key.count)
+                is Held.DeleteRepeat -> text.dropLast(1)
+                Held.DeleteTouch -> text
+            }
+        }
+
+    /** [heldText] 末尾还在组词的那段拼音。 */
+    private val heldLetters: String get() = heldText.takeLastWhile { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' }
+
+    private fun takeHeld() = held.toList().also { held.clear() }
+
+    /** [asTyped]：没有引擎可用（加载失败，或换语言时还没加载完），按直接输入上屏，一个字母不丢。 */
+    private fun replay(keys: List<Held>, asTyped: Boolean) {
+        if (keys.isEmpty()) return
+        isReplaying = true
+        try {
+            for (key in keys) {
+                when (key) {
+                    is Held.Key -> {
+                        willPerformKey?.invoke(key.id)
+                        if (asTyped || !isChinese || !handlePinyin(key.event, key.id, key.neighbor)) {
+                            inputDirectly(key.event, key.id, null)
+                        }
+                        didPerformKey?.invoke()
+                    }
+                    is Held.Erase -> {
+                        val composer = pinyin
+                        if (!asTyped && composer != null) {
+                            composed(composer) { repeat(key.count) { composer.deleteBackward() } }
+                        } else {
+                            willPerformKey?.invoke(FunctionKeyID.delete)
+                            delete(key.count)
+                            didPerformKey?.invoke()
+                        }
+                    }
+                    Held.DeleteTouch -> {
+                        deleteRepeatPinyinDone = false
+                        lastRepeatBefore = null
+                    }
+                    is Held.DeleteRepeat -> deleteRepeat(key.heldFor)
+                }
+            }
+        } finally {
+            isReplaying = false
+        }
+    }
+
+    /** 要在拼音之后放别的东西（换语言、粘贴）：组合按字母上屏，扣住的键也是。 */
+    private fun commitAsTyped() {
+        pinyin?.let { if (it.isComposing) commitPinyin(it.rawInput) }
+        replay(takeHeld(), asTyped = true)
+    }
+
+    /** 与组合一样：光标移动或换了输入框就丢掉。 */
+    private fun dropHeldIfMoved() {
+        val start = heldStart ?: return
+        if (held.isEmpty()) return
+        val anchor = anchor(start)
+        if (anchor == null) held.clear() else heldStart = anchor
+    }
+
+    /** 加载结束：引擎到手或确定没有引擎。 */
+    private fun finishLoading() {
+        dropHeldIfMoved()
+        replay(takeHeld(), asTyped = pinyin == null)
+        refreshCandidates()
+        if (!isDismissed) restoreKeptComposition()
     }
 
     /** 长按退格连删（onDeleteRepeat）：按住满 1 秒起按词删除。 */
     fun handleDeleteRepeat() {
-        clearUndo()
         val now = scheduler.now()
-        val downAt = deleteDownAt ?: now.also { deleteDownAt = it }
+        deleteRepeat(heldFor = now - (deleteDownAt ?: now.also { deleteDownAt = it }))
+    }
+
+    private fun deleteRepeat(heldFor: Double) {
+        clearUndo()
+        if (held.isNotEmpty()) {
+            held.add(Held.DeleteRepeat(heldFor))
+            vibrate()
+            container?.keyboardView?.backspace(heldText)
+            refreshCandidates()
+            return
+        }
         val pinyin = pinyin
         if (pinyin != null && pinyin.isComposing) {
             deleteComposed(pinyin)
@@ -685,7 +841,7 @@ class TypingSession(
         if (deleteRepeatPinyinDone) return
 
         val before = proxy?.contextBefore
-        val count = deleteRepeatCount(before, wordMode = now - downAt >= 1.0 && before != lastRepeatBefore)
+        val count = deleteRepeatCount(before, wordMode = heldFor >= 1.0 && before != lastRepeatBefore)
         if (count <= 0) return
         willPerformKey?.invoke(FunctionKeyID.delete)
         delete(count)
@@ -703,7 +859,8 @@ class TypingSession(
         val slide = slide ?: run {
             finishPendingCompletion()
             clearUndo()
-            val composing = pinyin?.takeIf { it.isComposing }?.rawInput
+            // 扣着键时能删的只有末尾的拼音：它前面的还没上屏。
+            val composing = if (held.isNotEmpty()) heldLetters else pinyin?.takeIf { it.isComposing }?.rawInput
             Slide(proxy.contextBefore, proxy.contextAfter, proxy.documentID, composing).also { slide = it }
         }
         if (slide.stale) return
@@ -711,7 +868,7 @@ class TypingSession(
         var text = ""
         if (slide.pinyin != null) {
             // The whole composition is one step.
-            if (words > 0) {
+            if (words > 0 && slide.pinyin.isNotEmpty()) {
                 steps = 1
                 text = slide.pinyin
             }
@@ -741,7 +898,8 @@ class TypingSession(
         container?.showDeleteSelection(null)
         if (!delete || done.stale || done.steps == 0) return
         if (done.pinyin != null) {
-            pinyin?.let { composed(it) { it.reset() } }
+            if (held.isEmpty()) pinyin?.let { composed(it) { it.reset() } }
+            else held.add(Held.Erase(done.pinyin.length))
             refreshCandidates()
             return
         }
@@ -773,7 +931,7 @@ class TypingSession(
      */
     fun offerPaste(preview: String?, seconds: Double, text: () -> String?, done: () -> Unit) {
         val container = container ?: return
-        if (pinyin?.isComposing == true) return
+        if (pinyin?.isComposing == true || held.isNotEmpty()) return
         clearUndo()
         withdrawPaste()
         pasteDone = done
@@ -803,6 +961,7 @@ class TypingSession(
         val proxy = proxy ?: return
         finishPendingCompletion()
         typed()
+        replay(takeHeld(), asTyped = true)
         clearUndo()
         isEditingCandidate = true
         pinyin?.takeIf { it.isComposing }?.let {
@@ -922,7 +1081,8 @@ class TypingSession(
         if (context != null) contextSeen = context
         // A keyboard receives text, not the host's caret rectangle, so it counts its own steps.
         if (host == Host.KEYBOARD_EXTENSION) container?.keyboardView?.followCaret(column / 18f, animated = true)
-        val composition = pinyin?.state ?: PinyinEngine.State()
+        val composition = if (held.isNotEmpty()) PinyinEngine.State(preedit = heldText)
+            else pinyin?.state ?: PinyinEngine.State()
         pinyinShown = mixed(composition)
         container?.setPinyin(composition.preedit, pinyinShown.map { it.word }, composition.hasMore)
         if (composition.candidates.isEmpty()) closeCandidateGrid()
@@ -1209,7 +1369,8 @@ class TypingSession(
     }
 
     private fun vibrate() {
-        if (!settings.hapticsEnabled) return
+        // 补打扣住的键时不再震：按下时震过了。
+        if (!settings.hapticsEnabled || isReplaying) return
         if (hapticFeedback != null) hapticFeedback?.invoke() else container?.keyboardView?.performKeyHaptic()
     }
 
@@ -1230,15 +1391,20 @@ class TypingSession(
     fun keyboardWillDisappear(keepPinyin: Boolean = true) {
         val composing = pinyin?.takeIf { it.isComposing }
         val before = proxy?.contextBefore
-        keptComposition = if (keepPinyin && composing != null && before != null && mayLearn && language == InputLanguage.CHINESE) {
+        val keeps = keepPinyin && (composing != null || held.isNotEmpty()) && before != null && mayLearn &&
+            language == InputLanguage.CHINESE
+        keptComposition = if (keeps) {
             KeptComposition(
-                composing.rawInput, before.takeLast(128), proxy?.contextAfter.orEmpty().take(128),
-                traits.keyboardType, scheduler.now(), composing.learnedClearCount,
+                composing?.rawInput.orEmpty(), takeHeld(), before!!.takeLast(128),
+                proxy?.contextAfter.orEmpty().take(128),
+                traits.keyboardType, scheduler.now(), pinyin?.learnedClearCount ?: 0,
                 proxy?.fieldIdentity ?: FieldIdentity(null, 0, 0),
             )
         } else {
             null
         }
+        isDismissed = true
+        held.clear()
         audioActive = false
         hideSwitchHint()
         holdShift(false)
@@ -1266,15 +1432,23 @@ class TypingSession(
 
     /** 键盘再次显示：同一输入框、光标前后文字未变且在一分钟内时，按原始字母重新打入拼音。 */
     fun keyboardDidAppear() {
+        isDismissed = false
         followField()
+        restoreKeptComposition()
+    }
+
+    private fun restoreKeptComposition() {
         val saved = keptComposition ?: return
+        // 保存的是拼音而引擎还没好：先留着，加载完再来。扣住的键可以直接接着扣。
+        val pinyin = pinyin
+        if (pinyin == null && isLoading && saved.held.isEmpty()) return
         keptComposition = null
-        val pinyin = pinyin ?: return
         val proxy = proxy ?: return
         if (scheduler.now() - saved.savedAt > 60.0) return
         if (!isChinese || language != InputLanguage.CHINESE || !mayLearn ||
-            pinyin.learnedClearCount != saved.learnedClearCount
+            (pinyin?.learnedClearCount ?: 0) != saved.learnedClearCount || held.isNotEmpty()
         ) return
+        if (pinyin?.isComposing == true) return
         val before = proxy.contextBefore ?: return
         val after = proxy.contextAfter.orEmpty()
         // documentID 每次唤起会变，用 EditorInfo 的字段身份区分输入框。
@@ -1285,11 +1459,18 @@ class TypingSession(
             proxy.traits.keyboardType != saved.keyboardType
         ) return
 
-        pinyin.reset()
-        pinyin.fieldAllowsLearning = mayLearn
-        compositionStart = before to proxy.documentID
-        pinyinNeighbors = emptyList() // 恢复的拼音没有落点
-        composed(pinyin) { for (c in saved.raw) pinyin.type(c) }
+        if (saved.held.isEmpty()) {
+            if (pinyin == null) return
+            pinyin.fieldAllowsLearning = mayLearn
+            compositionStart = before to proxy.documentID
+            pinyinNeighbors = emptyList() // 恢复的拼音没有落点
+            composed(pinyin) { for (c in saved.raw) pinyin.type(c) }
+        } else if (pinyin == null && isLoading) {
+            held.addAll(saved.held)
+            heldStart = before to proxy.documentID
+        } else {
+            replay(saved.held, asTyped = false)
+        }
         closeCandidateGrid()
         refreshCandidates()
     }

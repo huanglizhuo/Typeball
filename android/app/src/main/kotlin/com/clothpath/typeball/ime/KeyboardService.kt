@@ -60,6 +60,10 @@ class KeyboardService : InputMethodService() {
         session = TypingSession(TypingSession.Host.KEYBOARD_EXTENSION, settings, sounds, MainScheduler)
         session.isReduceMotionEnabled = { reduceMotion }
         session.onRetryDictionary = ::loadEngines
+        session.loadDictionary = { done ->
+            loadEngines()
+            Engines.loadOnce(this, done)
+        }
         proxy.onEdit = {
             main.removeCallbacks(verify)
             main.postDelayed(verify, 150)

@@ -66,10 +66,12 @@ class ChineseSettingsTest {
     fun clearingGoesThroughTheEngineAndFailsWithoutOne() {
         start()
         type("ni")
-        assertTrue(container.actions.onClearLearnedWords!!())
+        val results = ArrayList<Boolean>()
+        container.actions.onClearLearnedWords!! { results.add(it) }
         assertEquals(1, rime.deletions)
         session.pinyin = null
-        assertFalse(container.actions.onClearLearnedWords!!())
+        container.actions.onClearLearnedWords!! { results.add(it) }
+        assertEquals(listOf(true, false), results)
     }
 
     @Test
@@ -77,7 +79,7 @@ class ChineseSettingsTest {
         val titles = ArrayList<ClearConfirmation.Prompt>()
         var clears = 0
         var succeeds = true
-        val button = ClearConfirmation(scheduler, { clears++; succeeds }, { titles.add(it) })
+        val button = ClearConfirmation(scheduler, { done -> clears++; done(succeeds) }, { titles.add(it) })
         button.tap()
         scheduler.advance(3.1)
         assertEquals(listOf(ClearConfirmation.Prompt.CONFIRM, ClearConfirmation.Prompt.TITLE), titles)
@@ -133,10 +135,10 @@ class ChineseSettingsTest {
         proxy.traits = FieldTraits(autocapitalizationType = AutocapitalizationType.NONE)
         start()
         assertEquals(DictionaryStatus.PREPARING, container.status)
-        type("n")
-        assertEquals("n", proxy.text)
         session.dictionary = DictionaryStatus.FAILED
         assertEquals(DictionaryStatus.FAILED, container.status)
+        type("n")
+        assertEquals("n", proxy.text)
         var retries = 0
         session.onRetryDictionary = { retries++ }
         container.onRetryDictionary!!()
