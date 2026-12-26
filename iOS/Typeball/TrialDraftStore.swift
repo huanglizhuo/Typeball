@@ -17,7 +17,7 @@ final class TrialDraftStore {
         return try TrialDraftStore(url: directory.appendingPathComponent(name))
     }
 
-    private init(url: URL) throws {
+    init(url: URL) throws {
         try check(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil))
         try execute("PRAGMA journal_mode=WAL")
         // Commit on every edit so a process kill cannot lose the last key.
@@ -35,6 +35,8 @@ final class TrialDraftStore {
             try? execute("ROLLBACK")
             throw error
         }
+        // R40.3 旁边的文件在连接关闭时删掉、再开时新建：每次打开都重标。此时它们已经建好。
+        for suffix in ["", "-wal", "-shm"] { URL(fileURLWithPath: url.path + suffix).excludeFromBackup() }
     }
     deinit { sqlite3_close(db) }
 

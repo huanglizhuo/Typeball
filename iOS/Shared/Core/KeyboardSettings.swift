@@ -95,15 +95,60 @@ public struct KeyboardSettings {
     private static let clearedMarkKey = "clothtype.learnedWordsClearedMark"
     private static let keptClearedMarkKey = "clothtype.keptWordsClearedMark"
 
+    private static let oldKeptKey = "clothtype.keptWords"
+    /// 同一进程的多个实例共用一份内存副本：每次刷新候选都要读。只在主线程使用。
+    private static var keptCache: [URL: [String]] = [:]
+    /// R40.3 撤销过的词放在不备份的文件里。
+    private let keptFile: URL
+
+    static func keptFile(_ suiteName: String?) -> URL {
+        URL.applicationSupportDirectory.appendingPathComponent("kept-words\(suiteName.map { "-" + $0 } ?? "").json")
+    }
+
     /// R37 撤销过纠正的词（小写，最近的在后）。和词典一样各进程一份，不进 App Group。
-    var keptWords: [String] { local.stringArray(forKey: "clothtype.keptWords") ?? [] }
+    var keptWords: [String] {
+        if let words = Self.keptCache[keptFile] { return words }
+        let words: [String]
+        do { words = try JSONDecoder().decode([String].self, from: Data(contentsOf: keptFile)) }
+        catch CocoaError.fileReadNoSuchFile { words = [] }
+        catch { return [] }  // 读不到（首次解锁前的文件保护）：不缓存。
+        Self.keptCache[keptFile] = words
+        return words
+    }
+
+    @discardableResult
+    private func storeKeptWords(_ words: [String]) -> Bool {
+        do {
+            if words.isEmpty {
+                do { try FileManager.default.removeItem(at: keptFile) }
+                catch CocoaError.fileNoSuchFile {}
+            } else {
+                try FileManager.default.createDirectory(at: keptFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try JSONEncoder().encode(words).write(to: keptFile, options: .atomic)
+                keptFile.excludeFromBackup()  // 原子写换了新文件，每次重标。
+            }
+        } catch { return false }
+        Self.keptCache[keptFile] = words
+        return true
+    }
+
+    /// R40.3 升级前就有的已学词目录和草稿：引擎、试打页没再打开过也要标上。
+    static func excludeTypedContent(in directory: URL) {
+        for name in ["Rime", "trial-draft.sqlite", "trial-draft.sqlite-wal", "trial-draft.sqlite-shm"] {
+            directory.appendingPathComponent(name).excludeFromBackup()
+        }
+    }
+    private static let excludeExisting: Void = excludeTypedContent(in: .applicationSupportDirectory)
 
     func keepWord(_ word: String) {
         let word = word.lowercased()
-        local.set(Array((keptWords.filter { $0 != word } + [word]).suffix(500)), forKey: "clothtype.keptWords")
+        storeKeptWords(Array((keptWords.filter { $0 != word } + [word]).suffix(500)))
     }
 
-    func forgetKeptWords() { local.removeObject(forKey: "clothtype.keptWords") }
+    func forgetKeptWords() {
+        local.removeObject(forKey: Self.oldKeptKey)
+        storeKeptWords([])
+    }
 
     /// R39 换输入法提示已出现的次数；长按过就记满 3。
     var switchHintCount: Int {
@@ -150,22 +195,30 @@ public struct KeyboardSettings {
     public init() {
         let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupID) == nil
             ? nil : UserDefaults(suiteName: Self.appGroupID)
+        _ = Self.excludeExisting
         self.init(local: .standard, shared: group)
     }
 
     /// 指定单一 suite，不碰 standard；传 nil 强制本地模式（测试用）。suite 创建失败时回退本地。
     public init(suiteName: String?) {
         let suite = suiteName.flatMap { UserDefaults(suiteName: $0) }
-        self.init(local: suite ?? .standard, shared: suite, suiteName: suiteName)
+        self.init(local: suite ?? .standard, shared: suite, suiteName: suiteName,
+                  keptFile: Self.keptFile(suiteName))
     }
 
     /// 分别注入两份存储。
-    init(local: UserDefaults, shared: UserDefaults?, suiteName: String? = KeyboardSettings.appGroupID) {
+    init(local: UserDefaults, shared: UserDefaults?, suiteName: String? = KeyboardSettings.appGroupID,
+         keptFile: URL = KeyboardSettings.keptFile(nil)) {
+        self.keptFile = keptFile
         self.local = local
         self.shared = shared
         self.suiteName = shared == nil ? nil : suiteName
         soundEnabled = true
         reload()
+        // 旧版存在 UserDefaults 里：写进文件后才删。
+        if let old = local.stringArray(forKey: Self.oldKeptKey), storeKeptWords(old) {
+            local.removeObject(forKey: Self.oldKeptKey)
+        }
     }
 
     /// 扩展是否带「完全访问」出现过。没有完全访问写不进 App Group，所以 App 只能知道"开过"。
@@ -214,5 +267,14 @@ public struct KeyboardSettings {
             store.set(value, forKey: key)
             store.set(now, forKey: key + ".changedAt")
         }
+    }
+}
+
+extension URL {
+    /// R40 标为不进系统备份；目录连同里面的文件。不存在时什么也不做。
+    func excludeFromBackup() {
+        var url = self, values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 }

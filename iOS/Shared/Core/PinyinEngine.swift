@@ -63,6 +63,7 @@ final class PinyinEngine {
         do {
             try FileManager.default.createDirectory(at: userDirectory, withIntermediateDirectories: true)
         } catch { return nil }
+        userDirectory.excludeFromBackup()  // R40.3
 
         // librime 会复制这些字符串，调用结束后即可释放。
         var allocated: [UnsafeMutablePointer<CChar>] = []

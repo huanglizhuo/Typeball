@@ -40,9 +40,12 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = store.getBoolean("clothtype.learnsWords", true)
         set(value) = store.edit().putBoolean("clothtype.learnsWords", value).apply()
 
+    /** R40 撤销过的词单独一个文件，备份规则只排除它。 */
+    private val kept = context.applicationContext.getSharedPreferences("$suiteName.kept", Context.MODE_PRIVATE)
+
     override var keptWords: List<String>
-        get() = store.getString("clothtype.keptWords", null)?.split('\n').orEmpty()
-        set(value) = store.edit().putString("clothtype.keptWords", value.joinToString("\n").ifEmpty { null }).apply()
+        get() = kept.getString(KEPT_WORDS_KEY, null)?.split('\n').orEmpty()
+        set(value) = kept.edit().putString(KEPT_WORDS_KEY, value.joinToString("\n").ifEmpty { null }).apply()
 
     override var switchHintCount: Int
         get() = store.getInt("clothtype.switchHintCount", 0)
@@ -58,6 +61,10 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
 
     init {
         reload()
+        // R40.2 旧版把撤销过的词放在设置文件里：搬一次。新文件落盘后才删旧键。
+        store.getString(KEPT_WORDS_KEY, null)?.let {
+            if (kept.edit().putString(KEPT_WORDS_KEY, it).commit()) store.edit().remove(KEPT_WORDS_KEY).apply()
+        }
     }
 
     /** 音效开关。默认开启。A snapshot, refreshed by [reload]. */
@@ -94,6 +101,7 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
     companion object {
         // 应用改名 Typeball 后文件名和键仍用 clothtype：改了升级用户的设置就丢了。
         const val SUITE_NAME = "clothtype"
+        private const val KEPT_WORDS_KEY = "clothtype.keptWords"
         const val SOUND_ENABLED_KEY = "clothtype.soundEnabled"
         const val HAPTICS_ENABLED_KEY = "clothtype.hapticsEnabled"
         const val KEY_PREVIEW_ENABLED_KEY = "clothtype.keyPreviewEnabled"

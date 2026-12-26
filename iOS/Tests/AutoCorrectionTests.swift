@@ -11,6 +11,7 @@ final class AutoCorrectionTests: XCTestCase {
 
     override func setUp() {
         UserDefaults.standard.removePersistentDomain(forName: suite)
+        KeyboardSettings(suiteName: suite).forgetKeptWords()
     }
     override func tearDown() {
         TypistKeyboardController.clearProcessSavedCompositionForTesting()

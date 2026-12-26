@@ -20,8 +20,28 @@ class KeyboardSettingsTest {
     private val suite = "typeball.test"
 
     @Test
+    fun keptWordsMoveOnceToTheirOwnFile() {
+        val old = context.getSharedPreferences(suite, Context.MODE_PRIVATE)
+        val kept = context.getSharedPreferences("$suite.kept", Context.MODE_PRIVATE)
+        old.edit().clear().putString("clothtype.keptWords", "teh\nwrold").commit()
+        kept.edit().clear().commit()
+
+        val settings = KeyboardSettings(context, suite)
+        assertFalse(old.contains("clothtype.keptWords"))
+        assertEquals(listOf("teh", "wrold"), settings.keptWords)
+
+        settings.keepWord("adn")
+        assertEquals(listOf("teh", "wrold", "adn"), KeyboardSettings(context, suite).keptWords)
+        assertFalse(old.contains("clothtype.keptWords"))
+
+        settings.forgetKeptWords()
+        assertEquals(emptyList<String>(), KeyboardSettings(context, suite).keptWords)
+    }
+
+    @Test
     fun defaultsAndPersistence() {
         context.getSharedPreferences(suite, Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("$suite.kept", Context.MODE_PRIVATE).edit().clear().commit()
         val settings = KeyboardSettings(context, suite)
         assertTrue(settings.soundEnabled)
         assertTrue(settings.hapticsEnabled)

@@ -806,25 +806,25 @@
     }
    }
   },
-  "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。": {
+  "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "To hear key sounds in other apps, turn on Full Access. It is used to play sounds, sync settings and show the paste button, and never goes online; there is no sound when the phone is silent. What you type is never uploaded. Words you choose, and words whose correction you undo, are remembered on this device; you can turn this off or clear them in Settings. The clipboard is read only when you tap Paste, and kept on this device only if you turn on clipboard history."
+      "value": "To hear key sounds in other apps, turn on Full Access. It is used to play sounds, sync settings and show the paste button, and never goes online; there is no sound when the phone is silent. What you type is never uploaded. Words you choose, and words whose correction you undo, are remembered on this device; you can turn this off or clear them in Settings. These words and your trial draft are left out of cloud backup. The clipboard is read only when you tap Paste, and kept on this device only if you turn on clipboard history."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
+      "value": "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
+      "value": "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
      }
     }
    }
@@ -2807,25 +2807,25 @@
     }
    }
   },
-  "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。": {
+  "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "What you type is never uploaded. Words you choose, and words whose correction you undo, are remembered on this device; you can turn this off or clear them in Settings. The clipboard is read only when you tap Paste, and kept on this device only if you turn on clipboard history."
+      "value": "What you type is never uploaded. Words you choose, and words whose correction you undo, are remembered on this device; you can turn this off or clear them in Settings. These words and your trial draft are left out of cloud backup. The clipboard is read only when you tap Paste, and kept on this device only if you turn on clipboard history."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
+      "value": "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
+      "value": "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"
      }
     }
    }

@@ -92,6 +92,7 @@
 		9F3172FDD734694862E30EBB /* SettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10FD355077DE8B0B0DC9CC93 /* SettingsTests.swift */; };
 		9FE50563DAFBEECFC7EEA62B /* SelectricLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E844CAA22AD140DF82536C /* SelectricLayoutTests.swift */; };
 		A0FC90D8EFC3E4033CE96177 /* SelectricLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 155AE497201E2E73BE4CF192 /* SelectricLayout.swift */; };
+		A1D979140C5A4C4262C8DF24 /* BackupExclusionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20F2853076AC9DA885A430A /* BackupExclusionTests.swift */; };
 		A89C5BC5B8397CAA9F46B99C /* TypingShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39E31DE969F486813215081 /* TypingShortcuts.swift */; };
 		AA8B855D8D4C9672C542EF92 /* Samples in Resources */ = {isa = PBXBuildFile; fileRef = F27F6DFACC74E7E8A7D92E67 /* Samples */; };
 		AB95664384C23FD2A9894FBF /* pinyin-data in Resources */ = {isa = PBXBuildFile; fileRef = E36098959F0ABAF65399F3C3 /* pinyin-data */; };
@@ -139,6 +140,7 @@
 		F5E9AAFB5FD3A15E827123B0 /* librime.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 891910F486F61E9EEEF05590 /* librime.xcframework */; };
 		F6E3F8E67CF4A1BC3968823D /* wordlist.txt in Resources */ = {isa = PBXBuildFile; fileRef = 6FC4CAB09FED32BC4EACDCF0 /* wordlist.txt */; };
 		F954F4C337351A58182C009B /* WorkbenchStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F08F1AB46123A16FE71C550 /* WorkbenchStyle.swift */; };
+		F987CFB96EB0F6B9124FFFD0 /* TrialDraftStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A463819EBCEA216D0F89C4 /* TrialDraftStore.swift */; };
 		FA5EEE9AFE05E97F6F8504C5 /* TrialShareWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB4128B48F7121D059801882 /* TrialShareWorkflowTests.swift */; };
 		FBC8D206EDF475AE07CBF021 /* InputWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DF5A824FFDB20DE1731C774 /* InputWorkflowTests.swift */; };
 		FE3F2D990E0E00A0C56731CB /* ControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42956FB44C306C9C4045730 /* ControllerTests.swift */; };
@@ -231,6 +233,7 @@
 		A39E31DE969F486813215081 /* TypingShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingShortcuts.swift; sourceTree = "<group>"; };
 		A7BADDC37CF89497D1F12C0F /* PinyinInterfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinyinInterfaceTests.swift; sourceTree = "<group>"; };
 		AA4000A4089A600EBF32712A /* MachineSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineSettingsView.swift; sourceTree = "<group>"; };
+		B20F2853076AC9DA885A430A /* BackupExclusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupExclusionTests.swift; sourceTree = "<group>"; };
 		B5D10B265EC168DBDAF11B67 /* TypingBehaviorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingBehaviorTests.swift; sourceTree = "<group>"; };
 		B8EEB32C69FF64F84B529F5B /* SelectricElement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectricElement.swift; sourceTree = "<group>"; };
 		BFBD60EAB1953CE3356609A0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -455,6 +458,7 @@
 			children = (
 				110CEB04827415787B389F93 /* AutoCapitalizeTests.swift */,
 				775627A242C8BDA90F5F8166 /* AutoCorrectionTests.swift */,
+				B20F2853076AC9DA885A430A /* BackupExclusionTests.swift */,
 				9A7DFB69006AE76859413056 /* CandidateEngineTests.swift */,
 				C3F1FCFA095CAB7C74D2B242 /* ClipboardTests.swift */,
 				F42956FB44C306C9C4045730 /* ControllerTests.swift */,
@@ -718,6 +722,7 @@
 				E9905CFC6DC3420997C2EA51 /* AutoCapitalize.swift in Sources */,
 				6CE98ECB49D7AACCC32363C5 /* AutoCapitalizeTests.swift in Sources */,
 				640C89CC0B9E4FF154F7337E /* AutoCorrectionTests.swift in Sources */,
+				A1D979140C5A4C4262C8DF24 /* BackupExclusionTests.swift in Sources */,
 				EFC74F46D51240C0EB95BC65 /* CandidateEngine.swift in Sources */,
 				BED44A3E927F3E781A4A9F3B /* CandidateEngineTests.swift in Sources */,
 				06560F351F20D1630620C15A /* Clipboard.swift in Sources */,
@@ -749,6 +754,7 @@
 				9FE50563DAFBEECFC7EEA62B /* SelectricLayoutTests.swift in Sources */,
 				9F3172FDD734694862E30EBB /* SettingsTests.swift in Sources */,
 				E1A05E9F8065978BF4B6BA7A /* SharedVectorTests.swift in Sources */,
+				F987CFB96EB0F6B9124FFFD0 /* TrialDraftStore.swift in Sources */,
 				C28D60F57F55C8957027E406 /* TrialPaperRoll.swift in Sources */,
 				1133D2DE9A72619E3D8E976F /* TrialPaperView.swift in Sources */,
 				B2BAF42C54236F1BB0DCEAB1 /* TrialShareTests.swift in Sources */,
