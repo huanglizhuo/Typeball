@@ -62,9 +62,8 @@ final class BackupExclusionTests: XCTestCase {
         XCTAssertTrue(try excluded(rime))
         XCTAssertTrue(try excluded(draft))
 
-        let user = directory.appendingPathComponent("user")
-        let data = try XCTUnwrap(Bundle.keyboardResources.url(forResource: "pinyin-data", withExtension: nil))
-        _ = PinyinEngine(dataDirectory: data, userDirectory: user)
-        XCTAssertTrue(try excluded(user))
+        // librime 是进程级单例：用共享的那个引擎，不另建。
+        XCTAssertNotNil(PinyinEngineTests.engine)
+        XCTAssertTrue(try excluded(PinyinEngineTests.user))
     }
 }
