@@ -832,10 +832,12 @@ class KeyboardTouchTest {
         events.clear()
         down(0, center("q"))
         hold()
-        down(1, center("p"))
-        assertEquals(listOf("1"), keys())
-        up(0)
-        up(1)
+        host.run {
+            down(1, center("p"))
+            assertEquals(listOf("1"), keys())
+            up(0)
+            up(1)
+        }
         settle()
         assertEquals(listOf("1", "p"), keys())
     }
