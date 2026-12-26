@@ -238,6 +238,8 @@ class MechanicalKeyboardView(context: Context) :
         var previews = false
         /** R28: held long enough; this goes in instead of the letter. */
         var symbol: String? = null
+        /** 按下事件的时间（uptimeMillis），长按按它算。 */
+        var pressedAt = 0L
         /** R29: the finger came down on this key, not slid onto it. */
         var direct = false
         /** R29: words selected while ⌫ is dragged left; -1 outside that mode. */
@@ -274,8 +276,8 @@ class MechanicalKeyboardView(context: Context) :
         val listener = OnTouchListener { view, event ->
             val inside = event.x >= 0 && event.y >= 0 && event.x < view.width && event.y < view.height
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> pressInputMode()
-                MotionEvent.ACTION_MOVE -> if (inside) pressInputMode() else releaseInputMode()
+                MotionEvent.ACTION_DOWN -> pressInputMode(event.eventTime)
+                MotionEvent.ACTION_MOVE -> if (inside) pressInputMode(event.eventTime) else releaseInputMode()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> releaseInputMode()
             }
             false
@@ -407,14 +409,14 @@ class MechanicalKeyboardView(context: Context) :
 
     // Touch handling
 
-    private fun pressInputMode() {
+    private fun pressInputMode(time: Long) {
         if (inputModeStroke != null) return
         val slot = flatKeys.indexOfFirst { it.id == FunctionKeyID.nextKeyboard }
         if (slot < 0) return
         val stroke = KeyStroke(slot, FunctionKeyID.nextKeyboard)
         stroke.keyCommitted = true
         stroke.strikeFired = true
-        commitHeldStrokes()
+        commitHeldStrokes(time)
         inputModeStroke = stroke
         activeStrokes.add(stroke)
         startDisplayLink()
@@ -443,13 +445,14 @@ class MechanicalKeyboardView(context: Context) :
                 if (visibility != VISIBLE) return true
                 parent?.requestDisallowInterceptTouchEvent(true)
                 onManualTouch?.invoke()
-                touchBegan(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density)
+                touchBegan(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density, event.eventTime)
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-                touchMoved(event.getPointerId(i), event.getX(i) / density, event.getY(i) / density)
+                touchMoved(event.getPointerId(i), event.getX(i) / density, event.getY(i) / density, event.eventTime)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                touchMoved(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density)
+                touchMoved(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density, event.eventTime)
+                touchStrokes[event.getPointerId(index)]?.let { dropEarlySymbol(it, event.eventTime) }
                 touchEnded(event.getPointerId(index), cancelled = false)
             }
             MotionEvent.ACTION_CANCEL -> for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
@@ -457,9 +460,9 @@ class MechanicalKeyboardView(context: Context) :
         return true
     }
 
-    private fun touchBegan(pointer: Int, x: Float, y: Float) {
+    private fun touchBegan(pointer: Int, x: Float, y: Float, time: Long) {
         // Committing may change the page, so hit testing comes after it.
-        commitHeldStrokes()
+        commitHeldStrokes(time)
         val (slot, neighbor) = hitTestSlot(x, y) ?: return
         val key = flatKeys.getOrNull(slot) ?: return
         if (key.id == FunctionKeyID.nextKeyboard) return
@@ -467,6 +470,7 @@ class MechanicalKeyboardView(context: Context) :
         stroke.neighborID = neighbor
         stroke.lastCursorX = x
         stroke.direct = true
+        stroke.pressedAt = time
         touchStrokes[pointer] = stroke
         onKeyContact?.invoke(stroke.keyID)
         stroke.previews = true
@@ -478,7 +482,7 @@ class MechanicalKeyboardView(context: Context) :
         }
     }
 
-    private fun touchMoved(pointer: Int, x: Float, y: Float) {
+    private fun touchMoved(pointer: Int, x: Float, y: Float, time: Long) {
         val stroke = touchStrokes[pointer] ?: return
         if (stroke.inCursorMode) {
             val dx = x - stroke.lastCursorX
@@ -517,6 +521,7 @@ class MechanicalKeyboardView(context: Context) :
             val next = KeyStroke(hit.first, key.id)
             next.neighborID = hit.second
             next.lastCursorX = x
+            next.pressedAt = time
             touchStrokes[pointer] = next
             next.previews = true
             beginStroke(next)
@@ -616,7 +621,7 @@ class MechanicalKeyboardView(context: Context) :
      * Another key is going down: keys still under earlier fingers are typed first,
      * in press order (the order of [activeStrokes]). Their caps stay down.
      */
-    private fun commitHeldStrokes() {
+    private fun commitHeldStrokes(time: Long) {
         for (stroke in activeStrokes.toList()) {
             if (stroke.released || stroke.isProgrammatic) continue
             stroke.slidable = false
@@ -632,8 +637,20 @@ class MechanicalKeyboardView(context: Context) :
             cancelTimers(stroke)
             if (stroke.keyCommitted) continue
             if (!stroke.strikeFired) fireStrike(stroke, mediaTime())
+            dropEarlySymbol(stroke, time)
             if (stroke.keyID == FunctionKeyID.shift) pressShift(stroke) else commitKey(stroke)
         }
+    }
+
+    /**
+     * R28: 主线程晚到时，长按定时器可能抢在已经发生的抬起或下一次按下之前。
+     * 事件时间还不到长按时限的，仍打字母。
+     */
+    private fun dropEarlySymbol(stroke: KeyStroke, time: Long) {
+        if (stroke.symbol == null || time - stroke.pressedAt >= ViewConfiguration.getLongPressTimeout()) return
+        stroke.symbol = null
+        // 预览里已经换成符号；第二指可能没按中任何键，这里要自己刷新。
+        onPreviewsChanged?.invoke()
     }
 
     private fun cancelTimers(stroke: KeyStroke) {

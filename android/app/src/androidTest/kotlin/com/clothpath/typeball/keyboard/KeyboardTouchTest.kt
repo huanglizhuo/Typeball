@@ -123,13 +123,13 @@ class KeyboardTouchTest {
 
     private fun center(id: String) = keyboard.keyFrame(id)!!.let { it.exactCenterX() to it.exactCenterY() }
 
-    private fun send(action: Int, pointer: Int) = host.run {
+    private fun send(action: Int, pointer: Int, at: Long = SystemClock.uptimeMillis()) = host.run {
         val ids = points.keys.toList()
         val properties = ids.map { id -> PointerProperties().apply { this.id = id; toolType = MotionEvent.TOOL_TYPE_FINGER } }
         val coords = ids.map { id -> PointerCoords().apply { x = points.getValue(id).first; y = points.getValue(id).second } }
         val code = action or (ids.indexOf(pointer) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         val event = MotionEvent.obtain(
-            downTime, SystemClock.uptimeMillis(), code, ids.size, properties.toTypedArray(), coords.toTypedArray(),
+            downTime, at, code, ids.size, properties.toTypedArray(), coords.toTypedArray(),
             0, 0, 1f, 1f, 0, 0, 0, 0
         )
         keyboard.dispatchTouchEvent(event)
@@ -147,8 +147,8 @@ class KeyboardTouchTest {
         send(MotionEvent.ACTION_MOVE, points.keys.first())
     }
 
-    private fun up(pointer: Int) {
-        send(if (points.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, pointer)
+    private fun up(pointer: Int, at: Long = SystemClock.uptimeMillis()) {
+        send(if (points.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, pointer, at)
         points.remove(pointer)
     }
 
@@ -183,13 +183,15 @@ class KeyboardTouchTest {
 
     @Test
     fun aThreeFingerRollCommitsEachKeyOnce() {
-        down(0, center("a"))
-        down(1, center("s"))
-        down(2, center("d"))
-        assertEquals(listOf("a", "s"), keys())
-        up(1)
-        up(2)
-        up(0)
+        host.run {
+            down(0, center("a"))
+            down(1, center("s"))
+            down(2, center("d"))
+            assertEquals(listOf("a", "s"), keys())
+            up(1)
+            up(2)
+            up(0)
+        }
         assertEquals(listOf("a", "s", "d"), keys())
         for (key in keys()) {
             assertEquals(listOf("strike $key", "contact $key null", "key $key"), events.filter { key in it.split(" ") })
@@ -817,10 +819,12 @@ class KeyboardTouchTest {
     /** R28.6: two thumbs; a letter committed by the second finger before the time stays a letter. */
     @Test
     fun aSecondFingerDecidesBetweenLetterAndSymbol() {
-        down(0, center("q"))
-        down(1, center("p"))
-        up(0)
-        up(1)
+        host.run {
+            down(0, center("q"))
+            down(1, center("p"))
+            up(0)
+            up(1)
+        }
         settle()
         assertEquals(listOf("q", "p"), keys())
         assertTrue("$events", "haptic" !in events)
@@ -834,6 +838,43 @@ class KeyboardTouchTest {
         up(1)
         settle()
         assertEquals(listOf("1", "p"), keys())
+    }
+
+    /** R28: the timer ran first, but the events say the finger was not held long enough. */
+    @Test
+    fun aLiftOrSecondFingerBeforeTheHoldTimeStaysALetterHoweverLateItIsHandled() {
+        down(0, center("q"))
+        val lifted = SystemClock.uptimeMillis() + 50
+        hold()
+        up(0, lifted)
+        settle()
+        assertEquals(listOf("q"), keys())
+
+        events.clear()
+        down(0, center("q"))
+        val second = SystemClock.uptimeMillis() + 50
+        hold()
+        points[1] = center("p")
+        send(MotionEvent.ACTION_POINTER_DOWN, 1, second)
+        assertEquals(listOf("q"), keys())
+        up(1, second)
+        up(0)
+        settle()
+        assertEquals(listOf("q", "p"), keys())
+
+        // A second finger that hits no key: the plate already showing the symbol goes back.
+        events.clear()
+        down(0, center("q"))
+        val miss = SystemClock.uptimeMillis() + 50
+        hold()
+        host.run { assertEquals(listOf("1"), shown()) }
+        points[1] = center("q").first to 1f
+        send(MotionEvent.ACTION_POINTER_DOWN, 1, miss)
+        host.run { assertEquals(listOf("Q"), shown()) }
+        up(1, miss)
+        up(0)
+        settle()
+        assertEquals(listOf("q"), keys())
     }
 
     /** R28.3: another key drops the symbol and has its own timer; up into the ball area cancels. */

@@ -30,6 +30,7 @@ import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.core.TypingContainer
 import com.clothpath.typeball.core.TypingSettings
 import com.clothpath.typeball.data.isDark
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -249,8 +250,11 @@ class TypistKeyboardContainerView(context: Context) :
         val touch = max(bar.height, if (bar.height >= 30) 40f else 32f)
         candidateBar.stripHeight = (bar.height * density).roundToInt()
         candidateBar.place(bar.minX * density, bar.minY * density, bar.width * density, touch * density)
-        grid.setPadding(0, ((bar.minY + touch - next.bed.minY) * density).roundToInt(), 0, 0)
-        clips.setPadding(0, ((bar.minY + touch - next.bed.minY) * density).roundToInt(), 0, 0)
+        // From the bar's pixel edge: rounded on its own, the first row can sit 1 px under the bar.
+        // [place] puts the grid and the list at the floor of the bed's top.
+        val covered = candidateBar.bottom - floor(next.bed.minY * density).toInt()
+        grid.setPadding(0, covered, 0, 0)
+        clips.setPadding(0, covered, 0, 0)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
