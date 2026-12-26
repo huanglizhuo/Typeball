@@ -1,6 +1,7 @@
 package com.clothpath.typeball.keyboard
 
 import android.app.Activity
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -65,7 +66,9 @@ internal class KeyboardHost : AutoCloseable {
         root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM))
     }
 
-    fun run(block: () -> Unit) = instrumentation.runOnMainSync(block)
+    /** Nests: inside one block no timer can run between injected events, however slow the device is. */
+    fun run(block: () -> Unit) =
+        if (Looper.getMainLooper().isCurrentThread) block() else instrumentation.runOnMainSync(block)
 
     fun idle(millis: Long = 250) {
         instrumentation.waitForIdleSync()

@@ -34,6 +34,7 @@ class KeptPinyinImeTest {
     private val context = instrumentation.targetContext
     private val ime = "${context.packageName}/.ime.KeyboardService"
     private lateinit var previousIme: String
+    private var restoreSoftKeyboard: () -> Any = {}
     private val prefs = context.getSharedPreferences(KeyboardSettings.SUITE_NAME, Context.MODE_PRIVATE)
     private var previousLanguage: String? = null
     private lateinit var activity: FieldsActivity
@@ -52,6 +53,7 @@ class KeptPinyinImeTest {
         previousLanguage = prefs.getString("clothtype.language", null)
         KeyboardSettings(context).language = InputLanguage.CHINESE
         previousIme = shell("settings get secure default_input_method")
+        restoreSoftKeyboard = showSoftKeyboard(::shell)
         shell("ime enable $ime")
         shell("ime set $ime")
         activity = instrumentation.startActivitySync(
@@ -76,6 +78,7 @@ class KeptPinyinImeTest {
     fun restore() {
         if (::activity.isInitialized) instrumentation.runOnMainSync { activity.finish() }
         shell("ime set $previousIme")
+        restoreSoftKeyboard()
         prefs.edit().putString("clothtype.language", previousLanguage).commit()
     }
 
