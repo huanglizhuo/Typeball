@@ -63,7 +63,7 @@ def export(model,tags,source,place,bounds,old_bounds,heights,aspect):
                 verts,faces,norm=source['glyphs'][char]
                 points,normals=place(verts,norm,r,j)
                 # Omit the buried back. The bevel interpolates to the inked face.
-                levels=[max(0.,z/.111) for x,y,z in verts]
+                levels=[max(0.,z/.140) for x,y,z in verts]
                 outer=[face for face in faces if any(levels[i]>0 for i in face)]
                 wheel.append(points,normals,outer,[(r*14+j,h) for h in levels])
         wheel.write(page)

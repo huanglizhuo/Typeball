@@ -141,8 +141,6 @@ final class SelectricElement: UIView {
     texture2d<float> satinStudio;
     texture2d<float> frostStudio;
     texture2d<float> bevelStudio;
-    texture2d<float> recessStudio;
-    texture2d<float> blueStudio;
     texture2d<float> dieVisibility;
     texture2d<float> grainField;
     float selectedSlot;
@@ -168,43 +166,77 @@ final class SelectricElement: UIView {
     float face = die.x >= 0 ? smoothstep(0.73, 0.93, die.y) : 0.0;
     float grain = die.x < -2.5 && die.x > -6 ? 0.013 : mix(0.033, 0.057, face);
     float3 micro = normalize(n + grain * grit);
-    // Orthographic Cycles probes occupy 96% of the map. Sample inside
+    // The probes occupy 96% of the map. Sample inside
     // their silhouette to avoid mixing in the transparent background.
     float2 disc = micro.xy;
     disc *= min(1.0, 0.978 / max(0.001, length(disc)));
     float2 uv = 0.5 + float2(0.48, -0.48) * disc;
     float3 color;
+    float3 up = normalize(p);
+    // How far a facet leans away from the ball: panel rims and seam walls.
+    float lean = length(n - up);
     if (die.x >= 0.0) {
+        // Bead-blasted nickel. Fine pits scatter the normal, so the face
+        // sparkles softly instead of carrying one smooth sheen.
+        float3 pits = grainField.sample(brushed, local.xy * 5.3 + local.z * float2(3.1, -2.3)).rgb
+                    + grainField.sample(brushed, local.yz * 4.7 + local.x * float2(-2.9, 3.7)).rgb - 1.0;
+        // A slow waviness under the pits breaks up the reflection like cast metal.
+        float3 wave = grainField.sample(brushed, local.xy * 0.55 + local.z * float2(0.31, 0.43), level(2.5)).rgb
+                    + grainField.sample(brushed, local.yz * 0.47 + local.x * float2(0.39, -0.28), level(2.5)).rgb - 1.0;
+        float3 blast = normalize(n + 0.13 * pits + 0.55 * wave);
+        float2 spot = blast.xy * min(1.0, 0.978 / max(0.001, length(blast.xy)));
+        float2 blastUV = 0.5 + float2(0.48, -0.48) * spot;
+        float3 frost = frostStudio.sample(studio, blastUV).rgb;
+        // The pits only break up the diffuse map; a crisp sheen edge would turn them to dirt.
+        float3 soft = normalize(n + 0.45 * wave);
+        float3 sheen = bevelStudio.sample(studio, 0.5 + float2(0.46, -0.46) * soft.xy).rgb;
+        frost = mix(frost, float3(dot(frost, float3(0.3, 0.6, 0.1))), 0.12);
+        frost = (frost * 0.68 + sheen * sheen * float3(1.02, 0.96, 0.87) * 0.85) * (1.0 + 0.42 * pits.z);
         float3 bevel = bevelStudio.sample(studio, uv).rgb;
-        float3 frost = frostStudio.sample(studio, uv).rgb;
-        // The wall receives less light at the root. Only ink the top of the
-        // chosen character, leaving its bevel and every other slot silver.
-        // A vertical die edge also sees the adjacent nickel panel. Sample
-        // its reflected fill from the underlying sphere, even at grazing angles.
-        float2 panelUV = 0.5 + float2(0.46, -0.46) * normalize(p).xy;
+        float2 panelUV = 0.5 + float2(0.46, -0.46) * up.xy;
         float3 fill = satinStudio.sample(studio, panelUV).rgb;
-        float3 wall = mix(bevel, fill, 0.42) * (0.63 + 0.37 * smoothstep(0.08, 0.84, die.y));
+        // Smooth flanks: dark at the root, mirror-like where they face the key.
+        float tall = smoothstep(0.03, 0.78, die.y);
+        float3 wall = mix(bevel * bevel * float3(1.45, 1.50, 1.60), fill * 0.6, 0.40) * (0.14 + 0.72 * tall);
+        float flash = smoothstep(0.30, 0.95, dot(n - up, normalize(float3(-0.35, 0.80, 0.30))));
+        wall += flash * (0.06 + 0.94 * smoothstep(0.35, 0.92, die.y)) * float3(0.30, 0.335, 0.38);
+        // Polished arris between the flank and the blasted face.
+        float arris = smoothstep(0.78, 0.90, die.y) * (1.0 - smoothstep(0.95, 0.998, die.y));
+        wall += arris * bevel * float3(0.95, 0.91, 0.84);
         float selected = 1.0 - step(0.5, abs(die.x - selectedSlot));
         float3 ink = float3(0.012, 0.010, 0.009) + 0.009 * frost;
-        color = mix(wall, mix(frost, ink, selected * inkAmount), face);
-    } else if (die.x < -6.0) {
-        float3 vis = dieVisibility.sample(relief, die + float2(10, 0)).rgb;
-        float3 east = normalize(cross(north,n));
-        float3 key = normalize(float3(-0.32, 0.46, 1.0));
-        float2 light = float2(dot(key, east), dot(key, cross(n,east)));
-        float blocked = saturate(vis.r + 1.1 * dot(vis.gb - 0.5, light));
-        color = satinStudio.sample(studio, uv).rgb * (0.43 + 0.57 * pow(1.0 - blocked, 1.30));
-    } else if (die.x < -3.5) {
-        color = die.x < -4.5 ? blueStudio.sample(studio, uv).rgb * 0.51 : float3(0.005);
-    } else if (die.x < -2.5) {
-        color = blueStudio.sample(studio, uv).rgb;
+        // The struck letter keeps a lit outline so black still reads on navy.
+        wall += selected * inkAmount * arris * float3(0.34, 0.33, 0.31);
+        color = mix(wall, mix(frost, ink, selected * inkAmount), smoothstep(0.95, 0.995, die.y));
+    } else if (die.x < -3.5 && die.x > -6.0) {
+        color = die.x < -4.5 ? satinStudio.sample(studio, uv).rgb * 0.51 : float3(0.005);
+    } else if (die.x < -2.5 && die.x > -6.0) {
+        float r = length(local.xz);
+        float3 steel = bevelStudio.sample(studio, uv).rgb;
+        // Turned finish: the streak faces the viewer whatever the ball's spin.
+        float front = z / max(0.001, length(float2(p.x, z)));
+        float streak = pow(max(0.0, front), 5.0) + 0.35 * pow(max(0.0, -front), 4.0);
+        steel = (0.16 + 0.34 * steel + 0.85 * streak * smoothstep(0.22, 0.46, r)) * float3(0.66, 0.61, 0.545);
+        float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
+        color = mix(satinStudio.sample(studio, uv).rgb * 0.42, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
+    } else if (die.x < -1.5 && die.x > -6.0) {
+        color = satinStudio.sample(studio, uv).rgb * mix(0.10, 0.62, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
     } else {
-        color = die.x < -1.5 ? recessStudio.sample(studio, uv).rgb * 0.65
-                             : satinStudio.sample(studio, uv).rgb;
-    }
-    // Satin nickel is darker than the raised type, including the blank bands.
-    if (die.x < -6.0 || (die.x > -1.5 && die.x < 0.0)) {
-        color *= mix(0.62, 0.56, smoothstep(-0.48, 0.4, p.y));
+        color = satinStudio.sample(studio, uv).rgb;
+        color *= 0.66 + 0.80 * color;
+        // Rolled panel rims: the side toward the key light glints, the
+        // other side falls into the seam.
+        float roll = dot(n - up, normalize(float3(-0.35, 0.80, 0.30)));
+        color += smoothstep(0.10, 0.50, roll) * (color * 0.8 + float3(0.040, 0.049, 0.058));
+        color *= 1.0 - 0.75 * smoothstep(0.06, 0.34, lean) * (1.0 - smoothstep(-0.05, 0.12, roll));
+        if (die.x < -6.0) {
+            float3 vis = dieVisibility.sample(relief, die + float2(10, 0)).rgb;
+            float3 east = normalize(cross(north,n));
+            float3 key = normalize(float3(-0.32, 0.46, 1.0));
+            float2 light = float2(dot(key, east), dot(key, cross(n,east)));
+            float blocked = saturate(vis.r + 1.1 * dot(vis.gb - 0.5, light));
+            color *= 0.16 + 0.84 * pow(1.0 - blocked, 1.8);
+        }
     }
     // The lower seat and fork hide part of the light. Stay in carriage
     // space while the engraved panels rotate through the contact area.
@@ -235,9 +267,7 @@ final class SelectricElement: UIView {
         guard loadMap("grain", as: "grainField", color: false),
               loadMap("nickel", as: "satinStudio", color: true),
               loadMap("frost", as: "frostStudio", color: true),
-              loadMap("bevel", as: "bevelStudio", color: true),
-              loadMap("recess", as: "recessStudio", color: true),
-              loadMap("enamel", as: "blueStudio", color: true) else { return }
+              loadMap("bevel", as: "bevelStudio", color: true) else { return }
         ballNode.geometry = mesh("shell")
         ballNode.addChildNode(diesNode)
         carriagePivot.addChildNode(ballNode)

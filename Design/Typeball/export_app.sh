@@ -20,6 +20,16 @@ case "${1:-}" in
 esac
 cat > "$tmp/main.swift" <<'SWIFT'
 import Foundation
+extension SelectricCharacterMap {
+    static func wheelRows(on page: KeyboardPage) -> [[String]] {
+        guard page != .letters else { return bands }
+        let keys = rows(on: page).flatMap { $0 }
+        let mapping = Dictionary(uniqueKeysWithValues: zip(rows(on: .letters).flatMap { $0 }, keys))
+        return bands.map { row in row.enumerated().map { index, letter in
+            mapping[letter] ?? keys[index]
+        } }
+    }
+}
 let pages = Dictionary(uniqueKeysWithValues: KeyboardPage.allCases.map {
     ($0.rawValue, SelectricCharacterMap.wheelRows(on: $0))
 })

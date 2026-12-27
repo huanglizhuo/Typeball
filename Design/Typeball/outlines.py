@@ -123,6 +123,8 @@ if __name__=='__main__':
     chars='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&+?!#@'
     mobile=len(sys.argv)>2
     if mobile:
+        # Tall straight walls with a tight arris, as on the app icon.
+        profile=[(.019,-.019,.24),(.014,.004,.22),(.003,.107,.18),(-.001,.119,.50),(-.009,.130,.80),(-.018,.137,1.15),(-.028,.140,math.pi/2)]
         pages=json.loads(pathlib.Path(sys.argv[2]).read_text())
         chars=sorted({key for rows in pages.values() for row in rows for key in row})
         outlines={}

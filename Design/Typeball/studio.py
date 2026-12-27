@@ -109,23 +109,21 @@ def finishes(folder):
     probe.scale = (radius,)*3
     bpy.ops.object.shade_smooth()
     scene.cycles.samples = 64
-    for prefix, name in [('53 •','nickel'),('02a •','frost'),('02b •','bevel'),
-                         ('03 •','recess'),('04 •','enamel')]:
-        mat = next(m for m in bpy.data.materials if m.name.startswith(prefix)).copy()
-        tree = mat.node_tree
-        bsdf = tree.nodes['Principled BSDF']
-        # Preserve the base and phone-specific tint, but take out the fine
-        # stipple and bump. These move with the mesh in the runtime shader.
-        for node in tree.nodes:
-            if node.type == 'TEX_NOISE':
-                for link in list(node.outputs['Fac'].links):
-                    link.to_socket.default_value = 0.5
-                    tree.links.remove(link)
-        for link in list(bsdf.inputs['Normal'].links):
-            tree.links.remove(link)
-        probe.data.materials.clear()
-        probe.data.materials.append(mat)
-        shoot(folder/f'typeball-{name}.png', set(), center.x, center.y, radius/.48, (512,512), False)
+    mat = next(m for m in bpy.data.materials if m.name.startswith('02b •')).copy()
+    tree = mat.node_tree
+    bsdf = tree.nodes['Principled BSDF']
+    # Preserve the base and phone-specific tint, but take out the fine
+    # stipple and bump. These move with the mesh in the runtime shader.
+    for node in tree.nodes:
+        if node.type == 'TEX_NOISE':
+            for link in list(node.outputs['Fac'].links):
+                link.to_socket.default_value = 0.5
+                tree.links.remove(link)
+    for link in list(bsdf.inputs['Normal'].links):
+        tree.links.remove(link)
+    probe.data.materials.clear()
+    probe.data.materials.append(mat)
+    shoot(folder/'typeball-bevel.png', set(), center.x, center.y, radius/.48, (512,512), False)
 
 def validate(path, size):
     image = bpy.data.images.load(str(path), check_existing=False)
@@ -152,7 +150,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
     finishes(stage)
     passes = {'window-track': (1472, 212)}
     passes.update({'window-' + k: (424, 212) for k in ('cast', 'carrier', 'contact', 'ribbon', 'fork')})
-    passes.update({'typeball-' + k: (512, 512) for k in ('nickel', 'frost', 'bevel', 'recess', 'enamel')})
+    passes['typeball-bevel'] = (512, 512)
     for name, size in passes.items():
         validate(stage / (name + '.png'), size)
     for name in passes:

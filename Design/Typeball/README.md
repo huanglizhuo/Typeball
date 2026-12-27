@@ -48,7 +48,7 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 | key-* | 每帧高 138 px，纵向 10 帧 | 8 种键帽，第 1 帧为回弹最高点，第 2 帧为静止，其余 8 帧逐步下沉 |
 | window-contact | 424 × 212 | 球体投射到支架上的接触阴影 |
 | window-fork | 424 × 212 | 位于球体前方的叉臂、轴心螺钉和前部滑块 |
-| typeball-nickel、frost、bevel、recess、enamel | 各 512 × 512 | 镍壳、凸字磨砂面、倒角、凹槽和顶盖的正交材质采样图 |
+| typeball-nickel、frost、bevel | 各 512 × 512 | 正交材质采样图：镍壳和凸字磨砂面由 icon_probe.py 从 App 图标实测，倒角仍由 Blender 烘焙 |
 
 - 相机沿负 Z 轴观察。窗口为 368 × 53 pt，球心距开窗上沿 32.9 pt，半径 22.93 pt。五张移动图层使用同一个 106 × 53 pt 坐标系。导轨在宽屏上仅延伸空白位置，保留两端轴承和刻度数字的比例。
 - 两张阴影图分别取自加载机构前后同一接收面的亮度比。横移时整组随动，敲击时微调接触阴影，换球时减弱遮挡。静态环境反射来自球座位置的材质采样，移动过程中不会实时追踪每个周边零件的倒影。
@@ -60,6 +60,7 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 在仓库根目录按需运行以下命令。键帽与窗口需要 Blender 5.3。字球导出还使用 Xcode、uv 与 macOS Rockwell 字体。导出文件位于 `iOS/MechanicalUI/selectric`。
 
 ```sh
+uv run --with numpy,scipy,opencv-python-headless Design/Typeball/icon_probe.py # 镍壳与凸字磨砂采样图（取自 App 图标）
 bash Design/Typeball/export_app.sh --keys    # 键帽、键槽与行程
 bash Design/Typeball/export_app.sh --window  # 机械窗口与金属材质
 bash Design/Typeball/export_app.sh --wheels  # 球壳、三页凸字、遮挡图与颗粒
