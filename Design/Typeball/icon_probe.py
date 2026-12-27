@@ -10,7 +10,7 @@ import numpy as np
 from scipy.interpolate import RBFInterpolator
 
 root = Path(__file__).resolve().parents[2]
-im = cv2.imread(str(Path(__file__).resolve().parent / 'Icon' / 'appicon.jpg'))
+im = cv2.imread(str(Path(__file__).resolve().parent / 'Icon' / 'appicon.png'))
 out_dir = root / 'iOS' / 'MechanicalUI' / 'selectric'
 
 cx, cy, R = 995, 838, 533

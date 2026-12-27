@@ -7,10 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Paint
 import android.graphics.drawable.PaintDrawable
-import android.graphics.drawable.ShapeDrawable
-import android.graphics.drawable.shapes.RectShape
 import android.icu.text.BreakIterator
 import android.os.Bundle
 import android.os.Handler
@@ -567,11 +564,11 @@ class TrialActivity : WorkbenchActivity() {
             private set
 
         fun restyle() {
-            paintBackground(height)
-            requestLayout() // The sheet draws the same gradient.
+            setBackgroundColor(context.getColor(R.color.workbench_page))
         }
 
         init {
+            restyle()
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
             ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
@@ -586,15 +583,6 @@ class TrialActivity : WorkbenchActivity() {
                 requestLayout()
                 // The keyboard frame still reads the navigation bar inset itself.
                 insets
-            }
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = paintBackground(h)
-
-        private fun paintBackground(h: Int) {
-            background = ShapeDrawable(RectShape()).apply {
-                paint.shader = WorkbenchStyle.Trial.shader(context, 0f, h.toFloat())
-                paint.flags = paint.flags or Paint.DITHER_FLAG
             }
         }
 
@@ -628,7 +616,6 @@ class TrialActivity : WorkbenchActivity() {
                 MeasureSpec.makeMeasureSpec(right - safe.left, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(max(0, bottom - top), MeasureSpec.EXACTLY),
             )
-            paper.setStage(height, top)
             paper.layout(safe.left, top, right, max(top, bottom))
             val undoRight = right - dp(24)
             val undoTop = top + dp(10)

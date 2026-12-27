@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="workbench_page">#FFF9EB</color>
-    <color name="workbench_paper">#F7EFDC</color>
+    <color name="workbench_page">#EFEBE2</color>
+    <color name="workbench_paper">#F8F5EE</color>
     <color name="workbench_ink">#211D2E</color>
     <color name="workbench_muted">#52473D</color>
-    <color name="workbench_rule">#DCCCA8</color>
+    <color name="workbench_rule">#D5CEC0</color>
     <color name="workbench_deck">#103B40</color>
     <color name="workbench_action">#07565D</color>
     <color name="workbench_key_face">#C1E1DD</color>

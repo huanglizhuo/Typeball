@@ -20,8 +20,6 @@ enum WorkbenchStyle {
     static let paperInk = color(0x29221D, dark: 0xFAF0DF)
 
     enum Trial {
-        static let stageTop = color(0xEFEAE1, dark: 0x172831)
-        static let stageBottom = color(0xDDD5C6, dark: 0x14242D)
         static let undoBackground = UIColor(rgb: 0x14242D)
         static let title = color(0x172832, dark: 0xF8F4EE)
         static let model = color(0x52473D, dark: 0xC8D3D7)

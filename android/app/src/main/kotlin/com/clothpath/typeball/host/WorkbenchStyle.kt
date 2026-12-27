@@ -4,9 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.graphics.LinearGradient
 import android.graphics.Path
-import android.graphics.Shader
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -74,25 +72,12 @@ object WorkbenchStyle {
     private fun opaque(rgb: Int) = rgb or (0xFF shl 24)
 
     object Trial {
-        val stageTop = Shade(0xEFEAE1, 0x172831)
-        val stageBottom = Shade(0xDDD5C6, 0x14242D)
         val undoBackground = opaque(0x14242D)
         val title = Shade(0x172832, 0xF8F4EE)
         val model = Shade(0x52636A, 0xC8D3D7)
         val paper = opaque(0xE9E6DF)
         val hint = Shade(0x52473D, 0x62625D)
         val caret = opaque(0xCB4829)
-
-        fun colors(context: Context) = if (isDark(context))
-            intArrayOf(stageTop(context), stageTop(context), stageBottom(context))
-        else intArrayOf(stageTop(context), stageBottom(context))
-
-        fun positions(context: Context) =
-            if (isDark(context)) floatArrayOf(0f, 0.12f, 0.36f) else floatArrayOf(0f, 1f)
-
-        fun shader(context: Context, startY: Float, endY: Float) = LinearGradient(
-            0f, startY, 0f, endY, colors(context), positions(context), Shader.TileMode.CLAMP,
-        )
     }
 
     /** Page-coloured, edge-to-edge system bars. */

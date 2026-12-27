@@ -1,4 +1,4 @@
-<img src="Design/Typeball/Icon/appicon.jpg" width="96" alt="Typeball 图标">
+<img src="Design/Typeball/Icon/appicon.png" width="96" alt="Typeball 图标">
 
 # Typeball
 

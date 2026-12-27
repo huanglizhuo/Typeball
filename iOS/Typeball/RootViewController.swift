@@ -25,10 +25,7 @@ final class RootViewController: UIViewController {
         view.backgroundColor = WorkbenchStyle.page
         makeNavigationHeader()
 
-        logo.contentMode = .scaleAspectFill
-        logo.layer.cornerRadius = 9
-        logo.layer.cornerCurve = .continuous
-        logo.clipsToBounds = true
+        logo.contentMode = .scaleAspectFit
         logo.widthAnchor.constraint(equalToConstant: 39).isActive = true
         logo.heightAnchor.constraint(equalToConstant: 39).isActive = true
         let name = WorkbenchStyle.text("Typeball", style: .title2, size: 25, weight: .bold)
@@ -106,8 +103,6 @@ final class RootViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        logo.layer.borderWidth = 1 / traitCollection.displayScale
-        logo.layer.borderColor = WorkbenchStyle.line.cgColor
         if let brand = brandStack {
             let targetX = contentStack.convert(contentStack.bounds, to: view).minX
             let targetY: CGFloat
@@ -146,11 +141,6 @@ final class RootViewController: UIViewController {
             if let found = findView(identifier, in: sub) { return found }
         }
         return nil
-    }
-
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-        super.traitCollectionDidChange(previous)
-        if isViewLoaded { logo.layer.borderColor = WorkbenchStyle.line.cgColor }
     }
 
     @objc private func refreshStatus(_ notification: Notification? = nil) {

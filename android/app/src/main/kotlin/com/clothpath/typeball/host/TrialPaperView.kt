@@ -62,18 +62,19 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     private var rewindSheet: TrialTextView? = null
     private var rewindClock: Choreographer.FrameCallback? = null
 
-    /** A clipped sheet with 12 pt continuous top corners, cut against the stage behind it. */
+    /** A clipped sheet with 12 pt continuous top corners, masked against the page behind it. */
     private class Surface(context: Context) : ViewGroup(context) {
         val corners = Path()
         val stage = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
-            if (stage.shader != null) canvas.drawPath(corners, stage)
+            canvas.drawPath(corners, stage)
         }
     }
 
     init {
+        surface.stage.color = context.getColor(R.color.workbench_page)
         for (view in listOf(roll.stock, editor, copy, hint, roll)) surface.addView(view)
         addView(surface)
         copy.visibility = INVISIBLE
@@ -89,13 +90,8 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         copy.onScroll = { refreshRoll() }
     }
 
-    /** The page's stage gradient, so the corners cut out exactly. */
-    fun setStage(height: Int, top: Int) {
-        surface.stage.shader = WorkbenchStyle.Trial.shader(context, -top.toFloat(), (height - top).toFloat())
-        surface.invalidate()
-    }
-
     fun restyle() {
+        surface.stage.color = context.getColor(R.color.workbench_page)
         hint.setTextColor(WorkbenchStyle.Trial.hint(context))
         updateHint()
         surface.invalidate()

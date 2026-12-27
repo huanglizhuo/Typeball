@@ -53,7 +53,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private var textView: TrialTextView!
     private var container: TypistKeyboardContainerView!
     private var paper: TrialPaperView!
-    private let stage = CAGradientLayer()
     private let dock = UIView()
     private let paperUnderDock = UIView()
     private let model = WorkbenchStyle.text("", style: .caption2, size: 11, weight: .medium,
@@ -172,9 +171,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = String(localized: "试打")
-        view.backgroundColor = WorkbenchStyle.Trial.stageTop
-        view.layer.insertSublayer(stage, at: 0)
-        updateStageColors()
+        view.backgroundColor = WorkbenchStyle.page
         configureToolbar()
 
         textView = TrialTextView()
@@ -279,7 +276,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        stage.frame = view.bounds
         let docked = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 90
         dock.isHidden = wantsMechanical || !docked || UIAccessibility.isReduceTransparencyEnabled
             || traitCollection.userInterfaceIdiom != .phone || traitCollection.verticalSizeClass == .compact
@@ -288,22 +284,9 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             width: max(0, paper.bounds.width - 2 * TrialPaperView.sideInset), height: dock.layer.cornerRadius)
     }
 
-    private func updateStageColors() {
-        if traitCollection.userInterfaceStyle == .dark {
-            stage.colors = [WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageBottom]
-                .map { $0.resolvedColor(with: traitCollection).cgColor }
-            stage.locations = [0, 0.12, 0.36]
-        } else {
-            stage.colors = [WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageBottom]
-                .map { $0.resolvedColor(with: traitCollection).cgColor }
-            stage.locations = [0, 1]
-        }
-    }
-
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if isViewLoaded, traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
-            updateStageColors()
             followAppearance()
         }
     }

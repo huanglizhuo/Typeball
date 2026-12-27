@@ -74,7 +74,7 @@ android/
 | `MachineSettingsView` | 键盘内面板与设置页共用 | 外观、声音、语言 |
 | `KeyboardSoundBank` | `SoundPool`，8 路 | 同样本截断、优先空闲、再抢最旧；实测延迟不达标才换 Oboe |
 | `KeyboardViewController` | `InputMethodService` | 松键时提交；关闭横屏全屏编辑模式 |
-| `LaunchScreen.storyboard` | `windowBackground` | 页面底色；Android 12+ 系统显示启动图标 |
+| `LaunchScreen.storyboard` | `windowBackground`；Android 12+ `windowSplashScreenBackground`、`windowSplashScreenAnimatedIcon` | 页面底色（浅色 `#EFEBE2`、深色 `#171F23`）；Android 12+ 显示无米色方底的球体图标（`splash_ball`），12 以下只显示底色 |
 | `RootViewController`、`WorkbenchStyle` | 首页 | 明暗两套色板；内容最宽 560 dp，边距 24 dp |
 | `TrialViewController`、`TrialPaperView`、`TrialPaperRoll` | 试打页 | 击打时提交；行高 37、字距 14；进纸 .18 s；卷纸曲面；重播每字 120 ms；清空可撤销 6 s |
 | `TrialDraftStore` | 平台自带 SQLite，单行 | 行为相同 |

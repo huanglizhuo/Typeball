@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ball fills ~92% of ball.png: 15% inset keeps it (64.4%) inside the 2/3 splash circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ball"
+    android:inset="15%" />

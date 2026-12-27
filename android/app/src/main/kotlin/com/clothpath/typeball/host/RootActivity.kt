@@ -3,10 +3,7 @@ package com.clothpath.typeball.host
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Outline
-import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
@@ -15,12 +12,12 @@ import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toolbar
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.InputLanguage
@@ -119,22 +116,11 @@ class RootActivity : WorkbenchActivity() {
         refreshStatus()
     }
 
-    /** The adaptive foreground's middle 2/3 (72..360 of 432) fills the 39 square. */
     private fun appLogo() = ImageView(this).apply {
-        val options = BitmapFactory.Options().apply { inScaled = false }
-        val source = resources.openRawResource(R.drawable.ic_launcher_foreground).use { BitmapFactory.decodeStream(it, null, options) }!!
-        setImageBitmap(Bitmap.createBitmap(source, 72, 72, 288, 288))
-        scaleType = ImageView.ScaleType.FIT_XY
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(9).toFloat())
-            }
-        }
-        clipToOutline = true
-        foreground = GradientDrawable().apply {
-            cornerRadius = dp(9).toFloat()
-            setStroke(1, getColor(R.color.workbench_rule))
-        }
+        val source = BitmapFactory.decodeResource(resources, R.drawable.ball)!!
+        source.setHasMipMap(true)
+        setImageDrawable(source.toDrawable(resources).apply { isFilterBitmap = true })
+        scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 

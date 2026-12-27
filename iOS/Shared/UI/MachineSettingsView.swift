@@ -42,9 +42,9 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
 
         static let workbench = Appearance(
-            page: color(0xFFF9EB, 0x171F23), paper: color(0xF7EFDC, 0x302C28),
+            page: color(0xEFEBE2, 0x171F23), paper: color(0xF8F5EE, 0x222B30),
             ink: color(0x211D2E, 0xFAF0DF), muted: color(0x52473D, 0xC9BCAB),
-            rule: color(0xDCCCA8, 0x51493F), action: color(0x07565D, 0xAEE5DF),
+            rule: color(0xD5CEC0, 0x3A454B), action: color(0x07565D, 0xAEE5DF),
             accent: color(0xAC3324, 0xFF9A89), keyFace: color(0xC1E1DD, 0xAEE5DF),
             keyInk: UIColor(rgb: 0x103B40))
         static let toggleTrack = color(0x07565D, 0x2F8F8A)

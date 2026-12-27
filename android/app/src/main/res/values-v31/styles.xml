@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Typeball" parent="Common.Typeball">
+        <item name="android:windowSplashScreenBackground">@color/workbench_page</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_ball</item>
+    </style>
+</resources>

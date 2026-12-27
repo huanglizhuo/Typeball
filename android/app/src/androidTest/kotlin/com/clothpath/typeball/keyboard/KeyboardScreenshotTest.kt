@@ -130,7 +130,7 @@ class KeyboardScreenshotTest {
                 // Below the 47 pt status bar area, as the iOS reference.
                 val density = view.resources.displayMetrics.density
                 host.add(view, host.root.height - (47 * density).toInt())
-                host.root.setBackgroundColor(c(0xFFF9EB, 0x171F23))
+                host.root.setBackgroundColor(c(0xEFEBE2, 0x171F23))
             }
             host.shot(name)
         }
