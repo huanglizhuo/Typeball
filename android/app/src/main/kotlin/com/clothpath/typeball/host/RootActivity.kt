@@ -70,7 +70,7 @@ class RootActivity : WorkbenchActivity() {
         val bar = Toolbar(this).apply {
             title = "Typeball"
             titleIsHeading()
-            setLogo(R.drawable.brand_mark)
+            setLogo(R.mipmap.ic_launcher)
             menu.add(R.string.settings).apply {
                 setIcon(R.drawable.ic_gearshape)
                 icon?.setTint(getColor(R.color.ink))

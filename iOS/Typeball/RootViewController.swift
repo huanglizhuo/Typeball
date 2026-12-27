@@ -65,7 +65,7 @@ final class RootViewController: UIViewController {
     }
 
     private func makeNavigationHeader() {
-        let logo = UIImageView(image: UIImage(named: "BrandMark"))
+        let logo = UIImageView(image: UIImage(named: "LaunchIcon"))
         logo.contentMode = .scaleAspectFit
         logo.widthAnchor.constraint(equalToConstant: 39).isActive = true
         logo.heightAnchor.constraint(equalToConstant: 39).isActive = true

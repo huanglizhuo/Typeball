@@ -125,6 +125,7 @@
 		D46F5C632BC31DDB0E9C2732 /* english.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = 7F3C9EE069E3FD375F678E3C /* english.sqlite */; };
 		D4B3D750E82B701FB6C0FF9C /* MechanicalKeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6D6363E30E86A81E171769 /* MechanicalKeyboardView.swift */; };
 		D690A706EBF3283AB4C42E51 /* KeyboardHeightReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0089E9EFFC6AB094B90279C8 /* KeyboardHeightReference.swift */; };
+		D83F1D1350DD501422AAC11E /* LaunchIcon.png in Resources */ = {isa = PBXBuildFile; fileRef = 509790EC7A90FAA0874AACB6 /* LaunchIcon.png */; };
 		D895A0D24200916F1AEB0CC7 /* EnglishCommitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FACE472FBA42AED2EED0DC1 /* EnglishCommitTests.swift */; };
 		DEB92A84EF57AEFF8E0DA6CA /* TypistKeyboardContainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58D8CEB226224C22EA6AE84A /* TypistKeyboardContainerView.swift */; };
 		E0E72D2275B9681BB6E72B0B /* Samples in Resources */ = {isa = PBXBuildFile; fileRef = F27F6DFACC74E7E8A7D92E67 /* Samples */; };
@@ -217,6 +218,7 @@
 		3A23872E94D68F2786532F28 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		3BDB2B89F040BD0651F60221 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		41D86CC006D67053D8D893DB /* KeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayout.swift; sourceTree = "<group>"; };
+		509790EC7A90FAA0874AACB6 /* LaunchIcon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = LaunchIcon.png; sourceTree = "<group>"; };
 		52E841C3613195061281FD9F /* GuideWorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideWorkflowTests.swift; sourceTree = "<group>"; };
 		57A463819EBCEA216D0F89C4 /* TrialDraftStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrialDraftStore.swift; sourceTree = "<group>"; };
 		58D8CEB226224C22EA6AE84A /* TypistKeyboardContainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypistKeyboardContainerView.swift; sourceTree = "<group>"; };
@@ -318,6 +320,7 @@
 				1476F39BEA02EDADE8487F28 /* GuideViewController.swift */,
 				8780454912BAD7F43E5B0B7F /* Info.plist */,
 				25DE11B8948881AFCE373436 /* KeyboardCalibrationViewController.swift */,
+				509790EC7A90FAA0874AACB6 /* LaunchIcon.png */,
 				3A23872E94D68F2786532F28 /* LaunchScreen.storyboard */,
 				D47531D6A82E7E0080B1A2A6 /* PerformanceHostViewController.swift */,
 				39CAF3ED1D7E084F31D4384D /* PrivacyInfo.xcprivacy */,
@@ -617,6 +620,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1489EB55F361FE6F011349FC /* Assets.xcassets in Resources */,
+				D83F1D1350DD501422AAC11E /* LaunchIcon.png in Resources */,
 				1DB4A4AF718C002C725E681B /* LaunchScreen.storyboard in Resources */,
 				7FFA6380A078FBEC5076BFBA /* Localizable.xcstrings in Resources */,
 				BDD1DCF55EA55AFDAEEE955C /* NOTICES in Resources */,
