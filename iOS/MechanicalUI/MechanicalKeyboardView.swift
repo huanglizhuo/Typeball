@@ -97,23 +97,28 @@ public final class MechanicalKeyboardView: UIView {
         // 空格键面写当前语言（R26.2）。
         flatKeys = flatKeys.map { $0.id == FunctionKeyID.space ? ($0.id, language == .chinese ? String(localized: "中文") : String(localized: "英文")) : $0 }
         if language == .chinese {
-            // 底行的逗号、句号写中文标点；123 页上排的同名键照旧（R26.3）。
-            for slot in [SelectricLayout.Keybed.comma, SelectricLayout.Keybed.period] where flatKeys.indices.contains(slot) {
-                flatKeys[slot].label = ChinesePunctuation.convert(flatKeys[slot].id, after: nil)
-            }
-            // 中文下这两个键打出省略号和破折号。
+            // 中文标点键写实际输出的字符；123 页与底行一致（R26.3）。字母仍写大写铭文。
             flatKeys = flatKeys.map { key in
-                switch key.id {
-                case "^": return (key.id, "…")
-                case "_": return (key.id, "—")
-                default: return key
-                }
+                guard key.id.count == 1, key.id.first?.isLetter == false else { return key }
+                return (key.id, symbolFace(key.id))
             }
         }
         flatKeys = flatKeys.map { $0.id == FunctionKeyID.return ? ($0.id, returnLegend) : $0 }
-        selectric.hints = holdForSymbols && currentPage == .letters ? KeyboardLayout.holdSymbols : [:]
+        selectric.hints = holdForSymbols && currentPage == .letters
+            ? KeyboardLayout.holdSymbols.mapValues { symbolFace($0) } : [:]
         selectric.configure(flatKeys)
         rebuildAccessibilityElements()
+    }
+
+    /// 中文标点键面、按键预览、长按提示共用的字符；键 id 不变。
+    private func symbolFace(_ id: String) -> String {
+        guard language == .chinese else { return id }
+        switch id {
+        case "^": return "…"
+        case "_": return "—"
+        case "\"", "'": return id
+        default: return ChinesePunctuation.convert(id, after: nil)
+        }
     }
 
     public var hasPendingReplayImpact: Bool {
@@ -608,7 +613,7 @@ public final class MechanicalKeyboardView: UIView {
     private func scheduleSymbolHold(_ symbol: String, for stroke: KeyStroke) {
         stroke.holdTimer = Self.commonTimer(Self.symbolHoldDelay) { [weak self, weak stroke] _ in
             guard let self, let stroke, !stroke.released else { return }
-            if let preview = stroke.preview { preview.show(symbol, in: preview.frame) }
+            if let preview = stroke.preview { preview.show(symbolFace(symbol), in: preview.frame) }
             onSymbolHold?()
             if stroke.keyCommitted {
                 strikeSymbol(symbol)
@@ -836,7 +841,8 @@ public final class MechanicalKeyboardView: UIView {
                 if key.label == "…" { elem.accessibilityLabel = String(localized: "省略号") }
                 if key.label == "—" { elem.accessibilityLabel = String(localized: "破折号") }
                 if holdForSymbols, currentPage == .letters, let symbol = KeyboardLayout.holdSymbols[key.id] {
-                    elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "输入 \(symbol)")) { [weak self] _ in
+                    let face = symbolFace(symbol)
+                    elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "输入 \(face)")) { [weak self] _ in
                         self?.onKeyContact?(symbol)
                         self?.strikeSymbol(symbol)
                         self?.onKey?(symbol)

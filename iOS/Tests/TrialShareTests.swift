@@ -36,9 +36,11 @@ final class TrialShareTests: XCTestCase {
         XCTAssertEqual(trialReplayKey("\n"), FunctionKeyID.return)
         XCTAssertEqual(trialReplayKey("\r\n"), FunctionKeyID.return)
         XCTAssertEqual(trialReplayKey(" "), FunctionKeyID.space)
-        for character in "abcXYZ019.,?!'’\"-/:;()$@&é€😀👨‍👩‍👧　" {
+        for character in "abcXYZ019.,?!'\"-/:;()$@&é€😀👨‍👩‍👧　" {
             XCTAssertEqual(trialReplayKey(character), String(character).lowercased())
         }
+        XCTAssertEqual(trialReplayKey("‘"), "'")
+        XCTAssertEqual(trialReplayKey("’"), "'")
     }
 
     func testShareScaleLimits() {

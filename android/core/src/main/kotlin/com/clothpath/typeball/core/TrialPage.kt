@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 /** The inverse of [ChinesePunctuation]: the key that prints each mark. */
 private val punctuationKeys = mapOf(
     "，" to ",", "。" to ".", "？" to "?", "！" to "!", "：" to ":", "；" to ";", "（" to "(", "）" to ")",
-    "《" to "<", "》" to ">", "【" to "[", "】" to "]", "、" to "\\", "“" to "\"", "”" to "\"", "‘" to "'",
+    "《" to "<", "》" to ">", "【" to "[", "】" to "]", "、" to "\\", "“" to "\"", "”" to "\"", "‘" to "'", "’" to "'",
     "…" to "^", "—" to "_",
 )
 

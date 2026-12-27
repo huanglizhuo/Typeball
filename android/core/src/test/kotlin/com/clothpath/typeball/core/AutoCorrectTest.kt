@@ -52,6 +52,23 @@ class AutoCorrectTest {
     }
 
     @Test
+    fun correctionNextToChineseCharacters() {
+        start("你好teh")
+        space()
+        assertEquals("你好the ", proxy.text)
+        delete()
+        assertEquals("你好teh", proxy.text)
+
+        settings.keptWords = emptyList()
+        proxy.after = "你好"
+        start("teh")
+        proxy.after = "你好"
+        space()
+        assertEquals("the ", proxy.text)
+        assertEquals("你好", proxy.after)
+    }
+
+    @Test
     fun theUndoButtonAndAnExpiredOne() {
         start("teh")
         space()

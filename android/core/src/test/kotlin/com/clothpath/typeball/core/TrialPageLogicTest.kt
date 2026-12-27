@@ -48,9 +48,11 @@ class TrialPageLogicTest {
         assertEquals(FunctionKeyID.`return`, replayKey("\n", none))
         assertEquals(FunctionKeyID.`return`, replayKey("\r\n", none))
         assertEquals(FunctionKeyID.space, replayKey(" ", none))
-        for (character in listOf("a", "X", "0", ".", ",", "?", "'", "’", "\"", "é", "€", "😀", "　")) {
+        for (character in listOf("a", "X", "0", ".", ",", "?", "'", "\"", "é", "€", "😀", "　")) {
             assertEquals(character.lowercase(), replayKey(character, none))
         }
+        assertEquals("'", replayKey("‘", none))
+        assertEquals("'", replayKey("’", none))
     }
 
     @Test

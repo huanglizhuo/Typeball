@@ -143,14 +143,16 @@ class CandidateEngine private constructor(
         const val maxNextWordCount = 2
         const val minCorrectionPrefixLength = 3
 
-        /** 光标前的当前词片段（无则 null）。 */
+        private fun isIdeographic(grapheme: String) = Character.isIdeographic(grapheme.codePointAt(0))
+
+        /** 光标前的当前词片段（只收非汉字字母，无则 null）。 */
         fun currentWord(contextBefore: String?): String? {
             val context = contextBefore ?: return null
             val last = context.lastGrapheme() ?: return null
-            if (!(last.isLetter || last == "'" || last == "’")) return null
+            if (!((last.isLetter && !isIdeographic(last)) || last == "'" || last == "’")) return null
             val fragment = context.suffixGraphemes(128).graphemes()
-                .takeLastWhile { it.isLetter || it == "'" || it == "’" }
-            return if (fragment.any { it.isLetter }) fragment.joinToString("") else null
+                .takeLastWhile { (it.isLetter && !isIdeographic(it)) || it == "'" || it == "’" }
+            return if (fragment.any { it.isLetter && !isIdeographic(it) }) fragment.joinToString("") else null
         }
 
         /** 「有把握」的界限，两个平台相同（随向量下发）。分数是 log10 概率加触点加分。 */
@@ -158,21 +160,23 @@ class CandidateEngine private constructor(
         const val CORRECTION_MARGIN = 1.2
 
         private fun history(before: String): List<String> = before.graphemes()
-            .takeLastWhile { it.isLetter || it == "'" || it == "’" || it == " " || it == "\t" }.joinToString("")
+            .takeLastWhile { (it.isLetter && !isIdeographic(it)) || it == "'" || it == "’" || it == " " || it == "\t" }
+            .joinToString("")
             .lowercase().replace('’', '\'').split(Regex("[ \t\\u00A0]+"))
             .filter { it.isNotEmpty() }.takeLast(2)
 
         /** 按空格时可以纠的词；null = 这个位置的词不能动。输入框类型由调用方判断。 */
-        private fun correctableWord(before: String, after: String?): String? {
+        internal fun correctableWord(before: String, after: String?): String? {
             val word = currentWord(before) ?: return null
             if (word.length !in 3..32 || !word.first().isLetter() || !word.last().isLetter() ||
                 word.drop(1).any { it.isUpperCase() }
             ) return null
-            if (after?.firstOrNull()?.isLetterOrDigit() == true) return null
+            val next = after?.firstGrapheme()
+            if (next != null && (next.isNumber || (next.isLetter && !isIdeographic(next)))) return null
             val start = before.dropLast(word.length)
-            // 紧挨着数字、点、斜杠、@ 等的不是单独的词。
-            val previous = start.lastOrNull()
-            if (previous != null && !previous.isWhitespace() && previous !in "([{\"“‘") return null
+            // 紧挨着数字、点、斜杠、@ 等的不是单独的词；汉字边界允许。
+            val previous = start.lastGrapheme()
+            if (previous != null && !previous.isWhitespace && !(previous in "([{\"“‘") && !isIdeographic(previous)) return null
             if (word.first().isUpperCase() &&
                 !AutoCapitalize.shouldCapitalize(start, AutocapitalizationType.SENTENCES)
             ) return null

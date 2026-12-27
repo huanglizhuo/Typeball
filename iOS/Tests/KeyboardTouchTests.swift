@@ -741,6 +741,99 @@ final class KeyboardTouchTests: XCTestCase {
 /// R28 长按字母输入符号、R29 ⌫ 左滑按词删除。
 extension KeyboardTouchTests {
     private func holding() { view.holdForSymbols = true }
+
+    func testChineseKeycapsPreviewHintsAndAccessibilitySharePrintedMarks() {
+        view.setLanguage(.chinese)
+        view.rows = KeyboardLayout.rows(page: .numbers)
+        XCTAssertEqual(keyLabel(","), "，")
+        XCTAssertEqual(keyLabel("."), "。")
+        XCTAssertEqual(keyLabel("?"), "？")
+        XCTAssertEqual(keyLabel("!"), "！")
+        XCTAssertEqual(keyLabel("\""), "\"")
+        XCTAssertEqual(keyLabel("'"), "'")
+        XCTAssertEqual(keyLabel("’"), "、")
+        XCTAssertEqual(element("?").accessibilityLabel, "？")
+        view.rows = KeyboardLayout.rows(page: .symbols)
+        XCTAssertEqual(keyLabel("\\"), "、")
+        XCTAssertEqual(keyLabel("<"), "《")
+        XCTAssertEqual(keyLabel(">"), "》")
+        XCTAssertEqual(faceLabel("^"), "…")
+        XCTAssertEqual(faceLabel("_"), "—")
+
+        view.rows = KeyboardLayout.rows(page: .letters)
+        holding()
+        XCTAssertEqual(hint("d"), "：")
+        XCTAssertEqual(hint("m"), "、")
+        XCTAssertEqual(hint("l"), "\"")
+        XCTAssertEqual(element("m").accessibilityCustomActions?.first?.name, "输入 、")
+        let finger = down("d")
+        wait(0.6)
+        XCTAssertEqual(previews, ["："])
+        up(finger)
+
+        view.setLanguage(.english)
+        view.rows = KeyboardLayout.rows(page: .numbers)
+        XCTAssertEqual(keyLabel(","), ",")
+        XCTAssertEqual(keyLabel("’"), "’")
+        view.rows = KeyboardLayout.rows(page: .letters)
+        XCTAssertEqual(hint("m"), "’")
+    }
+
+    func testChineseFullwidthMarksStayCenteredInPortraitAndLandscape() throws {
+        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../build/shots").standardized
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390),
+                     CGSize(width: 667, height: 375)] {
+            let kb = MechanicalKeyboardView(frame: CGRect(origin: .zero, size: size))
+            kb.rows = KeyboardLayout.rows(page: .numbers)
+            kb.setLanguage(.chinese)
+            kb.layoutIfNeeded()
+            for view in kb.subviews { view.layoutIfNeeded() }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                kb.layer.render(in: ctx.cgContext)
+            }
+            if size.width > size.height {
+                try image.pngData()?.write(to: directory.appendingPathComponent("r2-landscape-kb.png"))
+            }
+            var maxOffset: CGFloat = 0
+            for key in [":", ",", ".", "?", "!", "("] {
+                let frame = kb.accessibilityElements!
+                    .compactMap { $0 as? UIAccessibilityElement }
+                    .first { $0.accessibilityIdentifier == "mechanical.key.\(key)" }!
+                    .accessibilityFrameInContainerSpace
+                guard let cg = image.cgImage, let data = cg.dataProvider?.data,
+                      let bytes = CFDataGetBytePtr(data) else { continue }
+                let width = cg.width, height = cg.height, bpp = cg.bitsPerPixel / 8
+                let x0 = Int(frame.minX + 5), x1 = Int(frame.maxX - 5)
+                let y0 = Int(frame.minY + 5), y1 = Int(frame.maxY - 8)
+                var minX = width, maxX = 0
+                for y in y0..<min(y1, height) {
+                    for x in x0..<min(x1, width) where x >= 0 && y >= 0 {
+                        let i = y * cg.bytesPerRow + x * bpp
+                        let r = Int(bytes[i]), g = Int(bytes[i + 1]), b = Int(bytes[i + 2])
+                        if r + g + b < 420 {
+                            minX = min(minX, x); maxX = max(maxX, x)
+                        }
+                    }
+                }
+                XCTAssertLessThan(minX, maxX, "字墨应渲染出来：\(key)")
+                let offset = CGFloat(minX + maxX) / 2 - frame.midX
+                maxOffset = max(maxOffset, abs(offset))
+            }
+            print("CENTERING size=\(Int(size.width))x\(Int(size.height)) maxAbsDxPt=\(maxOffset)")
+            XCTAssertLessThan(maxOffset, 1.2, "横竖屏全角标字墨都应居中")
+        }
+    }
+
+    private func faceLabel(_ id: String) -> String? {
+        view.layoutIfNeeded()
+        let center = center(id)
+        let cap = allViews(view).first { $0 is SelectricKeycapView && $0.convert($0.bounds, to: view).contains(center) }!
+        return cap.subviews.compactMap { $0 as? UILabel }.first { $0.accessibilityIdentifier != "key.hint" }?.text
+    }
     /// ⌫ 左沿容差线再往左 `past` 点。
     private func slide(_ finger: FakeTouch, past: CGFloat) {
         finger.point = CGPoint(x: keyFrame("delete").minX - 8 - past, y: keyFrame("delete").midY)
