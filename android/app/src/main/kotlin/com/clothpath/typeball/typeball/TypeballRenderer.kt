@@ -509,10 +509,8 @@ void main() {
         float arris = smoothstep(0.78, 0.90, die.y) * (1.0 - smoothstep(0.95, 0.998, die.y));
         wall += arris * bevel * vec3(0.95, 0.91, 0.84);
         float selected = 1.0 - step(0.5, abs(die.x - selectedSlot));
-        vec3 ink = vec3(0.012, 0.010, 0.009) + 0.009 * frost;
-        // The struck letter keeps a lit outline so black still reads on navy.
-        wall += selected * inkAmount * arris * vec3(0.34, 0.33, 0.31);
-        color = mix(wall, mix(frost, ink, selected * inkAmount), smoothstep(0.95, 0.995, die.y));
+        // The struck letter is pure black, edges included.
+        color = mix(wall, frost, smoothstep(0.95, 0.995, die.y)) * (1.0 - selected * inkAmount);
     } else if (die.x < -3.5 && die.x > -6.0) {
         color = die.x < -4.5 ? texture(satinStudio, uv).rgb * 0.51 : vec3(0.005);
     } else if (die.x < -2.5 && die.x > -6.0) {
