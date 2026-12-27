@@ -256,19 +256,12 @@ final class ControllerTests: XCTestCase {
         XCTAssertEqual(settleProxy.text, "30，《")
         XCTAssertEqual(settleProxy.after, "》")
 
-        // 数字框不给这组快捷项；密码框保留原来的符号项。
+        // 数字框不给这组快捷项。
         start(type: .numberPad)
         XCTAssertTrue(words.isEmpty)
-        buffer.secure = true
-        start(type: .default)
-        buffer.secure = true
-        controller.synchronizeField(force: true)
-        press("numbers")
-        XCTAssertEqual(words, ["!", "?", "&"])
-        buffer.secure = false
     }
 
-    func testChineseDunhaoKeyAndSingleQuotePair() {
+    func testChineseDunhaoKeyAndAlternatingSingleQuote() {
         start("好", language: .chinese)
         press("numbers", "’")
         XCTAssertEqual(buffer.text, "好、")
@@ -294,7 +287,10 @@ final class ControllerTests: XCTestCase {
         controller.attach(container: container, proxy: proxy)
         press("numbers", "'")
         XCTAssertEqual(proxy.text, "‘")
-        XCTAssertEqual(proxy.after, "’")
+        XCTAssertEqual(proxy.after, "")
+        press("'")
+        XCTAssertEqual(proxy.text, "‘’", "第一次出 ‘，再一次出 ’")
+        XCTAssertEqual(proxy.after, "")
         XCTAssertEqual(page, .numbers)
 
         start("a", language: .english)

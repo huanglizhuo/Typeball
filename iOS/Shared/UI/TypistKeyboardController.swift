@@ -736,10 +736,6 @@ public final class TypistKeyboardController: NSObject {
         guard let text = event.insertedText else { return false }
         let punctuation = ChinesePunctuation.convert(text, after: proxy?.contextBefore)
         guard punctuation != text else { return false }
-        if text == "'" {
-            insertSymbolShortcut(punctuation)
-            return true
-        }
         commitPinyin(punctuation, typing: punctuation)
         return true
     }
@@ -1271,11 +1267,7 @@ public final class TypistKeyboardController: NSObject {
             return
         }
         if engine.page != .letters, !numeric, context != nil {
-            if proxy?.isSecureTextEntry == true {
-                offer(engine.page == .numbers ? ["!", "?", "&"] : ["!", "?", "·"])
-            } else {
-                offer(language == .chinese ? ["“”", "《》", "（）"] : ["“”", "—", "…"])
-            }
+            offer(language == .chinese ? ["“”", "《》", "（）"] : ["“”", "—", "…"])
             return
         }
         if !numeric, let context, context.isEmpty || context.last?.isNewline == true {
@@ -1295,10 +1287,9 @@ public final class TypistKeyboardController: NSObject {
         }
     }
 
-    /// 候选栏符号快捷项与中文成对引号：一次上屏，成对时光标停在中间，不留撤销。
+    /// 只给候选栏符号快捷项用：一次上屏，成对时光标停在中间，不留撤销。
     private func insertSymbolShortcut(_ text: String) {
         guard proxy != nil else { return }
-        clearUndo()
         stopCompletion()
         spaceShortcut.reset()
         automaticBoundary = nil
@@ -1313,7 +1304,6 @@ public final class TypistKeyboardController: NSObject {
         }
         clearUndo()
         if text.count == 2 { moveCursor(by: -1) }
-        refreshCandidates()
     }
 
     /// 不经查询直接给出的一组。
@@ -1342,13 +1332,7 @@ public final class TypistKeyboardController: NSObject {
         let shortcuts = lastKeyboardType?.addressShortcuts
         if shortcuts == nil, engine.page != .letters, candidatePage == engine.page,
            candidateItems.indices.contains(index) {
-            if proxy?.isSecureTextEntry == true {
-                let key = candidateItems[index].word
-                container?.keyboardView.animateKey(key) {}
-                handleKey(key)
-            } else {
-                insertSymbolShortcut(candidateItems[index].word)
-            }
+            insertSymbolShortcut(candidateItems[index].word)
             return
         }
         let item: CandidateItem

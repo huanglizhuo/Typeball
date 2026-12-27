@@ -779,6 +779,55 @@ extension KeyboardTouchTests {
         XCTAssertEqual(hint("m"), "’")
     }
 
+    func testChineseFullwidthMarksStayCenteredInPortraitAndLandscape() throws {
+        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../build/shots").standardized
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390),
+                     CGSize(width: 667, height: 375)] {
+            let kb = MechanicalKeyboardView(frame: CGRect(origin: .zero, size: size))
+            kb.rows = KeyboardLayout.rows(page: .numbers)
+            kb.setLanguage(.chinese)
+            kb.layoutIfNeeded()
+            for view in kb.subviews { view.layoutIfNeeded() }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                kb.layer.render(in: ctx.cgContext)
+            }
+            if size.width > size.height {
+                try image.pngData()?.write(to: directory.appendingPathComponent("r2-landscape-kb.png"))
+            }
+            var maxOffset: CGFloat = 0
+            for key in [":", ",", ".", "?", "!", "("] {
+                let frame = kb.accessibilityElements!
+                    .compactMap { $0 as? UIAccessibilityElement }
+                    .first { $0.accessibilityIdentifier == "mechanical.key.\(key)" }!
+                    .accessibilityFrameInContainerSpace
+                guard let cg = image.cgImage, let data = cg.dataProvider?.data,
+                      let bytes = CFDataGetBytePtr(data) else { continue }
+                let width = cg.width, height = cg.height, bpp = cg.bitsPerPixel / 8
+                let x0 = Int(frame.minX + 5), x1 = Int(frame.maxX - 5)
+                let y0 = Int(frame.minY + 5), y1 = Int(frame.maxY - 8)
+                var minX = width, maxX = 0
+                for y in y0..<min(y1, height) {
+                    for x in x0..<min(x1, width) where x >= 0 && y >= 0 {
+                        let i = y * cg.bytesPerRow + x * bpp
+                        let r = Int(bytes[i]), g = Int(bytes[i + 1]), b = Int(bytes[i + 2])
+                        if r + g + b < 420 {
+                            minX = min(minX, x); maxX = max(maxX, x)
+                        }
+                    }
+                }
+                XCTAssertLessThan(minX, maxX, "字墨应渲染出来：\(key)")
+                let offset = CGFloat(minX + maxX) / 2 - frame.midX
+                maxOffset = max(maxOffset, abs(offset))
+            }
+            print("CENTERING size=\(Int(size.width))x\(Int(size.height)) maxAbsDxPt=\(maxOffset)")
+            XCTAssertLessThan(maxOffset, 1.2, "横竖屏全角标字墨都应居中")
+        }
+    }
+
     private func faceLabel(_ id: String) -> String? {
         view.layoutIfNeeded()
         let center = center(id)

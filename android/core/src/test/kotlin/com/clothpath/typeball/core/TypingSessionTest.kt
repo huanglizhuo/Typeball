@@ -594,8 +594,11 @@ class TypingSessionTest {
         proxy.text = ""
         session.textDidChange()
         press("numbers", "'")
-        assertEquals("‘", proxy.text.takeLast(1))
-        assertEquals("’", proxy.after.take(1))
+        assertEquals("‘", proxy.text)
+        assertEquals("", proxy.after)
+        press("'")
+        assertEquals("‘’", proxy.text)
+        assertEquals("", proxy.after)
         assertEquals(KeyboardPage.NUMBERS, session.engine.page)
 
         settings.language = InputLanguage.ENGLISH

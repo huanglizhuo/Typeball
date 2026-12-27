@@ -443,6 +443,13 @@ final class SelectricKeycapView: UIView {
             label.font = multi ? .systemFont(ofSize: min(19, size * 1.17), weight: .bold)
                                : UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
         }
+        // 全角标点按字宽居中字墨偏左；按字号比例把字墨视觉中心移回键心，随横竖屏字号缩放。
+        if let text = label.text, let scalar = text.unicodeScalars.first, text.count == 1, scalar.value >= 0x3000 {
+            let ratio: CGFloat = ["（", "《", "【"].contains(text) ? -0.26 : 0.27
+            label.transform = CGAffineTransform(translationX: ratio * label.font.pointSize, y: 0)
+        } else {
+            label.transform = .identity
+        }
         label.bounds.size = CGSize(width: max(1, bounds.width * (multi ? 0.88 : 0.8)), height: bounds.height)
         hint.font = .systemFont(ofSize: min(12, side * 0.27), weight: .medium)
         hint.bounds.size = CGSize(width: bounds.width * 0.4, height: hint.font.lineHeight)

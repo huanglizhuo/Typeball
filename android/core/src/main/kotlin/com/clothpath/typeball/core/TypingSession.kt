@@ -673,10 +673,6 @@ class TypingSession(
         val text = event.insertedText ?: return false
         val punctuation = ChinesePunctuation.convert(text, proxy?.contextBefore)
         if (punctuation == text) return false
-        if (text == "'") {
-            insertSymbolShortcut(punctuation)
-            return true
-        }
         commitPinyin(punctuation, typed = punctuation)
         return true
     }
@@ -1171,10 +1167,9 @@ class TypingSession(
         container?.setCandidateItems(emptyList(), null)
     }
 
-    /** 候选栏符号快捷项与中文成对引号：一次上屏，成对时光标停在中间，不留撤销。 */
+    /** 只给候选栏符号快捷项用：一次上屏，成对时光标停在中间，不留撤销。 */
     private fun insertSymbolShortcut(text: String) {
-        val proxy = proxy ?: return
-        clearUndo()
+        proxy ?: return
         stopCompletion()
         spaceShortcut.reset()
         automaticBoundary = null
@@ -1184,8 +1179,7 @@ class TypingSession(
         if (composing != null) {
             val letters = composing.rawInput
             val learned = englishFirst == null
-            val converted = commitFirst(composing)
-            commitConverted(converted, letters, text, learned)
+            commitConverted(commitFirst(composing), letters, text, learned)
         } else {
             commitPinyin(text, typed = text)
         }
@@ -1194,7 +1188,6 @@ class TypingSession(
             moveCaret(-1)
             textDidChange()
         }
-        refreshCandidates()
     }
 
     private fun showFixed(words: List<String>, suffix: String) {

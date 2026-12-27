@@ -306,7 +306,7 @@ object ChinesePunctuation {
             "^" -> "……"
             "_" -> "——"
             "\"" -> if (opens('“', '”', after)) "“" else "”"
-            "'" -> "‘’"
+            "'" -> if (opens('‘', '’', after)) "‘" else "’"
             "’" -> "、"
             else -> text
         }

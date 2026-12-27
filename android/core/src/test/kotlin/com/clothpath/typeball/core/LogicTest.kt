@@ -110,7 +110,8 @@ class CandidateEngineTest {
         assertNull(CandidateEngine.correctableWord("teh", "2"))
         assertEquals("、", ChinesePunctuation.convert("’", "你好"))
         assertEquals("、", ChinesePunctuation.convert("\\", null))
-        assertEquals("‘’", ChinesePunctuation.convert("'", null))
+        assertEquals("‘", ChinesePunctuation.convert("'", null))
+        assertEquals("’", ChinesePunctuation.convert("'", "他说‘好"))
     }
 
     @Test
