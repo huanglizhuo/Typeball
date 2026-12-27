@@ -7,9 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 import android.graphics.drawable.PaintDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
@@ -87,8 +85,7 @@ class TrialActivity : WorkbenchActivity() {
         super.onCreate(savedInstanceState)
         wantsMechanical = savedInstanceState?.getBoolean(MECHANICAL) ?: true
         keyboardShown = savedInstanceState?.getBoolean(SHOWN) ?: true
-        // The stage keeps dark bar icons off its navy foot.
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = false
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !WorkbenchStyle.isDark(this)
 
         editor = TrialTextView(this)
         editor.id = View.generateViewId()
@@ -105,6 +102,10 @@ class TrialActivity : WorkbenchActivity() {
         container = TypistKeyboardContainerView(this)
         // 系统键盘从右上角菜单切换，这个键位留给中/英键。
         container.showsGlobe = false
+        container.onPinyinChanged = { active ->
+            paper.pinyinActive = active
+            updateDocumentActions()
+        }
         paper.onCaretPosition = { fraction, animated -> container.keyboardView.followCaret(fraction, animated) }
         keyboard = KeyboardFrame(this, container)
 
@@ -174,8 +175,9 @@ class TrialActivity : WorkbenchActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         WorkbenchStyle.style(this)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = false
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !WorkbenchStyle.isDark(this)
         toolbar.restyle()
+        paper.restyle()
         stage.restyle()
     }
 
@@ -382,7 +384,7 @@ class TrialActivity : WorkbenchActivity() {
 
     private fun updateDocumentActions() {
         val hasText = editor.text.isNotEmpty()
-        ViewCompat.setStateDescription(editor, if (hasText) null else getString(R.string.trial_hint))
+        ViewCompat.setStateDescription(editor, if (hasText || paper.pinyinActive) null else getString(R.string.trial_hint))
         toolbar.setPlayEnabled(hasText)
     }
 
@@ -436,7 +438,7 @@ class TrialActivity : WorkbenchActivity() {
         includeFontPadding = false
         minHeight = dp(44)
         setPadding(dp(12), 0, dp(12), 0)
-        background = PaintDrawable(WorkbenchStyle.Trial.stageBottom).apply { setCornerRadius(dp(22f)) }
+        background = PaintDrawable(WorkbenchStyle.Trial.undoBackground).apply { setCornerRadius(dp(22f)) }
         contentDescription = getString(R.string.undo_clear)
         visibility = View.GONE
         setOnClickListener { undoClear() }
@@ -562,9 +564,6 @@ class TrialActivity : WorkbenchActivity() {
         private var safe = androidx.core.graphics.Insets.NONE
         var imeHeight = 0
             private set
-        private fun colors() = WorkbenchStyle.Trial.stageTop(context).let {
-            intArrayOf(it, it, WorkbenchStyle.Trial.stageBottom)
-        }
 
         fun restyle() {
             paintBackground(height)
@@ -593,7 +592,7 @@ class TrialActivity : WorkbenchActivity() {
 
         private fun paintBackground(h: Int) {
             background = ShapeDrawable(RectShape()).apply {
-                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors(), floatArrayOf(0f, 0.12f, 0.36f), Shader.TileMode.CLAMP)
+                paint.shader = WorkbenchStyle.Trial.shader(context, 0f, h.toFloat())
                 paint.flags = paint.flags or Paint.DITHER_FLAG
             }
         }
@@ -628,7 +627,7 @@ class TrialActivity : WorkbenchActivity() {
                 MeasureSpec.makeMeasureSpec(right - safe.left, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(max(0, bottom - top), MeasureSpec.EXACTLY),
             )
-            paper.setStage(height, top, colors())
+            paper.setStage(height, top)
             paper.layout(safe.left, top, right, max(top, bottom))
             val undoRight = right - dp(24)
             val undoTop = top + dp(10)

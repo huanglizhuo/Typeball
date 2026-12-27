@@ -77,6 +77,7 @@ class TypistKeyboardContainerView(context: Context) :
     var onPasteText: ((String) -> Unit)? = null
     private var isGridVisible = false
     private var pinyin = Triple("", emptyList<String>(), false)
+    internal var onPinyinChanged: ((Boolean) -> Unit)? = null
     private var metrics: SelectricLayout? = null
 
     /** Points (dp) reserved under the keys for the gesture or navigation bar. */
@@ -200,9 +201,11 @@ class TypistKeyboardContainerView(context: Context) :
 
     override fun setLanguage(language: InputLanguage) = keyboardView.setLanguage(language)
     override fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean) {
+        val changedPreedit = preedit != pinyin.first
         pinyin = Triple(preedit, candidates, hasMore)
         candidateBar.setPinyin(preedit, candidates, hasMore)
-        if (isGridVisible) grid.show(preedit, candidates, hasMore)
+        onPinyinChanged?.invoke(preedit.isNotEmpty())
+        if (isGridVisible) grid.show(preedit, candidates, hasMore, if (changedPreedit) candidateBar.gridStart() else null)
     }
 
     override fun setDictionaryStatus(status: DictionaryStatus?) = candidateBar.setStatus(status)
@@ -215,7 +218,8 @@ class TypistKeyboardContainerView(context: Context) :
             // Fingers already down type nothing once their keys are covered.
             keyboardView.cancelTouches()
             keyboardView.cancelPlayback()
-            grid.show(pinyin.first, pinyin.second, pinyin.third)
+            val start = candidateBar.gridStart()
+            grid.show(pinyin.first, pinyin.second, pinyin.third, start)
             grid.scrollToTop()
         }
         grid.visibility = if (visible) VISIBLE else GONE

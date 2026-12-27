@@ -94,7 +94,7 @@ class TrialToolbar(context: Context) : Toolbar(context) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
                 (super.getView(position, convertView, parent) as TextView).apply {
                     val item = items[position]
-                    val color = themed.getColor(if (item.destructive) R.color.red_ink else R.color.ink)
+                    val color = themed.getColor(if (item.destructive) R.color.workbench_accent else R.color.workbench_ink)
                     text = item.title
                     setTextColor(color)
                     setCompoundDrawablesRelativeWithIntrinsicBounds(item.icon, 0, 0, 0)

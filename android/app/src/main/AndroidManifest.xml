@@ -28,6 +28,14 @@
             android:exported="false" />
 
         <activity
+            android:name=".host.PrivacyActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".host.AboutActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".host.TrialActivity"
             android:configChanges="uiMode"
             android:exported="false"
