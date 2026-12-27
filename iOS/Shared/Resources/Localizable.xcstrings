@@ -576,29 +576,6 @@
     }
    }
   },
-  "去试一试": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Try it"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "去试一试"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "去试一试"
-     }
-    }
-   }
-  },
   "发送": {
    "extractionState": "manual",
    "localizations": {
@@ -641,29 +618,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "取消置顶"
-     }
-    }
-   }
-  },
-  "启用指南": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Setup guide"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "启用指南"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "启用指南"
      }
     }
    }
@@ -917,29 +871,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "完成"
-     }
-    }
-   }
-  },
-  "尚未启用 · 在其他 App 使用": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Off · Use it in other apps"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "尚未启用 · 在其他 App 使用"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "尚未启用 · 在其他 App 使用"
      }
     }
    }
@@ -1377,29 +1308,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "想在其他 App 里听到击键声时，在同一页面打开「允许完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。"
-     }
-    }
-   }
-  },
-  "想在其他 App 里听到击键声，需要开启「完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "To hear key sounds in other apps, turn on Full Access. It is used to play sounds, sync settings and show the paste button, and never goes online. No sound when the phone is silent."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "想在其他 App 里听到击键声，需要开启「完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "想在其他 App 里听到击键声，需要开启「完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。"
      }
     }
    }
@@ -2738,29 +2646,6 @@
     }
    }
   },
-  "输入与声音": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Typing and sound"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "输入与声音"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "输入与声音"
-     }
-    }
-   }
-  },
   "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。": {
    "extractionState": "manual",
    "localizations": {
@@ -3060,52 +2945,6 @@
     }
    }
   },
-  "关闭": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Off"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "关闭"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "关闭"
-     }
-    }
-   }
-  },
-  "开启": {
-   "extractionState": "manual",
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "On"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "开启"
-     }
-    },
-    "zh-Hant": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "开启"
-     }
-    }
-   }
-  },
   "候选动画": {
    "extractionState": "manual",
    "localizations": {
@@ -3125,6 +2964,374 @@
      "stringUnit": {
       "state": "translated",
       "value": "候选动画"
+     }
+    }
+   }
+  },
+  "CC BY 4.0 许可全文": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "CC BY 4.0 license text"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "CC BY 4.0 许可全文"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "CC BY 4.0 许可全文"
+     }
+    }
+   }
+  },
+  "librime 源码与许可": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "librime source and license"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "librime 源码与许可"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "librime 源码与许可"
+     }
+    }
+   }
+  },
+  "librime 许可文本": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "librime license text"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "librime 许可文本"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "librime 许可文本"
+     }
+    }
+   }
+  },
+  "万象拼音 rime_wanxiang 源码": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Wanxiang rime_wanxiang source"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "万象拼音 rime_wanxiang 源码"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "万象拼音 rime_wanxiang 源码"
+     }
+    }
+   }
+  },
+  "万象拼音许可文本": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Wanxiang license text"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "万象拼音许可文本"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "万象拼音许可文本"
+     }
+    }
+   }
+  },
+  "关于": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "About"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "关于"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "关于"
+     }
+    }
+   }
+  },
+  "反馈": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Feedback"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "反馈"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "反馈"
+     }
+    }
+   }
+  },
+  "只用于英文": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "English only"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "只用于英文"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "只用于英文"
+     }
+    }
+   }
+  },
+  "开源许可": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Open-source licenses"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开源许可"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开源许可"
+     }
+    }
+   }
+  },
+  "当前步骤": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Current step"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前步骤"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前步骤"
+     }
+    }
+   }
+  },
+  "未启用，点按查看步骤": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not enabled. Tap for setup steps"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未启用，点按查看步骤"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未启用，点按查看步骤"
+     }
+    }
+   }
+  },
+  "模糊音": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fuzzy pinyin"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "模糊音"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "模糊音"
+     }
+    }
+   }
+  },
+  "版本": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Version"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "版本"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "版本"
+     }
+    }
+   }
+  },
+  "输入": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Input"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "输入"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "输入"
+     }
+    }
+   }
+  },
+  "隐私": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Privacy"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "隐私"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "隐私"
+     }
+    }
+   }
+  },
+  "需开启完全访问，不联网": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Needs Full Access; never goes online"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "需开启完全访问，不联网"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "需开启完全访问，不联网"
      }
     }
    }

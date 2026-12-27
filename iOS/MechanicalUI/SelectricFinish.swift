@@ -264,9 +264,11 @@ private final class SelectricCandidateWell: UIView {
         context.saveGState()
         defer { context.restoreGState() }
         context.scaleBy(x: bounds.width / 390, y: bounds.height / 38)
+        // 纸色一直盖住四个方格，齿轮图标由候选栏画在上面。
+        KeyboardColor.paper.setFill()
+        context.fill(CGRect(x: 21, y: 9, width: 20, height: 20))
         if coversDividers {
             // Paint the strip's paper over its two printed slot dividers, under the shade.
-            KeyboardColor.paper.setFill()
             for x in [154, 257] as [CGFloat] { context.fill(CGRect(x: x - 2, y: 9, width: 4, height: 20)) }
         }
         let aperture = CGRect(x: 12.7, y: 4.5, width: 364.6, height: 29)

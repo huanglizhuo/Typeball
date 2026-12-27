@@ -123,6 +123,29 @@ final class TrialShareTests: XCTestCase {
         print("SHARE largest render + PNG: \(Date().timeIntervalSince(start)) s")
     }
 
+    func testHintHidesWhileComposingAndReappearsAfterCancel() {
+        let editor = UITextView()
+        let paper = TrialPaperView(editor: editor)
+        paper.frame = CGRect(x: 0, y: 0, width: 390, height: 300)
+        paper.layoutIfNeeded()
+        func hintLabel(_ node: UIView) -> UILabel? {
+            if let label = node as? UILabel, label.text == String(localized: "敲一个键，开始试打") { return label }
+            for sub in node.subviews { if let found = hintLabel(sub) { return found } }
+            return nil
+        }
+        let hint = hintLabel(paper)
+        XCTAssertNotNil(hint)
+        XCTAssertFalse(hint!.isHidden)
+        paper.setComposing(true)
+        XCTAssertTrue(hint!.isHidden, "有未上屏拼音时隐藏提示")
+        paper.setComposing(false)
+        XCTAssertFalse(hint!.isHidden, "取消拼音且文稿为空时提示回来")
+        paper.loadDraft("a", selection: NSRange(location: 1, length: 0))
+        paper.setComposing(true)
+        paper.setComposing(false)
+        XCTAssertTrue(hint!.isHidden, "文稿非空时拼音取消也不出现")
+    }
+
     /// Dark pixels in a rectangle given in points.
     private func inkPixels(_ image: UIImage, in rect: CGRect) throws -> Int {
         let scale = image.scale

@@ -23,7 +23,7 @@ final class GuideWorkflowTests: XCTestCase {
         app.buttons["home.guide"].tap()
         XCTAssertTrue(app.staticTexts["未完成"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["guide.openSettings"].exists)
-        XCTAssertFalse(app.buttons["guide.practice"].exists)
+        XCTAssertTrue(app.buttons["guide.practice"].exists)
         XCTAssertTrue(text(app, containing: "输入内容不会上传。").exists)
 
         let field = app.textFields["guide.practice.field"]
@@ -44,13 +44,46 @@ final class GuideWorkflowTests: XCTestCase {
         XCTAssertTrue(text(app, containing: "Hello, world").exists)
         app.buttons["home.guide"].tap()
         XCTAssertTrue(app.staticTexts["已完成"].waitForExistence(timeout: 4))
-        XCTAssertFalse(app.buttons["guide.openSettings"].exists)
-        app.buttons["guide.practice"].tap()
+        XCTAssertTrue(app.staticTexts["当前步骤"].exists)
+        XCTAssertTrue(app.buttons["guide.openSettings"].exists)
+        let practice = app.buttons["guide.practice"]
+        while !practice.isHittable { app.swipeUp() }
+        practice.tap()
         let field = app.textFields["guide.practice.field"]
         XCTAssertEqual(field.placeholderValue, "输入 hello 试试")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
         field.typeText("Hello")
         XCTAssertTrue(app.staticTexts["guide.success"].waitForExistence(timeout: 4))
+    }
+
+    func testSettingsPrivacyAndAboutSubpages() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["home.settings"].waitForExistence(timeout: 6))
+        app.buttons["home.settings"].tap()
+        XCTAssertTrue(app.tables.firstMatch.waitForExistence(timeout: 4))
+        let animation = app.switches["候选动画"]
+        for _ in 0..<3 where !animation.isHittable { app.tables.firstMatch.swipeUp() }
+        XCTAssertTrue(animation.exists)
+
+        let privacy = app.descendants(matching: .any)["settings.privacy"]
+        while !privacy.isHittable { app.swipeUp() }
+        privacy.tap()
+        XCTAssertTrue(text(app, containing: "输入内容不会上传。").waitForExistence(timeout: 4))
+        tapBack(in: app)
+
+        let about = app.descendants(matching: .any)["settings.about"]
+        while !about.isHittable { app.swipeUp() }
+        about.tap()
+        XCTAssertTrue(app.buttons["about.link.librime"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.descendants(matching: .any)["about.version"].exists)
+        tapBack(in: app)
+        XCTAssertTrue(app.tables.firstMatch.waitForExistence(timeout: 4))
+    }
+
+    private func tapBack(in app: XCUIApplication) {
+        let back = app.navigationBars.firstMatch.buttons["返回"]
+        if back.exists { back.tap() } else { app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap() }
     }
 
     /// 首页「开启击键声」提示：声音开着且键盘没带完全访问出现过时显示，关声音后不显示。

@@ -196,9 +196,7 @@ final class SettingsTests: XCTestCase {
     func testSettingsRowsPutKeyPreviewBelowHaptics() {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         for inApp in [false, true] {
-            let view = MachineSettingsView(inApp: inApp, appearance: inApp ? .init(
-                page: .white, paper: .white, ink: .black, muted: .gray, rule: .lightGray,
-                action: .blue, accent: .red, keyFace: .white, keyInk: .black) : nil)
+            let view = MachineSettingsView(inApp: inApp, appearance: .workbench)
             guard let table = view.subviews.compactMap({ $0 as? UITableView }).first else { return XCTFail("设置列表缺失") }
             func findSwitch(_ node: UIView) -> UISwitch? {
                 node as? UISwitch ?? node.subviews.lazy.compactMap { findSwitch($0) }.first
@@ -231,9 +229,7 @@ final class SettingsTests: XCTestCase {
             return nil
         }
         for inApp in [false, true] {
-            let view = MachineSettingsView(inApp: inApp, appearance: inApp ? .init(
-                page: .white, paper: .white, ink: .black, muted: .gray, rule: .lightGray,
-                action: .blue, accent: .red, keyFace: .white, keyInk: .black) : nil)
+            let view = MachineSettingsView(inApp: inApp, appearance: .workbench)
             guard let table = view.subviews.compactMap({ $0 as? UITableView }).first else {
                 return XCTFail("设置列表缺失")
             }
@@ -265,6 +261,118 @@ final class SettingsTests: XCTestCase {
                 XCTAssertEqual(received, [false])
             }
         }
+    }
+
+    func testSwitchTracksGroupsAndCandidateAnimationSwitch() throws {
+        func collect<T: UIView>(_ type: T.Type, in node: UIView) -> [T] {
+            var found = (node as? T).map { [$0] } ?? []
+            for sub in node.subviews { found += collect(type, in: sub) }
+            return found
+        }
+        func contains(_ needle: UIView, in node: UIView) -> Bool {
+            needle === node || node.subviews.contains { contains(needle, in: $0) }
+        }
+        func matches(_ color: UIColor?, hex: UInt32, style: UIUserInterfaceStyle) -> Bool {
+            guard let color else { return false }
+            let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            resolved.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return abs(r - CGFloat((hex >> 16) & 255) / 255) < 0.002
+                && abs(g - CGFloat((hex >> 8) & 255) / 255) < 0.002
+                && abs(b - CGFloat(hex & 255) / 255) < 0.002
+        }
+        for inApp in [false, true] {
+            let view = MachineSettingsView(inApp: inApp, appearance: .workbench)
+            view.showsClipboard = true
+            view.showsCalibration = true
+            let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
+            var toggles: [UISwitch] = []
+            for s in 0..<view.numberOfSections(in: table) {
+                for r in 0..<view.tableView(table, numberOfRowsInSection: s) {
+                    let cell = view.tableView(table, cellForRowAt: IndexPath(row: r, section: s))
+                    for toggle in collect(UISwitch.self, in: cell) where !toggles.contains(where: { $0 === toggle }) {
+                        toggles.append(toggle)
+                    }
+                }
+            }
+            let labels = toggles.map { $0.accessibilityLabel ?? "" }
+            XCTAssertTrue(labels.contains("自动纠错"))
+            XCTAssertTrue(labels.contains("候选动画"))
+            for toggle in toggles {
+                XCTAssertTrue(matches(toggle.onTintColor, hex: 0x07565D, style: .light), toggle.accessibilityLabel ?? "")
+                XCTAssertTrue(matches(toggle.onTintColor, hex: 0x2F8F8A, style: .dark), toggle.accessibilityLabel ?? "")
+            }
+            let titles = (0..<view.numberOfSections(in: table)).map { view.tableView(table, titleForHeaderInSection: $0) }
+            XCTAssertNil(titles[0], "外观组无组名")
+            let inputIndex = try XCTUnwrap(titles.firstIndex(of: "输入"))
+            for name in ["反馈", "剪贴板", "中文输入", "模糊音"] {
+                let index = try XCTUnwrap(titles.firstIndex(of: name), name)
+                XCTAssertGreaterThan(index, inputIndex)
+            }
+            if inApp {
+                let chinese = try XCTUnwrap(titles.firstIndex(of: "中文输入"))
+                let last = view.tableView(table, numberOfRowsInSection: chinese) - 1
+                XCTAssertTrue(contains(view.clearWords, in: view.tableView(table, cellForRowAt: IndexPath(row: last, section: chinese))))
+                XCTAssertNil(titles[titles.count - 1])
+            } else {
+                XCTAssertTrue(contains(view.calibration, in: view.tableView(table, cellForRowAt: IndexPath(row: 0, section: 0))), "校准时该行在最前")
+            }
+            var modes: [Bool] = []
+            view.actions.onMode = { modes.append($0) }
+            let animation = try XCTUnwrap(toggles.first { $0.accessibilityLabel == "候选动画" })
+            let next = !animation.isOn
+            animation.isOn = next
+            animation.sendActions(for: .valueChanged)
+            XCTAssertEqual(modes, [next])
+        }
+    }
+
+    func testSegmentedFontScalesWithCapAndStacksVertically() throws {
+        func allSubviews(_ node: UIView) -> [UIView] { node.subviews + node.subviews.flatMap { allSubviews($0) } }
+        func measure(_ category: UIContentSizeCategory) throws -> (CGFloat, NSLayoutConstraint.Axis) {
+            let parent = UIViewController()
+            let child = UIViewController()
+            let view = MachineSettingsView(inApp: true, appearance: .workbench)
+            child.view = view
+            parent.addChild(child)
+            parent.view.addSubview(child.view)
+            child.didMove(toParent: parent)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+            window.rootViewController = parent
+            window.makeKeyAndVisible()
+            parent.setOverrideTraitCollection(UITraitCollection(preferredContentSizeCategory: category), forChild: child)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            view.layoutIfNeeded()
+            _ = window
+            view.applyTypography()
+            let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
+            let cell = view.tableView(table, cellForRowAt: IndexPath(row: 0, section: 0))
+            XCTAssertEqual(cell.contentView.viewWithTag(9002)?.layer.cornerRadius, 22, "纸卡圆角背景")
+            let segmented = try XCTUnwrap(allSubviews(cell).compactMap { $0 as? UISegmentedControl }.first)
+            let font = try XCTUnwrap(segmented.titleTextAttributes(for: .normal)?[.font] as? UIFont)
+            let stack = try XCTUnwrap(segmented.superview as? UIStackView)
+            return (font.pointSize, stack.axis)
+        }
+        let normal = try measure(.large)
+        let ax = try measure(.accessibilityExtraExtraExtraLarge)
+        XCTAssertGreaterThan(ax.0, normal.0)
+        XCTAssertLessThanOrEqual(ax.0, 20.01)
+        XCTAssertEqual(normal.1, .horizontal)
+        XCTAssertEqual(ax.1, .vertical)
+    }
+
+    func testFooterMarginsAreIdempotent() throws {
+        let view = MachineSettingsView(inApp: true, appearance: .workbench)
+        view.setHint("scope")
+        let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
+        let footer = UITableViewHeaderFooterView(reuseIdentifier: "footer")
+        let expectedBottom = footer.defaultContentConfiguration().directionalLayoutMargins.bottom + 19
+        view.tableView(table, willDisplayFooterView: footer, forSection: 1)
+        let first = try XCTUnwrap((footer.contentConfiguration as? UIListContentConfiguration)?.directionalLayoutMargins.bottom)
+        view.tableView(table, willDisplayFooterView: footer, forSection: 1)
+        let second = try XCTUnwrap((footer.contentConfiguration as? UIListContentConfiguration)?.directionalLayoutMargins.bottom)
+        XCTAssertEqual(first, expectedBottom, accuracy: 0.001)
+        XCTAssertEqual(second, expectedBottom, accuracy: 0.001)
     }
 
     func testLanguageDefaultFollowsSystemLanguage() {

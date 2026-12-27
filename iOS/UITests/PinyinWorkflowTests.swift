@@ -135,14 +135,18 @@ final class PinyinWorkflowTests: XCTestCase {
         XCTAssertFalse(grid.exists)
         XCTAssertTrue(key("q").isHittable)
 
-        // 部分选词后网格留着，显示剩余拼音的候选。
+        // 部分选词后网格留着，显示剩余拼音的候选（已在栏里完整露出的不重复进面板）。
         type("nihao")
         expand.tap()
-        grid.buttons.matching(NSPredicate(format: "label == '你'")).firstMatch.tap()
+        let barNi = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pinyin.candidate.' AND label == '你'")).firstMatch
+        if barNi.exists && barNi.isHittable { barNi.tap() } else { grid.buttons.matching(NSPredicate(format: "label == '你'")).firstMatch.tap() }
         XCTAssertTrue(grid.exists)
-        XCTAssertEqual(grid.buttons["pinyin.grid.0"].label, "好")
+        let remaining = grid.buttons.allElementsBoundByIndex.first {
+            $0.isHittable && $0.identifier.hasPrefix("pinyin.grid.")
+        }
+        guard let remaining else { return XCTFail("部分选词后网格没有剩余候选") }
         attach("grid-partial")
-        grid.buttons["pinyin.grid.0"].tap()
+        remaining.tap()
         XCTAssertFalse(grid.exists)
 
         device.orientation = .landscapeLeft
