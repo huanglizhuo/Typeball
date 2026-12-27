@@ -2,6 +2,7 @@ import UIKit
 
 final class CandidateBarView: UIView {
     let settings = UIButton(type: .system)
+    private let settingsIcon = UIImageView()
     let words = (0..<3).map { _ in UIButton(type: .custom) }
     var onWord: ((Int) -> Void)?
     private let undo = UIButton(type: .system)
@@ -136,10 +137,10 @@ final class CandidateBarView: UIView {
         let unit = bounds.width / 390, line = bounds.height / 38
         // A phone's landscape bar is too short for two lines; the preedit leads the row.
         let stacked = bounds.height >= 30
-        preeditLabel.font = .systemFont(ofSize: stacked ? min(13, 10 * line) : 10)
+        preeditLabel.font = .systemFont(ofSize: stacked ? min(12, 8.5 * line) : 10)
         var rowStart = 54 * unit
         if stacked {
-            preeditLabel.frame = CGRect(x: 62 * unit, y: 5 * line, width: 274 * unit, height: 11 * line)
+            preeditLabel.frame = CGRect(x: 62 * unit, y: 4.5 * line, width: 274 * unit, height: 10.5 * line)
         } else {
             let width = min(120 * unit, ceil(preeditLabel.intrinsicContentSize.width))
             preeditLabel.frame = CGRect(x: 58 * unit, y: 0, width: width, height: bounds.height)
@@ -154,9 +155,9 @@ final class CandidateBarView: UIView {
         retry.textArea = (0, bounds.height)
         pinyinRow.style = CandidateList.Style(
             size: stacked ? min(21, 16.5 * line) : 12,
-            textY: stacked ? 14.5 * line : 0, textHeight: stacked ? 18 * line : bounds.height,
-            highlightY: (stacked ? 15.5 : 6) * line, highlightHeight: (stacked ? 16.5 : 26) * line,
-            corner: 4 * line, minWidth: 40, padding: 16)
+            textY: stacked ? 15 * line : 0, textHeight: stacked ? 16 * line : bounds.height,
+            highlightY: 31 * line, highlightHeight: 2 * line,
+            corner: line, minWidth: 40, padding: 16)
     }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let height = pinyinRow.isHidden && retry.isHidden ? bounds.height : touchHeight
@@ -167,9 +168,16 @@ final class CandidateBarView: UIView {
         backgroundColor = .clear
 
         let ink = KeyboardColor.ink
-        // The four recessed menu studs are part of the casting.
         settings.accessibilityLabel = String(localized: "键盘设置")
+        settings.tintColor = ink
+        settingsIcon.image = UIImage(systemName: "gearshape", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular))
+        settingsIcon.tintColor = ink
+        settingsIcon.contentMode = .scaleAspectFit
+        settingsIcon.isUserInteractionEnabled = false
+        settingsIcon.isAccessibilityElement = false
+        settingsIcon.accessibilityIdentifier = "candidate.settings.icon"
         addSubview(settings)
+        addSubview(settingsIcon)
 
         undo.setTitleColor(ink, for: .normal)
         undo.titleLabel?.adjustsFontSizeToFitWidth = true
@@ -221,7 +229,9 @@ final class CandidateBarView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let unit = bounds.width / 390
-        settings.frame = CGRect(x: 0, y: 0, width: 51 * unit, height: bounds.height)
+        // 图标中心对准原四个方格的中心（x 31, y 19）。
+        settings.frame = CGRect(x: max(0, 31 * unit - 22), y: 0, width: 44, height: bounds.height)
+        settingsIcon.frame = CGRect(x: 31 * unit - 9, y: (bounds.height - 18) / 2, width: 18, height: 18)
         let font = wordFont(strong: false)
         for (i, button) in words.enumerated() {
             let x = 51 + 103 * CGFloat(i)
@@ -274,7 +284,60 @@ final class CandidateBarView: UIView {
     @objc private func choose(_ button: UIButton) { onWord?(button.tag) }
 }
 
-/// 拼音候选：栏里横排，展开后竖排。单元格复用，上千个候选也只有看得见的那些视图。
+/// 固定 5 列网格：每项占整数列，左边缘严格落在列线上，行尾空着也不拉间距。
+final class CandidateGridLayout: UICollectionViewLayout {
+    var itemHeight: CGFloat = 44 { didSet { invalidateLayout() } }
+    var lineSpacing: CGFloat = 4 { didSet { invalidateLayout() } }
+    var columnsForItem: ((Int) -> Int)?
+    private var frames: [CGRect] = []
+
+    override var collectionViewContentSize: CGSize {
+        CGSize(width: collectionView?.bounds.width ?? 0, height: frames.last?.maxY ?? 0)
+    }
+
+    override func prepare() {
+        super.prepare()
+        guard let cv = collectionView else { return }
+        let column = max(1, floor(cv.bounds.width / 5))
+        let stride = itemHeight + lineSpacing
+        var col = 0
+        var y: CGFloat = 0
+        var result: [CGRect] = []
+        let count = cv.numberOfItems(inSection: 0)
+        result.reserveCapacity(count)
+        for i in 0..<count {
+            let span = min(5, max(1, columnsForItem?(i) ?? 1))
+            if col + span > 5 { col = 0; y += stride }
+            result.append(CGRect(x: CGFloat(col) * column, y: y, width: CGFloat(span) * column, height: itemHeight))
+            col += span
+            if col == 5 { col = 0; y += stride }
+        }
+        frames = result
+    }
+
+    override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
+        var result: [UICollectionViewLayoutAttributes] = []
+        for (i, frame) in frames.enumerated() where frame.intersects(rect) {
+            let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: i, section: 0))
+            attributes.frame = frame
+            result.append(attributes)
+        }
+        return result
+    }
+
+    override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        guard frames.indices.contains(indexPath.item) else { return nil }
+        let attributes = UICollectionViewLayoutAttributes(forCellWith: indexPath)
+        attributes.frame = frames[indexPath.item]
+        return attributes
+    }
+
+    override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
+        newBounds.width != collectionView?.bounds.width
+    }
+}
+
+/// 拼音候选：栏里横排，展开后固定 5 列网格。单元格复用，上千个候选也只有看得见的那些视图。
 final class CandidateList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     struct Style: Equatable {
         var size: CGFloat = 16
@@ -291,20 +354,36 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
     var style = Style() { didSet {
         guard style != oldValue else { return }
         widths.removeAll()
+        textWidths.removeAll()
+        if style.textHeight > 0 { (collectionViewLayout as? CandidateGridLayout)?.itemHeight = style.textHeight }
         reloadData()
     } }
     private(set) var words: [String] = []
+    /// 网格首格对应的原候选序号。
+    private(set) var indexOffset = 0
     private var widths: [Int: CGFloat] = [:]
+    private var textWidths: [Int: CGFloat] = [:]
     private var asking = false
     private let grid: Bool
+    private let fadeMask = CAGradientLayer()
+
+    override var contentOffset: CGPoint {
+        didSet { updateFadeMask() }
+    }
 
     init(grid: Bool) {
         self.grid = grid
-        let flow = UICollectionViewFlowLayout()
-        flow.scrollDirection = grid ? .vertical : .horizontal
-        flow.minimumLineSpacing = 0
-        flow.minimumInteritemSpacing = 0
-        super.init(frame: .zero, collectionViewLayout: flow)
+        let layout: UICollectionViewLayout
+        if grid {
+            layout = CandidateGridLayout()
+        } else {
+            let flow = UICollectionViewFlowLayout()
+            flow.scrollDirection = .horizontal
+            flow.minimumLineSpacing = 0
+            flow.minimumInteritemSpacing = 0
+            layout = flow
+        }
+        super.init(frame: .zero, collectionViewLayout: layout)
         backgroundColor = .clear
         dataSource = self
         delegate = self
@@ -312,6 +391,13 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = grid
         contentInsetAdjustmentBehavior = .never
+        if let gridLayout = layout as? CandidateGridLayout {
+            gridLayout.columnsForItem = { [weak self] index in self?.columnSpan(index) ?? 1 }
+        } else {
+            fadeMask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            fadeMask.startPoint = CGPoint(x: 0, y: 0.5)
+            fadeMask.endPoint = CGPoint(x: 1, y: 0.5)
+        }
         // 键盘扩展里系统会给滚动内容加边缘模糊，整行候选都会糊掉。
         if #available(iOS 26.0, *) {
             for edge in [topEdgeEffect, bottomEdgeEffect, leftEdgeEffect, rightEdgeEffect] { edge.isHidden = true }
@@ -320,12 +406,32 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
     required init?(coder: NSCoder) { fatalError() }
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
 
-    /// `restart`：换了一组候选，回到开头；否则是在末尾追加。
-    func show(_ new: [String], restart: Bool) {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateFadeMask()
+    }
+
+    /// 右边还有没滚到的内容时，末端 20 pt 渐隐；滚到底或全放下就不渐隐。
+    private func updateFadeMask() {
+        guard !grid else { return }
+        let remaining = contentSize.width - (contentOffset.x + bounds.width)
+        if remaining > 0.5, bounds.width > 20 {
+            fadeMask.frame = CGRect(origin: .zero, size: bounds.size)
+            fadeMask.locations = [0, NSNumber(value: Double(1 - 20 / bounds.width)), 1]
+            if layer.mask !== fadeMask { layer.mask = fadeMask }
+        } else if layer.mask != nil {
+            layer.mask = nil
+        }
+    }
+
+    /// `restart`：换了一组候选，回到开头；否则是在末尾追加。`indexOffset` 为首格的原候选序号。
+    func show(_ new: [String], restart: Bool, indexOffset: Int = 0) {
         words = new
-        if restart { widths.removeAll() }
+        self.indexOffset = indexOffset
+        if restart { widths.removeAll(); textWidths.removeAll() }
         reloadData()
         if restart { contentOffset = .zero }
+        setNeedsLayout()
     }
 
     func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { words.count }
@@ -333,31 +439,46 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
     func collectionView(_ view: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = view.dequeueReusableCell(withReuseIdentifier: "candidate", for: indexPath) as! CandidateCell
         let index = indexPath.item
-        cell.button.tag = index
-        cell.button.accessibilityIdentifier = (grid ? "pinyin.grid." : "pinyin.candidate.") + String(index)
+        let original = index + indexOffset
+        cell.button.tag = original
+        cell.button.accessibilityIdentifier = (grid ? "pinyin.grid." : "pinyin.candidate.") + String(original)
         cell.button.setTitle(words[index], for: .normal)
         cell.button.titleLabel?.font = font(index)
         cell.button.textArea = (style.textY, style.textHeight)
         cell.highlightArea = (style.highlightY, style.highlightHeight)
-        cell.highlight.isHidden = index != 0
+        cell.underline = !grid
+        cell.underlineWidth = textWidth(index)
+        cell.highlight.backgroundColor = grid ? KeyboardColor.highlight : UIColor(rgb: 0xE44734)
+        cell.highlight.isHidden = grid ? !(indexOffset == 0 && index == 0) : index != 0
         cell.highlight.layer.cornerRadius = style.corner
         cell.onTap = { [weak self] in self?.onSelect?($0) }
         cell.setNeedsLayout()
         return cell
     }
 
-    private func font(_ index: Int) -> UIFont { .systemFont(ofSize: style.size, weight: index == 0 ? .semibold : .regular) }
+    private func font(_ index: Int) -> UIFont {
+        .systemFont(ofSize: style.size, weight: index + indexOffset == 0 ? .semibold : .regular)
+    }
+
+    private func textWidth(_ index: Int) -> CGFloat {
+        if let cached = textWidths[index] { return cached }
+        let width = (words[index] as NSString).size(withAttributes: [.font: font(index)]).width
+        textWidths[index] = width
+        return width
+    }
+
+    private func columnSpan(_ index: Int) -> Int {
+        guard index < words.count else { return 1 }
+        let column = max(1, floor(bounds.width / 5))
+        return min(5, max(1, Int(ceil((textWidth(index) + style.padding) / column))))
+    }
 
     func collectionView(_ view: UICollectionView, layout: UICollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> CGSize {
         let index = indexPath.item
-        let width = widths[index] ?? {
-            let text = (words[index] as NSString).size(withAttributes: [.font: font(index)]).width
-            return max(style.minWidth, ceil(text) + style.padding)
-        }()
+        let width = widths[index] ?? max(style.minWidth, ceil(textWidth(index)) + style.padding)
         widths[index] = width
-        return CGSize(width: grid ? min(width, bounds.width) : width,
-                      height: grid ? style.textHeight : bounds.height)
+        return CGSize(width: width, height: bounds.height)
     }
 
     func collectionView(_ view: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
@@ -375,6 +496,8 @@ final class CandidateCell: UICollectionViewCell {
     fileprivate let button = PinyinButton(type: .custom)
     fileprivate let highlight = UIView()
     fileprivate var highlightArea: (y: CGFloat, height: CGFloat) = (0, 0)
+    fileprivate var underline = false
+    fileprivate var underlineWidth: CGFloat = 0
     fileprivate var onTap: ((Int) -> Void)?
 
     override init(frame: CGRect) {
@@ -395,7 +518,12 @@ final class CandidateCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         button.frame = contentView.bounds
-        highlight.frame = CGRect(x: 2, y: highlightArea.y, width: contentView.bounds.width - 4, height: highlightArea.height)
+        if underline {
+            let width = min(underlineWidth, max(0, contentView.bounds.width - 4))
+            highlight.frame = CGRect(x: (contentView.bounds.width - width) / 2, y: highlightArea.y, width: width, height: highlightArea.height)
+        } else {
+            highlight.frame = CGRect(x: 2, y: highlightArea.y, width: max(0, contentView.bounds.width - 4), height: highlightArea.height)
+        }
     }
 }
 
@@ -431,11 +559,14 @@ public final class TypistKeyboardContainerView: UIView {
     var showsGlobe = true { didSet { updateSideKey() } }
     var showsLanguageKey = true { didSet { updateSideKey() } }
     var onPinyinCandidate: ((Int) -> Void)?
+    /// 是否有未上屏拼音（只反映 preedit，不含撤销、光标等提示）。
+    var onPinyinChange: ((Bool) -> Void)?
     var onLoadMore: (() -> Void)?
     var onRetryPinyin: (() -> Void)?
     /// 展开的候选网格，盖在键区上。
     let grid = CandidateList(grid: true)
     private(set) var isExpanded = false
+    private var gridStart = 0
     /// 网格的纸底，一直接到候选栏，不露出中间的字球槽。
     private let gridPaper = UIView()
     var onPasteProviders: (([NSItemProvider]) -> Void)?
@@ -469,12 +600,31 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.setPinyin(preedit: preedit, candidates: candidates)
         if !candidates.isEmpty { KeyboardPerfTrace.shared.mark(.candidatesShown) }
         guard isExpanded else { return }
-        // 组合结束或清空就收起；部分选词后留着，显示剩余拼音的候选。
-        if candidateBar.pinyin.isEmpty { setExpanded(false) }
+        // 组合结束或清空就收起；部分选词后留着，重新算起点。
+        if candidateBar.pinyin.isEmpty { gridStart = 0; setExpanded(false) }
         else if preedit != old.preedit || candidates != old.words {
-            grid.show(candidates, restart: preedit != old.preedit || !candidates.starts(with: old.words))
+            let restart = preedit != old.preedit || !candidates.starts(with: old.words)
+            if restart {
+                candidateBar.pinyinRow.layoutIfNeeded()
+                gridStart = firstHiddenCandidateIndex()
+            }
+            grid.show(Array(candidateBar.pinyin.dropFirst(gridStart)), restart: restart, indexOffset: gridStart)
         }
     }
+
+    /// 候选栏里第一个没有完整露出的候选序号；全部放下时回到 0。
+    private func firstHiddenCandidateIndex() -> Int {
+        let row = candidateBar.pinyinRow
+        row.layoutIfNeeded()
+        let minX = row.contentOffset.x - 0.5
+        let maxX = row.contentOffset.x + row.bounds.width + 0.5
+        for i in row.words.indices {
+            guard let frame = row.layoutAttributesForItem(at: IndexPath(item: i, section: 0))?.frame else { continue }
+            if frame.minX < minX || frame.maxX > maxX { return i }
+        }
+        return 0
+    }
+
     func setExpanded(_ expanded: Bool) {
         let expanded = expanded && !candidateBar.pinyin.isEmpty && !isSettingsPanelVisible && !replaying
         guard expanded != isExpanded else { return }
@@ -490,8 +640,14 @@ public final class TypistKeyboardContainerView: UIView {
         if expanded {
             setNeedsLayout()
             layoutIfNeeded()
+            // 先把候选栏滚回开头，再从未完整显示的那个候选起排面板。
+            candidateBar.pinyinRow.setContentOffset(.zero, animated: false)
+            candidateBar.pinyinRow.layoutIfNeeded()
+            gridStart = firstHiddenCandidateIndex()
+        } else {
+            gridStart = 0
         }
-        grid.show(expanded ? candidateBar.pinyin : [], restart: true)
+        grid.show(expanded ? Array(candidateBar.pinyin.dropFirst(gridStart)) : [], restart: true, indexOffset: expanded ? gridStart : 0)
         UIAccessibility.post(notification: .layoutChanged, argument: candidateBar.expand)
     }
     var systemDock = false { didSet { setNeedsLayout() } }
@@ -531,7 +687,11 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.onRetry = { [weak self] in self?.onRetryPinyin?() }
         candidateBar.settings.addTarget(self, action: #selector(toggleSettings), for: .touchUpInside)
         candidateBar.onWord = { [weak self] in self?.onCandidateSelected?($0) }
-        candidateBar.onComposing = { [weak self] in self?.chassis.coversDividers = $0 }
+        candidateBar.onComposing = { [weak self] in
+            guard let self else { return }
+            chassis.coversDividers = $0
+            onPinyinChange?(!candidateBar.preedit.isEmpty)
+        }
         candidateBar.onPinyinCandidate = { [weak self] in self?.onPinyinCandidate?($0) }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -574,7 +734,7 @@ public final class TypistKeyboardContainerView: UIView {
         let compact = metrics.bar.height < 30
         let cell: CGFloat = compact ? 34 : 44
         grid.style = CandidateList.Style(size: compact ? 17 : 20, textY: 0, textHeight: cell,
-                                         highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 22)
+                                         highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 12)
         clipboard.frame = gridPaper.frame
         panel?.frame = bounds
         panel?.bottomClearance = bottomClearance
@@ -606,7 +766,7 @@ public final class TypistKeyboardContainerView: UIView {
             let controls: MachineSettingsView
             if let panel { controls = panel }
             else {
-                controls = MachineSettingsView(inApp: false, actions: actions)
+                controls = MachineSettingsView(inApp: false, appearance: .workbench, actions: actions)
                 controls.back.addTarget(self, action: #selector(toggleSettings), for: .touchUpInside)
                 controls.calibration.addAction(UIAction { [weak self] _ in self?.onCalibrate?() }, for: .touchUpInside)
                 addSubview(controls)

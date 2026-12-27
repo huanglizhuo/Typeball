@@ -29,6 +29,7 @@ final class TrialPaperView: UIView {
     var isFeeding: Bool { feedClock != nil }
     private var sheet: UITextView { copy.isHidden ? editor : copy }
     private var replayCursor = 0
+    private(set) var isComposing = false
     private var lastLine: CGFloat?
     private var previousSize = CGSize.zero
     private var rewindSheet: UITextView?
@@ -146,8 +147,16 @@ final class TrialPaperView: UIView {
     func strike(_ key: String) {
         if isFeeding && key != FunctionKeyID.return { settleFeed() }
     }
+    func setComposing(_ value: Bool) {
+        isComposing = value
+        updateHint()
+    }
+    private func updateHint() {
+        hint.isHidden = editor.hasText || !copy.isHidden || isComposing
+    }
+
     func position(animated: Bool, edited: Bool = false) {
-        hint.isHidden = editor.hasText || !copy.isHidden
+        updateHint()
         guard bounds.height > 0, let position = sheet.position(from: sheet.beginningOfDocument, offset: copy.isHidden ? editor.selectedRange.location : replayCursor) else { return }
         sheet.layoutManager.ensureLayout(for: sheet.textContainer)
         let caret = sheet.caretRect(for: position)

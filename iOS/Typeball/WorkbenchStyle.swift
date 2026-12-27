@@ -2,27 +2,29 @@ import UIKit
 
 /// Visual treatment for the containing app. Keyboard views get their styling independently.
 enum WorkbenchStyle {
-    static let page = color(0xFFF9EB, dark: 0x171F23)
-    static let paper = color(0xF7EFDC, dark: 0x302C28)
-    static let ink = color(0x211D2E, dark: 0xFAF0DF)
-    static let muted = color(0x52473D, dark: 0xC9BCAB)
-    static let line = color(0xDCCCA8, dark: 0x51493F)
+    private static let settings = MachineSettingsView.Appearance.workbench
+    static let page = settings.page
+    static let paper = settings.paper
+    static let ink = settings.ink
+    static let muted = settings.muted
+    static let line = settings.rule
     static let deck = color(0x103B40, dark: 0x123C41)
-    static let action = color(0x07565D, dark: 0xAEE5DF)
-    static let keyFace = color(0xC1E1DD, dark: 0xAEE5DF)
-    static let keyInk = UIColor(rgb: 0x103B40)
+    static let action = settings.action
+    static let keyFace = settings.keyFace
+    static let keyInk = settings.keyInk
     private static let inactiveKey = UIColor(rgb: 0x285154)
     private static let inactiveInk = UIColor(rgb: 0xC6DADC)
     static let tile = color(0xEAE5FA, dark: 0x39364B)
     static let ribbon = UIColor(rgb: 0xE44734)
-    static let redInk = color(0xAC3324, dark: 0xFF9A89)
+    static let redInk = settings.accent
     static let paperInk = color(0x29221D, dark: 0xFAF0DF)
 
     enum Trial {
         static let stageTop = color(0xEFEAE1, dark: 0x172831)
-        static let stageBottom = UIColor(rgb: 0x14242D)
+        static let stageBottom = color(0xDDD5C6, dark: 0x14242D)
+        static let undoBackground = UIColor(rgb: 0x14242D)
         static let title = color(0x172832, dark: 0xF8F4EE)
-        static let model = color(0x52636A, dark: 0xC8D3D7)
+        static let model = color(0x52473D, dark: 0xC8D3D7)
         static let paper = UIColor(rgb: 0xE9E6DF)
         static let hint = UIColor(rgb: 0x62625D)
         static let caret = UIColor(rgb: 0xCB4829)
@@ -148,15 +150,21 @@ enum WorkbenchStyle {
 
 final class WorkbenchRow: UIButton {
     let detailLabel: UILabel
+    private let copyTitleLabel: UILabel
+    private let tile: UIImageView
+    private let arrowView: UIImageView
+    private var minHeight: NSLayoutConstraint!
 
-    init(_ title: String, detail: String, symbol: String) {
+    init(_ title: String, detail: String, symbol: String, arrow: String = "chevron.right") {
         detailLabel = WorkbenchStyle.text(detail, style: .footnote, size: 13, color: WorkbenchStyle.muted)
+        copyTitleLabel = WorkbenchStyle.text(title, style: .body, size: 16, weight: .semibold)
+        tile = UIImageView(image: UIImage(systemName: symbol))
+        arrowView = UIImageView(image: UIImage(systemName: arrow, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
         super.init(frame: .zero)
+        minHeight = heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
         accessibilityLabel = title
         accessibilityValue = detail
-        let titleLabel = WorkbenchStyle.text(title, style: .body, size: 16, weight: .semibold)
-        let copy = WorkbenchStyle.column([titleLabel, detailLabel], spacing: 4)
-        let tile = UIImageView(image: UIImage(systemName: symbol))
+        let copy = WorkbenchStyle.column([copyTitleLabel, detailLabel], spacing: 4)
         tile.tintColor = WorkbenchStyle.action
         tile.backgroundColor = WorkbenchStyle.tile
         tile.layer.cornerRadius = 10
@@ -164,21 +172,22 @@ final class WorkbenchRow: UIButton {
         tile.contentMode = .center
         tile.widthAnchor.constraint(equalToConstant: 40).isActive = true
         tile.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        let arrow = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
-        arrow.tintColor = WorkbenchStyle.action
-        arrow.setContentHuggingPriority(.required, for: .horizontal)
-        let row = UIStackView(arrangedSubviews: [tile, copy, arrow])
+        arrowView.tintColor = WorkbenchStyle.action
+        arrowView.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [tile, copy, arrowView])
         row.alignment = .center
         row.spacing = 12
         row.isUserInteractionEnabled = false
         row.accessibilityElementsHidden = true
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
+        directionalLayoutMargins = .init(top: 12, leading: 0, bottom: 12, trailing: 0)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
+            row.leadingAnchor.constraint(equalTo: layoutMarginsGuide.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor),
+            row.topAnchor.constraint(equalTo: layoutMarginsGuide.topAnchor),
+            row.bottomAnchor.constraint(equalTo: layoutMarginsGuide.bottomAnchor),
+            minHeight
         ])
         configurationUpdateHandler = { button in row.alpha = button.isHighlighted ? 0.62 : 1 }
     }
@@ -188,5 +197,30 @@ final class WorkbenchRow: UIButton {
     func setDetail(_ detail: String) {
         detailLabel.text = detail
         accessibilityValue = detail
+    }
+
+    private var prominentCard = false
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = prominentCard ? 16 : 0
+        layer.masksToBounds = prominentCard
+    }
+
+    /// 未启用时的突出卡片样式；已启用后恢复普通行。
+    func setProminent(_ prominent: Bool) {
+        prominentCard = prominent
+        backgroundColor = prominent ? WorkbenchStyle.keyFace : .clear
+        layer.cornerRadius = prominent ? 16 : 0
+        layer.masksToBounds = prominent
+        layer.cornerCurve = .continuous
+        copyTitleLabel.textColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.ink
+        detailLabel.textColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.muted
+        tile.tintColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.action
+        tile.backgroundColor = prominent ? .clear : WorkbenchStyle.tile
+        arrowView.tintColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.action
+        directionalLayoutMargins = prominent ? .init(top: 14, leading: 18, bottom: 14, trailing: 18)
+                                               : .init(top: 12, leading: 0, bottom: 12, trailing: 0)
+        minHeight.constant = prominent ? 72 : 0
     }
 }

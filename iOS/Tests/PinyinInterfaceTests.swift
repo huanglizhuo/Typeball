@@ -422,7 +422,7 @@ final class PinyinInterfaceTests: XCTestCase {
     // MARK: - 两次点按
 
     func testClearNeedsTwoTapsAndReportsTheResult() {
-        let view = MachineSettingsView(inApp: false)
+        let view = MachineSettingsView(inApp: false, appearance: .workbench)
         var calls = 0, succeeds = true
         view.actions.onClearWords = { calls += 1; $0(succeeds) }
         var title: String? { view.clearWords.title(for: .normal) }
@@ -527,17 +527,19 @@ final class PinyinInterfaceTests: XCTestCase {
         let grid = container.grid
         grid.layoutIfNeeded()
         let count = grid.words.count
+        let start = grid.indexOffset
         grid.contentOffset.y = grid.contentSize.height - grid.bounds.height
         let offset = grid.contentOffset
         grid.layoutIfNeeded()
         settle()
         XCTAssertGreaterThan(grid.words.count, count)
         XCTAssertEqual(grid.contentOffset, offset)
-        XCTAssertEqual(grid.words, engine.state.candidates)
+        XCTAssertEqual(grid.indexOffset, start, "加载更多起点不变")
+        XCTAssertEqual(grid.words, Array(engine.state.candidates.dropFirst(start)))
         XCTAssertEqual(bar.pinyin, engine.state.candidates)
         // 后来加载的候选照常点选。
-        let index = grid.words.count - 1
-        let word = grid.words[index]
+        let index = start + grid.words.count - 1
+        let word = engine.state.candidates[index]
         container.onPinyinCandidate?(index)
         XCTAssertEqual(proxy.text, word)
         XCTAssertFalse(container.isExpanded, "组合结束即收起")
@@ -582,8 +584,145 @@ final class PinyinInterfaceTests: XCTestCase {
         container.onPinyinCandidate?(single)
         XCTAssertTrue(container.isExpanded)
         XCTAssertEqual(container.grid.contentOffset.y, 0)
-        XCTAssertEqual(container.grid.words, engine.state.candidates)
-        XCTAssertTrue(container.grid.words.contains("好"))
+        XCTAssertEqual(container.grid.words, Array(engine.state.candidates.dropFirst(container.grid.indexOffset)))
+        XCTAssertTrue(engine.state.candidates.contains("好"))
+    }
+
+    func testExpandedPanelStartsAfterFullyShownBarCandidatesAndKeepsOriginalIndex() throws {
+        let host = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
+        host.layoutIfNeeded()
+        let candidates = (0..<30).map { $0 % 3 == 0 ? "词\($0)一二三四五六" : "字\($0)" }
+        host.setPinyin(preedit: "nihao", candidates: candidates)
+        host.layoutIfNeeded()
+        host.candidateBar.pinyinRow.contentOffset.x = 40
+
+        // 拼音中回调只跟未上屏拼音走。
+        var pinyinStates: [Bool] = []
+        host.onPinyinChange = { pinyinStates.append($0) }
+        host.setPinyin(preedit: "ni", candidates: candidates)
+        XCTAssertEqual(pinyinStates.last, true)
+        host.setPinyin(preedit: "nihao", candidates: candidates)
+
+        host.setExpanded(true)
+        host.layoutIfNeeded()
+        host.grid.layoutIfNeeded()
+        XCTAssertEqual(host.candidateBar.pinyinRow.contentOffset.x, 0, "展开时先把候选栏滚回开头")
+        let start = host.grid.indexOffset
+        XCTAssertGreaterThan(start, 0, "候选栏放不下全部候选时面板不从 0 重复")
+        XCTAssertEqual(host.grid.words, Array(candidates.dropFirst(start)))
+
+        let firstIndex = IndexPath(item: 0, section: 0)
+        let firstCell = try XCTUnwrap(host.grid.cellForItem(at: firstIndex))
+        if let highlight = firstCell.contentView.subviews.first(where: { !($0 is UIControl) }) {
+            XCTAssertTrue(highlight.isHidden, "起点不是 0 时首格没有首选高亮")
+        } else { XCTFail("首格缺少高亮视图") }
+
+        let column = floor(host.grid.bounds.width / 5)
+        for cell in host.grid.visibleCells {
+            let cols = cell.frame.width / column
+            XCTAssertEqual(cols.rounded(), cols, accuracy: 0.01, "每格占整数列")
+            XCTAssertLessThanOrEqual(cell.frame.width, host.grid.bounds.width + 0.5)
+            let startCol = cell.frame.minX / column
+            XCTAssertEqual(startCol.rounded(), startCol, accuracy: 0.01, "左边缘落在列线上")
+        }
+
+        let button = try XCTUnwrap(firstCell.contentView.subviews.compactMap { $0 as? UIButton }.first)
+        XCTAssertEqual(button.accessibilityIdentifier, "pinyin.grid.\(start)")
+        var tapped: Int?
+        host.onPinyinCandidate = { tapped = $0 }
+        button.sendActions(for: .touchUpInside)
+        XCTAssertEqual(tapped, start, "点选面板首格给出原候选序号")
+
+        let more = candidates + ["追加一", "追加二"]
+        host.setPinyin(preedit: "nihao", candidates: more)
+        XCTAssertEqual(host.grid.indexOffset, start, "加载更多起点不变")
+        XCTAssertEqual(host.grid.words, Array(more.dropFirst(start)))
+
+        // 候选栏放得下全部候选时从 0 开始。
+        host.setExpanded(false)
+        host.setPinyin(preedit: "yi", candidates: ["一", "二"])
+        host.setExpanded(true)
+        host.grid.layoutIfNeeded()
+        XCTAssertEqual(host.grid.indexOffset, 0)
+        XCTAssertEqual(host.grid.words, ["一", "二"])
+        let zeroCell = try XCTUnwrap(host.grid.cellForItem(at: firstIndex))
+        XCTAssertEqual(zeroCell.contentView.subviews.filter { !($0 is UIControl) && !$0.isHidden }.count, 1)
+    }
+
+    func testCandidateBarUnderlineAndSettingsIconLayout() throws {
+        let bar = CandidateBarView(frame: CGRect(x: 0, y: 0, width: 390, height: 38))
+        bar.setPinyin(preedit: "gpyqj", candidates: ["更", "跑", "有", "去", "家"])
+        bar.layoutIfNeeded()
+        bar.pinyinRow.layoutIfNeeded()
+        let preedit = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "pinyin.preedit" })
+        XCTAssertEqual(preedit.frame.minY, 4.5, accuracy: 0.01)
+        XCTAssertEqual(preedit.frame.height, 10.5, accuracy: 0.01)
+        let cell = try XCTUnwrap(bar.pinyinRow.cellForItem(at: IndexPath(item: 0, section: 0)))
+        let underline = try XCTUnwrap(cell.contentView.subviews.first { !($0 is UIControl) })
+        XCTAssertFalse(underline.isHidden)
+        XCTAssertEqual(underline.frame.height, 2, accuracy: 0.01)
+        XCTAssertLessThanOrEqual(underline.frame.maxY, 33.5)
+        XCTAssertGreaterThan(underline.frame.minY, 25)
+        XCTAssertEqual(underline.frame.midX, cell.contentView.bounds.midX, accuracy: 0.5)
+        let gear = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "candidate.settings.icon" })
+        bar.layoutIfNeeded()
+        let imageFrame = gear.convert(gear.bounds, to: bar)
+        XCTAssertEqual(imageFrame.midX, 31, accuracy: 0.5)
+        XCTAssertEqual(imageFrame.midY, 19, accuracy: 0.5)
+        XCTAssertEqual(imageFrame.width, 18, accuracy: 0.1)
+        XCTAssertEqual(imageFrame.height, 18, accuracy: 0.1)
+
+        // 横向候选右边还有内容时有渐隐 mask，滚到底后撤掉。
+        bar.setPinyin(preedit: "yi", candidates: (0..<60).map { "候选\($0)" })
+        bar.layoutIfNeeded()
+        bar.pinyinRow.layoutIfNeeded()
+        XCTAssertNotNil(bar.pinyinRow.layer.mask)
+        bar.pinyinRow.contentOffset.x = max(0, bar.pinyinRow.contentSize.width - bar.pinyinRow.bounds.width)
+        bar.pinyinRow.layoutIfNeeded()
+        XCTAssertNil(bar.pinyinRow.layer.mask)
+    }
+
+    func testPinyinDescendersDoNotTouchCandidatesOrUnderline() throws {
+        func alphaRange(_ view: UIView, in bar: UIView) -> ClosedRange<Double> {
+            let rect = view.convert(view.bounds, to: bar)
+            let img = UIGraphicsImageRenderer(size: bar.bounds.size).image { ctx in
+                ctx.cgContext.translateBy(x: rect.minX, y: rect.minY)
+                view.layer.render(in: ctx.cgContext)
+            }
+            let cg = img.cgImage!
+            let bpr = cg.bytesPerRow
+            let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: bpr * cg.height)
+            let c = CGContext(data: buf, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: bpr,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.clear(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            var lo: Int?, hi: Int?
+            for y in 0..<cg.height {
+                var hit = false
+                for x in 0..<cg.width where buf[y * bpr + x * 4 + 3] > 40 { hit = true; break }
+                if hit { if lo == nil { lo = y }; hi = y }
+            }
+            buf.deallocate()
+            return Double(lo!) / img.scale...Double(hi! + 1) / img.scale
+        }
+        for height in [38.0, 31.67] as [CGFloat] {
+            let bar = CandidateBarView(frame: CGRect(x: 0, y: 0, width: 390, height: height))
+            bar.overrideUserInterfaceStyle = .light
+            bar.setPinyin(preedit: "gpyqj", candidates: ["光谱仪器就", "光谱仪器"])
+            bar.layoutIfNeeded()
+            bar.pinyinRow.layoutIfNeeded()
+            let cell = try XCTUnwrap(bar.pinyinRow.cellForItem(at: IndexPath(item: 0, section: 0)))
+            let button = try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? PinyinButton }.first)
+            button.layoutIfNeeded()
+            let preedit = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "pinyin.preedit" } as? UILabel)
+            let line = height / 38
+            let pre = alphaRange(preedit, in: bar), cand = alphaRange(button.titleLabel!, in: bar)
+            let underlineY = 31 * line
+            XCTAssertGreaterThan(pre.lowerBound, 4.5 * line)
+            XCTAssertLessThan(pre.upperBound + 0.5 * line, cand.lowerBound, "拼音下伸碰候选：\(pre) vs \(cand)")
+            XCTAssertLessThan(cand.upperBound + 0.5 * line, underlineY, "候选字底碰红线：\(cand)")
+            XCTAssertLessThanOrEqual(underlineY + 2 * line, 33.5 * line + 0.001, "短线超出纸条")
+        }
     }
 
     func testGridClosesWithLanguageSettingsAndDisappearance() {

@@ -70,7 +70,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private lazy var undoClearButton: UIButton = {
         var configuration = UIButton.Configuration.filled()
         configuration.title = String(localized: "已清空 · 撤销")
-        configuration.baseBackgroundColor = WorkbenchStyle.Trial.stageBottom
+        configuration.baseBackgroundColor = WorkbenchStyle.Trial.undoBackground
         configuration.baseForegroundColor = .white
         configuration.cornerStyle = .capsule
         let button = UIButton(configuration: configuration)
@@ -254,6 +254,10 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         container.keyboardView.onStrike = { [weak self] key in
             self?.paper.strike(key)
         }
+        container.onPinyinChange = { [weak self] composing in
+            self?.paper.setComposing(composing)
+            self?.updateDocumentActions()
+        }
 
         NSLayoutConstraint.activate([
             paper.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 9),
@@ -285,9 +289,15 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     }
 
     private func updateStageColors() {
-        stage.colors = [WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageBottom]
-            .map { $0.resolvedColor(with: traitCollection).cgColor }
-        stage.locations = [0, 0.12, 0.36]
+        if traitCollection.userInterfaceStyle == .dark {
+            stage.colors = [WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageBottom]
+                .map { $0.resolvedColor(with: traitCollection).cgColor }
+            stage.locations = [0, 0.12, 0.36]
+        } else {
+            stage.colors = [WorkbenchStyle.Trial.stageTop, WorkbenchStyle.Trial.stageBottom]
+                .map { $0.resolvedColor(with: traitCollection).cgColor }
+            stage.locations = [0, 1]
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -440,7 +450,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     }
     private func updateDocumentActions() {
         let hasText = textView.hasText
-        textView.accessibilityHint = hasText ? nil : String(localized: "敲一个键，开始试打")
+        textView.accessibilityHint = hasText || paper.isComposing ? nil : String(localized: "敲一个键，开始试打")
         guard playButton.isEnabled != hasText else { return }
         playButton.isEnabled = hasText
         updateOptions()

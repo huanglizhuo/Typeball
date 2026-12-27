@@ -10,15 +10,33 @@ enum KeyboardStatus {
 final class RootViewController: UIViewController {
     private let guide = WorkbenchRow(String(localized: "启用键盘"), detail: "", symbol: "keyboard")
     private let access = WorkbenchRow(String(localized: "开启击键声"),
-        detail: String(localized: "想在其他 App 里听到击键声，需要开启「完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。"),
-        symbol: "speaker.wave.2")
+        detail: String(localized: "需开启完全访问，不联网"), symbol: "speaker.wave.2", arrow: "arrow.up.right")
     private let preview = WorkbenchStyle.text("", style: .title2, size: 27)
+    private let logo = UIImageView(image: UIImage(named: "LaunchIcon"))
+    private var contentStack: UIStackView!
+    private var routesStack: UIStackView!
+    private var guideEnabled: Bool?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.backButtonTitle = String(localized: "返回")
+        navigationItem.backButtonDisplayMode = .minimal
         view.backgroundColor = WorkbenchStyle.page
         makeNavigationHeader()
+
+        logo.contentMode = .scaleAspectFill
+        logo.layer.cornerRadius = 9
+        logo.layer.cornerCurve = .continuous
+        logo.clipsToBounds = true
+        logo.widthAnchor.constraint(equalToConstant: 39).isActive = true
+        logo.heightAnchor.constraint(equalToConstant: 39).isActive = true
+        let name = WorkbenchStyle.text("Typeball", style: .title2, size: 25, weight: .bold)
+        name.numberOfLines = 1
+        name.maximumContentSizeCategory = .accessibilityLarge
+        name.accessibilityTraits.insert(.header)
+        let brand = UIStackView(arrangedSubviews: [logo, name])
+        brand.spacing = 10
+        brand.alignment = .center
 
         let heading = WorkbenchStyle.title(String(localized: "试打台"))
         let language = WorkbenchStyle.text(String(localized: "中文拼音 · 英文"), style: .footnote, size: 13, weight: .semibold,
@@ -35,10 +53,13 @@ final class RootViewController: UIViewController {
         preview.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .monospacedSystemFont(ofSize: 27, weight: .regular))
         let caption = WorkbenchStyle.text(String(localized: "试打示例"), style: .footnote, size: 13, weight: .semibold,
                                           color: WorkbenchStyle.redInk)
-        let sheet = WorkbenchStyle.column([caption, preview, UIView()], spacing: 16,
+        let windowImage = UIImageView(image: TypewriterSkin.artwork("home-window", extension: "png").flatMap { UIImage(contentsOfFile: $0.path) })
+        windowImage.contentMode = .scaleAspectFit
+        windowImage.isAccessibilityElement = false
+        windowImage.heightAnchor.constraint(equalTo: windowImage.widthAnchor, multiplier: 164.0 / 1098.0).isActive = true
+        let sheet = WorkbenchStyle.column([caption, preview, windowImage], spacing: 16,
                                            padding: .init(top: 23, leading: 22, bottom: 24, trailing: 22))
         sheet.backgroundColor = WorkbenchStyle.paper
-        sheet.heightAnchor.constraint(greaterThanOrEqualToConstant: 223).isActive = true
 
         let start = WorkbenchStyle.primary(String(localized: "开始试打"))
         start.accessibilityIdentifier = "home.try"
@@ -56,29 +77,16 @@ final class RootViewController: UIViewController {
         access.accessibilityIdentifier = "home.fullAccess"
         access.accessibilityHint = String(localized: "打开系统设置")
         access.addTarget(self, action: #selector(openSystemSettings), for: .touchUpInside)
-        let routes = WorkbenchStyle.column([WorkbenchStyle.rule(), guide, access, WorkbenchStyle.rule()], spacing: 0)
-        let stack = WorkbenchStyle.column([header, machine, routes], spacing: 18)
-        stack.setCustomSpacing(27, after: machine)
-        WorkbenchStyle.place(stack, in: view)
+        routesStack = WorkbenchStyle.column([], spacing: 0)
+        contentStack = WorkbenchStyle.column([brand, header, machine, routesStack], spacing: 18)
+        contentStack.setCustomSpacing(27, after: machine)
+        WorkbenchStyle.place(contentStack, in: view)
+        refreshStatus()
         NotificationCenter.default.addObserver(self, selector: #selector(refreshStatus(_:)),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     private func makeNavigationHeader() {
-        let logo = UIImageView(image: UIImage(named: "LaunchIcon"))
-        logo.contentMode = .scaleAspectFit
-        logo.widthAnchor.constraint(equalToConstant: 39).isActive = true
-        logo.heightAnchor.constraint(equalToConstant: 39).isActive = true
-        let name = WorkbenchStyle.text("Typeball", style: .title2, size: 25, weight: .bold)
-        name.numberOfLines = 1
-        name.accessibilityTraits.insert(.header)
-        let brand = UIStackView(arrangedSubviews: [logo, name])
-        brand.spacing = 9
-        brand.alignment = .center
-        let brandItem = UIBarButtonItem(customView: brand)
-        if #available(iOS 26, *) { brandItem.hidesSharedBackground = true }
-        navigationItem.leftBarButtonItem = brandItem
-
         let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain,
                                        target: self, action: #selector(openSettings))
         settings.accessibilityLabel = String(localized: "设置")
@@ -86,15 +94,21 @@ final class RootViewController: UIViewController {
         navigationItem.rightBarButtonItem = settings
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        logo.layer.borderWidth = 1 / traitCollection.displayScale
+        logo.layer.borderColor = WorkbenchStyle.line.cgColor
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         navigationItem.backBarButtonItem = nil
-        navigationItem.backButtonDisplayMode = .default
-        refreshStatus()
+        navigationItem.backButtonDisplayMode = .minimal
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        navigationItem.backButtonDisplayMode = .minimal
         // 设置页可能刚改过语言。
         preview.text = KeyboardSettings().language == .chinese
             ? "你好，世界。\n打字机装在\n口袋里。"
@@ -102,10 +116,32 @@ final class RootViewController: UIViewController {
         refreshStatus()
     }
 
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if isViewLoaded { logo.layer.borderColor = WorkbenchStyle.line.cgColor }
+    }
+
     @objc private func refreshStatus(_ notification: Notification? = nil) {
-        guide.setDetail(KeyboardStatus.isEnabled
-                        ? String(localized: "已启用 · 长按地球键切换")
-                        : String(localized: "尚未启用 · 在其他 App 使用"))
+        let enabled = KeyboardStatus.isEnabled
+        if guideEnabled != enabled {
+            guideEnabled = enabled
+            guide.setProminent(!enabled)
+            guide.setDetail(enabled ? String(localized: "已启用 · 长按地球键切换") : String(localized: "未启用，点按查看步骤"))
+            guide.removeFromSuperview()
+            if enabled {
+                for view in routesStack.arrangedSubviews { routesStack.removeArrangedSubview(view); view.removeFromSuperview() }
+                routesStack.addArrangedSubview(WorkbenchStyle.rule())
+                routesStack.addArrangedSubview(guide)
+                routesStack.addArrangedSubview(access)
+                routesStack.addArrangedSubview(WorkbenchStyle.rule())
+            } else {
+                for view in routesStack.arrangedSubviews { routesStack.removeArrangedSubview(view); view.removeFromSuperview() }
+                routesStack.addArrangedSubview(WorkbenchStyle.rule())
+                routesStack.addArrangedSubview(access)
+                routesStack.addArrangedSubview(WorkbenchStyle.rule())
+                contentStack.insertArrangedSubview(guide, at: 2)
+            }
+        }
         access.isHidden = !KeyboardSettings().suggestsFullAccess
     }
 

@@ -5,10 +5,7 @@ final class SettingsViewController: UIViewController {
     private var settings = KeyboardSettings()
 
     init() {
-        controls = MachineSettingsView(inApp: true, appearance: .init(
-            page: WorkbenchStyle.page, paper: WorkbenchStyle.paper, ink: WorkbenchStyle.ink,
-            muted: WorkbenchStyle.muted, rule: WorkbenchStyle.line, action: WorkbenchStyle.action,
-            accent: WorkbenchStyle.redInk, keyFace: WorkbenchStyle.keyFace, keyInk: WorkbenchStyle.keyInk))
+        controls = MachineSettingsView(inApp: true, appearance: .workbench)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -19,6 +16,8 @@ final class SettingsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = String(localized: "设置")
+        navigationItem.backButtonTitle = String(localized: "返回")
+        navigationItem.backButtonDisplayMode = .minimal
         controls.actions.onLanguage = { [weak self] in self?.settings.language = $0 }
         controls.actions.onTheme = { [weak self] in
             self?.settings.theme = $0
@@ -37,6 +36,8 @@ final class SettingsViewController: UIViewController {
         // 试打页每次出现都重读设置并配置引擎，这里只需写入。
         controls.actions.onLearnsWords = { [weak self] in self?.settings.learnsWords = $0 }
         controls.actions.onFuzzy = { [weak self] in self?.settings.fuzzyPinyin = $0 }
+        controls.actions.onOpenPrivacy = { [weak self] in self?.navigationController?.pushViewController(SettingsDetailViewController(kind: .privacy), animated: true) }
+        controls.actions.onOpenAbout = { [weak self] in self?.navigationController?.pushViewController(SettingsDetailViewController(kind: .about), animated: true) }
         controls.actions.onClearWords = { [weak self] done in
             guard let self else { return done(false) }
             settings.forgetKeptWords()
@@ -51,10 +52,6 @@ final class SettingsViewController: UIViewController {
         controls.showsCalibration = traitCollection.userInterfaceIdiom == .phone
 #endif
         controls.calibration.addTarget(self, action: #selector(openCalibration), for: .touchUpInside)
-        let scope = settings.isShared ? String(localized: "这些偏好与键盘扩展共享；键盘内的改动需开启完全访问才会同步回来。") : String(localized: "键盘扩展中的偏好可在键盘左上角单独设置。")
-        controls.setHint([scope,
-                          String(localized: "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"),
-                          String(localized: "拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。")].joined(separator: "\n\n"))
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -72,6 +69,91 @@ final class SettingsViewController: UIViewController {
     }
     private func refresh() {
         controls.display(settings)
+        let scope = settings.isShared ? String(localized: "这些偏好与键盘扩展共享；键盘内的改动需开启完全访问才会同步回来。") : String(localized: "键盘扩展中的偏好可在键盘左上角单独设置。")
+        controls.setHint(scope)
     }
     @objc private func openCalibration() { navigationController?.pushViewController(KeyboardCalibrationViewController(), animated: true) }
+}
+
+/// 隐私与关于子页：普通滚动文字页。
+final class SettingsDetailViewController: UIViewController {
+    enum Kind { case privacy, about }
+
+    private let kind: Kind
+
+    init(kind: Kind) {
+        self.kind = kind
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let titleText = kind == .privacy ? String(localized: "隐私") : String(localized: "关于")
+        title = titleText
+        navigationItem.title = titleText
+        navigationItem.backButtonTitle = String(localized: "返回")
+        navigationItem.backButtonDisplayMode = .minimal
+        view.backgroundColor = WorkbenchStyle.page
+        if kind == .privacy {
+            let body = WorkbenchStyle.text(String(localized: "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"),
+                                           style: .body, size: 16, color: WorkbenchStyle.ink)
+            body.accessibilityIdentifier = "settings.privacy.body"
+            WorkbenchStyle.place(WorkbenchStyle.column([WorkbenchStyle.paperCard([body])], spacing: 14), in: view)
+        } else {
+            let versionLabel = WorkbenchStyle.text(String(localized: "版本"), style: .footnote, size: 13, weight: .semibold, color: WorkbenchStyle.muted)
+            let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+            let versionValue = WorkbenchStyle.text("\(short) (\(build))", style: .body, size: 17, color: WorkbenchStyle.ink)
+            versionValue.accessibilityIdentifier = "about.version"
+
+            let licenseTitle = WorkbenchStyle.text(String(localized: "开源许可"), style: .headline, size: 17, weight: .semibold)
+            let summary = WorkbenchStyle.text(String(localized: "拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。"),
+                                             style: .body, size: 15, color: WorkbenchStyle.ink)
+            let links = WorkbenchStyle.column([
+                linkButton(String(localized: "librime 源码与许可"), url: "https://github.com/rime/librime", id: "about.link.librime"),
+                linkButton(String(localized: "万象拼音 rime_wanxiang 源码"), url: "https://github.com/amzxyz/rime_wanxiang", id: "about.link.wanxiang"),
+                linkButton(String(localized: "CC BY 4.0 许可全文"), url: "https://creativecommons.org/licenses/by/4.0/", id: "about.link.license")
+            ], spacing: 6)
+            var cards: [UIView] = [
+                WorkbenchStyle.paperCard([versionLabel, versionValue]),
+                WorkbenchStyle.paperCard([licenseTitle, summary, links], spacing: 12)
+            ]
+            for notice in [("librime", String(localized: "librime 许可文本")), ("wanxiang", String(localized: "万象拼音许可文本"))] {
+                guard let text = noticeText(notice.0) else { continue }
+                let label = WorkbenchStyle.text(text, style: .caption1, size: 11, color: WorkbenchStyle.muted)
+                label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedSystemFont(ofSize: 11, weight: .regular), maximumPointSize: 15)
+                cards.append(WorkbenchStyle.paperCard([WorkbenchStyle.text(notice.1, style: .headline, size: 15, weight: .semibold), label], spacing: 10))
+            }
+            WorkbenchStyle.place(WorkbenchStyle.column(cards, spacing: 14), in: view)
+        }
+    }
+
+    private func noticeText(_ name: String) -> String? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "txt", subdirectory: "NOTICES") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    private func linkButton(_ title: String, url: String, id: String) -> UIButton {
+        let button = UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.title = title
+        config.image = UIImage(systemName: "arrow.up.right")
+        config.imagePlacement = .trailing
+        config.imagePadding = 6
+        config.baseForegroundColor = WorkbenchStyle.action
+        config.contentInsets = .init(top: 8, leading: 0, bottom: 8, trailing: 0)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var updated = attributes
+            updated.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15))
+            return updated
+        }
+        button.configuration = config
+        button.contentHorizontalAlignment = .leading
+        button.accessibilityIdentifier = id
+        button.addAction(UIAction { _ in
+            if let target = URL(string: url) { UIApplication.shared.open(target) }
+        }, for: .touchUpInside)
+        return button
+    }
 }
