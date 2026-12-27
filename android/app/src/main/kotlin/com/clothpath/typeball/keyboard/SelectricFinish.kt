@@ -219,7 +219,7 @@ internal class SelectricChassis(private val context: Context) {
         val w = rect.width().roundToInt()
         val h = (height * 38 / 324).roundToInt()
         if (w <= 0 || h <= 0) return
-        val key = "$w,$h,$coversDividers"
+        val key = "$w,$h,$coversDividers,${colors.paper}"
         if (key != wellKey) {
             wellKey = key
             well = drawWell(w, h, rect.width(), height * 38 / 324)
@@ -238,9 +238,11 @@ internal class SelectricChassis(private val context: Context) {
         val sy = exactHeight / 38
         canvas.scale(sx, sy)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Paint the four menu studs over with the strip's paper colour, always.
+        fill.color = colors.paper
+        canvas.drawRect(21f, 9f, 41f, 29f, fill)
         if (coversDividers) {
             // Paint the strip's paper over its two printed slot dividers, under the shade.
-            fill.color = colors.paper
             for (x in listOf(154f, 257f)) canvas.drawRect(x - 2, 9f, x + 2, 29f, fill)
         }
         val aperture = RectF(12.7f, 4.5f, 377.3f, 33.5f)

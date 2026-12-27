@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="workbench_page">#171F23</color>
-    <color name="paper">#302C28</color>
-    <color name="ink">#FAF0DF</color>
-    <color name="muted">#C9BCAB</color>
-    <color name="line">#51493F</color>
-    <color name="deck">#123C41</color>
-    <color name="action">#AEE5DF</color>
-    <color name="key_face">#AEE5DF</color>
-    <color name="tile">#39364B</color>
-    <color name="red_ink">#FF9A89</color>
+    <color name="workbench_paper">#302C28</color>
+    <color name="workbench_ink">#FAF0DF</color>
+    <color name="workbench_muted">#C9BCAB</color>
+    <color name="workbench_rule">#51493F</color>
+    <color name="workbench_deck">#123C41</color>
+    <color name="workbench_action">#AEE5DF</color>
+    <color name="workbench_key_face">#AEE5DF</color>
+    <color name="workbench_accent">#FF9A89</color>
+    <color name="workbench_switch_track">#2F8F8A</color>
 </resources>

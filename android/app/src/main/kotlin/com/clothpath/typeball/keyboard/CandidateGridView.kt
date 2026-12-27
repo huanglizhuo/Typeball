@@ -9,15 +9,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.BaseAdapter
-import android.widget.LinearLayout
 import android.widget.ListView
 import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * The expanded candidates, over the key area: cells of their own width packed into rows,
+ * The expanded candidates, over the key area: a fixed five-column grid packed into rows
  * which the platform list recycles, so thousands of candidates cost a screenful of views.
+ * Taps report the original candidate index; the first row does not stretch a partial row.
  */
 internal class CandidateGridView(context: Context) : ListView(context) {
     var onSelect: ((Int) -> Unit)? = null
@@ -29,15 +29,19 @@ internal class CandidateGridView(context: Context) : ListView(context) {
     private var candidates: List<String> = emptyList()
     private var hasMore = false
     private var requested = false
-    private val widths = ArrayList<Int>()
-    private val rows = ArrayList<IntRange>()
+    private var start = 0
+    private val spans = HashMap<Int, Int>()
+    private val rows = ArrayList<ArrayList<Cell>>()
+
+    private class Cell(val index: Int, val column: Int, val span: Int)
+    internal val startIndex get() = start
 
     private val rowsAdapter = object : BaseAdapter() {
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup) =
-            row(position, convertView as LinearLayout? ?: LinearLayout(context))
+            row(position, convertView as GridRow? ?: GridRow(context))
     }
 
     var colors = KeyboardColors.LIGHT
@@ -73,43 +77,74 @@ internal class CandidateGridView(context: Context) : ListView(context) {
     }
 
     /** More of the same composition is appended in place; anything else starts at the top. */
-    fun show(preedit: String, candidates: List<String>, hasMore: Boolean) {
-        val appends = preedit == this.preedit && candidates.size >= this.candidates.size &&
-            candidates.subList(0, this.candidates.size) == this.candidates
+    fun show(preedit: String, candidates: List<String>, hasMore: Boolean, startIndex: Int? = null) {
+        val previousSize = this.candidates.size
+        val samePreedit = preedit == this.preedit
+        val samePrefix = samePreedit && candidates.size >= previousSize &&
+            candidates.subList(0, previousSize) == this.candidates
+        val appends = startIndex == null && samePrefix
         this.hasMore = hasMore
         requested = false
-        if (appends && candidates.size == this.candidates.size) return
+        if (appends && candidates.size == previousSize) return
+        val nextStart = (if (!samePreedit) startIndex ?: 0 else startIndex ?: start).coerceIn(0, candidates.size)
+        val fullRepack = !appends || nextStart != start
+        if (!samePrefix) spans.clear()
+        this.start = nextStart
         this.preedit = preedit
         this.candidates = candidates
-        if (!appends) {
-            widths.clear()
-            rows.clear()
-        }
-        pack()
+        if (fullRepack) packAll() else packAppend(previousSize)
         rowsAdapter.notifyDataSetChanged()
         if (!appends) scrollToTop()
     }
 
     fun scrollToTop() {
-        smoothScrollBy(0, 0) // Stops a fling.
+        smoothScrollBy(0, 0)
         setSelection(0)
     }
 
-    /** Fills rows from the first candidate that is not in a full one. */
-    private fun pack() {
+    /** Repacks all rows from [start], reusing cached column spans. */
+    private fun packAll() {
+        rows.clear()
         if (width == 0) return
-        var start = if (rows.isEmpty()) 0 else rows.removeAt(rows.lastIndex).first
-        var used = 0
+        var row = ArrayList<Cell>()
+        rows.add(row)
+        var column = 0
         for (i in start until candidates.size) {
-            if (i == widths.size) widths.add(cellWidth(i))
-            if (i > start && used + widths[i] > width) {
-                rows.add(start until i)
-                start = i
-                used = 0
+            val span = spanAt(i)
+            if (column + span > 5 && row.isNotEmpty()) {
+                row = ArrayList()
+                rows.add(row)
+                column = 0
             }
-            used += widths[i]
+            row.add(Cell(i, column, span))
+            column += span
         }
-        if (start < candidates.size) rows.add(start until candidates.size)
+        if (row.isEmpty()) rows.removeAt(rows.lastIndex)
+    }
+
+    /** Fills rows from the first candidate that is not in a full one. */
+    private fun packAppend(fromIndex: Int) {
+        if (width == 0) return
+        var row = rows.lastOrNull() ?: ArrayList<Cell>().also { rows.add(it) }
+        var column = row.lastOrNull()?.let { it.column + it.span } ?: 0
+        for (i in fromIndex until candidates.size) {
+            val span = spanAt(i)
+            if (column + span > 5 && row.isNotEmpty()) {
+                row = ArrayList()
+                rows.add(row)
+                column = 0
+            }
+            row.add(Cell(i, column, span))
+            column += span
+        }
+    }
+
+    private fun spanAt(index: Int): Int = spans.getOrPut(index) { columnSpan(index, width / 5f) }
+
+    private fun columnSpan(index: Int, columnWidth: Float): Int {
+        style(measure, index)
+        val needed = max(52 * density, measure.measureText() + 28 * density)
+        return ceil(needed / columnWidth).toInt().coerceIn(1, 5)
     }
 
     private fun style(label: LabelView, index: Int) {
@@ -119,30 +154,28 @@ internal class CandidateGridView(context: Context) : ListView(context) {
         label.text = candidates[index]
     }
 
-    private fun cellWidth(index: Int): Int {
-        style(measure, index)
-        return min(width, ceil(max(52 * density, measure.measureText() + 28 * density)).toInt())
-    }
-
     private val rowHeight get() = ((if (height < 200 * density) 40 else 46) * density).toInt()
 
-    private fun row(position: Int, view: LinearLayout): View {
-        val range = rows[position]
+    private fun row(position: Int, view: GridRow): View {
+        val cells = rows[position]
+        view.cells = cells
         view.layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, rowHeight)
-        while (view.childCount < range.count()) view.addView(cell())
+        while (view.childCount < cells.size) view.addView(cell())
         for (i in 0 until view.childCount) {
             val label = view.getChildAt(i) as LabelView
-            val index = range.first + i
-            label.visibility = if (index > range.last) View.GONE else View.VISIBLE
-            if (index > range.last) continue
+            val cell = cells.getOrNull(i)
+            if (cell == null) {
+                label.visibility = View.GONE
+                continue
+            }
+            label.visibility = View.VISIBLE
+            val index = cell.index
             style(label, index)
             if (label.tag !== colors) paintCell(label)
             label.resourceId = "pinyin.grid.$index"
             label.isSelected = index == 0
+            label.isClickable = true
             label.setOnClickListener { onSelect?.invoke(index) }
-            // Full rows share their spare width; the last one stays at the left.
-            val stretch = if (position < rows.lastIndex) widths[index].toFloat() else 0f
-            label.layoutParams = LinearLayout.LayoutParams(widths[index], LinearLayout.LayoutParams.MATCH_PARENT, stretch)
         }
         return view
     }
@@ -168,9 +201,42 @@ internal class CandidateGridView(context: Context) : ListView(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        widths.clear()
-        rows.clear()
-        pack()
-        rowsAdapter.notifyDataSetChanged()
+        if (w != oldw) {
+            spans.clear()
+            packAll()
+        }
+        if (w != oldw || h != oldh) rowsAdapter.notifyDataSetChanged()
+    }
+
+    private class GridRow(context: Context) : ViewGroup(context) {
+        var cells: List<Cell> = emptyList()
+
+        // Cells stay on their column lines; the spare tail of a partial row stays empty.
+        private fun left(col: Int, w: Int) = (col * (w / 5f)).roundToInt()
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            val h = MeasureSpec.getSize(heightMeasureSpec)
+            for (i in 0 until childCount) {
+                val cell = cells.getOrNull(i) ?: continue
+                val l = left(cell.column, w)
+                val r = left(cell.column + cell.span, w)
+                getChildAt(i).measure(
+                    MeasureSpec.makeMeasureSpec(r - l, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
+                )
+            }
+            setMeasuredDimension(w, h)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val w = r - l
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                val cell = cells.getOrNull(i)
+                if (child.visibility == GONE || cell == null) continue
+                child.layout(left(cell.column, w), 0, left(cell.column + cell.span, w), b - t)
+            }
+        }
     }
 }

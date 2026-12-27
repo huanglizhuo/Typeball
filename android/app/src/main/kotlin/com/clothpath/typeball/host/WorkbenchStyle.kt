@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.LinearGradient
 import android.graphics.Path
+import android.graphics.Shader
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -73,12 +75,24 @@ object WorkbenchStyle {
 
     object Trial {
         val stageTop = Shade(0xEFEAE1, 0x172831)
-        val stageBottom = opaque(0x14242D)
+        val stageBottom = Shade(0xDDD5C6, 0x14242D)
+        val undoBackground = opaque(0x14242D)
         val title = Shade(0x172832, 0xF8F4EE)
         val model = Shade(0x52636A, 0xC8D3D7)
         val paper = opaque(0xE9E6DF)
-        val hint = opaque(0x62625D)
+        val hint = Shade(0x52473D, 0x62625D)
         val caret = opaque(0xCB4829)
+
+        fun colors(context: Context) = if (isDark(context))
+            intArrayOf(stageTop(context), stageTop(context), stageBottom(context))
+        else intArrayOf(stageTop(context), stageBottom(context))
+
+        fun positions(context: Context) =
+            if (isDark(context)) floatArrayOf(0f, 0.12f, 0.36f) else floatArrayOf(0f, 1f)
+
+        fun shader(context: Context, startY: Float, endY: Float) = LinearGradient(
+            0f, startY, 0f, endY, colors(context), positions(context), Shader.TileMode.CLAMP,
+        )
     }
 
     /** Page-coloured, edge-to-edge system bars. */
@@ -139,7 +153,7 @@ object WorkbenchStyle {
 
 // The pages outside the trial sheet are the platform's own controls; these only set them up.
 
-fun Context.label(string: CharSequence, size: Float, color: Int = getColor(R.color.ink), bold: Boolean = false) =
+fun Context.label(string: CharSequence, size: Float, color: Int = getColor(R.color.workbench_ink), bold: Boolean = false) =
     TextView(this).apply {
         text = string
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
@@ -159,7 +173,7 @@ fun Context.column(vararg views: View, gap: Int = 0) = LinearLayout(this).apply 
     }
 }
 
-fun Context.rule(color: Int = getColor(R.color.line), height: Int = 1) = View(this).apply {
+fun Context.rule(color: Int = getColor(R.color.workbench_rule), height: Int = 1) = View(this).apply {
     setBackgroundColor(color)
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(height))
 }
@@ -168,10 +182,10 @@ fun Context.rule(color: Int = getColor(R.color.line), height: Int = 1) = View(th
 fun Context.deckSheet(content: View, button: View, ribbon: Int, radius: Int): LinearLayout {
     val deck = column(button).apply {
         setPadding(dp(12), dp(10), dp(12), dp(10))
-        setBackgroundColor(getColor(R.color.deck))
+        setBackgroundColor(getColor(R.color.workbench_deck))
     }
-    return column(content, rule(getColor(R.color.ribbon), ribbon), deck).apply {
-        background = rounded(getColor(R.color.paper), radius)
+    return column(content, rule(getColor(R.color.workbench_ribbon), ribbon), deck).apply {
+        background = rounded(getColor(R.color.workbench_paper), radius)
         clipToOutline = true
     }
 }
@@ -182,14 +196,25 @@ fun Context.rounded(color: Int, radius: Int) = GradientDrawable().apply {
     cornerRadius = dp(radius).toFloat()
 }
 
+/** A paper card around [content], matching the settings subpages. */
+fun Context.paperCard(content: View, radius: Int = 17, padding: Int = 18): LinearLayout {
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
+        background = rounded(getColor(R.color.workbench_paper), radius)
+    }
+    card.addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    return card
+}
+
 /** The full-width key-coloured button: title leading, an icon trailing ([setButtonIcon]). */
 fun Context.keyButton(title: String, icon: Int) = Button(this).apply {
     text = title
     isAllCaps = false
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-    setTextColor(getColor(R.color.key_ink))
-    backgroundTintList = ColorStateList.valueOf(getColor(R.color.key_face))
-    compoundDrawableTintList = ColorStateList.valueOf(getColor(R.color.key_ink))
+    setTextColor(getColor(R.color.workbench_key_ink))
+    backgroundTintList = ColorStateList.valueOf(getColor(R.color.workbench_key_face))
+    compoundDrawableTintList = ColorStateList.valueOf(getColor(R.color.workbench_key_ink))
     minHeight = dp(54)
     setPadding(dp(16), dp(10), dp(16), dp(10))
     setButtonIcon(icon)
@@ -206,8 +231,9 @@ fun Toolbar.titleIsHeading() {
 fun Activity.backBar(title: String) = Toolbar(this).apply {
     this.title = title
     titleIsHeading()
+    setTitleTextColor(getColor(R.color.workbench_ink))
     setNavigationIcon(R.drawable.ic_chevron_backward)
-    navigationIcon?.setTint(getColor(R.color.ink))
+    navigationIcon?.setTint(getColor(R.color.workbench_action))
     navigationContentDescription = getString(R.string.back)
     setNavigationOnClickListener { finish() }
 }

@@ -3,6 +3,8 @@ package com.clothpath.typeball.host
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
@@ -11,60 +13,130 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toolbar
+import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.data.KeyboardSettings
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+internal enum class StepPhase { DONE, CURRENT, UPCOMING }
+
+internal fun guidePhases(status: KeyboardStatus): List<StepPhase> = when (status) {
+    KeyboardStatus.DISABLED -> listOf(StepPhase.CURRENT, StepPhase.UPCOMING, StepPhase.UPCOMING)
+    KeyboardStatus.ENABLED -> listOf(StepPhase.DONE, StepPhase.CURRENT, StepPhase.UPCOMING)
+    KeyboardStatus.SELECTED -> listOf(StepPhase.DONE, StepPhase.DONE, StepPhase.CURRENT)
+}
+
+private class StepViews(
+    val card: LinearLayout, val badge: TextView, val heading: TextView,
+    val detail: TextView, val status: TextView,
+)
 
 /** GuideViewController, with the Android steps: enable the input method, then switch to it. */
 class GuideActivity : WorkbenchActivity() {
-    private lateinit var open: Button
+    private val steps = ArrayList<StepViews>()
+    private lateinit var choose: Button
+    private lateinit var practice: Button
     private lateinit var field: EditText
     private lateinit var success: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val muted = getColor(R.color.muted)
+        val muted = getColor(R.color.workbench_muted)
         val heading = label(getString(R.string.guide_row), 34f, bold = true).apply { heading() }
         val introduction = label(getString(R.string.guide_intro), 15f, muted)
-        val practice = stepRow(3, R.string.guide_step3_title, R.string.guide_step3)
-        addPractice(practice.getChildAt(1) as LinearLayout)
-        val instructions = column(
-            stepRow(1, R.string.guide_step1_title, R.string.guide_step1), rule(),
-            stepRow(2, R.string.guide_step2_title, R.string.guide_step2), rule(), practice, gap = 14,
-        ).apply { setPadding(dp(16), dp(16), dp(16), dp(16)) }
 
-        open = keyButton(getString(R.string.guide_open_settings), R.drawable.ic_arrow_up_right)
-        open.tag = "guide.openSettings"
-        open.setOnClickListener { openSystemSettings() }
-        val sheet = deckSheet(instructions, open, ribbon = 5, radius = 18)
+        val first = stepCard(1, R.string.guide_step1_title, R.string.guide_step1)
+        val open = keyButton(getString(R.string.guide_open_settings), R.drawable.ic_arrow_up_right).apply {
+            tag = "guide.openSettings"
+            setOnClickListener { openSystemSettings() }
+        }
+        first.card.addView(open, below(12))
+
+        val second = stepCard(2, R.string.guide_step2_title, R.string.guide_step2)
+        choose = keyButton(getString(R.string.guide_choose), R.drawable.ic_arrow_right).apply {
+            tag = "guide.choose"
+            setOnClickListener { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
+        }
+        second.card.addView(choose, below(12))
+
+        val third = stepCard(3, R.string.guide_step3_title, R.string.guide_step3)
+        addPractice(third.card)
 
         val privacy = label(getString(R.string.privacy), 13f, muted)
-        showPage(backBar(getString(R.string.guide_nav)), column(heading, introduction, sheet, privacy, gap = 14), ime = true)
+        val content = column(heading, introduction, first.card, second.card, third.card, privacy, gap = 14)
+
+        practice = keyButton(getString(R.string.guide_step3_title), R.drawable.ic_arrow_right).apply {
+            tag = "guide.practice"
+            setOnClickListener {
+                field.requestFocus()
+                getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
+            }
+        }
+        val bar = Toolbar(this).apply {
+            setNavigationIcon(R.drawable.ic_chevron_backward)
+            navigationIcon?.setTint(getColor(R.color.workbench_action))
+            navigationContentDescription = getString(R.string.back)
+            setNavigationOnClickListener { finish() }
+        }
+        val side = max(dp(24), (resources.displayMetrics.widthPixels - dp(560)) / 2)
+        val bottom = LinearLayout(this).apply {
+            setBackgroundColor(getColor(R.color.workbench_page))
+            setPadding(side, dp(8), side, dp(8))
+            addView(practice, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bar)
+            addView(ScrollView(this@GuideActivity).apply {
+                addView(ColumnLayout(this@GuideActivity).apply { addView(content) })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(bottom)
+            WorkbenchStyle.fitSafeArea(this, ime = true)
+            isFocusableInTouchMode = true
+        }
+        ViewCompat.setAccessibilityPaneTitle(root, getString(R.string.guide_row))
+        setContentView(root)
+        refresh()
     }
 
     /** 真实输入框，用系统当前的输入法；App 不判断是哪把键盘，只看打出了什么。 */
-    private fun addPractice(column: LinearLayout) {
-        success = label("", 15f, getColor(R.color.action), bold = true)
+    private fun addPractice(card: LinearLayout) {
+        success = label("", 15f, getColor(R.color.workbench_action), bold = true)
         success.tag = "guide.success"
         success.visibility = View.GONE
         success.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         field = EditText(this).apply {
-            id = android.R.id.input // keeps the text across recreation
+            id = android.R.id.input
             tag = "guide.practice.field"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(getColor(R.color.workbench_ink))
             minimumHeight = dp(48)
             inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = EditorInfo.IME_ACTION_DONE
+            background = GradientDrawable().apply {
+                setColor(getColor(R.color.workbench_page))
+                cornerRadius = dp(10).toFloat()
+                setStroke(max(1, dp(1)), getColor(R.color.workbench_rule))
+            }
+            setPadding(dp(12), 0, dp(12), 0)
             doAfterTextChanged { showSuccess() }
         }
-        column.addView(field)
-        column.addView(success)
+        card.addView(field, below(12))
+        card.addView(success)
     }
+
+    private fun below(top: Int) = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = dp(top) }
 
     private fun showSuccess() {
         val text = field.text.toString()
@@ -79,19 +151,26 @@ class GuideActivity : WorkbenchActivity() {
         if (appeared) success.post { success.requestRectangleOnScreen(Rect(0, 0, success.width, success.height)) }
     }
 
-    private fun stepRow(number: Int, title: Int, description: Int): LinearLayout {
-        val badge = label(number.toString(), 14f, getColor(R.color.action), bold = true).apply {
+    private fun stepCard(number: Int, title: Int, description: Int): StepViews {
+        val badge = label(number.toString(), 14f, bold = true).apply {
             gravity = Gravity.CENTER
-            background = rounded(getColor(R.color.tile), 8)
-            minHeight = dp(31)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val heading = label(getString(title), 16f, bold = true).apply { heading() }
-        val copy = column(heading, label(getString(description), 14f, getColor(R.color.muted)), gap = 5)
-        return LinearLayout(this).apply {
+        val headingView = label(getString(title), 16f).apply { heading() }
+        val detail = label(getString(description), 14f, getColor(R.color.workbench_muted))
+        val status = label("", 13f, bold = true)
+        val copy = column(headingView, detail, status, gap = 5)
+        val row = LinearLayout(this).apply {
             isBaselineAligned = false
-            addView(badge, LinearLayout.LayoutParams(dp(31), LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(badge, LinearLayout.LayoutParams(dp(31), dp(31)))
             addView(copy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
         }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            addView(row)
+        }
+        return StepViews(card, badge, headingView, detail, status).also { steps.add(it) }
     }
 
     override fun onResume() {
@@ -104,20 +183,60 @@ class GuideActivity : WorkbenchActivity() {
         if (hasFocus) refresh()
     }
 
-    /** The one button does the next step. */
+    /** Refreshes the step states from the system's current keyboard status. */
     private fun refresh() {
         field.hint =
             if (KeyboardSettings(this).language == InputLanguage.CHINESE) getString(R.string.guide_hint_chinese) else getString(R.string.guide_hint_english)
-        val choose = KeyboardStatus.of(this) == KeyboardStatus.ENABLED
-        open.setText(if (choose) R.string.guide_choose else R.string.guide_open_settings)
-        open.setButtonIcon(if (choose) R.drawable.ic_arrow_right else R.drawable.ic_arrow_up_right)
+        field.setHintTextColor(getColor(R.color.workbench_muted))
+        render(KeyboardStatus.of(this))
+    }
+
+    internal fun render(status: KeyboardStatus) {
+        val phases = guidePhases(status)
+        val ink = getColor(R.color.workbench_ink)
+        val muted = getColor(R.color.workbench_muted)
+        val action = getColor(R.color.workbench_action)
+        val paper = getColor(R.color.workbench_paper)
+        val onAction = if (WorkbenchStyle.isDark(this)) getColor(R.color.workbench_key_ink) else -1
+        val strokePx = max(1, (1.5f * resources.displayMetrics.density).roundToInt())
+        steps.forEachIndexed { index, item ->
+            val phase = phases[index]
+            val label = getString(
+                when (phase) {
+                    StepPhase.DONE -> R.string.guide_done
+                    StepPhase.CURRENT -> R.string.guide_current
+                    StepPhase.UPCOMING -> R.string.guide_incomplete
+                }
+            )
+            item.badge.text = if (phase == StepPhase.DONE) "✓" else (index + 1).toString()
+            item.badge.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                if (phase == StepPhase.UPCOMING) {
+                    setColor(paper)
+                    setStroke(max(1, dp(1)), muted)
+                    item.badge.setTextColor(muted)
+                } else {
+                    setColor(action)
+                    item.badge.setTextColor(onAction)
+                }
+            }
+            item.heading.setTextColor(if (phase == StepPhase.CURRENT) ink else muted)
+            item.heading.setTypeface(null, if (phase == StepPhase.CURRENT) Typeface.BOLD else Typeface.NORMAL)
+            item.detail.setTextColor(muted)
+            item.status.text = label
+            item.status.setTextColor(if (phase == StepPhase.CURRENT) action else muted)
+            item.card.background = GradientDrawable().apply {
+                setColor(paper)
+                cornerRadius = dp(16).toFloat()
+                if (phase == StepPhase.CURRENT) setStroke(strokePx, action)
+            }
+            ViewCompat.setStateDescription(item.card, label)
+        }
+        choose.visibility = if (status == KeyboardStatus.ENABLED) View.VISIBLE else View.GONE
     }
 
     private fun openSystemSettings() {
-        if (KeyboardStatus.of(this) == KeyboardStatus.ENABLED) {
-            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-            return
-        }
         try {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         } catch (_: ActivityNotFoundException) {

@@ -7,7 +7,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -41,9 +40,15 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         typeface = IosFont.regular.typeface
         textScaleX = IosFont.regular.widthScale
         textSize = 16f
-        setTextColor(WorkbenchStyle.Trial.hint)
+        setTextColor(WorkbenchStyle.Trial.hint(context))
+        tag = "trial.hint"
         includeFontPadding = false
     }
+    var pinyinActive = false
+        set(value) {
+            field = value
+            updateHint()
+        }
     private val surface = Surface(context)
     private var feed: Choreographer.FrameCallback? = null
     private var feedStart = 0L
@@ -85,11 +90,19 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     }
 
     /** The page's stage gradient, so the corners cut out exactly. */
-    fun setStage(height: Int, top: Int, colors: IntArray) {
-        surface.stage.shader = LinearGradient(
-            0f, -top.toFloat(), 0f, (height - top).toFloat(), colors, floatArrayOf(0f, 0.12f, 0.36f), Shader.TileMode.CLAMP,
-        )
+    fun setStage(height: Int, top: Int) {
+        surface.stage.shader = WorkbenchStyle.Trial.shader(context, -top.toFloat(), (height - top).toFloat())
         surface.invalidate()
+    }
+
+    fun restyle() {
+        hint.setTextColor(WorkbenchStyle.Trial.hint(context))
+        updateHint()
+        surface.invalidate()
+    }
+
+    private fun updateHint() {
+        hint.visibility = if (editor.text.isNotEmpty() || copying || pinyinActive) INVISIBLE else VISIBLE
     }
 
     private fun exact(view: View, left: Int, top: Int, width: Int, height: Int) {
@@ -185,7 +198,7 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     }
 
     fun position(animated: Boolean, edited: Boolean = false) {
-        hint.visibility = if (editor.text.isNotEmpty() || copying) INVISIBLE else VISIBLE
+        updateHint()
         val sheet = sheet
         val layout = sheet.layout ?: return
         if (height <= 0) return

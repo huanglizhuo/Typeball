@@ -1,15 +1,8 @@
 package com.clothpath.typeball.host
 
-import com.clothpath.typeball.R
-import android.app.AlertDialog
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.method.LinkMovementMethod
-import android.text.style.ClickableSpan
-import android.view.View
 import android.widget.LinearLayout
-import android.widget.TextView
+import com.clothpath.typeball.R
 import com.clothpath.typeball.core.forgetKeptWords
 import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
@@ -45,8 +38,7 @@ class SettingsActivity : WorkbenchActivity() {
             settings.forgetKeptWords()
             Engines.loadOnce(this) { done(Engines.pinyin?.clearLearnedWords() == true) }
         }
-        controls.setHint(hint)
-        linkLicences(controls.footer)
+        controls.setHint(getString(R.string.settings_footer))
 
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -73,30 +65,6 @@ class SettingsActivity : WorkbenchActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(SCROLL, controls.scroll.scrollY)
-    }
-
-    private val hint get() = getString(R.string.settings_footer, getString(R.string.licences))
-
-    /** The footer's last words open the licence texts. */
-    private fun linkLicences(footer: TextView) {
-        val text = SpannableString(hint)
-        val licences = getString(R.string.licences)
-        val start = hint.lastIndexOf(licences)
-        text.setSpan(object : ClickableSpan() {
-            override fun onClick(widget: View) = showLicences()
-        }, start, start + licences.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        footer.text = text
-        footer.highlightColor = 0
-        footer.movementMethod = LinkMovementMethod.getInstance()
-    }
-
-    private fun showLicences() {
-        val text = listOf("NOTICES", "licenses").flatMap { folder ->
-            assets.list(folder).orEmpty().map { "$folder/$it" }
-        }.joinToString("\n\n————\n\n") { path ->
-            path.substringAfter('/') + "\n\n" + assets.open(path).bufferedReader().use { it.readText() }
-        }
-        AlertDialog.Builder(this).setTitle(R.string.licences).setMessage(text).setPositiveButton(R.string.done, null).show()
     }
 
     private companion object {
