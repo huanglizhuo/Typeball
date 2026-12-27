@@ -18,7 +18,7 @@
     <string name="guide_step1_title">Turn on Typeball</string>
     <string name="guide_step1">Tap the button below to open the system keyboard settings, turn on Typeball and confirm the system’s prompts.</string>
     <string name="guide_step2_title">Switch to Typeball</string>
-    <string name="guide_step2">Tap “Switch keyboard” above to choose Typeball, or tap the keyboard icon in the navigation bar while a keyboard is open.</string>
+    <string name="guide_step2">Tap “Switch keyboard” to choose Typeball, or tap the keyboard icon in the navigation bar while a keyboard is open.</string>
     <string name="guide_step3_title">Try it out</string>
     <string name="guide_step3">Type in the field below.</string>
     <string name="guide_open_settings">Open Settings</string>

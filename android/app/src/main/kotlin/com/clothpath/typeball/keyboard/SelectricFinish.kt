@@ -238,10 +238,11 @@ internal class SelectricChassis(private val context: Context) {
         val sy = exactHeight / 38
         canvas.scale(sx, sy)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        // 四个小方格与分隔线一样用纸色盖住，设置键上只画齿轮。
+        // Paint the four menu studs over with the strip's paper colour, always.
         fill.color = colors.paper
         canvas.drawRect(21f, 9f, 41f, 29f, fill)
         if (coversDividers) {
+            // Paint the strip's paper over its two printed slot dividers, under the shade.
             for (x in listOf(154f, 257f)) canvas.drawRect(x - 2, 9f, x + 2, 29f, fill)
         }
         val aperture = RectF(12.7f, 4.5f, 377.3f, 33.5f)

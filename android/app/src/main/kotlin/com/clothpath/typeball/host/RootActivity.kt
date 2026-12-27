@@ -5,10 +5,8 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
@@ -17,6 +15,7 @@ import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -28,6 +27,7 @@ import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.data.KeyboardSettings
 import com.clothpath.typeball.keyboard.Art
 
+/** Whether the keyboard is enabled, and whether it is the current one. */
 internal enum class KeyboardStatus {
     DISABLED, ENABLED, SELECTED;
 
@@ -42,6 +42,7 @@ internal enum class KeyboardStatus {
     }
 }
 
+/** RootViewController: the workbench home. */
 class RootActivity : WorkbenchActivity() {
     private lateinit var stack: LinearLayout
     private lateinit var routes: LinearLayout
@@ -96,7 +97,7 @@ class RootActivity : WorkbenchActivity() {
             setContentInsetsAbsolute(side, dp(12))
             val brand = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(AppLogoView(context), LinearLayout.LayoutParams(dp(39), dp(39)))
+                addView(appLogo(), LinearLayout.LayoutParams(dp(39), dp(39)))
                 addView(label("Typeball", 25f, getColor(R.color.workbench_ink), bold = true).apply {
                     heading()
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -118,6 +119,26 @@ class RootActivity : WorkbenchActivity() {
         refreshStatus()
     }
 
+    /** The adaptive foreground's middle 2/3 (72..360 of 432) fills the 39 square. */
+    private fun appLogo() = ImageView(this).apply {
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        val source = resources.openRawResource(R.drawable.ic_launcher_foreground).use { BitmapFactory.decodeStream(it, null, options) }!!
+        setImageBitmap(Bitmap.createBitmap(source, 72, 72, 288, 288))
+        scaleType = ImageView.ScaleType.FIT_XY
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(9).toFloat())
+            }
+        }
+        clipToOutline = true
+        foreground = GradientDrawable().apply {
+            cornerRadius = dp(9).toFloat()
+            setStroke(dp(1), getColor(R.color.workbench_rule))
+        }
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    /** The keyboard icon, then what the row opens over where the keyboard stands. */
     private fun guideRow(): LinearLayout {
         guideDetail = label("", 13f, getColor(R.color.workbench_muted))
         guideTitle = label(getString(R.string.guide_row), 16f, bold = true)
@@ -172,11 +193,13 @@ class RootActivity : WorkbenchActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        // 设置页可能刚改过语言。
         preview.text =
             if (KeyboardSettings(this).language == InputLanguage.CHINESE) "你好，世界。\n打字机装在\n口袋里。"
             else "Hello, world.\nA typewriter\nin my pocket."
     }
 
+    /** The input method picker is a dialog: it takes focus without pausing. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) refreshStatus()
@@ -211,31 +234,5 @@ class RootActivity : WorkbenchActivity() {
             }
         }
         guide.contentDescription = "${getString(R.string.guide_row)}, ${guideDetail.text}"
-    }
-}
-
-/** 启动图标位图画成 39 圆角方形，外描 1 的 rule 边。 */
-private class AppLogoView(context: Context) : View(context) {
-    private val bitmap: Bitmap = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher_foreground)
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = context.dp(1).toFloat()
-        color = context.getColor(R.color.workbench_rule)
-    }
-    private val rect = RectF()
-    private val path = Path()
-
-    override fun onDraw(canvas: Canvas) {
-        val inset = stroke.strokeWidth / 2
-        rect.set(inset, inset, width - inset, height - inset)
-        val radius = context.dp(9).toFloat()
-        path.reset()
-        path.addRoundRect(rect, radius, radius, Path.Direction.CW)
-        canvas.save()
-        canvas.clipPath(path)
-        canvas.drawBitmap(bitmap, null, rect, paint)
-        canvas.restore()
-        canvas.drawPath(path, stroke)
     }
 }

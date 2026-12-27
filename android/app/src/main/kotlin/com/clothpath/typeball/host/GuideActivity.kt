@@ -3,6 +3,7 @@ package com.clothpath.typeball.host
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
@@ -18,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toolbar
+import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.InputLanguage
@@ -38,6 +40,7 @@ private class StepViews(
     val detail: TextView, val status: TextView,
 )
 
+/** GuideViewController, with the Android steps: enable the input method, then switch to it. */
 class GuideActivity : WorkbenchActivity() {
     private val steps = ArrayList<StepViews>()
     private lateinit var choose: Button
@@ -100,7 +103,7 @@ class GuideActivity : WorkbenchActivity() {
             WorkbenchStyle.fitSafeArea(this, ime = true)
             isFocusableInTouchMode = true
         }
-        androidx.core.view.ViewCompat.setAccessibilityPaneTitle(root, getString(R.string.guide_row))
+        ViewCompat.setAccessibilityPaneTitle(root, getString(R.string.guide_row))
         setContentView(root)
         refresh()
     }
@@ -180,6 +183,7 @@ class GuideActivity : WorkbenchActivity() {
         if (hasFocus) refresh()
     }
 
+    /** Refreshes the step states from the system's current keyboard status. */
     private fun refresh() {
         field.hint =
             if (KeyboardSettings(this).language == InputLanguage.CHINESE) getString(R.string.guide_hint_chinese) else getString(R.string.guide_hint_english)
@@ -204,7 +208,6 @@ class GuideActivity : WorkbenchActivity() {
                     StepPhase.UPCOMING -> R.string.guide_incomplete
                 }
             )
-            item.badge.alpha = 1f
             item.badge.text = if (phase == StepPhase.DONE) "✓" else (index + 1).toString()
             item.badge.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -219,20 +222,16 @@ class GuideActivity : WorkbenchActivity() {
                 }
             }
             item.heading.setTextColor(if (phase == StepPhase.CURRENT) ink else muted)
-            item.heading.setTypeface(null, if (phase == StepPhase.CURRENT) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-            item.heading.alpha = 1f
+            item.heading.setTypeface(null, if (phase == StepPhase.CURRENT) Typeface.BOLD else Typeface.NORMAL)
             item.detail.setTextColor(muted)
-            item.detail.alpha = 1f
             item.status.text = label
             item.status.setTextColor(if (phase == StepPhase.CURRENT) action else muted)
-            item.status.alpha = 1f
-            item.card.alpha = 1f
             item.card.background = GradientDrawable().apply {
                 setColor(paper)
                 cornerRadius = dp(16).toFloat()
                 if (phase == StepPhase.CURRENT) setStroke(strokePx, action)
             }
-            androidx.core.view.ViewCompat.setStateDescription(item.card, label)
+            ViewCompat.setStateDescription(item.card, label)
         }
         choose.visibility = if (status == KeyboardStatus.ENABLED) View.VISIBLE else View.GONE
     }

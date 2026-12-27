@@ -85,6 +85,7 @@ class TrialActivity : WorkbenchActivity() {
         super.onCreate(savedInstanceState)
         wantsMechanical = savedInstanceState?.getBoolean(MECHANICAL) ?: true
         keyboardShown = savedInstanceState?.getBoolean(SHOWN) ?: true
+        // Dark bar icons on the light stage, light bar icons on the dark stage.
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !WorkbenchStyle.isDark(this)
 
         editor = TrialTextView(this)

@@ -45,7 +45,8 @@ class GuideStatusTest {
                     activity.render(status)
                     val states = stateDescriptions(root).filter { it in listOf(complete, current, todo) }
                     assertEquals(listOf(complete, current, todo).map { label -> states.count { it == label } }, listOf(counts.first, counts.second, counts.third))
-                    assertEquals(status == KeyboardStatus.ENABLED, root.findViewWithTag<View>("guide.choose").isShown)
+                    val expectedChoose = if (status == KeyboardStatus.ENABLED) View.VISIBLE else View.GONE
+                    assertEquals(expectedChoose, root.findViewWithTag<View>("guide.choose").visibility)
                     assertEquals(View.VISIBLE, root.findViewWithTag<View>("guide.openSettings").visibility)
                     assertEquals(View.VISIBLE, root.findViewWithTag<View>("guide.practice").visibility)
                 }

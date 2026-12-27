@@ -8,6 +8,7 @@ import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import com.clothpath.typeball.keyboard.MachineSettingsView
 
+/** SettingsViewController, without the height calibration. */
 class SettingsActivity : WorkbenchActivity() {
     private lateinit var controls: MachineSettingsView
     private lateinit var settings: KeyboardSettings
@@ -19,6 +20,7 @@ class SettingsActivity : WorkbenchActivity() {
         controls.actions.onLanguage = { settings.language = it }
         controls.actions.onTheme = {
             settings.theme = it
+            // The keyboard reads the theme when it next appears; this page is rebuilt now.
             recreate()
         }
         controls.actions.onAutoSpace = { settings.automaticWordSpace = it }
@@ -30,6 +32,7 @@ class SettingsActivity : WorkbenchActivity() {
         controls.actions.onHoldForSymbols = { settings.holdForSymbols = it }
         controls.actions.onLearnsWords = { settings.learnsWords = it }
         controls.actions.onFuzzyPinyin = { settings.fuzzyPinyin = it }
+        // The keyboard applies both when it next appears; clearing needs the engine now.
         Engines.load(this) {}
         controls.actions.onClearLearnedWords = { done ->
             settings.forgetKeptWords()
@@ -41,6 +44,7 @@ class SettingsActivity : WorkbenchActivity() {
             orientation = LinearLayout.VERTICAL
             addView(backBar(getString(R.string.settings)))
             addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                // Content at most 560 wide.
                 val extra = resources.displayMetrics.widthPixels - dp(560 + 48)
                 if (extra > 0) {
                     marginStart = extra / 2

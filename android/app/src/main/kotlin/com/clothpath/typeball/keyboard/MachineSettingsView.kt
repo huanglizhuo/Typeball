@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
@@ -36,12 +39,16 @@ import com.clothpath.typeball.host.dp
 import com.clothpath.typeball.host.rounded
 import kotlin.math.roundToInt
 
+/** In [FuzzyPinyin] order. */
 private val FUZZY_TITLES = listOf(R.string.fuzzy_retroflex, R.string.fuzzy_nasal, R.string.fuzzy_nl)
 
-/** App 与键盘内共用同一份顺序与配色；配色取面板自己的深/浅色，不随系统另变。 */
+/** The app supplies its navigation bar and theme. Inside an input view the toolbar stays
+ * pinned while the same preferences list scrolls, including in landscape, in the
+ * keyboard's own light or dark. No dialogs or popups: an input method window has none. */
 @Suppress("UseSwitchCompatOrMaterialCode")
 class MachineSettingsView(
     context: Context, private val inApp: Boolean,
+    /** R32.2: whether the panel offers the clipboard list (input method only). */
     clipboardList: Boolean = false,
     val actions: SettingsActions = SettingsActions(),
 ) : LinearLayout(context) {
@@ -52,11 +59,13 @@ class MachineSettingsView(
     val back = ImageButton(themed)
     val scroll = ScrollView(themed)
     private val list = LinearLayout(themed)
+    /** Set while this view changes a control, so the change is not reported as the user's. */
     private var displaying = false
 
     private val themes: RadioGroup
     private val language: RadioGroup
     var onOpenClipboard: (() -> Unit)? = null
+    /** R32.2: this view reads and writes the history setting itself. */
     private val clipboard = Clipboard(context)
     private val history: Switch
     private val historyNote: TextView
@@ -104,6 +113,7 @@ class MachineSettingsView(
             padList()
         }
 
+    /** The keyboard theme's light or dark; the app's theme colours its own page. */
     var dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         set(value) {
             if (field == value) return
@@ -113,11 +123,13 @@ class MachineSettingsView(
 
     init {
         orientation = VERTICAL
+        // display() fills the controls; restored widget state would look like taps.
         isSaveFromParentEnabled = false
         if (!inApp) addBar()
         list.orientation = VERTICAL
         padList()
 
+        // One shared section order for the app and the keyboard, with appearance first.
         card(null).let { themes = appearanceRow(it) }
         card(R.string.section_input).let { group ->
             language = choices(group, R.string.input_language, R.string.language_chinese, R.string.language_english) {
@@ -141,6 +153,7 @@ class MachineSettingsView(
                     clipboard.enabled = true
                     historyConfirmation.cancel()
                 } else {
+                    // Stays on until the second tap (R32.2.1).
                     set(history, true)
                     historyConfirmation.tap()
                 }
@@ -155,6 +168,8 @@ class MachineSettingsView(
             learnsWords = toggle(group, R.string.learns_words) { actions.onLearnsWords?.invoke(it) }
             divider(group)
             clearButton = button(group) { confirmation.tap() }
+            // TalkBack reads the armed and result titles as they change.
+            clearButton.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         }
         card(R.string.section_fuzzy).let { group ->
             fuzzy = FUZZY_TITLES.map { stringRes ->
@@ -207,6 +222,7 @@ class MachineSettingsView(
             val header = text(list, context.getString(titleRes), 14f).apply {
                 tag = TAG_ACCENT
                 typeface = Typeface.DEFAULT_BOLD
+                visibility = if (visible) VISIBLE else GONE
             }
             header.setPadding(dp(4), dp(18), dp(4), dp(6))
             ViewCompat.setAccessibilityHeading(header, true)
@@ -234,7 +250,6 @@ class MachineSettingsView(
 
     private fun text(parent: ViewGroup, string: String, size: Float) = add(parent, TextView(themed).apply {
         text = string
-        tag = TAG_INK
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
         setPadding(0, dp(4), 0, dp(4))
     })
@@ -243,7 +258,7 @@ class MachineSettingsView(
 
     private fun toggle(parent: LinearLayout, title: Int, changed: (Boolean) -> Unit): Switch {
         divider(parent)
-        return add(parent, Switch(themed).apply {
+        return add(parent, WorkbenchSwitch(themed).apply {
             setText(title)
             contentDescription = text
             textSize = 16f
@@ -252,6 +267,7 @@ class MachineSettingsView(
         })
     }
 
+    /** A titled radio group; side by side unless large text would squeeze the choices. */
     private fun choices(parent: LinearLayout, title: Int, vararg options: Int, changed: (Int) -> Unit): RadioGroup {
         divider(parent)
         text(parent, context.getString(title), 16f)
@@ -301,7 +317,9 @@ class MachineSettingsView(
 
     private fun linkRow(parent: LinearLayout, title: Int, activity: String) {
         val label = context.getString(title)
-        val row = LinearLayout(themed).apply {
+        val row = object : LinearLayout(themed) {
+            override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+        }.apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(52)
             contentDescription = label
@@ -353,6 +371,7 @@ class MachineSettingsView(
         FuzzyPinyin.entries.zip(fuzzy).forEach { (group, toggle) -> set(toggle, group in settings.fuzzyPinyin) }
     }
 
+    /** Leaving the page, however it happens, disarms the clear button. */
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (!isVisible) {
@@ -370,6 +389,7 @@ class MachineSettingsView(
 
     fun resetScroll() = scroll.scrollTo(0, 0)
 
+    /** The panel's own colours, which may differ from the system's; the app uses its theme. */
     private fun applyColors() {
         val config = Configuration(context.resources.configuration).apply {
             val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
@@ -392,21 +412,14 @@ class MachineSettingsView(
             when (view) {
                 is Switch -> {
                     view.setTextColor(ink)
-                    view.trackTintList = null
-                    view.thumbTintList = null
-                    view.trackDrawable = stateful(
-                        pill(onTrack, dp(11).toFloat()), pill(paper, dp(11).toFloat()).apply { setStroke(dp(1), muted) }, dp(38), dp(22),
-                    )
-                    view.thumbDrawable = stateful(
-                        oval(white, dp(18)), oval(muted, dp(18)), dp(18), dp(18),
-                    )
-                    view.switchMinWidth = dp(40)
+                    (view as? WorkbenchSwitch)?.updatePalette(onTrack, paper, muted, white)
                 }
                 is RadioButton -> {
                     view.setTextColor(ink)
                     view.buttonTintList = checked(action, muted)
                 }
                 is Button -> view.setTextColor(action)
+                // A plain TextView is secondary grey in the platform theme; these are row titles.
                 is TextView -> view.setTextColor(
                     when (view.tag) {
                         TAG_MUTED -> muted
@@ -419,7 +432,7 @@ class MachineSettingsView(
                 TAG_PAGE -> view.setBackgroundColor(page)
                 TAG_CARD -> view.background = context.rounded(paper, 14)
                 TAG_RULE -> view.setBackgroundColor(rule)
-                TAG_ICON_ACTION -> view.imageTintListCompat(action)
+                TAG_ICON_ACTION -> (view as ImageView).imageTintList = ColorStateList.valueOf(action)
             }
             if (view is ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
         }
@@ -428,34 +441,55 @@ class MachineSettingsView(
         walk(this)
     }
 
-    private fun pill(color: Int, radius: Float) = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = radius
-        setColor(color)
-    }
+    /** System text and touch handling with a hand-drawn 38x22 track and a true 18 circle inset 2. */
+    private inner class WorkbenchSwitch(context: Context) : Switch(context) {
+        private val trackFill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val trackBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = context.dp(1).toFloat()
+        }
+        private val thumbFill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rect = RectF()
+        private var trackOn = 0
+        private var trackOff = 0
+        private var borderColor = 0
+        private var thumbColor = 0
 
-    private fun oval(color: Int, diameter: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setSize(diameter, diameter)
-        setColor(color)
-    }
-
-    private fun stateful(on: GradientDrawable, off: GradientDrawable, w: Int, h: Int) =
-        StateListDrawable().apply {
-            on.setSize(w, h)
-            off.setSize(w, h)
-            addState(intArrayOf(android.R.attr.state_checked), on)
-            addState(intArrayOf(), off)
+        init {
+            trackDrawable = GradientDrawable().apply { setSize(context.dp(38), context.dp(22)); setColor(Color.TRANSPARENT) }
+            thumbDrawable = GradientDrawable().apply { setSize(context.dp(22), context.dp(22)); setColor(Color.TRANSPARENT) }
         }
 
-    private fun View.imageTintListCompat(color: Int) {
-        (this as? ImageView)?.imageTintList = ColorStateList.valueOf(color)
+        fun updatePalette(on: Int, off: Int, border: Int, thumb: Int) {
+            trackOn = on
+            trackOff = off
+            borderColor = border
+            thumbColor = thumb
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = trackDrawable.bounds.exactCenterX()
+            val cy = trackDrawable.bounds.exactCenterY()
+            val halfW = context.dp(19).toFloat()
+            val halfH = context.dp(11).toFloat()
+            rect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+            trackFill.color = if (isChecked) trackOn else trackOff
+            canvas.drawRoundRect(rect, halfH, halfH, trackFill)
+            if (!isChecked) {
+                trackBorder.color = borderColor
+                canvas.drawRoundRect(rect, halfH, halfH, trackBorder)
+            }
+            val thumbCx = cx + if (isChecked) context.dp(8).toFloat() else -context.dp(8).toFloat()
+            thumbFill.color = if (isChecked) thumbColor else borderColor
+            canvas.drawCircle(thumbCx, cy, context.dp(9).toFloat(), thumbFill)
+        }
     }
 
     private companion object {
         const val TAG_MUTED = "muted"
         const val TAG_ACCENT = "accent"
-        const val TAG_INK = "ink"
         const val TAG_PAGE = "page"
         const val TAG_CARD = "card"
         const val TAG_RULE = "rule"

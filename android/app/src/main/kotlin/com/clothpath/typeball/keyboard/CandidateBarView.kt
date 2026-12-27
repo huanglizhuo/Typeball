@@ -45,6 +45,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private val cursorLabel = LabelView(context)
     /** R29: what the ⌫ slide will delete; the front gives way, so the end stays. */
     private val selection = LabelView(context)
+    /** Fades the right end while more candidates remain to the right; never at the end. */
     private val pinyinRow = object : HorizontalScrollView(context) {
         init {
             isHorizontalFadingEdgeEnabled = true
@@ -250,7 +251,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         if (!appends) pinyinRow.scrollTo(0, 0)
     }
 
-    /** 展开面板从候选栏里没完整显示的第一个候选开始；同时把候选栏滚回开头。 */
+    /** The first candidate not fully shown in the bar; also scrolls the bar back to its start. */
     fun gridStart(): Int {
         pinyinRow.scrollTo(0, 0)
         if (pinyin.isEmpty()) return 0
@@ -268,25 +269,29 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         if (width == 0) return
         val unit = width / 390f
         val line = stripHeight / 38f
+        // A phone's landscape bar is too short for two lines; the preedit leads the row.
         val stacked = stripHeight >= 30 * density
-        preeditLabel.textSize = if (stacked) min(13 * density, 9.5f * line) else 10 * density
+        val preeditSize = if (stacked) min(13 * density, 9.5f * line) else min(12 * density, 20f * line)
+        preeditLabel.textSize = preeditSize
         var rowStart = 54 * unit
         if (stacked) {
             preeditLabel.textArea = 0f to 9f * line
             preeditLabel.place(62 * unit, 4.5f * line, 276 * unit, 10.5f * line)
         } else {
-            preeditLabel.textArea = null
+            // One shared area above the underline keeps preedit and candidates on one baseline.
+            val area = 4.5f * line to 26.7f * line
+            preeditLabel.textArea = area
             val labelWidth = min(120 * unit, ceil(preeditLabel.measureText() / density) * density)
             preeditLabel.place(58 * unit, 0f, labelWidth, stripHeight.toFloat())
             rowStart = 58 * unit + labelWidth + 8 * density
         }
-        val size = if (stacked) min(21 * density, 16.5f * line) else 12 * density
+        val size = if (stacked) min(21 * density, 16.5f * line) else preeditSize
         var x = 0
         var firstTextWidth = 0f
         pinyinButtons.take(pinyin.size).forEachIndexed { i, button ->
             button.font = if (i == 0) IosFont.semibold else IosFont.regular
             button.textSize = size
-            button.textArea = if (stacked) 15f * line to 16.5f * line else 0f to 28f * line
+            button.textArea = if (stacked) 15f * line to 16.5f * line else preeditLabel.textArea
             val textWidth = button.measureText()
             if (i == 0) firstTextWidth = textWidth
             val buttonWidth = ceil(max(40 * density, ceil(textWidth / density) * density + 16 * density)).toInt()
@@ -298,8 +303,10 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             val left = ((pinyinButtons[0].layoutParams.width - firstTextWidth) / 2f).coerceAtLeast(0f)
             RectF(left, 31.2f * line, left + firstTextWidth, 33.2f * line)
         }
+        // forceLayout, not requestLayout: this also runs inside a layout pass.
         pinyinContent.forceLayout()
         pinyinRow.forceLayout()
+        // The expand key takes the right end while there is something to expand.
         val rowEnd = if (pinyin.isEmpty()) 374 * unit else 342 * unit
         pinyinRow.place(rowStart, 0f, max(0f, rowEnd - rowStart), height.toFloat())
         pinyinContent.invalidate()
@@ -310,7 +317,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         val h = stripHeight.toFloat()
         val unit = w / 390
         settings.place(0f, 0f, 51 * unit, h)
-        val icon = (18 * density).roundToInt()
+        val icon = min(18 * density, h * (29f / 38f) * 0.75f).roundToInt()
         settings.setPadding(
             ((51 * unit - icon) / 2f).roundToInt().coerceAtLeast(0),
             ((h - icon) / 2f).roundToInt().coerceAtLeast(0),
@@ -373,7 +380,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         displayWords()
     }
 
-    /** The scrolling row: buttons side by side, a red underline under the first candidate. */
+    /** The scrolling row: buttons side by side, the first candidate's red underline under them. */
     private class PinyinContent(context: Context) : ViewGroup(context) {
         var contentWidth = 0
         var underline: RectF? = null

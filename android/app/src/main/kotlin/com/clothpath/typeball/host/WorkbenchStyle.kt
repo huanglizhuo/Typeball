@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.LinearGradient
 import android.graphics.Path
+import android.graphics.Shader
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -88,8 +90,8 @@ object WorkbenchStyle {
         fun positions(context: Context) =
             if (isDark(context)) floatArrayOf(0f, 0.12f, 0.36f) else floatArrayOf(0f, 1f)
 
-        fun shader(context: Context, startY: Float, endY: Float) = android.graphics.LinearGradient(
-            0f, startY, 0f, endY, colors(context), positions(context), android.graphics.Shader.TileMode.CLAMP,
+        fun shader(context: Context, startY: Float, endY: Float) = LinearGradient(
+            0f, startY, 0f, endY, colors(context), positions(context), Shader.TileMode.CLAMP,
         )
     }
 

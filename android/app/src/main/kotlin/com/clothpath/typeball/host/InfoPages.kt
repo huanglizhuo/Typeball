@@ -24,6 +24,7 @@ class AboutActivity : WorkbenchActivity() {
         super.onCreate(savedInstanceState)
         val ink = getColor(R.color.workbench_ink)
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        // The licences link opens the full licence texts (moved from the settings footer).
         val licenceLink = label(getString(R.string.licences), 16f, getColor(R.color.workbench_action), bold = true).apply {
             tag = "about.licences"
             val span = SpannableString(text)

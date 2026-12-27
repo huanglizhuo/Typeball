@@ -8,7 +8,6 @@
     <color name="workbench_deck">#123C41</color>
     <color name="workbench_action">#AEE5DF</color>
     <color name="workbench_key_face">#AEE5DF</color>
-    <color name="workbench_tile">#39364B</color>
     <color name="workbench_accent">#FF9A89</color>
     <color name="workbench_switch_track">#2F8F8A</color>
 </resources>

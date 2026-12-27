@@ -17,7 +17,7 @@
     <string name="guide_step1_title">启用 Typeball</string>
     <string name="guide_step1">点下方按钮打开系统输入法设置，开启 Typeball，并确认系统的提示。</string>
     <string name="guide_step2_title">切换到 Typeball</string>
-    <string name="guide_step2">点上方「切换输入法」选择 Typeball，或在键盘打开后点导航栏的键盘图标切换。</string>
+    <string name="guide_step2">点「切换输入法」选择 Typeball，或在键盘打开后点导航栏的键盘图标切换。</string>
     <string name="guide_step3_title">试一试</string>
     <string name="guide_step3">在下面的输入框里试打。</string>
     <string name="guide_open_settings">打开系统设置</string>
