@@ -232,6 +232,10 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }, for: .valueChanged)
     }
 
+    /// 行文字、链接、分隔线共用的水平边距；与组标题文字的左缘对齐，不受系统横竖屏边距变化影响。
+    private static let rowInset: CGFloat = 20
+    private static let cardRadius: CGFloat = 22
+
     private func paperCell() -> UITableViewCell {
         let cell = UITableViewCell()
         cell.backgroundColor = .clear
@@ -240,7 +244,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         let card = UIView()
         card.tag = 9002
         card.backgroundColor = appearance.paper
-        card.layer.cornerRadius = 12
+        card.layer.cornerRadius = Self.cardRadius
         card.layer.cornerCurve = .continuous
         card.isUserInteractionEnabled = false
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -257,21 +261,11 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
 
     private func updateCardStyle(_ cell: UITableViewCell, row: Int, count: Int) {
         guard let card = cell.contentView.viewWithTag(9002) else { return }
-        let last = row == count - 1
-        if count == 1 {
-            card.layer.cornerRadius = 12
-            card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-        } else if row == 0 {
-            card.layer.cornerRadius = 12
-            card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        } else if last {
-            card.layer.cornerRadius = 12
-            card.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-        } else {
-            card.layer.cornerRadius = 0
-            card.layer.maskedCorners = []
-        }
-        cell.contentView.viewWithTag(9001)?.isHidden = last
+        var corners: CACornerMask = []
+        if row == 0 { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+        if row == count - 1 { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
+        card.layer.maskedCorners = corners
+        cell.contentView.viewWithTag(9001)?.isHidden = row == count - 1
     }
 
     private func row(_ title: String?, _ control: UIView, note: UILabel? = nil) -> UITableViewCell {
@@ -309,14 +303,13 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
         content.translatesAutoresizingMaskIntoConstraints = false
         cell.contentView.addSubview(content)
-        let margins = cell.contentView.layoutMarginsGuide
         let inset: CGFloat = inApp ? 13 : 8
         let minHeight = cell.contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         minHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             minHeight,
-            content.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+            content.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.rowInset),
+            content.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -Self.rowInset),
             content.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: inset),
             content.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -inset)
         ])
@@ -343,8 +336,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         stack.accessibilityElementsHidden = true
         cell.contentView.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.trailingAnchor),
+            stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.rowInset),
+            stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -Self.rowInset),
             stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 13),
             stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -13),
             cell.contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
@@ -386,8 +379,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         line.translatesAutoresizingMaskIntoConstraints = false
         cell.contentView.addSubview(line)
         NSLayoutConstraint.activate([
-            line.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 16),
-            line.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -16),
+            line.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.rowInset),
+            line.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -Self.rowInset),
             line.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
             line.heightAnchor.constraint(equalToConstant: 1)
         ])
@@ -420,9 +413,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         updateCardStyle(cell, row: indexPath.row, count: group.rows.count)
         return cell
     }
-    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
-        updateCardStyle(cell, row: indexPath.row, count: visibleGroups[indexPath.section].rows.count)
-    }
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         visibleGroups[section].title
     }
@@ -445,7 +435,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
     func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
         guard let footer = view as? UITableViewHeaderFooterView else { return }
-        var content = footer.contentConfiguration as? UIListContentConfiguration ?? footer.defaultContentConfiguration()
+        var content = footer.defaultContentConfiguration()
         content.text = self.tableView(tableView, titleForFooterInSection: section)
         content.textProperties.color = appearance.muted
         // 脚注底部多留间距，与下一组标题的距离和其他组一致。

@@ -33,15 +33,15 @@ final class RootViewController: UIViewController {
         logo.heightAnchor.constraint(equalToConstant: 39).isActive = true
         let name = WorkbenchStyle.text("Typeball", style: .title2, size: 25, weight: .bold)
         name.numberOfLines = 1
-        name.maximumContentSizeCategory = .accessibilityLarge
+        name.maximumContentSizeCategory = .extraExtraLarge
         name.accessibilityTraits.insert(.header)
         let brand = UIStackView(arrangedSubviews: [logo, name])
         brand.spacing = 10
         brand.alignment = .center
-        // 品牌放导航栏左侧，容器内水平偏移让 logo 左缘对齐正文的 24。
+        // 品牌放导航栏左侧；容器固定 39 高，按实测位置对齐正文左缘和导航栏纵向中心。
         brandStack = brand
         let brandSize = brand.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        let brandBox = UIView(frame: CGRect(origin: .zero, size: brandSize))
+        let brandBox = UIView(frame: CGRect(x: 0, y: 0, width: brandSize.width, height: 39))
         brand.frame = brandBox.bounds
         brandBox.addSubview(brand)
         let brandItem = UIBarButtonItem(customView: brandBox)
@@ -110,11 +110,21 @@ final class RootViewController: UIViewController {
         logo.layer.borderColor = WorkbenchStyle.line.cgColor
         if let brand = brandStack {
             let targetX = contentStack.convert(contentStack.bounds, to: view).minX
+            let targetY: CGFloat
+            if let nav = navigationController?.navigationBar, let gear = Self.findView("home.settings", in: nav) {
+                targetY = gear.convert(gear.bounds, to: view).midY
+            } else {
+                targetY = logo.convert(logo.bounds, to: view).midY
+            }
             for _ in 0..<4 {
+                brand.frame.size.height = 39
                 brand.layoutIfNeeded()
-                let delta = targetX - logo.convert(logo.bounds, to: view).minX
-                if abs(delta) <= 0.05 { break }
-                brand.frame.origin.x += delta
+                let logoRect = logo.convert(logo.bounds, to: view)
+                let dx = targetX - logoRect.minX
+                let dy = targetY - logoRect.midY
+                if abs(dx) <= 0.05, abs(dy) <= 0.05 { break }
+                brand.frame.origin.x += dx
+                brand.frame.origin.y += dy
             }
             brand.layoutIfNeeded()
         }
@@ -128,6 +138,14 @@ final class RootViewController: UIViewController {
             ? "你好，世界。\n打字机装在\n口袋里。"
             : "Hello, world.\nA typewriter\nin my pocket."
         refreshStatus()
+    }
+
+    private static func findView(_ identifier: String, in root: UIView) -> UIView? {
+        if root.accessibilityIdentifier == identifier { return root }
+        for sub in root.subviews {
+            if let found = findView(identifier, in: sub) { return found }
+        }
+        return nil
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {

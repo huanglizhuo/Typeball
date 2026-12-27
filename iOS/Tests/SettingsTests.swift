@@ -347,7 +347,7 @@ final class SettingsTests: XCTestCase {
             view.applyTypography()
             let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
             let cell = view.tableView(table, cellForRowAt: IndexPath(row: 0, section: 0))
-            XCTAssertEqual(cell.contentView.viewWithTag(9002)?.layer.cornerRadius, 12, "纸卡圆角背景")
+            XCTAssertEqual(cell.contentView.viewWithTag(9002)?.layer.cornerRadius, 22, "纸卡圆角背景")
             let segmented = try XCTUnwrap(allSubviews(cell).compactMap { $0 as? UISegmentedControl }.first)
             let font = try XCTUnwrap(segmented.titleTextAttributes(for: .normal)?[.font] as? UIFont)
             let stack = try XCTUnwrap(segmented.superview as? UIStackView)
@@ -359,6 +359,20 @@ final class SettingsTests: XCTestCase {
         XCTAssertLessThanOrEqual(ax.0, 20.01)
         XCTAssertEqual(normal.1, .horizontal)
         XCTAssertEqual(ax.1, .vertical)
+    }
+
+    func testFooterMarginsAreIdempotent() throws {
+        let view = MachineSettingsView(inApp: true, appearance: .workbench)
+        view.setHint("scope")
+        let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
+        let footer = UITableViewHeaderFooterView(reuseIdentifier: "footer")
+        let expectedBottom = footer.defaultContentConfiguration().directionalLayoutMargins.bottom + 19
+        view.tableView(table, willDisplayFooterView: footer, forSection: 1)
+        let first = try XCTUnwrap((footer.contentConfiguration as? UIListContentConfiguration)?.directionalLayoutMargins.bottom)
+        view.tableView(table, willDisplayFooterView: footer, forSection: 1)
+        let second = try XCTUnwrap((footer.contentConfiguration as? UIListContentConfiguration)?.directionalLayoutMargins.bottom)
+        XCTAssertEqual(first, expectedBottom, accuracy: 0.001)
+        XCTAssertEqual(second, expectedBottom, accuracy: 0.001)
     }
 
     func testLanguageDefaultFollowsSystemLanguage() {
