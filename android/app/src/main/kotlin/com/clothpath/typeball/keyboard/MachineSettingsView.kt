@@ -481,7 +481,10 @@ class MachineSettingsView(
                 trackBorder.color = borderColor
                 canvas.drawRoundRect(rect, halfH, halfH, trackBorder)
             }
-            val thumbCx = cx + if (isChecked) context.dp(8).toFloat() else -context.dp(8).toFloat()
+            // Switch 内部轨道宽至少为 thumb 宽的两倍（44dp），滑块行程为 22dp；按比例映射到手绘 38dp 轨道的 ±8dp。
+            val range = (trackDrawable.bounds.width() - thumbDrawable.bounds.width()).toFloat()
+            val progress = if (range > 0f) (thumbDrawable.bounds.exactCenterX() - cx) / range else 0f
+            val thumbCx = cx + progress * 2f * context.dp(8)
             thumbFill.color = if (isChecked) thumbColor else borderColor
             canvas.drawCircle(thumbCx, cy, context.dp(9).toFloat(), thumbFill)
         }

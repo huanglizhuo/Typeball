@@ -136,7 +136,9 @@ class TouchToCommitTest {
             assertTrue("collapse key $collapse", collapse.height() >= (40 * density).toInt())
             // The keys are covered: not even accessibility can reach them.
             waitFor("keys hidden") { bounds("q") == null }
-            val grid = waitForNode("grid") { it.viewIdResourceName == "pinyin.grid.0" }
+            val grid = waitForNode("grid") {
+                it.isVisibleToUser && (it.viewIdResourceName?.removePrefix("pinyin.grid.")?.toIntOrNull() ?: -1) >= 0
+            }
             assertTrue("first row $grid under collapse key $collapse", grid.top >= collapse.bottom)
             // Past the first batch of 50, so more have been loaded on the way.
             var far: AccessibilityNodeInfo? = null

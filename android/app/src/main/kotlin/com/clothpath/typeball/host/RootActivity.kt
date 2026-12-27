@@ -133,7 +133,7 @@ class RootActivity : WorkbenchActivity() {
         clipToOutline = true
         foreground = GradientDrawable().apply {
             cornerRadius = dp(9).toFloat()
-            setStroke(dp(1), getColor(R.color.workbench_rule))
+            setStroke(1, getColor(R.color.workbench_rule))
         }
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
