@@ -8,6 +8,7 @@ final class GuideViewController: UIViewController {
         let badge: UILabel
         let title: UILabel
         let status: UILabel
+        let headerRow: UIStackView
     }
 
     private var steps: [Step] = []
@@ -59,6 +60,7 @@ final class GuideViewController: UIViewController {
             makeStep(4, title: String(localized: "试一试"), description: String(localized: "在下面的输入框里试打。"),
                      extra: [field, success])
         ]
+        updateStepHeaders()
         let stepsColumn = WorkbenchStyle.column(steps.map(\.card), spacing: 12)
 
         let deck = WorkbenchStyle.column([practice], padding: .init(top: 13, leading: 13, bottom: 13, trailing: 13))
@@ -83,7 +85,6 @@ final class GuideViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        navigationItem.title = nil
         refresh()
     }
 
@@ -94,7 +95,20 @@ final class GuideViewController: UIViewController {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if isViewLoaded, traitCollection.hasDifferentColorAppearance(comparedTo: previous) { refresh() }
+        if isViewLoaded, previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            updateStepHeaders()
+            refresh()
+        } else if isViewLoaded, traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            refresh()
+        }
+    }
+
+    private func updateStepHeaders() {
+        let vertical = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        for step in steps {
+            step.headerRow.axis = vertical ? .vertical : .horizontal
+            step.headerRow.alignment = vertical ? .leading : .firstBaseline
+        }
     }
 
     /// 状态只取系统事实：未启用第一步当前；已启用第一步完成、第二步当前。
@@ -112,13 +126,8 @@ final class GuideViewController: UIViewController {
     private func apply(_ state: StepState, to step: Step, number: Int) {
         let badgeInk = UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x103B40) : UIColor.white }
         switch state {
-        case .done:
-            step.badge.text = "✓"
-            step.badge.backgroundColor = WorkbenchStyle.action
-            step.badge.textColor = badgeInk
-            step.badge.layer.borderWidth = 0
-        case .current:
-            step.badge.text = String(number)
+        case .done, .current:
+            step.badge.text = state == .done ? "✓" : String(number)
             step.badge.backgroundColor = WorkbenchStyle.action
             step.badge.textColor = badgeInk
             step.badge.layer.borderWidth = 0
@@ -168,12 +177,14 @@ final class GuideViewController: UIViewController {
 
     private func makeStep(_ number: Int, title: String, description: String, extra: [UIView] = []) -> Step {
         let badge = WorkbenchStyle.text(String(number), style: .footnote, size: 14, weight: .semibold, color: WorkbenchStyle.action)
+        badge.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 14, weight: .semibold), maximumPointSize: 16)
         badge.textAlignment = .center
         badge.layer.cornerRadius = 15.5
         badge.clipsToBounds = true
         badge.isAccessibilityElement = false
+        badge.maximumContentSizeCategory = .large
         badge.widthAnchor.constraint(equalToConstant: 31).isActive = true
-        badge.heightAnchor.constraint(greaterThanOrEqualToConstant: 31).isActive = true
+        badge.heightAnchor.constraint(equalToConstant: 31).isActive = true
 
         let titleLabel = WorkbenchStyle.text(title, style: .headline, size: 16, weight: .semibold)
         titleLabel.accessibilityTraits.insert(.header)
@@ -190,7 +201,7 @@ final class GuideViewController: UIViewController {
         row.spacing = 12
         let card = WorkbenchStyle.paperCard([row], spacing: 0, padding: 16)
         card.layer.cornerRadius = 16
-        return Step(card: card, badge: badge, title: titleLabel, status: status)
+        return Step(card: card, badge: badge, title: titleLabel, status: status, headerRow: headerRow)
     }
 }
 

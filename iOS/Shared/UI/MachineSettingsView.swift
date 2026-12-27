@@ -31,7 +31,8 @@ final class SettingsActions {
     var onOpenAbout: (() -> Void)?
 }
 
-/// App 设置页与键盘内设置面板共用的面板。
+/// The app supplies its navigation bar. Inside an input view the toolbar stays
+/// pinned while the same preferences list scrolls, including in landscape.
 final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDelegate {
     struct Appearance {
         let page, paper, ink, muted, rule, action, accent, keyFace, keyInk: UIColor
@@ -117,7 +118,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         backgroundColor = appearance.page
         tintColor = appearance.action
         list.backgroundColor = .clear
-        list.separatorColor = appearance.rule
+        list.separatorStyle = .none
         list.tintColor = appearance.action
         list.rowHeight = UITableView.automaticDimension
         list.estimatedRowHeight = 62
@@ -197,7 +198,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         soundNote.isHidden = true
         autoSpaceNote.text = String(localized: "只用于英文")
         clipboardNote.text = Self.clipboardExplanation
-        applyTypography(traitCollection)
+        applyTypography()
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -206,23 +207,22 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
 
     /// 分段控件字体随字号放大并设上限；大字号下放到标题下面。
-    func applyTypography(_ traits: UITraitCollection) {
-        let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 14), maximumPointSize: 20, compatibleWith: traits)
+    func applyTypography() {
+        let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 14), maximumPointSize: 20, compatibleWith: traitCollection)
         for selector in [language, themes] {
             selector.backgroundColor = appearance.page
             selector.selectedSegmentTintColor = appearance.keyFace
             selector.setTitleTextAttributes([.foregroundColor: appearance.ink, .font: font], for: .normal)
             selector.setTitleTextAttributes([.foregroundColor: appearance.keyInk, .font: font], for: .selected)
         }
-        buildGroups(traits: traits)
+        buildGroups()
         list.reloadData()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
-            || previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
-            applyTypography(traitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            applyTypography()
         }
     }
 
@@ -232,14 +232,54 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }, for: .valueChanged)
     }
 
-    private func row(_ title: String?, _ control: UIView, note: UILabel? = nil, traits: UITraitCollection? = nil) -> UITableViewCell {
+    private func paperCell() -> UITableViewCell {
         let cell = UITableViewCell()
-        cell.backgroundColor = appearance.paper
+        cell.backgroundColor = .clear
+        cell.backgroundConfiguration = .clear()
         cell.selectionStyle = .none
+        let card = UIView()
+        card.tag = 9002
+        card.backgroundColor = appearance.paper
+        card.layer.cornerRadius = 12
+        card.layer.cornerCurve = .continuous
+        card.isUserInteractionEnabled = false
+        card.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.insertSubview(card, at: 0)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+            card.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            card.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
+        ])
+        addDivider(to: cell)
+        return cell
+    }
+
+    private func updateCardStyle(_ cell: UITableViewCell, row: Int, count: Int) {
+        guard let card = cell.contentView.viewWithTag(9002) else { return }
+        let last = row == count - 1
+        if count == 1 {
+            card.layer.cornerRadius = 12
+            card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        } else if row == 0 {
+            card.layer.cornerRadius = 12
+            card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        } else if last {
+            card.layer.cornerRadius = 12
+            card.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        } else {
+            card.layer.cornerRadius = 0
+            card.layer.maskedCorners = []
+        }
+        cell.contentView.viewWithTag(9001)?.isHidden = last
+    }
+
+    private func row(_ title: String?, _ control: UIView, note: UILabel? = nil) -> UITableViewCell {
+        let cell = paperCell()
         let stack = UIStackView()
         stack.spacing = 8
         // 最大几档字号下，分段控件放到标题下面，避免文字被截断。
-        let vertical = control is UISegmentedControl && (traits ?? traitCollection).preferredContentSizeCategory.isAccessibilityCategory
+        let vertical = control is UISegmentedControl && traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         stack.axis = vertical ? .vertical : .horizontal
         stack.alignment = vertical ? .fill : .center
         if let title {
@@ -284,9 +324,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
 
     private func linkRow(_ title: String, identifier: String) -> UITableViewCell {
-        let cell = UITableViewCell()
-        cell.backgroundColor = appearance.paper
-        cell.selectionStyle = .none
+        let cell = paperCell()
         let label = UILabel()
         label.text = title
         label.font = .preferredFont(forTextStyle: .body)
@@ -318,7 +356,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         return cell
     }
 
-    private func buildGroups(traits: UITraitCollection? = nil) {
+    private func buildGroups() {
         clipboardRows = [row(String(localized: "剪贴板历史"), clipboardHistory, note: clipboardNote)]
         if !inApp { clipboardRows.insert(row(nil, openClipboard), at: 0) }
         var feedback = [row(String(localized: "按键音"), sound, note: soundNote)]
@@ -326,7 +364,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         feedback.append(contentsOf: [row(String(localized: "按键预览"), keyPreview), row(String(localized: "候选动画"), candidateAnimation)])
         let input = [row(String(localized: "输入语言"), language), row(String(localized: "确认单词后加空格"), autoSpace, note: autoSpaceNote),
                      row(String(localized: "自动纠错"), autoCorrect), row(String(localized: "长按输入符号"), holdForSymbols)]
-        let looks = [row(String(localized: "外观"), themes, traits: traits)]
+        let looks = [row(String(localized: "外观"), themes)]
         let chinese = [row(String(localized: "记住选过的词"), learnsWords), row(nil, clearWords)]
         let fuzzyRows = zip(FuzzyPinyin.allCases, fuzzy).map { row($0.title, $1) }
         let calibrationGroup = Group(kind: .calibration, title: String(localized: "工作台"), rows: [calibrationCell])
@@ -340,6 +378,21 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
                   calibrationGroup, links]
     }
 
+    private func addDivider(to cell: UITableViewCell) {
+        guard cell.contentView.viewWithTag(9001) == nil else { return }
+        let line = UIView()
+        line.tag = 9001
+        line.backgroundColor = appearance.rule
+        line.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 16),
+            line.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -16),
+            line.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+            line.heightAnchor.constraint(equalToConstant: 1)
+        ])
+    }
+
     private var visibleGroups: [Group] {
         var result = groups.filter { group in
             switch group.kind {
@@ -349,6 +402,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             default: return true
             }
         }
+        // In the calibration field the action should be reachable even in the
+        // short landscape input view.
         if !inApp, showsCalibration {
             result.insert(Group(kind: .calibration, title: nil, rows: [calibrationCell]), at: 0)
         }
@@ -360,12 +415,19 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         visibleGroups[section].rows.count
     }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        visibleGroups[indexPath.section].rows[indexPath.row]
+        let group = visibleGroups[indexPath.section]
+        let cell = group.rows[indexPath.row]
+        updateCardStyle(cell, row: indexPath.row, count: group.rows.count)
+        return cell
+    }
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        updateCardStyle(cell, row: indexPath.row, count: visibleGroups[indexPath.section].rows.count)
     }
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         visibleGroups[section].title
     }
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        // 生效范围说明只放在输入组脚注，底部不放长段文字。
         visibleGroups[section].kind == .input ? hint : nil
     }
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -386,6 +448,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         var content = footer.contentConfiguration as? UIListContentConfiguration ?? footer.defaultContentConfiguration()
         content.text = self.tableView(tableView, titleForFooterInSection: section)
         content.textProperties.color = appearance.muted
+        // 脚注底部多留间距，与下一组标题的距离和其他组一致。
+        content.directionalLayoutMargins.bottom += 19
         footer.contentConfiguration = content
     }
 

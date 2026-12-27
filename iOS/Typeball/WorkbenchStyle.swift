@@ -150,10 +150,10 @@ enum WorkbenchStyle {
 
 final class WorkbenchRow: UIButton {
     let detailLabel: UILabel
+    private let cardBackground = UIView()
     private let copyTitleLabel: UILabel
     private let tile: UIImageView
     private let arrowView: UIImageView
-    private var minHeight: NSLayoutConstraint!
 
     init(_ title: String, detail: String, symbol: String, arrow: String = "chevron.right") {
         detailLabel = WorkbenchStyle.text(detail, style: .footnote, size: 13, color: WorkbenchStyle.muted)
@@ -161,7 +161,16 @@ final class WorkbenchRow: UIButton {
         tile = UIImageView(image: UIImage(systemName: symbol))
         arrowView = UIImageView(image: UIImage(systemName: arrow, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
         super.init(frame: .zero)
-        minHeight = heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
+        cardBackground.layer.cornerCurve = .continuous
+        cardBackground.isUserInteractionEnabled = false
+        cardBackground.translatesAutoresizingMaskIntoConstraints = false
+        insertSubview(cardBackground, at: 0)
+        NSLayoutConstraint.activate([
+            cardBackground.leadingAnchor.constraint(equalTo: leadingAnchor),
+            cardBackground.trailingAnchor.constraint(equalTo: trailingAnchor),
+            cardBackground.topAnchor.constraint(equalTo: topAnchor),
+            cardBackground.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
         accessibilityLabel = title
         accessibilityValue = detail
         let copy = WorkbenchStyle.column([copyTitleLabel, detailLabel], spacing: 4)
@@ -186,8 +195,7 @@ final class WorkbenchRow: UIButton {
             row.leadingAnchor.constraint(equalTo: layoutMarginsGuide.leadingAnchor),
             row.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor),
             row.topAnchor.constraint(equalTo: layoutMarginsGuide.topAnchor),
-            row.bottomAnchor.constraint(equalTo: layoutMarginsGuide.bottomAnchor),
-            minHeight
+            row.bottomAnchor.constraint(equalTo: layoutMarginsGuide.bottomAnchor)
         ])
         configurationUpdateHandler = { button in row.alpha = button.isHighlighted ? 0.62 : 1 }
     }
@@ -199,28 +207,17 @@ final class WorkbenchRow: UIButton {
         accessibilityValue = detail
     }
 
-    private var prominentCard = false
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        layer.cornerRadius = prominentCard ? 16 : 0
-        layer.masksToBounds = prominentCard
-    }
-
     /// 未启用时的突出卡片样式；已启用后恢复普通行。
     func setProminent(_ prominent: Bool) {
-        prominentCard = prominent
-        backgroundColor = prominent ? WorkbenchStyle.keyFace : .clear
-        layer.cornerRadius = prominent ? 16 : 0
-        layer.masksToBounds = prominent
-        layer.cornerCurve = .continuous
+        cardBackground.backgroundColor = prominent ? WorkbenchStyle.keyFace : .clear
+        cardBackground.layer.cornerRadius = prominent ? 16 : 0
         copyTitleLabel.textColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.ink
         detailLabel.textColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.muted
         tile.tintColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.action
         tile.backgroundColor = prominent ? .clear : WorkbenchStyle.tile
         arrowView.tintColor = prominent ? WorkbenchStyle.keyInk : WorkbenchStyle.action
-        directionalLayoutMargins = prominent ? .init(top: 14, leading: 18, bottom: 14, trailing: 18)
+        // 突出卡上下各 16 pt 内边距，加 40 pt 图标位高度至少 72。
+        directionalLayoutMargins = prominent ? .init(top: 16, leading: 18, bottom: 16, trailing: 18)
                                                : .init(top: 12, leading: 0, bottom: 12, trailing: 0)
-        minHeight.constant = prominent ? 72 : 0
     }
 }

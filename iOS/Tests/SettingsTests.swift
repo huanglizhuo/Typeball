@@ -330,10 +330,24 @@ final class SettingsTests: XCTestCase {
     func testSegmentedFontScalesWithCapAndStacksVertically() throws {
         func allSubviews(_ node: UIView) -> [UIView] { node.subviews + node.subviews.flatMap { allSubviews($0) } }
         func measure(_ category: UIContentSizeCategory) throws -> (CGFloat, NSLayoutConstraint.Axis) {
+            let parent = UIViewController()
+            let child = UIViewController()
             let view = MachineSettingsView(inApp: true, appearance: .workbench)
-            view.applyTypography(UITraitCollection(preferredContentSizeCategory: category))
+            child.view = view
+            parent.addChild(child)
+            parent.view.addSubview(child.view)
+            child.didMove(toParent: parent)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+            window.rootViewController = parent
+            window.makeKeyAndVisible()
+            parent.setOverrideTraitCollection(UITraitCollection(preferredContentSizeCategory: category), forChild: child)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            view.layoutIfNeeded()
+            _ = window
+            view.applyTypography()
             let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
             let cell = view.tableView(table, cellForRowAt: IndexPath(row: 0, section: 0))
+            XCTAssertEqual(cell.contentView.viewWithTag(9002)?.layer.cornerRadius, 12, "纸卡圆角背景")
             let segmented = try XCTUnwrap(allSubviews(cell).compactMap { $0 as? UISegmentedControl }.first)
             let font = try XCTUnwrap(segmented.titleTextAttributes(for: .normal)?[.font] as? UIFont)
             let stack = try XCTUnwrap(segmented.superview as? UIStackView)

@@ -137,13 +137,24 @@ final class CandidateBarView: UIView {
         let unit = bounds.width / 390, line = bounds.height / 38
         // A phone's landscape bar is too short for two lines; the preedit leads the row.
         let stacked = bounds.height >= 30
-        preeditLabel.font = .systemFont(ofSize: stacked ? min(12, 8.5 * line) : 10)
         var rowStart = 54 * unit
+        var textY = 15 * line, textHeight = 16 * line, underlineY = 31 * line
         if stacked {
+            preeditLabel.font = .systemFont(ofSize: min(12, 8.5 * line))
             preeditLabel.frame = CGRect(x: 62 * unit, y: 4.5 * line, width: 274 * unit, height: 10.5 * line)
         } else {
+            // 矮栏单行：拼音与候选字基线对齐；短线在字下方，离纸条下边线至少 1 pt。
+            let height = bounds.height
+            let preFont = UIFont.systemFont(ofSize: 10), candFont = UIFont.systemFont(ofSize: 12)
+            preeditLabel.font = preFont
+            underlineY = 33.5 * line - 1 - 2 * line
+            let targetBaseline = underlineY - max(2, 3.5 * line)
+            let candOffset = (height - candFont.lineHeight) / 2 + candFont.ascender
+            let preOffset = (height - preFont.lineHeight) / 2 + preFont.ascender
+            textY = targetBaseline - candOffset
+            textHeight = height
             let width = min(120 * unit, ceil(preeditLabel.intrinsicContentSize.width))
-            preeditLabel.frame = CGRect(x: 58 * unit, y: 0, width: width, height: bounds.height)
+            preeditLabel.frame = CGRect(x: 58 * unit, y: targetBaseline - preOffset, width: width, height: height)
             rowStart = preeditLabel.frame.maxX + 8
         }
         pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, 338 * unit - rowStart), height: touchHeight)
@@ -155,8 +166,8 @@ final class CandidateBarView: UIView {
         retry.textArea = (0, bounds.height)
         pinyinRow.style = CandidateList.Style(
             size: stacked ? min(21, 16.5 * line) : 12,
-            textY: stacked ? 15 * line : 0, textHeight: stacked ? 16 * line : bounds.height,
-            highlightY: 31 * line, highlightHeight: 2 * line,
+            textY: textY, textHeight: textHeight,
+            highlightY: underlineY, highlightHeight: 2 * line,
             corner: line, minWidth: 40, padding: 16)
     }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -168,8 +179,8 @@ final class CandidateBarView: UIView {
         backgroundColor = .clear
 
         let ink = KeyboardColor.ink
+        // The casting's four menu studs are painted over; this button adds the gear and hit area.
         settings.accessibilityLabel = String(localized: "键盘设置")
-        settings.tintColor = ink
         settingsIcon.image = UIImage(systemName: "gearshape", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular))
         settingsIcon.tintColor = ink
         settingsIcon.contentMode = .scaleAspectFit
@@ -228,10 +239,11 @@ final class CandidateBarView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let unit = bounds.width / 390
-        // 图标中心对准原四个方格的中心（x 31, y 19）。
-        settings.frame = CGRect(x: max(0, 31 * unit - 22), y: 0, width: 44, height: bounds.height)
-        settingsIcon.frame = CGRect(x: 31 * unit - 9, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        let unit = bounds.width / 390, line = bounds.height / 38
+        // 图标中心对准原四个方格的中心（x 31）；矮栏图标不超过纸条内高的 0.75。
+        settings.frame = CGRect(x: 0, y: 0, width: 51 * unit, height: bounds.height)
+        let side = min(18, 29 * line * 0.75)
+        settingsIcon.frame = CGRect(x: 31 * unit - side / 2, y: (bounds.height - side) / 2, width: side, height: side)
         let font = wordFont(strong: false)
         for (i, button) in words.enumerated() {
             let x = 51 + 103 * CGFloat(i)
@@ -337,7 +349,8 @@ final class CandidateGridLayout: UICollectionViewLayout {
     }
 }
 
-/// 拼音候选：栏里横排，展开后固定 5 列网格。单元格复用，上千个候选也只有看得见的那些视图。
+/// 拼音候选：栏里横排，展开后竖排。单元格复用，上千个候选也只有看得见的那些视图。
+/// 展开后为固定 5 列网格。
 final class CandidateList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     struct Style: Equatable {
         var size: CGFloat = 16
@@ -366,10 +379,6 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
     private var asking = false
     private let grid: Bool
     private let fadeMask = CAGradientLayer()
-
-    override var contentOffset: CGPoint {
-        didSet { updateFadeMask() }
-    }
 
     init(grid: Bool) {
         self.grid = grid
@@ -414,17 +423,21 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
     /// 右边还有没滚到的内容时，末端 20 pt 渐隐；滚到底或全放下就不渐隐。
     private func updateFadeMask() {
         guard !grid else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         let remaining = contentSize.width - (contentOffset.x + bounds.width)
         if remaining > 0.5, bounds.width > 20 {
-            fadeMask.frame = CGRect(origin: .zero, size: bounds.size)
+            fadeMask.frame = bounds
             fadeMask.locations = [0, NSNumber(value: Double(1 - 20 / bounds.width)), 1]
             if layer.mask !== fadeMask { layer.mask = fadeMask }
         } else if layer.mask != nil {
             layer.mask = nil
         }
+        CATransaction.commit()
     }
 
-    /// `restart`：换了一组候选，回到开头；否则是在末尾追加。`indexOffset` 为首格的原候选序号。
+    /// `restart`：换了一组候选，回到开头；否则是在末尾追加。
+    /// `indexOffset` 为首格的原候选序号。
     func show(_ new: [String], restart: Bool, indexOffset: Int = 0) {
         words = new
         self.indexOffset = indexOffset
@@ -600,7 +613,8 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.setPinyin(preedit: preedit, candidates: candidates)
         if !candidates.isEmpty { KeyboardPerfTrace.shared.mark(.candidatesShown) }
         guard isExpanded else { return }
-        // 组合结束或清空就收起；部分选词后留着，重新算起点。
+        // 组合结束或清空就收起；部分选词后留着，显示剩余拼音的候选。
+        // 部分选词换组时重算面板起点。
         if candidateBar.pinyin.isEmpty { gridStart = 0; setExpanded(false) }
         else if preedit != old.preedit || candidates != old.words {
             let restart = preedit != old.preedit || !candidates.starts(with: old.words)

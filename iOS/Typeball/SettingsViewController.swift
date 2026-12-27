@@ -91,7 +91,6 @@ final class SettingsDetailViewController: UIViewController {
         super.viewDidLoad()
         let titleText = kind == .privacy ? String(localized: "隐私") : String(localized: "关于")
         title = titleText
-        navigationItem.title = titleText
         navigationItem.backButtonTitle = String(localized: "返回")
         navigationItem.backButtonDisplayMode = .minimal
         view.backgroundColor = WorkbenchStyle.page
@@ -139,8 +138,9 @@ final class SettingsDetailViewController: UIViewController {
         var config = UIButton.Configuration.plain()
         config.title = title
         config.image = UIImage(systemName: "arrow.up.right")
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .medium)
         config.imagePlacement = .trailing
-        config.imagePadding = 6
+        config.imagePadding = 5
         config.baseForegroundColor = WorkbenchStyle.action
         config.contentInsets = .init(top: 8, leading: 0, bottom: 8, trailing: 0)
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
