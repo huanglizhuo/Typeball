@@ -337,5 +337,9 @@ final class PinyinEngineTests: XCTestCase {
         XCTAssertEqual(ChinesePunctuation.convert("\"", after: "他说"), "“")
         XCTAssertEqual(ChinesePunctuation.convert("\"", after: "他说“好"), "”")
         XCTAssertEqual(ChinesePunctuation.convert("@", after: ""), "@")
+        XCTAssertEqual(ChinesePunctuation.convert("’", after: nil), "、")
+        XCTAssertEqual(ChinesePunctuation.convert("’", after: "你好"), "、")
+        XCTAssertEqual(ChinesePunctuation.convert("\\", after: nil), "、")
+        XCTAssertEqual(ChinesePunctuation.convert("'", after: nil), "‘’")
     }
 }

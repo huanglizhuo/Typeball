@@ -86,7 +86,19 @@ final class SelectricKeybedView: UIView {
         for i in caps.indices {
             let item = labels.indices.contains(i) ? labels[i] : (id: FunctionKeyID.language, label: "英")
             caps[i].configure(id: item.id, legend: item.label, hint: hints[item.id])
+            centerFullwidthLabel(on: caps[i], legend: item.label)
         }
+    }
+
+    /// 全角标点按字宽居中会让字墨偏左；把字墨视觉中心移回键心。
+    private func centerFullwidthLabel(on cap: UIView, legend: String) {
+        guard let label = cap.subviews.compactMap({ $0 as? UILabel })
+            .first(where: { $0.accessibilityIdentifier != "key.hint" }) else { return }
+        let offset: CGFloat
+        if ["（", "《", "【"].contains(legend) { offset = -4 }
+        else if legend.count == 1, let scalar = legend.unicodeScalars.first, scalar.value >= 0x3000 { offset = 4.2 }
+        else { offset = 0 }
+        label.transform = CGAffineTransform(translationX: offset, y: 0)
     }
 
     override func layoutSubviews() {

@@ -42,7 +42,7 @@ final class SharedVectorTests: XCTestCase {
     private func punctuationVectors() -> [String: [Any]] {
         let befores: [String?] = [nil, "", "3", "一共30", "10", "1", "12", "  1", "1a", "a1", "第1", "好\n2", "3\n好",
                                   "好\n", "３", "½", "3 ", "3.", "好", "abc", "他说“3"]
-        let marks = [".", ",", ":", ";", "?", "\""]
+        let marks = [".", ",", ":", ";", "?", "\"", "’"]
         return ["cases": befores.flatMap { before in
             marks.map { mark -> Any in
                 [mark, before ?? NSNull(), ChinesePunctuation.convert(mark, after: before),
@@ -58,7 +58,7 @@ final class SharedVectorTests: XCTestCase {
             "helo3", "3helo", "wrold", "the wrold", "helllo", "recieve", "definately", "beutiful", "tomorow", "Tomorow",
             "keybaord", "pockte", "hello", "typ", "nihao", "huang", "kubectl", "wifi", "iphone", "www.helo", "a@wrold",
             "-wrold", "(wrold", "\"wrold", "“wrold", "wrold.", "wrold ", "line\nwrold", "你好wrold", "你好 wrold",
-            "i dont", "Im", "xqzv", "see you tomorow", "thank yuo"]
+            "i dont", "Im", "xqzv", "see you tomorow", "thank yuo", "你好teh"]
         var cases: [Any] = []
         func add(_ before: String?, _ after: String? = nil, _ nearby: [Int: String] = [:]) {
             let found = engine.correction(before: before, after: after, nearbyKeys: nearby)
@@ -68,6 +68,7 @@ final class SharedVectorTests: XCTestCase {
         }
         befores.forEach { add($0) }
         for after in ["", "ld", "2", " next", ".", "\n"] { add("wrold", after) }
+        add("teh", "你好")
         add("vook", nil, [0: "b"])
         add("gello", nil, [0: "h"])
         return ["limits": [["minScore": CandidateEngine.correctionMinScore, "margin": CandidateEngine.correctionMargin]],
@@ -260,7 +261,7 @@ final class SharedVectorTests: XCTestCase {
             "gello", "vook", "to vook", "thank you ", "are you ", "can you ", "Thank You  ", "pockte", "teh", "Teh", "TEH",
             "hello.", "hello. ", "zzzzz ", "zzzzz", "my\n", "line one\nthe", "word\t", "I don’t", "don't ", "it's a",
             "one, two ", "x", "qw", "wrold", "recieve", "definately", "the quick brown f", "I want to ", "how are ",
-            "see you ", "你好", "café", "cafe\u{301} ", "🙂", "🙂 ", "abc123", "123 ", "'", "’ ", "  ",
+            "see you ", "你好", "你好hel", "café", "cafe\u{301} ", "🙂", "🙂 ", "abc123", "123 ", "'", "’ ", "  ",
             "antidisestablishmentarianismxx", String(repeating: "ab", count: 20), String(repeating: "word ", count: 60) + "go",
         ]
         let engine = CandidateEngine()

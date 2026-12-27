@@ -189,6 +189,119 @@ final class ControllerTests: XCTestCase {
         }
     }
 
+    private func startScripted(_ language: InputLanguage) -> ScriptedHostProxy {
+        let settings = KeyboardSettings()
+        settings.language = language
+        settings.animatesCompletions = false
+        settings.automaticWordSpace = true
+        let proxy = ScriptedHostProxy(text: "")
+        controller = TypistKeyboardController(host: .keyboardExtension, settings: settings,
+                                              pinyin: { $2(PinyinEngineTests.engine) })
+        controller.attach(container: container, proxy: proxy)
+        return proxy
+    }
+
+    func testSymbolShortcutsFollowLanguageAndInsertPairsInPlace() {
+        let proxy = startScripted(.chinese)
+        press("numbers")
+        XCTAssertEqual(words, ["“”", "《》", "（）"])
+        press("symbols")
+        XCTAssertEqual(words, ["“”", "《》", "（）"])
+        let beforeInserts = proxy.inserts
+        controller.selectCandidate(at: 1)
+        XCTAssertEqual(proxy.text, "《")
+        XCTAssertEqual(proxy.after, "》")
+        XCTAssertEqual(proxy.inserts, beforeInserts + 1, "成对符号一次上屏")
+        XCTAssertEqual(page, .symbols, "停留在当前页")
+        XCTAssertNil(container.candidateBar.undoTitle)
+
+        // 成对插入后接着打中文，字落在两字符之间。
+        press("letters", "n", "i", "space")
+        XCTAssertEqual(proxy.text, "《你")
+        XCTAssertEqual(proxy.after, "》")
+
+        // 未上屏的拼音被快捷项打断：先出首选，再出符号，不留恢复撤销。
+        let interruptProxy = startScripted(.chinese)
+        press("n", "i", "numbers")
+        controller.placeCandidatesForTesting([CandidateItem(word: "《》", deleteCount: 0, insertText: "《》")])
+        controller.selectCandidate(at: 0)
+        XCTAssertEqual(interruptProxy.text, "你《")
+        XCTAssertEqual(interruptProxy.after, "》")
+        XCTAssertEqual(container.candidateBar.preedit, "")
+        XCTAssertNil(container.candidateBar.undoTitle)
+
+        // 切语言立刻换快捷项；英文成对与单字符都不加空格、不离开当前页。
+        press("numbers")
+        XCTAssertEqual(words, ["“”", "《》", "（）"])
+        press(FunctionKeyID.language)
+        XCTAssertEqual(words, ["“”", "—", "…"])
+        XCTAssertEqual(page, .numbers)
+        controller.selectCandidate(at: 0)
+        press("a")
+        XCTAssertTrue(interruptProxy.text.hasSuffix("“a"))
+        XCTAssertTrue(interruptProxy.after.hasPrefix("”"))
+        press("numbers")
+        let beforeSingle = interruptProxy.inserts
+        controller.selectCandidate(at: 1)
+        XCTAssertEqual(interruptProxy.inserts, beforeSingle + 1)
+        XCTAssertTrue(interruptProxy.text.hasSuffix("—"))
+        XCTAssertEqual(page, .numbers)
+
+        // R41 数字后标点在快捷项插入前 settle 成全角。
+        let settleProxy = startScripted(.chinese)
+        press("numbers", "3", "0", ",")
+        XCTAssertEqual(settleProxy.text, "30,")
+        XCTAssertEqual(words, ["“”", "《》", "（）"])
+        controller.selectCandidate(at: 1)
+        XCTAssertEqual(settleProxy.text, "30，《")
+        XCTAssertEqual(settleProxy.after, "》")
+
+        // 数字框不给这组快捷项；密码框保留原来的符号项。
+        start(type: .numberPad)
+        XCTAssertTrue(words.isEmpty)
+        buffer.secure = true
+        start(type: .default)
+        buffer.secure = true
+        controller.synchronizeField(force: true)
+        press("numbers")
+        XCTAssertEqual(words, ["!", "?", "&"])
+        buffer.secure = false
+    }
+
+    func testChineseDunhaoKeyAndSingleQuotePair() {
+        start("好", language: .chinese)
+        press("numbers", "’")
+        XCTAssertEqual(buffer.text, "好、")
+        press("symbols", "’", "\\")
+        XCTAssertEqual(buffer.text, "好、、、")
+
+        start(language: .chinese)
+        press("n", "i", "’")
+        XCTAssertEqual(buffer.text, "你、", "顿号打断拼音")
+        XCTAssertEqual(container.candidateBar.preedit, "")
+
+        // 长按 m（符号表是 ’）在中文下上屏顿号。
+        press("m")
+        container.keyboardView.onSymbolReplace?("’")
+        XCTAssertEqual(buffer.text, "你、、")
+
+        let settings = KeyboardSettings()
+        settings.language = .chinese
+        settings.animatesCompletions = false
+        controller = TypistKeyboardController(host: .keyboardExtension, settings: settings,
+                                              pinyin: { $2(PinyinEngineTests.engine) })
+        let proxy = ScriptedHostProxy(text: "")
+        controller.attach(container: container, proxy: proxy)
+        press("numbers", "'")
+        XCTAssertEqual(proxy.text, "‘")
+        XCTAssertEqual(proxy.after, "’")
+        XCTAssertEqual(page, .numbers)
+
+        start("a", language: .english)
+        press("numbers", "’")
+        XCTAssertEqual(buffer.text, "a’", "英文模式弯撇号不变")
+    }
+
     func testReturnFaceMatchesDeclaredTypeAndUpdatesOnFieldChange() {
         let cases: [(UIReturnKeyType, String)] = [
             (.default, "⏎"), (.go, "前往"), (.search, "搜索"), (.google, "搜索"), (.yahoo, "搜索"),

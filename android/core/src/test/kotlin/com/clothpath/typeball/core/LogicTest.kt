@@ -89,6 +89,31 @@ class CandidateEngineTest {
     }
 
     @Test
+    fun chineseBoundaryBeforeEnglishWord() {
+        assertEquals("hel", CandidateEngine.currentWord("你好hel"))
+        assertNull(CandidateEngine.currentWord("你好"))
+        val modelItems = items("你好hel")
+        assertTrue(modelItems.isNotEmpty())
+        for (item in modelItems) {
+            assertEquals(3, item.deleteCount)
+            assertEquals("你好" + item.word, CandidateEngine.apply(item, "你好hel"))
+        }
+        val hello = CandidateEngine(listOf("help", "hello")).candidates("你好hel").first { it.word == "hello" }
+        assertEquals("你好hello", CandidateEngine.apply(hello, "你好hel"))
+        assertEquals("don't", CandidateEngine.currentWord("你好don't"))
+        assertEquals("don’t", CandidateEngine.currentWord("你好I don’t"))
+        assertEquals("café", CandidateEngine.currentWord("你好café"))
+        assertEquals("teh", CandidateEngine.correctableWord("你好teh", null))
+        assertEquals("teh", CandidateEngine.correctableWord("teh", "你好"))
+        assertEquals("teh", CandidateEngine.correctableWord("𠀀teh", "𠀀"))
+        assertNull(CandidateEngine.correctableWord("teh", "x"))
+        assertNull(CandidateEngine.correctableWord("teh", "2"))
+        assertEquals("、", ChinesePunctuation.convert("’", "你好"))
+        assertEquals("、", ChinesePunctuation.convert("\\", null))
+        assertEquals("‘’", ChinesePunctuation.convert("'", null))
+    }
+
+    @Test
     fun correctionsAndNextWords() {
         val correction = items("my pockrt").first()
         assertEquals("my pocket", CandidateEngine.apply(correction, "my pockrt"))

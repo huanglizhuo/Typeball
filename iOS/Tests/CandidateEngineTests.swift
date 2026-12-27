@@ -54,6 +54,25 @@ final class CandidateEngineTests: XCTestCase {
         XCTAssertNil(CandidateEngine.currentWord(in: ""))
     }
 
+    func testChineseBoundaryBeforeEnglishWord() {
+        XCTAssertEqual(CandidateEngine.currentWord(in: "你好hel"), "hel")
+        XCTAssertNil(CandidateEngine.currentWord(in: "你好"))
+        let items = engine.candidates(contextBefore: "你好hel")
+        XCTAssertFalse(items.isEmpty)
+        for item in items {
+            XCTAssertEqual(item.deleteCount, 3)
+            XCTAssertTrue(item.word.lowercased().hasPrefix("hel"))
+            XCTAssertEqual(CandidateEngine.apply(item, to: "你好hel"), "你好" + item.insertText)
+        }
+        let fallback = CandidateEngine(words: ["help", "hello"])
+        XCTAssertTrue(fallback.candidates(contextBefore: "你好hel").contains {
+            $0.word == "hello" && $0.deleteCount == 3
+        })
+        XCTAssertEqual(CandidateEngine.currentWord(in: "你好don't"), "don't")
+        XCTAssertEqual(CandidateEngine.currentWord(in: "你好I don’t"), "don’t")
+        XCTAssertEqual(CandidateEngine.currentWord(in: "你好café"), "café")
+    }
+
     func testD3ReplacementPreservesLeadingContext() {
         // 前缀以外的上文不被触碰（apply 语义：光标在文本末尾，删除前缀长度）。
         let items = engine.candidates(contextBefore: "a pock")

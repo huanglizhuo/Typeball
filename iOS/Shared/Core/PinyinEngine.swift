@@ -391,7 +391,8 @@ enum ChinesePunctuation {
         case "^": return "……"
         case "_": return "——"
         case "\"": return opens("“", "”", context) ? "“" : "”"
-        case "'", "’": return opens("‘", "’", context) ? "‘" : "’"
+        case "'": return "‘’"
+        case "’": return "、"
         default: return text
         }
     }

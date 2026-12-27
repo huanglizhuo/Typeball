@@ -736,6 +736,10 @@ public final class TypistKeyboardController: NSObject {
         guard let text = event.insertedText else { return false }
         let punctuation = ChinesePunctuation.convert(text, after: proxy?.contextBefore)
         guard punctuation != text else { return false }
+        if text == "'" {
+            insertSymbolShortcut(punctuation)
+            return true
+        }
         commitPinyin(punctuation, typing: punctuation)
         return true
     }
@@ -1267,8 +1271,11 @@ public final class TypistKeyboardController: NSObject {
             return
         }
         if engine.page != .letters, !numeric, context != nil {
-            let shortcuts = engine.page == .numbers ? ["!", "?", "&"] : ["!", "?", "·"]
-            offer(shortcuts)
+            if proxy?.isSecureTextEntry == true {
+                offer(engine.page == .numbers ? ["!", "?", "&"] : ["!", "?", "·"])
+            } else {
+                offer(language == .chinese ? ["“”", "《》", "（）"] : ["“”", "—", "…"])
+            }
             return
         }
         if !numeric, let context, context.isEmpty || context.last?.isNewline == true {
@@ -1286,6 +1293,27 @@ public final class TypistKeyboardController: NSObject {
             self.candidateItems = found.items
             self.container?.candidateBar.setItems(found.items, currentWord: current, strong: found.strong)
         }
+    }
+
+    /// 候选栏符号快捷项与中文成对引号：一次上屏，成对时光标停在中间，不留撤销。
+    private func insertSymbolShortcut(_ text: String) {
+        guard proxy != nil else { return }
+        clearUndo()
+        stopCompletion()
+        spaceShortcut.reset()
+        automaticBoundary = nil
+        if !held.isEmpty || isLoadingPinyin { commitAsTyped() }
+        settleDigitMark(before: text)
+        if isChinese, let pinyin, pinyin.isComposing {
+            let letters = pinyin.rawInput, learned = englishFirst == nil
+            let converted = commitFirst()
+            commitConverted(converted, letters: letters, mark: text, learned: learned)
+        } else {
+            commitPinyin(text, typing: text)
+        }
+        clearUndo()
+        if text.count == 2 { moveCursor(by: -1) }
+        refreshCandidates()
     }
 
     /// 不经查询直接给出的一组。
@@ -1314,9 +1342,13 @@ public final class TypistKeyboardController: NSObject {
         let shortcuts = lastKeyboardType?.addressShortcuts
         if shortcuts == nil, engine.page != .letters, candidatePage == engine.page,
            candidateItems.indices.contains(index) {
-            let key = candidateItems[index].word
-            container?.keyboardView.animateKey(key) {}
-            handleKey(key)
+            if proxy?.isSecureTextEntry == true {
+                let key = candidateItems[index].word
+                container?.keyboardView.animateKey(key) {}
+                handleKey(key)
+            } else {
+                insertSymbolShortcut(candidateItems[index].word)
+            }
             return
         }
         let item: CandidateItem

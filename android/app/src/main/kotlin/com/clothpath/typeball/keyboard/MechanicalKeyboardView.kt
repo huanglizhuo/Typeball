@@ -21,6 +21,7 @@ import com.clothpath.typeball.core.KeyboardPerfEvent
 import com.clothpath.typeball.core.KeyboardPerfTrace
 import com.clothpath.typeball.core.deleteSlideWords
 import com.clothpath.typeball.core.SelectricCharacterMap
+import com.clothpath.typeball.core.ChinesePunctuation
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.Key
@@ -93,7 +94,7 @@ class MechanicalKeyboardView(context: Context) :
         set(value) {
             if (field == value) return
             field = value
-            selectric.showsHints = value
+            configureKeys()
             accessibility.invalidateRoot()
         }
 
@@ -124,7 +125,7 @@ class MechanicalKeyboardView(context: Context) :
                 // Function keys have word IDs; a character key's ID is the one character.
                 if (!stroke.previews || stroke.released || stroke.keyID.length != 1) return@mapNotNull null
                 val key = flatKeys.getOrNull(stroke.slot) ?: return@mapNotNull null
-                slotRect(stroke.slot)?.let { it to (stroke.symbol ?: key.label) }
+                slotRect(stroke.slot)?.let { it to (stroke.symbol?.let(::symbolFace) ?: key.label) }
             }
         }
 
@@ -171,24 +172,33 @@ class MechanicalKeyboardView(context: Context) :
             }
         }
         val chinese = language == InputLanguage.CHINESE
-        keys = keys.mapIndexed { slot, it ->
+        keys = keys.map { it ->
             when {
                 it.id == FunctionKeyID.space -> Key(it.id, context.getString(if (chinese) R.string.language_chinese else R.string.language_english))
-                !chinese -> it
-                // 中文下这两个键打出省略号和破折号。
-                it.id == "^" -> Key(it.id, "…")
-                it.id == "_" -> Key(it.id, "—")
-                // R26: the pair beside the space bar; the 123 page's own keys are as before.
-                slot == SelectricLayout.Keybed.comma -> Key(it.id, "，")
-                slot == SelectricLayout.Keybed.period -> Key(it.id, "。")
+                // 中文标点键写实际输出的字符；123 页与底行一致（R26.3）。
+                chinese && it.id.length == 1 && !it.id[0].isLetter() -> Key(it.id, symbolFace(it.id))
                 else -> it
             }
         }
         keys = keys.map { if (it.id == FunctionKeyID.`return`) Key(it.id, returnFace) else it }
         flatKeys = keys
+        selectric.hints = if (holdsForSymbols && currentPage == KeyboardPage.LETTERS) {
+            KeyboardLayout.holdSymbols.mapValues { symbolFace(it.value) }
+        } else {
+            emptyMap()
+        }
         selectric.configure(keys)
         accessibility.invalidateRoot()
         onPreviewsChanged?.invoke()
+    }
+
+    /** 中文键面、预览、长按提示共用的显示字符；键 id 不变。 */
+    private fun symbolFace(id: String): String = when {
+        language != InputLanguage.CHINESE -> id
+        id == "^" -> "…"
+        id == "_" -> "—"
+        id == "\"" || id == "'" -> id
+        else -> ChinesePunctuation.convert(id, null)
     }
 
     val hasPendingReplayImpact: Boolean
@@ -888,7 +898,7 @@ class MechanicalKeyboardView(context: Context) :
             val symbol = if (holdsForSymbols) KeyboardLayout.holdSymbols[key.id] else null
             if (symbol != null) {
                 node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
-                    AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, context.getString(R.string.enter_symbol, symbol)
+                    AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, context.getString(R.string.enter_symbol, symbolFace(symbol))
                 ))
                 node.isLongClickable = true
             }

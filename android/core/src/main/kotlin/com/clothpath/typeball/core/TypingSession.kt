@@ -673,6 +673,10 @@ class TypingSession(
         val text = event.insertedText ?: return false
         val punctuation = ChinesePunctuation.convert(text, proxy?.contextBefore)
         if (punctuation == text) return false
+        if (text == "'") {
+            insertSymbolShortcut(punctuation)
+            return true
+        }
         commitPinyin(punctuation, typed = punctuation)
         return true
     }
@@ -1167,6 +1171,32 @@ class TypingSession(
         container?.setCandidateItems(emptyList(), null)
     }
 
+    /** 候选栏符号快捷项与中文成对引号：一次上屏，成对时光标停在中间，不留撤销。 */
+    private fun insertSymbolShortcut(text: String) {
+        val proxy = proxy ?: return
+        clearUndo()
+        stopCompletion()
+        spaceShortcut.reset()
+        automaticBoundary = null
+        if (held.isNotEmpty() || isLoading) replay(takeHeld(), asTyped = true)
+        settleDigitMark(text)
+        val composing = pinyin?.takeIf { isChinese && it.isComposing }
+        if (composing != null) {
+            val letters = composing.rawInput
+            val learned = englishFirst == null
+            val converted = commitFirst(composing)
+            commitConverted(converted, letters, text, learned)
+        } else {
+            commitPinyin(text, typed = text)
+        }
+        clearUndo()
+        if (text.graphemeCount() == 2) {
+            moveCaret(-1)
+            textDidChange()
+        }
+        refreshCandidates()
+    }
+
     private fun showFixed(words: List<String>, suffix: String) {
         candidateItems = words.map { CandidateItem(it, 0, it + suffix) }
         container?.setCandidateItems(candidateItems, null)
@@ -1222,7 +1252,9 @@ class TypingSession(
             return
         }
         if (engine.page != KeyboardPage.LETTERS && !numeric && context != null) {
-            showFixed(if (engine.page == KeyboardPage.NUMBERS) listOf("!", "?", "&") else listOf("!", "?", "·"), "")
+            showFixed(
+                if (language == InputLanguage.CHINESE) listOf("“”", "\u300A\u300B", "\uFF08\uFF09") else listOf("“”", "—", "…"), ""
+            )
             return
         }
         if (!numeric && context != null && (context.isEmpty() || context.lastGrapheme()!!.isNewline)) {
@@ -1276,9 +1308,7 @@ class TypingSession(
         if (shortcuts == null && engine.page != KeyboardPage.LETTERS && candidatePage == engine.page &&
             index in candidateItems.indices
         ) {
-            val key = candidateItems[index].word
-            container?.keyboardView?.animateKey(key) {}
-            handleKey(key)
+            insertSymbolShortcut(candidateItems[index].word)
             return
         }
         val word = if (index == -1) CandidateEngine.currentWord(context) else null

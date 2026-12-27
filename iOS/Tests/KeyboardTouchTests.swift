@@ -741,6 +741,50 @@ final class KeyboardTouchTests: XCTestCase {
 /// R28 长按字母输入符号、R29 ⌫ 左滑按词删除。
 extension KeyboardTouchTests {
     private func holding() { view.holdForSymbols = true }
+
+    func testChineseKeycapsPreviewHintsAndAccessibilitySharePrintedMarks() {
+        view.setLanguage(.chinese)
+        view.rows = KeyboardLayout.rows(page: .numbers)
+        XCTAssertEqual(keyLabel(","), "，")
+        XCTAssertEqual(keyLabel("."), "。")
+        XCTAssertEqual(keyLabel("?"), "？")
+        XCTAssertEqual(keyLabel("!"), "！")
+        XCTAssertEqual(keyLabel("\""), "\"")
+        XCTAssertEqual(keyLabel("'"), "'")
+        XCTAssertEqual(keyLabel("’"), "、")
+        XCTAssertEqual(element("?").accessibilityLabel, "？")
+        view.rows = KeyboardLayout.rows(page: .symbols)
+        XCTAssertEqual(keyLabel("\\"), "、")
+        XCTAssertEqual(keyLabel("<"), "《")
+        XCTAssertEqual(keyLabel(">"), "》")
+        XCTAssertEqual(faceLabel("^"), "…")
+        XCTAssertEqual(faceLabel("_"), "—")
+
+        view.rows = KeyboardLayout.rows(page: .letters)
+        holding()
+        XCTAssertEqual(hint("d"), "：")
+        XCTAssertEqual(hint("m"), "、")
+        XCTAssertEqual(hint("l"), "\"")
+        XCTAssertEqual(element("m").accessibilityCustomActions?.first?.name, "输入 、")
+        let finger = down("d")
+        wait(0.6)
+        XCTAssertEqual(previews, ["："])
+        up(finger)
+
+        view.setLanguage(.english)
+        view.rows = KeyboardLayout.rows(page: .numbers)
+        XCTAssertEqual(keyLabel(","), ",")
+        XCTAssertEqual(keyLabel("’"), "’")
+        view.rows = KeyboardLayout.rows(page: .letters)
+        XCTAssertEqual(hint("m"), "’")
+    }
+
+    private func faceLabel(_ id: String) -> String? {
+        view.layoutIfNeeded()
+        let center = center(id)
+        let cap = allViews(view).first { $0 is SelectricKeycapView && $0.convert($0.bounds, to: view).contains(center) }!
+        return cap.subviews.compactMap { $0 as? UILabel }.first { $0.accessibilityIdentifier != "key.hint" }?.text
+    }
     /// ⌫ 左沿容差线再往左 `past` 点。
     private func slide(_ finger: FakeTouch, past: CGFloat) {
         finger.point = CGPoint(x: keyFrame("delete").minX - 8 - past, y: keyFrame("delete").midY)

@@ -52,6 +52,33 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertEqual(buffer.text, "I saw teh ", "同一处不再纠")
     }
 
+    func testCorrectionNextToChineseCharacters() {
+        XCTAssertEqual(CandidateEngine.correctableWord(before: "你好teh", after: nil), "teh")
+        XCTAssertEqual(CandidateEngine.correctableWord(before: "teh", after: "你好"), "teh")
+        XCTAssertEqual(CandidateEngine.correctableWord(before: "𠀀teh", after: "𠀀"), "teh")
+        XCTAssertNil(CandidateEngine.correctableWord(before: "teh", after: "x"))
+        XCTAssertNil(CandidateEngine.correctableWord(before: "teh", after: "2"))
+
+        start("你好teh")
+        type(" ")
+        XCTAssertEqual(buffer.text, "你好the ")
+        delete()
+        XCTAssertEqual(buffer.text, "你好teh", "空格纠错后 ⌫ 撤销")
+
+        KeyboardSettings(suiteName: suite).forgetKeptWords()
+        start("teh")
+        buffer.contextAfter = "你好"
+        controller.textDidChange()
+        XCTAssertEqual(engineCorrection()?.word, "the")
+        type(" ")
+        XCTAssertEqual(buffer.text, "the ")
+        XCTAssertEqual(buffer.contextAfter, "你好")
+    }
+
+    private func engineCorrection() -> CandidateItem? {
+        CandidateEngine().correction(before: buffer.text, after: buffer.contextAfter)
+    }
+
     func testUndoButtonAndLaterDelete() {
         start()
         type("teh ")

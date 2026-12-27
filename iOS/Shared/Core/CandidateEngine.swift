@@ -53,13 +53,19 @@ public final class CandidateEngine {
         self.nextWords = nextWords
     }
 
-    /// 光标前的当前词片段（小写词中取字母序列；无则 nil）。
+    private static func isIdeographic(_ character: Character) -> Bool {
+        character.unicodeScalars.first?.properties.isIdeographic == true
+    }
+
+    /// 光标前的当前词片段（小写词中取非汉字字母序列；无则 nil）。
     /// 候选栏第一栏独立显示该片段，后两栏显示补全。
     public static func currentWord(in contextBefore: String?) -> String? {
         guard let context = contextBefore, !context.isEmpty else { return nil }
-        guard context.last?.isLetter == true || context.last == "'" || context.last == "’" else { return nil }
-        let fragment = context.suffix(128).reversed().prefix(while: { $0.isLetter || $0 == "'" || $0 == "’" })
-        return fragment.contains(where: \.isLetter) ? String(fragment.reversed()) : nil
+        guard context.last.map({ ($0.isLetter && !isIdeographic($0)) || $0 == "'" || $0 == "’" }) == true else { return nil }
+        let fragment = context.suffix(128).reversed().prefix {
+            ($0.isLetter && !isIdeographic($0)) || $0 == "'" || $0 == "’"
+        }
+        return fragment.contains(where: { $0.isLetter && !isIdeographic($0) }) ? String(fragment.reversed()) : nil
     }
 
     public func candidates(contextBefore: String?, nearbyKeys: [Int: String] = [:]) -> [CandidateItem] {
@@ -106,7 +112,9 @@ public final class CandidateEngine {
     }
 
     private static func history(_ before: Substring) -> [String] {
-        let clause = before.reversed().prefix { $0.isLetter || $0 == "'" || $0 == "’" || $0 == " " || $0 == "\t" }
+        let clause = before.reversed().prefix {
+            ($0.isLetter && !isIdeographic($0)) || $0 == "'" || $0 == "’" || $0 == " " || $0 == "\t"
+        }
         return String(clause.reversed()).lowercased().replacingOccurrences(of: "’", with: "'")
             .split(whereSeparator: \.isWhitespace).suffix(2).map(String.init)
     }
@@ -123,10 +131,11 @@ public final class CandidateEngine {
         guard let before, let word = currentWord(in: before), (3...32).contains(word.count),
               word.first?.isLetter == true, word.last?.isLetter == true,
               !word.dropFirst().contains(where: \.isUppercase) else { return nil }
-        if let next = after?.first, next.isLetter || next.isNumber { return nil }
+        if let next = after?.first, next.isNumber || (next.isLetter && !isIdeographic(next)) { return nil }
         let start = before.dropLast(word.count)
-        // 紧挨着数字、点、斜杠、@ 等的不是单独的词。
-        if let previous = start.last, !previous.isWhitespace, !"([{\"“‘".contains(previous) { return nil }
+        // 紧挨着数字、点、斜杠、@ 等的不是单独的词；汉字边界允许。
+        if let previous = start.last, !previous.isWhitespace, !"([{\"“‘".contains(previous),
+           !isIdeographic(previous) { return nil }
         if word.first?.isUppercase == true,
            !AutoCapitalize.shouldCapitalize(contextBefore: String(start), type: .sentences) { return nil }
         return word

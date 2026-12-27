@@ -1150,4 +1150,41 @@ class KeyboardTouchTest {
         keyboard.setLanguage(InputLanguage.ENGLISH)
         assertEquals("^", names()["mechanical.key.^"])
     }
+
+    @Test
+    fun chineseSymbolKeycapsAndHintsShowPrintedMarks() {
+        fun slotOf(page: KeyboardPage, id: String) =
+            KeyboardLayout.rows(page).flatten().indexOfFirst { it.id == id }
+        host.run {
+            keyboard.setLanguage(InputLanguage.CHINESE)
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS)
+            assertEquals(
+                listOf("。", "，", "？", "！", "\"", "'", "、", "，", "。"),
+                listOf(20, 21, 23, 24, 18, 25, 26, 32, 33).map { keyboard.capLegend(it) },
+            )
+            assertEquals(
+                "？", keyboard.accessibilityNodeProvider!!
+                    .createAccessibilityNodeInfo(slotOf(KeyboardPage.NUMBERS, "?"))?.contentDescription?.toString(),
+            )
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS)
+            assertEquals("、", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "\\")))
+            assertEquals("《", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "<")))
+            assertEquals("》", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, ">")))
+            assertEquals("、", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "’")))
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.LETTERS)
+            keyboard.holdsForSymbols = true
+        }
+        down(0, center("m"))
+        hold()
+        host.run { assertEquals(listOf("、"), keyboard.previews.map { it.second }) }
+        up(0)
+        settle()
+        assertEquals(listOf("’"), keys())
+
+        host.run {
+            keyboard.setLanguage(InputLanguage.ENGLISH)
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS)
+            assertEquals(listOf(",", ".", "?", "!", "’"), listOf(21, 20, 23, 24, 26).map { keyboard.capLegend(it) })
+        }
+    }
 }

@@ -505,14 +505,103 @@ class TypingSessionTest {
         session.textDidChange()
         assertEquals(KeyboardPage.LETTERS, session.engine.page)
         press("numbers")
-        assertEquals(listOf("!", "?", "&"), container.words)
+        assertEquals(listOf("“”", "—", "…"), container.words)
         select(1)
-        assertEquals("1?", proxy.text)
+        assertEquals("1—", proxy.text)
+        assertEquals(emptyList<String>(), container.keyboardView.animated)
         press("symbols")
-        assertEquals(listOf("!", "?", "·"), container.words)
+        assertEquals(listOf("“”", "—", "…"), container.words)
         start("")
         press("letters")
         assertEquals(listOf("I’m", "I", "The"), container.words)
+    }
+
+    @Test
+    fun symbolShortcutsFollowLanguageAndInsertPairsInPlace() {
+        settings.language = InputLanguage.CHINESE
+        settings.animatesCompletions = false
+        start("")
+        press("numbers")
+        assertEquals(listOf("“”", "《》", "（）"), container.words)
+        press("symbols")
+        assertEquals(listOf("“”", "《》", "（）"), container.words)
+        proxy.after = "尾"
+        container.onCandidateSelected!!(1)
+        scheduler.runBackground()
+        assertTrue(proxy.text.endsWith("《"))
+        assertTrue(proxy.after.startsWith("》尾"))
+        assertEquals(listOf("《》"), proxy.insertedPayloads.takeLast(1))
+        assertEquals(KeyboardPage.SYMBOLS, session.engine.page)
+        assertNull(container.undoTitle)
+        assertEquals(emptyList<String>(), container.keyboardView.animated)
+
+        // 成对插入后回字母页打字，字落在中间。
+        press("letters", "n", "i", "space")
+        assertTrue(proxy.text.endsWith("《你"))
+        assertTrue(proxy.after.startsWith("》尾"))
+
+        // 拼音被快捷项打断：先出首选再上屏符号，不给撤销。
+        proxy.after = ""
+        start("")
+        press("n", "i", "numbers")
+        session.placeCandidatesForTesting(listOf(CandidateItem("《》", 0, "《》")))
+        select(0)
+        assertEquals("你《", proxy.text)
+        assertEquals("》", proxy.after)
+        assertEquals("", container.preedit)
+        assertNull(container.undoTitle)
+
+        // 切语言立刻换快捷项。
+        press("numbers")
+        assertEquals(listOf("“”", "《》", "（）"), container.words)
+        press(FunctionKeyID.language)
+        assertEquals(listOf("“”", "—", "…"), container.words)
+        assertEquals(KeyboardPage.NUMBERS, session.engine.page)
+        select(0)
+        press("a")
+        assertTrue(proxy.text.endsWith("“a"))
+        assertTrue(proxy.after.startsWith("”"))
+
+        // R41 数字标点 settle。
+        settings.language = InputLanguage.CHINESE
+        proxy.after = ""
+        start("")
+        press("numbers", "3", "0", ",")
+        assertEquals("30,", proxy.text)
+        select(1)
+        assertEquals("30，《", proxy.text)
+        assertEquals("》", proxy.after)
+    }
+
+    @Test
+    fun dunhaoKeyInterruptsPinyinAndSingleQuotePairs() {
+        settings.language = InputLanguage.CHINESE
+        start("好")
+        press("numbers", "’")
+        assertEquals("好、", proxy.text)
+        press("symbols", "’", "\\")
+        assertEquals("好、、、", proxy.text)
+        assertEquals(KeyboardPage.SYMBOLS, session.engine.page)
+
+        start("")
+        press("n", "i", "’")
+        assertEquals("你、", proxy.text)
+        press("m")
+        container.keyboardView.onHoldReplace!!("’")
+        assertEquals("你、、", proxy.text)
+
+        proxy.after = ""
+        proxy.text = ""
+        session.textDidChange()
+        press("numbers", "'")
+        assertEquals("‘", proxy.text.takeLast(1))
+        assertEquals("’", proxy.after.take(1))
+        assertEquals(KeyboardPage.NUMBERS, session.engine.page)
+
+        settings.language = InputLanguage.ENGLISH
+        start("a")
+        press("numbers", "’")
+        assertEquals("a’", proxy.text)
     }
 
     @Test
