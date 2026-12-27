@@ -241,7 +241,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             pinyinContent.addView(button)
             pinyinButtons.add(button)
         }
-        while (pinyinButtons.size > maxOf(pinyin.size, 50)) pinyinContent.removeView(pinyinButtons.removeLast())
+        while (pinyinButtons.size > maxOf(pinyin.size, 50)) pinyinContent.removeView(pinyinButtons.removeAt(pinyinButtons.lastIndex))
         pinyinButtons.forEachIndexed { i, button ->
             button.visibility = if (i >= pinyin.size) GONE else VISIBLE
             button.text = pinyin.getOrElse(i) { "" }
