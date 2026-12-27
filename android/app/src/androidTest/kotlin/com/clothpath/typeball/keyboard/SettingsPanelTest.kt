@@ -96,4 +96,48 @@ class SettingsPanelTest {
         }
         error?.let { throw AssertionError("panel assertions failed", it) }
     }
+
+    @Test
+    fun switchThumbRestsEightDpFromTrackCenter() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        var error: Throwable? = null
+        instrumentation.runOnMainSync {
+            try {
+                val panel = MachineSettingsView(context, inApp = false, clipboardList = false)
+                val switches = ArrayList<Switch>()
+                fun collect(view: View) {
+                    if (view is Switch) switches.add(view)
+                    if (view is ViewGroup) for (i in 0 until view.childCount) collect(view.getChildAt(i))
+                }
+                collect(panel)
+                val density = context.resources.displayMetrics.density
+                for (sw in switches.take(1)) {
+                    val w = (200 * density).toInt()
+                    val h = (60 * density).toInt()
+                    sw.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                    sw.layout(0, 0, w, h)
+                    for (on in listOf(false, true)) {
+                        sw.isChecked = on
+                        sw.jumpDrawablesToCurrentState()
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        sw.draw(Canvas(bmp))
+                        val track = sw.trackDrawable.bounds
+                        val trackCx = track.exactCenterX()
+                        val y = track.exactCenterY().toInt()
+                        // 手绘轨道宽 38dp：左内侧 (cx-17.75dp) 处必为轨道底色，内侧其余与底色不同的像素即滑块圆。
+                        val trackFill = bmp.getPixel((trackCx - 17.75f * density).toInt(), y)
+                        val xs = ((trackCx - 18f * density).toInt()..(trackCx + 18f * density).toInt())
+                            .filter { bmp.getPixel(it, y) != trackFill }
+                        val thumbCx = (xs.min() + xs.max()) / 2f
+                        val expected = if (on) trackCx + 8f * density else trackCx - 8f * density
+                        assertEquals("isChecked=$on 滑块圆心", expected, thumbCx, 1.5f)
+                    }
+                }
+            } catch (t: Throwable) {
+                error = t
+            }
+        }
+        error?.let { throw AssertionError("switch thumb assertions failed", it) }
+    }
 }

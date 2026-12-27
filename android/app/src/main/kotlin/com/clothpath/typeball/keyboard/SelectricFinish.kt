@@ -14,7 +14,6 @@ import android.graphics.Shader
 import androidx.core.content.ContextCompat
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.FunctionKeyID
-import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.LayoutRect
 import com.clothpath.typeball.core.SelectricLayout
 import kotlin.math.ceil
@@ -328,7 +327,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     private var quiet = false
     private var latchVisible = false
     private var latched = false
-    var showsHint = true
+    private var hint: String? = null
     private var id = ""
     private var depth = 0f
     private val ink get() = if (shape == Shape.IVORY || shape == Shape.HOME) colors.letterInk else colors.functionInk
@@ -346,8 +345,9 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         return true
     }
 
-    fun configure(id: String, legend: String) {
+    fun configure(id: String, legend: String, hint: String? = null) {
         this.id = id
+        this.hint = hint
         latchVisible = id == FunctionKeyID.shift
         symbol = when (id) {
             FunctionKeyID.shift -> if (legend == "⇪") CAPSLOCK else SHIFT
@@ -394,7 +394,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         val centerY = (face.midY + travel) * density
         legend?.let { drawLegend(canvas, it, side, w, h, centerX, centerY, density) }
         symbol?.let { drawSymbol(canvas, it, side, w, centerX, centerY, density) }
-        if (showsHint) KeyboardLayout.holdSymbols[id]?.let { drawHint(canvas, it, face, travel, density) }
+        hint?.let { drawHint(canvas, it, face, travel, density) }
         if (latchVisible) {
             paint.color = if (latched) colors.latchOn else colors.latchOff
             canvas.drawCircle(

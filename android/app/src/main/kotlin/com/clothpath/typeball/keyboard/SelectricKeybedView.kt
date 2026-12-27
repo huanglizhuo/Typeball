@@ -2,7 +2,6 @@ package com.clothpath.typeball.keyboard
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
 import android.view.ViewGroup
@@ -29,7 +28,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     val element = SelectricElement(context)
     private val caps = SelectricKeycap.keybed(context)
     private val paint = bitmapPaint()
-    private val hintPaint = bitmapPaint()
     private val rect = RectF()
 
     var colors = KeyboardColors.LIGHT
@@ -39,23 +37,15 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
             invalidate()
         }
 
-    /** R28: the hold symbol in the corner of each letter cap. */
-    var showsHints = true
-        set(value) {
-            if (field == value) return
-            field = value
-            invalidate()
-        }
-
     /** 长按提示的显示字符，按字母键 id 查；由键面同一来源给出。 */
     var hints: Map<String, String> = emptyMap()
         set(value) {
             field = value
+            applyLabels()
             invalidate()
         }
 
-    private var keyIds: List<String> = emptyList()
-    private var depths: Map<Int, Float> = emptyMap()
+    private var labels: KeyRow = emptyList()
 
     var showsSideKey = true
         set(value) {
@@ -79,7 +69,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         setWillNotDraw(false)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(element)
-        caps.forEach { it.showsHint = false }
     }
 
     /**
@@ -103,10 +92,13 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     fun legend(slot: Int) = caps[slot].legend
 
     fun configure(keys: KeyRow) {
-        val labels = keys.ifEmpty { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten() }
-        keyIds = labels.map { it.id }
-        labels.zip(caps).forEach { (key, cap) -> cap.configure(key.id, key.label) }
+        labels = keys.ifEmpty { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten() }
+        applyLabels()
         invalidate()
+    }
+
+    private fun applyLabels() {
+        labels.zip(caps).forEach { (key, cap) -> cap.configure(key.id, key.label, hints[key.id]) }
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = relayout()
@@ -163,7 +155,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     }
 
     fun render(depths: Map<Int, Float>, now: Double) {
-        this.depths = depths
         element.advance(now)
         advanceCarriage(now)
         var changed = lift != element.ribbonLift
@@ -191,22 +182,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         val keys = keybed.keys
-        caps.forEachIndexed { index, cap ->
-            val face = keys[index]
-            cap.draw(canvas, face, density)
-            if (!showsHints || face.isEmpty) return@forEachIndexed
-            val keyId = keyIds.getOrNull(index) ?: return@forEachIndexed
-            val text = hints[keyId] ?: return@forEachIndexed
-            val shown = max(depths[index] ?: 0f, -0.065f)
-            val travel = (0.55f + 1.36f * shown) * face.height / 43.9f
-            val points = minOf(11f, face.height * 0.23f, face.width * 0.32f)
-            IosFont.semibold.apply(hintPaint, points * density)
-            hintPaint.color = colors.holdHint
-            hintPaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(
-                text, (face.maxX - face.width * 0.13f) * density,
-                (face.minY + face.height * 0.09f + points * 0.8f + travel) * density, hintPaint,
-            )
-        }
+        caps.forEachIndexed { index, cap -> cap.draw(canvas, keys[index], density) }
     }
 }
