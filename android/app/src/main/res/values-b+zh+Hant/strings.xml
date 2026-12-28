@@ -125,7 +125,6 @@
     <string name="about">关于</string>
     <string name="version_format">版本 %1$s</string>
     <string name="about_engine">拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。</string>
-    <string name="about_fonts">字体 Arimo 与 Liberation Mono（SIL OFL 1.1）。</string>
     <string name="guide_done">已完成</string>
     <string name="guide_current">当前步骤</string>
     <string name="guide_incomplete">未完成</string>

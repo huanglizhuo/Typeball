@@ -910,7 +910,7 @@ final class KeyPreviewView: UIView {
     func show(_ text: String, in rect: CGRect) {
         if bounds.size != rect.size {
             let size = rect.height * 0.58
-            label.font = UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+            label.font = .systemFont(ofSize: size, weight: .medium)
             label.frame = CGRect(origin: .zero, size: rect.size).insetBy(dx: 3, dy: 0)
             layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: rect.size), cornerRadius: 8).cgPath
         }

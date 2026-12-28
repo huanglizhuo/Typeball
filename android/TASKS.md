@@ -34,7 +34,7 @@ Package `com.clothpath.typeball`. minSdk 26, arm64-v8a only.
 Owns: `android/*` Gradle files, `android/app/` except `src/main/cpp`, root `.gitignore`.
 - Modules `:core` (plain Kotlin JVM; T3 owns the directory and its build file) and `:app`. Do the settings and root build files **first**: T3 waits for them.
 - `syncSharedAssets` copies into `app/build/generated/`, wired into the variant's assets: `selectric/`, `Samples/`, `english.sqlite`, `wordlist.txt`, `skins.json`, launch video and poster, `pinyin-data/`. Missing pinyin data fails the build naming the iOS script to run.
-- Launcher icon from the iOS app icon. Vector drawables for every SF Symbol used in iOS, drawn by hand (never exported from SF Symbols). Fonts with redistributable licences replacing Helvetica Neue Medium and Courier New PS Bold (Liberation Mono Bold), plus their licence files.
+- Launcher icon from the iOS app icon. Vector drawables for every SF Symbol used in iOS, drawn by hand (never exported from SF Symbols). System default fonts (medium sans-serif for key legends and preview, bold monospace for the manuscript); no bundled font files.
 - `data/`: `KeyboardSettings` (SharedPreferences, same keys, defaults and types as iOS), `TypewriterSkin`/`KeyboardAppearance`, and `AssetInstaller` (copies the database and pinyin data to app storage off the main thread, atomically, once per app version, resumable after a kill).
 - A do-nothing `InputMethodService` and launcher activity so the APK installs and the keyboard can be enabled.
 Accept: clean `assembleDebug`; the keyboard appears in `ime list -a`; installer test on device; no asset duplicated in git status.

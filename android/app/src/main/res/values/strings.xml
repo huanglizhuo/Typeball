@@ -126,7 +126,6 @@
     <string name="about">About</string>
     <string name="version_format">Version %1$s</string>
     <string name="about_engine">Pinyin engine: librime (BSD-3-Clause). Dictionary: 万象拼音 rime_wanxiang (amzxyz, CC BY 4.0), reduced.</string>
-    <string name="about_fonts">Fonts: Arimo and Liberation Mono (SIL OFL 1.1).</string>
     <string name="guide_done">Completed</string>
     <string name="guide_current">Current step</string>
     <string name="guide_incomplete">Not completed</string>

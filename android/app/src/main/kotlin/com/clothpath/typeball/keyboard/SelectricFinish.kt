@@ -11,7 +11,6 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.Shader
 import androidx.core.content.ContextCompat
 import com.clothpath.typeball.R
@@ -412,7 +411,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         val multi = text.codePointCount(0, text.length) > 1
         val lower = !multi && text[0] in 'a'..'z'
         val size = minOf(23f, side * 0.46f, h * 0.34f) * (if (lower) 0.92f else 1f)
-        val font = if (quiet) IosFont.semibold else if (multi) IosFont.bold else IosFont.legend(context)
+        val font = if (multi && !quiet) IosFont.bold else IosFont.semibold
         var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(19f, size * 1.12f) else size
         val cjk = text[0].code >= 0x2e80
         fun apply() {
@@ -428,11 +427,6 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         if (width > room) {
             points *= max(0.6f, room / width)
             apply()
-        }
-        if (!paint.hasGlyph(text)) {
-            // Arimo 缺 √ ✓ ™ 等字模时走系统字体回退链。
-            paint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            paint.textScaleX = 1f
         }
         paint.color = if (quiet) colors.spaceLegend else ink
         val baseline = font.baseline(y, points * density) + if (cjk) 0.8f * density else if (lower) 0.5f * density else 0f

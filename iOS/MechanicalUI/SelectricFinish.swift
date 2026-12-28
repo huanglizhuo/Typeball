@@ -498,7 +498,7 @@ final class SelectricKeycapView: UIView {
             let fitted = measured > 0 ? candidate * (0.68 * bounds.width) / measured : candidate
             label.font = .systemFont(ofSize: max(7, min(candidate, fitted)), weight: .medium)
         } else {
-            label.font = UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+            label.font = .systemFont(ofSize: size, weight: .medium)
         }
         label.bounds.size = CGSize(width: max(1, bounds.width * (multi ? 0.88 : 0.8)), height: bounds.height)
         // 全角及半角标点的字墨在字宽里偏左/偏右：按 CTLine 实测字墨与 textRect 把视觉中心移回键心。

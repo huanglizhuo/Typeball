@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.text.LineBreaker
 import android.icu.text.BreakIterator
@@ -33,14 +34,13 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.OverScroller
-import com.clothpath.typeball.R
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val JOINER = '\u200D'
 
 /**
- * The manuscript type measure: Liberation Mono Bold 19, a 14 advance on a 37 line, wrapping at
+ * The manuscript type measure: system monospace bold 19, a 14 advance on a 37 line, wrapping at
  * any character with trailing spaces hanging, as TextKit's byCharWrapping does.
  *
  * Android can only wrap at words, so the EditText lays out a stand-in: every character is an
@@ -110,7 +110,7 @@ class TrialTextView(context: Context) : EditText(context) {
         breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
         hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
         paintFlags = paintFlags or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG
-        typeface = resources.getFont(R.font.liberation_mono_bold)
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, FONT * density)
         glyphPaint.typeface = typeface
         glyphPaint.textSize = FONT * density

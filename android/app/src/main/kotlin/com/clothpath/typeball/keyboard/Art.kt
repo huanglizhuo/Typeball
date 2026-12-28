@@ -8,12 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.fonts.Font
-import android.graphics.fonts.FontFamily
-import android.graphics.fonts.FontStyle
-import android.os.Build
 import android.view.View
-import com.clothpath.typeball.R
 import com.clothpath.typeball.core.LayoutRect
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
@@ -90,29 +85,6 @@ internal class IosFont(val typeface: Typeface, private val ascender: Float, priv
     }
 
     companion object {
-        private var legendFace: Typeface? = null
-
-        /** Helvetica Neue Medium. */
-        fun legend(context: Context) = IosFont(
-            legendFace ?: mediumArimo(context).also { legendFace = it }, 0.975f, 0.217f
-        )
-
-        // Arimo at 500 draws visibly lighter than Helvetica Neue Medium. Calibrated by ink
-        // coverage against the iOS screenshots; the weight is the knob.
-        private fun mediumArimo(context: Context): Typeface {
-            val axis = "'wght' 640"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val font = Font.Builder(context.resources, R.font.arimo).setFontVariationSettings(axis).setWeight(640).build()
-                return Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build())
-                    .setStyle(FontStyle(640, FontStyle.FONT_SLANT_UPRIGHT)).build()
-            }
-            return Paint().run {
-                typeface = context.resources.getFont(R.font.arimo)
-                fontVariationSettings = axis
-                typeface
-            }
-        }
-
         // San Francisco. widthScale calibrates Roboto's advance widths to it.
         val regular = IosFont(Typeface.create("sans-serif", Typeface.NORMAL), 0.952f, 0.241f)
         // Small Roboto Latin runs narrower than SF Text.

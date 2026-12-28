@@ -58,7 +58,7 @@ internal class KeyPreviewView(context: Context) : View(context) {
             val back = backs.getOrPut(width to height) { drawBack(width, height) }
             canvas.drawBitmap(back, (left - margin).toFloat(), (top - margin).toFloat(), null)
 
-            val font = IosFont.legend(context)
+            val font = IosFont.semibold
             var size = 0.58f * height
             // CJK is already 1 em wide; the width calibration is for Latin, as on the key face.
             val cjk = plate.text[0].code >= 0x2e80

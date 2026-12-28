@@ -38,7 +38,6 @@ class AboutActivity : WorkbenchActivity() {
         val copy = column(
             label(getString(R.string.version_format, version), 16f, ink, bold = true),
             label(getString(R.string.about_engine), 15f, ink),
-            label(getString(R.string.about_fonts), 15f, ink),
             licenceLink,
             gap = 10,
         )

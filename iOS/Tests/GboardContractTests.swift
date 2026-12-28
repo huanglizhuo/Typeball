@@ -409,7 +409,7 @@ final class GboardContractTests: XCTestCase {
     }
 
     func testSymbolGlyphFallbackFontsResolveAllGlyphs() {
-        let base = UIFont(name: "HelveticaNeue-Medium", size: 16) ?? .systemFont(ofSize: 16)
+        let base = UIFont.systemFont(ofSize: 16, weight: .medium)
         for text in ["√", "∆", "™", "©", "✓", "π", "•", "「", "」", "‘", "’", "［"] {
             let font = CTFontCreateForString(base, text as CFString, CFRange(location: 0, length: (text as NSString).length))
             var glyphs = [CGGlyph](repeating: 0, count: text.utf16.count)
@@ -417,6 +417,30 @@ final class GboardContractTests: XCTestCase {
             let ok = CTFontGetGlyphsForCharacters(font, chars, &glyphs, glyphs.count)
             XCTAssertTrue(ok, "no fallback glyph for \(text)")
             XCTAssertTrue(glyphs.allSatisfy { $0 != 0 }, "glyph 0 for \(text)")
+        }
+    }
+
+    func testUsesSystemFontsForKeycapsPreviewAndPaper() throws {
+        let keyboard = MechanicalKeyboardView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+        attachToWindow(keyboard, size: keyboard.bounds.size)
+        keyboard.rows = KeyboardLayout.rows(page: .letters, shift: .off, language: .english)
+        keyboard.layoutIfNeeded()
+        let capLabel = try XCTUnwrap(subviews(SelectricKeycapView.self, in: keyboard)
+            .flatMap { subviews(UILabel.self, in: $0) }
+            .first { $0.accessibilityIdentifier != "key.hint" && $0.text == "q" })
+        let preview = KeyPreviewView()
+        preview.show("q", in: CGRect(x: 0, y: 0, width: 60, height: 60))
+        let editor = UITextView()
+        let paper = TrialPaperView(editor: editor)
+        _ = paper
+        let paperFont = try XCTUnwrap(editor.typingAttributes[.font] as? UIFont)
+        let system = UIFont.systemFont(ofSize: 16, weight: .medium).familyName
+        let mono = UIFont.monospacedSystemFont(ofSize: 19, weight: .bold).familyName
+        XCTAssertEqual(capLabel.font.familyName, system)
+        XCTAssertEqual(preview.label.font.familyName, system)
+        XCTAssertEqual(paperFont.familyName, mono)
+        for font in [capLabel.font!, preview.label.font!, paperFont] {
+            XCTAssertFalse(font.familyName.contains("Helvetica") || font.familyName.contains("Courier"))
         }
     }
 

@@ -15,7 +15,7 @@ final class TrialPaperView: UIView {
         paragraph.lineBreakMode = .byCharWrapping
         paragraph.minimumLineHeight = TrialPaperView.lineHeight
         paragraph.maximumLineHeight = TrialPaperView.lineHeight
-        let font = UIFont(name: "CourierNewPS-BoldMT", size: 19) ?? .monospacedSystemFont(ofSize: 19, weight: .bold)
+        let font = UIFont.monospacedSystemFont(ofSize: 19, weight: .bold)
         let advance = ("M" as NSString).size(withAttributes: [.font: font]).width
         return [.font: font, .kern: 14 - advance, .baselineOffset: 5,
                 .foregroundColor: UIColor(rgb: 0x13232C), .paragraphStyle: paragraph]
