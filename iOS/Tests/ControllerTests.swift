@@ -3,7 +3,7 @@ import XCTest
 /// 控制器接线：自动大写、空格回字母页、中文符号、网址/邮箱输入框。
 final class ControllerTests: XCTestCase {
     private let buffer = TextBuffer()
-    private let container = TypistKeyboardContainerView()
+    private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
     private var controller: TypistKeyboardController!
 
     private func start(_ text: String = "", type: UIKeyboardType = .default,
@@ -17,6 +17,7 @@ final class ControllerTests: XCTestCase {
         PinyinEngineTests.engine?.reset()
         controller = TypistKeyboardController(pinyin: { $2(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
+        container.layoutIfNeeded()
     }
 
     override func tearDown() {
@@ -146,12 +147,18 @@ final class ControllerTests: XCTestCase {
     }
 
     func testEllipsisAndDashInChineseButNotEnglish() {
+        // 长按源上屏的 … 与 — 是 printables 里的字符 id，中文下双写、英文下原样。
+        XCTAssertTrue(KeyboardLayout.printableIDs.contains("…"))
+        XCTAssertTrue(KeyboardLayout.printableIDs.contains("—"))
         start("好", language: .chinese)
-        press("numbers", "symbols", "^", "_")
+        press("…", "—")
         XCTAssertEqual(buffer.text, "好……——")
+        // 键面上的 ^ 与 _ 现在就是本字符。
+        press("numbers", "_", "symbols", "^")
+        XCTAssertEqual(buffer.text, "好……——_^")
         start("a")
-        press("numbers", "symbols", "^", "_")
-        XCTAssertEqual(buffer.text, "a^_")
+        press("…", "—", "numbers", "_", "symbols", "^")
+        XCTAssertEqual(buffer.text, "a…—_^")
     }
 
     func testSpaceOnTheNumberPageCommitsTheCompositionAndReturns() {
@@ -162,10 +169,11 @@ final class ControllerTests: XCTestCase {
     }
 
     func testSymbolCommitsTheCompositionFirst() {
-        for (key, symbol) in [("^", "……"), ("_", "——")] {
+        for (key, symbol) in [("…", "……"), ("—", "——"), ("、", "、")] {
             start(language: .chinese)
-            press("n", "i", "numbers", "symbols", key)
-            XCTAssertEqual(buffer.text, "你" + symbol)
+            press("n", "i", "numbers", key)
+            XCTAssertEqual(buffer.text, "你" + symbol, key)
+            XCTAssertTrue(container.candidateBar.preedit.isEmpty)
         }
     }
 
@@ -247,9 +255,9 @@ final class ControllerTests: XCTestCase {
         XCTAssertTrue(interruptProxy.text.hasSuffix("—"))
         XCTAssertEqual(page, .numbers)
 
-        // R41 数字后标点在快捷项插入前 settle 成全角。
+        // R41 数字后标点在快捷项插入前 settle 成全角（全角逗号键 id 才参与 R41）。
         let settleProxy = startScripted(.chinese)
-        press("numbers", "3", "0", ",")
+        press("numbers", "3", "0", "，")
         XCTAssertEqual(settleProxy.text, "30,")
         XCTAssertEqual(words, ["“”", "《》", "（）"])
         controller.selectCandidate(at: 1)
@@ -261,41 +269,68 @@ final class ControllerTests: XCTestCase {
         XCTAssertTrue(words.isEmpty)
     }
 
-    func testChineseDunhaoKeyAndAlternatingSingleQuote() {
+    func testChinesePunctuationKeysOutputTheirOwnFaces() {
         start("好", language: .chinese)
-        press("numbers", "’")
+        press("numbers", "、")
         XCTAssertEqual(buffer.text, "好、")
-        press("symbols", "’", "\\")
-        XCTAssertEqual(buffer.text, "好、、、")
+        XCTAssertEqual(container.keyboardView.rows[2].first { $0.id == "、" }?.label, "、")
+        press("symbols", "‘", "’", "\\")
+        XCTAssertEqual(buffer.text, "好、‘’\\", "弯引号与反斜杠直出，不再配对或转顿号")
+        press("numbers", "“", "”", "：")
+        XCTAssertEqual(buffer.text, "好、‘’\\“”：")
 
         start(language: .chinese)
-        press("n", "i", "’")
+        press("n", "i", "、")
         XCTAssertEqual(buffer.text, "你、", "顿号打断拼音")
         XCTAssertEqual(container.candidateBar.preedit, "")
 
-        // 长按 m（符号表是 ’）在中文下上屏顿号。
+        // 中文长按 m 对应数字页的 ？，先上屏字母再换掉。
         press("m")
-        container.keyboardView.onSymbolReplace?("’")
-        XCTAssertEqual(buffer.text, "你、、")
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: .chinese)["m"], "？")
+        container.keyboardView.onSymbolReplace?("？")
+        XCTAssertEqual(buffer.text, "你、？")
+        XCTAssertTrue(container.candidateBar.preedit.isEmpty)
 
-        let settings = KeyboardSettings()
-        settings.language = .chinese
-        settings.animatesCompletions = false
-        controller = TypistKeyboardController(host: .keyboardExtension, settings: settings,
-                                              pinyin: { $2(PinyinEngineTests.engine) })
-        let proxy = ScriptedHostProxy(text: "")
-        controller.attach(container: container, proxy: proxy)
-        press("numbers", "'")
-        XCTAssertEqual(proxy.text, "‘")
-        XCTAssertEqual(proxy.after, "")
-        press("'")
-        XCTAssertEqual(proxy.text, "‘’", "第一次出 ‘，再一次出 ’")
-        XCTAssertEqual(proxy.after, "")
-        XCTAssertEqual(page, .numbers)
-
+        // 英文数字页的直撇号与双引号原样上屏。
         start("a", language: .english)
-        press("numbers", "’")
-        XCTAssertEqual(buffer.text, "a’", "英文模式弯撇号不变")
+        press("numbers", "'", "\"")
+        XCTAssertEqual(buffer.text, "a'\"")
+    }
+
+    func testChineseBottomPunctuationFacesPageLabelsAndSlotThirtyFourAccessibility() {
+        start(language: .chinese)
+        let bottom = container.keyboardView.rows[3]
+        XCTAssertEqual(bottom[0].id, FunctionKeyID.numbers)
+        XCTAssertEqual(bottom[0].label, "?123")
+        XCTAssertEqual(bottom[4].id, "，")
+        XCTAssertEqual(bottom[4].label, "，")
+        XCTAssertEqual(bottom[5].id, "。")
+        XCTAssertEqual(bottom[5].label, "。")
+        XCTAssertEqual(container.keyboardView.rows[0].first { $0.id == "q" }?.label, "q")
+
+        controller.handleKey(FunctionKeyID.shift)
+        XCTAssertEqual(container.keyboardView.rows[0].first { $0.id == "q" }?.label, "Q")
+
+        press("numbers")
+        XCTAssertEqual(container.keyboardView.rows[3][0].label, "返回", "中文回字母页键面写返回，不写 ABC")
+        XCTAssertEqual(container.keyboardView.rows[3].last?.id, "/")
+        container.layoutIfNeeded()
+        press("symbols")
+        container.layoutIfNeeded()
+        XCTAssertEqual(container.keyboardView.rows[3].last?.id, "\\")
+        let elements = (container.keyboardView.accessibilityElements ?? []).compactMap { $0 as? UIAccessibilityElement }
+        func element(_ id: String) -> UIAccessibilityElement? {
+            elements.first { $0.accessibilityIdentifier == "mechanical.key.\(id)" }
+        }
+        XCTAssertNotNil(element("\\"), "符号页槽 34 的反斜杠读屏元素存在")
+        XCTAssertEqual(elements.filter { $0.accessibilityIdentifier == "mechanical.key.<" }.count, 1)
+        XCTAssertEqual(elements.filter { $0.accessibilityIdentifier == "mechanical.key.>" }.count, 1)
+        if let lt = element("<")?.accessibilityFrameInContainerSpace,
+           let gt = element(">")?.accessibilityFrameInContainerSpace,
+           let space = element(FunctionKeyID.space)?.accessibilityFrameInContainerSpace {
+            XCTAssertLessThan(lt.minX, space.minX, "符号页底行逗号位的 < 在空格左侧（视觉顺序）")
+            XCTAssertLessThan(space.minX, gt.minX, "符号页底行句号位的 > 在空格右侧")
+        } else { XCTFail("缺少符号页底行读屏元素") }
     }
 
     func testReturnFaceMatchesDeclaredTypeAndUpdatesOnFieldChange() {
@@ -788,7 +823,7 @@ final class BallStepTests: XCTestCase {
         press("language")
         type("ni")
         XCTAssertEqual(moves { press(",") }, [before + 3], "标点上屏拼音只计标点")
-        XCTAssertEqual(moves { press("^") }, [before + 5], "…… 是两个字")
+        XCTAssertEqual(moves { press("…") }, [before + 5], "…… 是两个字")
         XCTAssertEqual(moves { press("return") }, [0])
     }
 

@@ -59,9 +59,9 @@ public final class KeyboardInputEngine {
         }
     }
 
-    /// 当前页面键阵行（供 MechanicalKeyboardView.rows）。
-    public func rows() -> [KeyRow] {
-        KeyboardLayout.rows(page: page, shiftLocked: shift == .locked)
+    /// 当前页面键阵行（供 MechanicalKeyboardView.rows），语言与是否组词由控制器给出。
+    public func rows(language: InputLanguage, composing: Bool) -> [KeyRow] {
+        KeyboardLayout.rows(page: page, shift: shift, language: language, composing: composing)
     }
 
     /// 控制器在上下文可能变化时调用。position 由宿主报告的内容组成（nil = 未提供），
@@ -106,8 +106,8 @@ public final class KeyboardInputEngine {
                 spentPosition = position
                 cancelledAutoShift = true
             case .oneShot:
-                // 与上一次按下 shift 的间隔在阈值内 → 锁定，否则仍为一次性。
-                shift = isDoubleTap ? .locked : .oneShot
+                // 间隔内再击锁定，超过间隔的单击关闭手动一次性大写（与 Gboard 一致）。
+                shift = isDoubleTap ? .locked : .off
             case .locked:
                 shift = .off
             }
@@ -144,7 +144,7 @@ public final class KeyboardInputEngine {
             if page == .letters,
                keyID.count == 1,
                let ch = keyID.first,
-               ch.isLetter, ch.isLowercase {
+               ("a"..."z").contains(ch) {
                 let upper = shift != .off || shiftHeld
                 spentPosition = position
                 event.insertedText = upper ? String(ch).uppercased() : keyID
@@ -162,7 +162,7 @@ public final class KeyboardInputEngine {
             }
         }
         // 字母以外的键改了正文：之后的位置重新判断。
-        if event.deleteCount > 0 || event.insertedText.map({ $0.first?.isLetter != true }) == true {
+        if event.deleteCount > 0 || event.insertedText.map({ $0.first.map { $0.isASCII && $0.isLetter } != true }) == true {
             spentPosition = nil
         }
         return event

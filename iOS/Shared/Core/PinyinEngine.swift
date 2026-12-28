@@ -369,44 +369,29 @@ enum NextWords {
     static func split(_ row: String) -> [String] { row.split(separator: " ").map(String.init) }
 }
 
-/// 中文模式下的标点：半角键位输出全角标点。
+/// 中文标点：键 id 已是上屏字符，只处理数字后 R41 半角与省略号/破折号双写。
 enum ChinesePunctuation {
     static func convert(_ text: String, after context: String?) -> String {
-        // 3.14、10:30、1,000 中的符号保持半角。
-        if [".", ",", ":"].contains(text), let last = context?.last, last.isASCII, last.isNumber { return text }
+        // 3.14、10:30、1,000 中的符号先上半角（R41）。
+        if ["，", "。", "："].contains(text), let last = context?.last, last.isASCII, last.isNumber {
+            switch text {
+            case "，": return ","
+            case "。": return "."
+            default: return ":"
+            }
+        }
         switch text {
-        case ",": return "，"
-        case ".": return "。"
-        case "?": return "？"
-        case "!": return "！"
-        case ":": return "："
-        case ";": return "；"
-        case "(": return "（"
-        case ")": return "）"
-        case "<": return "《"
-        case ">": return "》"
-        case "[": return "【"
-        case "]": return "】"
-        case "\\": return "、"
-        case "^": return "……"
-        case "_": return "——"
-        case "\"": return opens("“", "”", context) ? "“" : "”"
-        case "'": return opens("‘", "’", context) ? "‘" : "’"
-        case "’": return "、"
+        case "…": return "……"
+        case "—": return "——"
         default: return text
         }
     }
 
-    /// R41：这个标点先上了半角，下一个键还可能让它改成全角。
+    /// R41：紧邻 ASCII 数字后写进的半角标点（逗号、句号、冒号）还可能改全角；行首纯数字编号点号除外。
     static func isRevisable(_ mark: String, after context: String) -> Bool {
-        guard [".", ",", ":"].contains(mark), convert(mark, after: context) == mark else { return false }
+        guard [",", ".", ":"].contains(mark), let previous = context.last, previous.isASCII, previous.isNumber else { return false }
         // R41.3 行首只有数字的 "." 是编号。
         let line = context.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? ""
         return mark != "." || !line.allSatisfy { $0.isASCII && $0.isNumber }
-    }
-
-    /// 上下文里最近的一个引号若是左引号，则这次闭合。
-    private static func opens(_ left: Character, _ right: Character, _ context: String?) -> Bool {
-        context?.last(where: { $0 == left || $0 == right }) != left
     }
 }

@@ -14,6 +14,7 @@ final class SelectricKeybedView: UIView {
             setNeedsLayout()
         }
     }
+    private(set) var secondRowCount = 9
     private(set) var layout = SelectricLayout.Keybed(size: .zero)
     private var fraction: CGFloat = 0
     private var move: (from: CGFloat, to: CGFloat, start: CFTimeInterval, cue: SelectricSound?)?
@@ -81,17 +82,24 @@ final class SelectricKeybedView: UIView {
     /// R28 键面右上角的小字，按键 id。
     var hints: [String: String] = [:]
 
-    func configure(_ keys: KeyRow) {
+    func configure(_ keys: KeyRow, secondRowCount: Int) {
         let labels = keys.isEmpty ? KeyboardLayout.rows(page: .letters).flatMap { $0 } : keys
+        if secondRowCount != self.secondRowCount {
+            self.secondRowCount = secondRowCount
+            setNeedsLayout()
+            layoutIfNeeded()
+        }
         for i in caps.indices {
             let item = labels.indices.contains(i) ? labels[i] : (id: FunctionKeyID.language, label: "英")
             caps[i].configure(id: item.id, legend: item.label, hint: hints[item.id])
         }
+        caps[SelectricLayout.Keybed.extraRow1Key].isHidden = secondRowCount != 10
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layout = SelectricLayout.Keybed(size: bounds.size, sideKey: sideKey)
+        layout = SelectricLayout.Keybed(size: bounds.size, sideKey: sideKey, secondRowCount: secondRowCount)
+        caps[SelectricLayout.Keybed.extraRow1Key].isHidden = secondRowCount != 10
         for (i, cap) in caps.enumerated() {
             cap.frame = layout.keys.indices.contains(i) ? layout.keys[i] : .zero
         }

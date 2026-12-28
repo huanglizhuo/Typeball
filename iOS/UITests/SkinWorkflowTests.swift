@@ -53,9 +53,9 @@ final class SkinWorkflowTests: XCTestCase {
         captureMechanism("E")
         enter(["numbers", "7", "9", "@"], expected: "Type79@")
         captureMechanism("number")
-        enter(["symbols", "#", "%", "+"], expected: "Type79@#%+")
+        enter(["symbols", "%", "<", "~"], expected: "Type79@%<~")
         captureMechanism("symbol")
-        let originalText = "Type79@#%+3rt"
+        let originalText = "Type79@%<~3rt"
         enter(["numbers", "3", "letters", "r", "t"], expected: originalText)
         keys["mechanical.key.delete"].press(forDuration: 0.65)
         let shortened = try XCTUnwrap(editor.value as? String)

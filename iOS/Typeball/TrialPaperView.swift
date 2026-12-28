@@ -322,23 +322,51 @@ final class TrialPaperView: UIView {
     }
 }
 
-/// The physical key for one printed grapheme; the paper keeps its exact string.
-func trialReplayKey(_ character: Character) -> String {
-    if character.isNewline { return FunctionKeyID.return }
-    if character == " " { return FunctionKeyID.space }
-    if let key = chinesePunctuationKeys[character] { return key }
-    // A Han character is struck as the first letter of its pinyin.
+/// 重放一个字符要按的键、所在语言/页面与 shift（大写用 oneShot 键位，shift 灯同步）。
+struct TrialReplayStep: Equatable {
+    let key: String
+    let language: InputLanguage
+    let page: KeyboardPage
+    let shift: ShiftState
+}
+
+/// 当前键位先查；打不出时按 当前语言→另一语言、字母(小写/大写)→数字→符号 找第一套含有的键位。
+/// 长按才能给出的字退回对应长按源键；仍找不到用空格键走位，稿纸始终写原字符。
+func trialReplayStep(for character: Character, language: InputLanguage,
+                     page: KeyboardPage, shift: ShiftState) -> TrialReplayStep {
+    if character.isNewline { return TrialReplayStep(key: FunctionKeyID.return, language: language, page: page, shift: .off) }
+    if character == " " { return TrialReplayStep(key: FunctionKeyID.space, language: language, page: page, shift: .off) }
     if character.unicodeScalars.first?.properties.isIdeographic == true,
        let letter = String(character).applyingTransform(.mandarinToLatin, reverse: false)?
         .applyingTransform(.stripDiacritics, reverse: false)?.lowercased().first,
        ("a"..."z").contains(letter) {
-        return String(letter)
+        return TrialReplayStep(key: String(letter), language: language, page: .letters, shift: .off)
     }
-    return String(character).lowercased()
+    func match(_ lang: InputLanguage, _ pg: KeyboardPage, _ sh: ShiftState) -> TrialReplayStep? {
+        let ids = KeyboardLayout.rows(page: pg, shift: sh, language: lang).flatMap { $0 }.map(\.id)
+        if character.isASCII, character.isLetter {
+            let key = String(character).lowercased()
+            guard pg == .letters, ids.contains(key) else { return nil }
+            if character.isUppercase { return sh != .off ? TrialReplayStep(key: key, language: lang, page: pg, shift: .oneShot) : nil }
+            return sh == .off ? TrialReplayStep(key: key, language: lang, page: pg, shift: .off) : nil
+        }
+        guard ids.contains(String(character)) else { return nil }
+        return TrialReplayStep(key: String(character), language: lang, page: pg, shift: .off)
+    }
+    if let current = match(language, page, shift) { return current }
+    let languages: [InputLanguage] = language == .chinese ? [.chinese, .english] : [.english, .chinese]
+    for lang in languages {
+        for candidate: (KeyboardPage, ShiftState) in [(.letters, .off), (.letters, .oneShot), (.numbers, .off), (.symbols, .off)] {
+            if let found = match(lang, candidate.0, candidate.1) { return found }
+        }
+    }
+    for lang in languages {
+        let holds = KeyboardLayout.holdSymbols(language: lang)
+        if let source = holds.keys.sorted().first(where: { holds[$0] == String(character) }) {
+            for p in KeyboardPage.allCases where KeyboardLayout.rows(page: p, language: lang).flatMap({ $0 }).contains(where: { $0.id == source }) {
+                return TrialReplayStep(key: source, language: lang, page: p, shift: .off)
+            }
+        }
+    }
+    return TrialReplayStep(key: FunctionKeyID.space, language: language, page: page, shift: .off)
 }
-
-/// The inverse of ChinesePunctuation: the key that prints each mark.
-private let chinesePunctuationKeys: [Character: String] = [
-    "，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";", "（": "(", "）": ")",
-    "《": "<", "》": ">", "【": "[", "】": "]", "、": "\\", "“": "\"", "”": "\"", "‘": "'", "’": "'", "…": "^", "—": "_",
-]

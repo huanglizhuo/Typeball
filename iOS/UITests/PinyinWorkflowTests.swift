@@ -40,7 +40,7 @@ final class PinyinWorkflowTests: XCTestCase {
 
         // 句中标点先上屏首选，再输出全角标点。
         type("shijie")
-        press("numbers"); press("!"); press("letters")
+        press("numbers"); press("！"); press("letters")
         expectText("你好世界！")
 
         // 退格先删拼音，删空后才删正文；回车按字母上屏。

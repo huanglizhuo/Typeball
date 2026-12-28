@@ -1,7 +1,7 @@
 import Foundation
 
 /// 键盘输入语言。
-enum InputLanguage: String {
+public enum InputLanguage: String, CaseIterable {
     case english = "en", chinese = "zh-Hans"
 
     /// 没选过语言时的默认值，只看系统首选语言：简体中文 → 中文，其他 → 英文（词库只有简体）。

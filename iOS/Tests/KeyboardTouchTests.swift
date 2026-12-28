@@ -18,21 +18,36 @@ final class KeyboardTouchTests: XCTestCase {
     private var events: [String] = []
     private var typed = ""
     private var clock: TimeInterval = 0
+    private var language: InputLanguage = .english
 
     override func setUp() {
-        view.rows = engine.rows()
+        refreshRows()
         view.layoutIfNeeded()
         view.onStrike = { [unowned self] in events.append("strike \($0)") }
         view.onLetterContact = { [unowned self] key, _ in events.append("contact \(key)") }
         view.onDeleteRepeat = { [unowned self] _ in events.append("repeat") }
         view.onCursorMode = { [unowned self] in events.append("cursor \($0)") }
-        view.onShiftHold = { [unowned self] in _ = engine.holdShift($0, slidToLetter: $1) }
+        view.onShiftHold = { [unowned self] in
+            _ = engine.holdShift($0, slidToLetter: $1)
+            refreshRows()
+        }
         view.onKey = { [unowned self] key in
             events.append("key \(key)")
             let event = engine.handleKey(key, at: clock)
             typed += event.insertedText ?? ""
-            if event.pageChanged { view.rows = engine.rows() }
+            if event.pageChanged || event.shiftChanged { refreshRows() }
         }
+    }
+
+    private func refreshRows() {
+        view.rows = engine.rows(language: language, composing: false)
+        view.setShiftState(engine.shift)
+    }
+
+    private func setLanguage(_ language: InputLanguage) {
+        self.language = language
+        view.setLanguage(language)
+        refreshRows()
     }
 
     private var keys: [String] { events.filter { $0.hasPrefix("key ") }.map { String($0.dropFirst(4)) } }
@@ -318,14 +333,21 @@ final class KeyboardTouchTests: XCTestCase {
                 XCTAssertEqual(lookup("numbers")?.label, "数字")
             }
             // 标识符与键 id 不变，字母与标点名称不变。
-            let sample = page == .letters ? ("q", "Q") : (page == .numbers ? ("1", "1") : ("[", "["))
+            let sample = page == .letters ? ("q", "q") : (page == .numbers ? ("1", "1") : ("[", "["))
             XCTAssertEqual(lookup(sample.0)?.label, sample.1)
         }
-        keyboard.rows = KeyboardLayout.rows(page: .letters)
         for (state, value) in [(ShiftState.off, nil as Any?), (.oneShot, "已开启" as Any?), (.locked, "已锁定" as Any?)] {
+            keyboard.rows = KeyboardLayout.rows(page: .letters, shift: state)
             keyboard.setShiftState(state)
             XCTAssertEqual(lookup("shift")?.label, "大写")
             XCTAssertEqual(lookup("shift")?.value as? String, value as? String)
+            let letterSample = state == .off ? "q" : "Q"
+            XCTAssertEqual(lookup("q")?.label, letterSample)
+            let shiftSelected = (keyboard.accessibilityElements ?? [])
+                .compactMap { $0 as? UIAccessibilityElement }
+                .first { $0.accessibilityIdentifier == "mechanical.key.shift" }?
+                .accessibilityTraits.contains(.selected) ?? false
+            XCTAssertEqual(shiftSelected, state != .off)
         }
         keyboard.setReturnLegend("发送")
         XCTAssertEqual(lookup("return")?.label, "发送", "R12/R11 回车名称与键面一致")
@@ -432,7 +454,7 @@ final class KeyboardTouchTests: XCTestCase {
         XCTAssertEqual(view.keyPreviews.count, 2, "视图复用")
     }
 
-    func testPreviewShowsTheFaceCapitalOrNotAndChinesePunctuation() {
+    func testPreviewShowsTheFaceCapitalOrNotAndChineseMarks() {
         up(down("shift"))
         let a = down("a")
         XCTAssertEqual(previews, ["A"])
@@ -440,10 +462,10 @@ final class KeyboardTouchTests: XCTestCase {
         let b = down("b")
         XCTAssertEqual(previews, [keyLabel("b")])
         up(b)
-        view.setLanguage(.chinese)
+        setLanguage(.chinese)
         up(down("numbers")); up(down("symbols"))
         let caret = down("^")
-        XCTAssertEqual(previews, ["…"])
+        XCTAssertEqual(previews, ["^"])
         up(caret)
     }
 
@@ -743,88 +765,106 @@ extension KeyboardTouchTests {
     private func holding() { view.holdForSymbols = true }
 
     func testChineseKeycapsPreviewHintsAndAccessibilitySharePrintedMarks() {
-        view.setLanguage(.chinese)
-        view.rows = KeyboardLayout.rows(page: .numbers)
-        XCTAssertEqual(keyLabel(","), "，")
-        XCTAssertEqual(keyLabel("."), "。")
-        XCTAssertEqual(keyLabel("?"), "？")
-        XCTAssertEqual(keyLabel("!"), "！")
-        XCTAssertEqual(keyLabel("\""), "\"")
-        XCTAssertEqual(keyLabel("'"), "'")
-        XCTAssertEqual(keyLabel("’"), "、")
-        XCTAssertEqual(element("?").accessibilityLabel, "？")
-        view.rows = KeyboardLayout.rows(page: .symbols)
-        XCTAssertEqual(keyLabel("\\"), "、")
-        XCTAssertEqual(keyLabel("<"), "《")
-        XCTAssertEqual(keyLabel(">"), "》")
-        XCTAssertEqual(faceLabel("^"), "…")
-        XCTAssertEqual(faceLabel("_"), "—")
-
-        view.rows = KeyboardLayout.rows(page: .letters)
-        holding()
-        XCTAssertEqual(hint("d"), "：")
-        XCTAssertEqual(hint("m"), "、")
-        XCTAssertEqual(hint("l"), "\"")
-        XCTAssertEqual(element("m").accessibilityCustomActions?.first?.name, "输入 、")
-        let finger = down("d")
-        wait(0.6)
-        XCTAssertEqual(previews, ["："])
-        up(finger)
-
-        view.setLanguage(.english)
-        view.rows = KeyboardLayout.rows(page: .numbers)
+        setLanguage(.chinese)
+        view.rows = KeyboardLayout.rows(page: .numbers, language: .chinese)
         XCTAssertEqual(keyLabel(","), ",")
-        XCTAssertEqual(keyLabel("’"), "’")
-        view.rows = KeyboardLayout.rows(page: .letters)
-        XCTAssertEqual(hint("m"), "’")
+        XCTAssertEqual(keyLabel("."), ".")
+        XCTAssertEqual(keyLabel("？"), "？")
+        XCTAssertEqual(keyLabel("！"), "！")
+        XCTAssertEqual(keyLabel("（"), "（")
+        XCTAssertEqual(keyLabel("）"), "）")
+        XCTAssertEqual(keyLabel("“"), "“")
+        XCTAssertEqual(element("？").accessibilityLabel, "？")
+        view.rows = KeyboardLayout.rows(page: .symbols, language: .chinese)
+        XCTAssertEqual(keyLabel("\\"), "\\")
+        XCTAssertEqual(keyLabel("<"), "<")
+        XCTAssertEqual(keyLabel(">"), ">")
+        XCTAssertEqual(faceLabel("^"), "^")
+        XCTAssertEqual(faceLabel("［"), "［")
+
+        holding()
+        view.rows = KeyboardLayout.rows(page: .symbols, language: .chinese)
+        XCTAssertEqual(hint("<"), "《")
+        XCTAssertEqual(hint(">"), "》")
+        XCTAssertEqual(element("<").accessibilityCustomActions?.first?.name, "输入 《")
+
+        view.rows = KeyboardLayout.rows(page: .numbers, language: .chinese)
+        XCTAssertEqual(hint("_"), "—")
+        XCTAssertEqual(element("_").accessibilityCustomActions?.first?.name, "输入 —")
+
+        view.rows = KeyboardLayout.rows(page: .letters, language: .chinese)
+        XCTAssertEqual(hint("d"), "$")
+        XCTAssertEqual(hint("k"), "（")
+        XCTAssertEqual(hint("l"), "）")
+        XCTAssertEqual(hint("m"), "？")
+        XCTAssertEqual(hint("。"), "…")
+        XCTAssertEqual(element("m").accessibilityCustomActions?.first?.name, "输入 ？")
+        let finger = down("k")
+        wait(0.6)
+        XCTAssertEqual(previews, ["（"])
+        up(finger)
+        XCTAssertEqual(keys.last, "（")
+
+        setLanguage(.english)
+        view.rows = KeyboardLayout.rows(page: .numbers, language: .english)
+        XCTAssertEqual(keyLabel(","), ",")
+        XCTAssertEqual(keyLabel("'"), "'")
+        XCTAssertEqual(keyLabel("\""), "\"")
+        XCTAssertNil(hint("_"))
+        view.rows = KeyboardLayout.rows(page: .letters, language: .english)
+        XCTAssertEqual(hint("m"), "?")
+        XCTAssertEqual(hint("k"), "(")
     }
 
-    func testChineseFullwidthMarksStayCenteredInPortraitAndLandscape() throws {
-        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../build/shots").standardized
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    func testChineseFullwidthMarksStayCenteredInPortraitAndLandscape() {
+        let pages: [(KeyboardPage, [String])] = [
+            (.numbers, ["（", "）", "、", "“", "”", "：", "；", "！", "？"]),
+            (.symbols, ["［", "］"]),
+            (.letters, ["，", "。"]),
+        ]
         for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390),
                      CGSize(width: 667, height: 375)] {
-            let kb = MechanicalKeyboardView(frame: CGRect(origin: .zero, size: size))
-            kb.rows = KeyboardLayout.rows(page: .numbers)
-            kb.setLanguage(.chinese)
-            kb.layoutIfNeeded()
-            for view in kb.subviews { view.layoutIfNeeded() }
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-                kb.layer.render(in: ctx.cgContext)
-            }
-            if size.width > size.height {
-                try image.pngData()?.write(to: directory.appendingPathComponent("r2-landscape-kb.png"))
-            }
-            var maxOffset: CGFloat = 0
-            for key in [":", ",", ".", "?", "!", "("] {
-                let frame = kb.accessibilityElements!
-                    .compactMap { $0 as? UIAccessibilityElement }
-                    .first { $0.accessibilityIdentifier == "mechanical.key.\(key)" }!
-                    .accessibilityFrameInContainerSpace
-                guard let cg = image.cgImage, let data = cg.dataProvider?.data,
-                      let bytes = CFDataGetBytePtr(data) else { continue }
-                let width = cg.width, height = cg.height, bpp = cg.bitsPerPixel / 8
-                let x0 = Int(frame.minX + 5), x1 = Int(frame.maxX - 5)
-                let y0 = Int(frame.minY + 5), y1 = Int(frame.maxY - 8)
-                var minX = width, maxX = 0
-                for y in y0..<min(y1, height) {
-                    for x in x0..<min(x1, width) where x >= 0 && y >= 0 {
-                        let i = y * cg.bytesPerRow + x * bpp
-                        let r = Int(bytes[i]), g = Int(bytes[i + 1]), b = Int(bytes[i + 2])
-                        if r + g + b < 420 {
-                            minX = min(minX, x); maxX = max(maxX, x)
+            for (page, marks) in pages {
+                let kb = MechanicalKeyboardView(frame: CGRect(origin: .zero, size: size))
+                kb.setLanguage(.chinese)
+                kb.rows = KeyboardLayout.rows(page: page, language: .chinese)
+                kb.layoutIfNeeded()
+                for subview in kb.subviews { subview.layoutIfNeeded() }
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 3
+                format.preferredRange = .standard
+                let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                    kb.layer.render(in: ctx.cgContext)
+                }
+                var maxOffset: CGFloat = 0
+                for mark in marks {
+                    let frame = kb.accessibilityElements!
+                        .compactMap { $0 as? UIAccessibilityElement }
+                        .first { $0.accessibilityIdentifier == "mechanical.key.\(mark)" }!
+                        .accessibilityFrameInContainerSpace
+                    guard let cg = image.cgImage, let data = cg.dataProvider?.data,
+                          let bytes = CFDataGetBytePtr(data) else { continue }
+                    let width = cg.width, height = cg.height, bpp = cg.bitsPerPixel / 8
+                    let scale = 3.0
+                    let x0 = Int((frame.minX + 5) * scale), x1 = Int((frame.maxX - 5) * scale)
+                    let y0 = Int((frame.minY + 5) * scale), y1 = Int((frame.maxY - 8) * scale)
+                    var minX = width, maxX = 0
+                    for y in y0..<min(y1, height) {
+                        for x in x0..<min(x1, width) where x >= 0 && y >= 0 {
+                            let i = y * cg.bytesPerRow + x * bpp
+                            let r = Int(bytes[i]), g = Int(bytes[i + 1]), b = Int(bytes[i + 2])
+                            if r + g + b < 420 {
+                                minX = min(minX, x); maxX = max(maxX, x)
+                            }
                         }
                     }
+                    XCTAssertLessThan(minX, maxX, "字墨应渲染出来：\(mark)")
+                    let offset = CGFloat(minX + maxX) / 2 / scale - frame.midX
+                    maxOffset = max(maxOffset, abs(offset))
                 }
-                XCTAssertLessThan(minX, maxX, "字墨应渲染出来：\(key)")
-                let offset = CGFloat(minX + maxX) / 2 - frame.midX
-                maxOffset = max(maxOffset, abs(offset))
+                print("CENTERING size=\(Int(size.width))x\(Int(size.height)) page=\(page) maxAbsDxPt=\(maxOffset)")
+                XCTAssertLessThan(maxOffset, 1.2, "横竖屏全角标字墨都应居中")
             }
-            print("CENTERING size=\(Int(size.width))x\(Int(size.height)) maxAbsDxPt=\(maxOffset)")
-            XCTAssertLessThan(maxOffset, 1.2, "横竖屏全角标字墨都应居中")
         }
     }
 
@@ -845,17 +885,28 @@ extension KeyboardTouchTests {
     }
     private var wordEvents: [String] { events.filter { $0.hasPrefix("words") || $0.hasPrefix("end") || $0 == "repeat" } }
 
-    func testHoldSymbolsAreTheSameSlotsOfTheNumberPage() {
-        let letters = KeyboardLayout.rows(page: .letters), numbers = KeyboardLayout.rows(page: .numbers)
-        var seen = 0
-        for row in 0..<3 {
-            for (slot, key) in letters[row].enumerated() where key.id.count == 1 {
-                XCTAssertEqual(KeyboardLayout.holdSymbols[key.id], numbers[row][slot].id, key.id)
-                seen += 1
-            }
-        }
-        XCTAssertEqual(seen, 26)
-        XCTAssertEqual(KeyboardLayout.holdSymbols.count, 26)
+    func testHoldSymbolsPerLanguage() {
+        let english: [String: String] = [
+            "q": "1", "w": "2", "e": "3", "r": "4", "t": "5",
+            "y": "6", "u": "7", "i": "8", "o": "9", "p": "0",
+            "a": "@", "s": "#", "d": "$", "f": "_", "g": "&",
+            "h": "-", "j": "+", "k": "(", "l": ")",
+            "z": "*", "x": "\"", "c": "'", "v": ":", "b": ";",
+            "n": "!", "m": "?",
+        ]
+        var chinese: [String: String] = [
+            "q": "1", "w": "2", "e": "3", "r": "4", "t": "5",
+            "y": "6", "u": "7", "i": "8", "o": "9", "p": "0",
+            "a": "@", "s": "#", "d": "$", "f": "_", "g": "&",
+            "h": "-", "j": "+", "k": "（", "l": "）",
+            "z": "、", "x": "“", "c": "”", "v": "：", "b": "；",
+            "n": "！", "m": "？",
+        ]
+        chinese.merge(["。": "…", "_": "—", "<": "《", ">": "》", "［": "【", "］": "】"]) { _, new in new }
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: .english), english)
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: .english).count, 26)
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: .chinese), chinese)
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: .chinese).count, 32)
     }
 
     func testHoldEntersTheSymbolOnLiftInPlaceOfTheLetter() {
@@ -881,14 +932,14 @@ extension KeyboardTouchTests {
         let b = down("b")
         wait(0.6)
         up(a); up(b)
-        XCTAssertEqual(keys, ["a", "!"], "第一指在时间前被带上屏是字母；第二指一直按着才变符号")
+        XCTAssertEqual(keys, ["a", ";"], "第一指在时间前被带上屏是字母；第二指一直按着才变符号")
         events = []
         let c = down("c")
         wait(0.6)
         let d = down("d")
-        XCTAssertEqual(keys, ["&"], "时间到了之后第二指落下，上屏符号")
+        XCTAssertEqual(keys, ["'"], "时间到了之后第二指落下，上屏符号")
         up(c); up(d)
-        XCTAssertEqual(keys, ["&", "d"])
+        XCTAssertEqual(keys, ["'", "d"])
     }
 
     func testALiftOrSecondFingerBeforeTheHoldTimeStaysALetterHoweverLateItIsHandled() {
@@ -921,7 +972,7 @@ extension KeyboardTouchTests {
         move(finger, to: "s")
         XCTAssertEqual(previews, [keyLabel("s")])
         wait(0.6)
-        XCTAssertEqual(previews, ["/"], "新键自己计时")
+        XCTAssertEqual(previews, ["#"], "新键自己计时")
         finger.point = CGPoint(x: keyFrame("s").midX, y: -20)
         view.touchesMoved([finger], with: nil)
         up(finger)
@@ -942,7 +993,7 @@ extension KeyboardTouchTests {
         XCTAssertNil(element("q").accessibilityCustomActions)
         holding()
         XCTAssertEqual(hint("q"), "1")
-        XCTAssertEqual(hint("m"), "’")
+        XCTAssertEqual(hint("m"), "?")
         XCTAssertNil(hint("space"))
         let action = element("q").accessibilityCustomActions![0]
         XCTAssertEqual(action.name, String(localized: "输入 \("1")"))
@@ -950,6 +1001,17 @@ extension KeyboardTouchTests {
         XCTAssertEqual(keys, ["q", "1"])
         view.rows = KeyboardLayout.rows(page: .numbers)
         XCTAssertNil(hint("1"))
+        XCTAssertNil(hint("@"))
+
+        // 非字母页同样按 id 查长按表并出提示。
+        setLanguage(.chinese)
+        view.rows = KeyboardLayout.rows(page: .numbers, language: .chinese)
+        XCTAssertEqual(hint("_"), "—")
+        let mark = down("_")
+        wait(0.6)
+        XCTAssertEqual(previews, ["—"])
+        up(mark)
+        XCTAssertEqual(Array(keys.suffix(1)), ["—"])
     }
 
     private func element(_ id: String) -> UIAccessibilityElement {
@@ -1095,9 +1157,15 @@ final class HoldAndWordDeleteTests: XCTestCase {
         start(language: .chinese)
         press("w", "o")
         hold("x")
-        XCTAssertEqual(buffer.text, "我，")
+        XCTAssertEqual(buffer.text, "我“")
         hold("z")
-        XCTAssertEqual(buffer.text, "我，。")
+        XCTAssertEqual(buffer.text, "我“、")
+    }
+
+    func testChineseHoldEllipsisDoublesOnCommit() {
+        start("好", language: .chinese)
+        hold("。")
+        XCTAssertEqual(buffer.text, "好……")
     }
 
     func testTrialPageReplacesTheLetterAlreadyEntered() {

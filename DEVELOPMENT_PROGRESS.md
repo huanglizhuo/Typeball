@@ -160,3 +160,51 @@
 1. **全部真机项目**：双端均无真机接入。真机上的英文候选 IPC 延迟、连续高速双拇指输入配合补打动画的实际观感、长句发送与宿主限制（如 `UITextDocumentProxy` 在某些宿主只返回部分上下文时的真实表现）需真机验证。
 2. **性能基线真机表**：冷启动 10 次、热启动 50 次、按键指标 ≥200 次的 P50/P95/最差值（分设备），触摸至首帧周期数、扬声器外录起声 ≤30 ms（含完全访问开关对比）、60/120 Hz 帧预算、收起重开 50 次内存峰值。留待 04b–04c 在相同设备上对照执行。
 3. **iOS UI 环境前提**：`PerfHostAndCommitTests` 需要模拟器在系统设置中已添加 Typeball 键盘；`GuideWorkflowTests` 的 `testEnabledEnglishGuide` 在已启用 Typeball 的模拟器上会因历史原因断言失败（`IMPLEMENTATION_PLAN.md` §5.1 已记载，非本次改动引入），因此按模拟器前置状态分组运行。
+
+---
+
+## R45–R47 字球大小写、换球动作与 Gboard 键位（iOS 侧）
+
+- **范围**：iOS 键盘逻辑、界面、字球素材与 `testdata/` 共享向量。
+
+### 键位、标点、Shift 与共享向量
+
+- 键位改为 `KeyboardLayout.rows(page:shift:language:composing:)`：字母 id 恒小写、键面随 `shift` 大小写；单字符键 id 即输出字符；数字/符号页第二排 10 键，第 10 键在槽 34（底行数组最后一项），字母页无槽 34。底行槽号顺序不变，视觉顺序与宽度 `[1.4,1.1,1.0,3.5,1.0,2.0]`（无侧键 `[1.4,1.0,0,4.6,1.0,2.0]`）。
+- 长按 `holdSymbols(language:)` 按 id 全页查表：英文 26 项、中文 32 项（含 `。→…`、`_→—`、`<→《`、`>→》`、`［→【`、`］→】`，其中 `_` 键长按给 `—`）。试打页 `onSymbolReplace` 对标点源键同样生效（组词中按 `。` 先上首选再上的标点，长按替换为「首选……」）。
+- 中文 `ChinesePunctuation` 只留 R41、`…→……`、`—→——`；`isRevisable(mark, after:)` 内置「`mark` 为已写半角 `,`/`.`/`:` 且紧邻前一字符为 ASCII 数字，`.` 行首纯数字编号除外」，调用处无重复判断。
+- Shift 全部经控制器 `showPage()` 刷新（语言、shift、组词含 R14/R43 恢复）；相同 rows 与相同 shift 状态不重复重建。手动 `.oneShot` 间隔 > 0.3 s 再单击改为 `.off`（R1.6 / R45.3），自动点亮单击熄灭且同位置后续上下文检查不重新点亮。字母判定只用 ASCII `a`–`z`。
+- 共享向量重新生成并逐项核对 diff：本轮（`vectors ready` 之后）仅 `punctuation.json`（`isRevisable` 收紧）和 `rules.json`（引擎慢击 Shift 序列）变化；`layout.json`（36 组含语言/shift/组词键位、36 组含 9/10 键几何）、`selectric.json`（`wheels` 含 `bands`/`home`）、`gestures.json` 在 `vectors ready` 提交中已更新，其余候选/纠错等向量未变。
+
+### 换球、几何与机壳
+
+- `setWheel(_:animated:)` 按约定 D：下 0.13 s（平方缓入）、停 0.02 s、上 0.16 s（平方缓出），行程 2.25 场景单位、无下沉自转、不缩放。击打未完成时等色带离纸（`strikeStart + 0.14`）再沉，旧球沉没前保持墨色，`installWheel` 在 `awaitingStrike` 时墨色保持 0；换球途中按键若目标球尚未装上则压缩在 0.108 s 内，若新球已装上正在升起则只从当前深度继续升完（`retract` 曲线，`dropDepth` 单调不增）；等待或下沉途中目标变回原球直接取消/原地升回。
+- 四球网格与遮挡图缓存移入非 UIView 的 `TypeWheelAssetCache`（`NSLock` 保护），后台闭包只捕获 cache 与 device，不持有 UIView；init 不再同步读小写球，后台按小写→数字→符号顺序预载；`mesh()` 不碰材质，材质只在主线程 `installWheel` / `setupScene` 设置。
+- 键帽 35 个（字母页隐藏槽 34 对应键帽），第二排 10 键时不缩进；`slotRanges` 统一行内视觉槽序供命中、8 pt 容差、邻键、读屏顺序使用。机壳只走 `layer.contents`（位图预生成 9 孔/10 孔两份），删除 `draw(_:)` 与机壳 `setNeedsDisplay()`；换页 rows 第二排键数变化时触发容器重新布局，10 孔立即出现。
+- 键帽多字铭文（`?123`、`=\<`、`ABC`、`返回`、`分词`）改为 medium 字重并按实测字宽缩放到 ≤0.68 键宽（320、390、横屏与中文均测），标点在 `layoutSubviews` 中按 CTLine 字墨与 `textRect` 光学居中。
+
+### 实测结果（iOS 27.2 模拟器）
+
+- 构建（各一次）：
+  - `xcodebuild build-for-testing -project iOS/Typeball.xcodeproj -scheme TypeballTests -destination 'platform=iOS Simulator,OS=27.2' -derivedDataPath build/dd-gboard CODE_SIGNING_ALLOWED=NO` → 通过。
+  - `xcodebuild build-for-testing -project iOS/Typeball.xcodeproj -scheme TypeballInputUITests -destination 'platform=iOS Simulator,OS=27.2' -derivedDataPath build/dd-ui CODE_SIGNING_ALLOWED=NO` → 通过。
+- 单元测试：`test-without-building` 在 4 台互不共享设置的模拟器上分 4 组并行（同组内串行），组分别 96、100、100、96 项，**合计 392 项、0 失败**（含 `SharedVectorTests` 非更新模式校验）。另：不用隔离模拟器而用 `-parallel-testing-enabled YES` 同机多进程并行时，多个 xctest 进程共享 `UserDefaults.standard` 与拼音用户词库目录导致互相改语言/音效开关，出现 6 个串扰失败；分组到独立模拟器后全部消失。
+- UI 测试：全部 6 个类分 4 组在独立模拟器并行（`PerfHostAndCommitTests` 用已启用 Typeball 键盘的那台），**合计 14 项、0 失败**。这组必须用正常签名编译：加 `CODE_SIGNING_ALLOWED=NO` 时 App Group 与键盘扩展不可用，`testHomeSuggestsFullAccessOnlyWithSoundOn` 和性能宿主页两项会失败。另一次较早混合串行运行中 `TrialShareWorkflowTests` 遇到 IMPLEMENTATION_PLAN 已记载过的「模拟器迟迟不报告动画结束」60 s 卡死，换干净模拟器单独/分组重跑 26–61 s 通过。
+- 机壳换页耗时（缓存后 `setGeometry` 在 9/10 键床间切换 200 次均值）：浅/深 × 普通/宽空格 4 种组合均约 **0.0006 ms**（首次分带位图生成在布局阶段一次性完成，分带源绘制本身实测约 11–38 ms，故必须缓存）。
+- 四球内存（`phys_footprint`，正式素材）：从创建 `SelectricElement` 前进程基线到四球全部缓存并各装一次，总增量 **14.36 MB**（含 SCNView/Metal 场景与材质）；相对初始已装大写球的基线增量 **3.28 MB**；之后在四球间重复切换内存增量 **0.00 MB**，`cachedWheelCount == 4`。
+- 6 次 Shift 实测（临时 UI 测试，不传 `-clothtype.language` 启动参数，空稿纸英文，每次点完等 1 s）：
+
+| 时刻 | shift accessibilityValue | q 键 label |
+| --- | --- | --- |
+| 初始（句首自动点亮） | `已开启` | `Q` |
+| 第 1 击后 1 s | nil（off） | `q` |
+| 第 2 击后 1 s | `已开启` | `Q` |
+| 第 3 击后 1 s | nil（off） | `q` |
+| 第 4 击后 1 s | `已开启` | `Q` |
+| 第 5 击后 1 s | nil（off） | `q` |
+| 第 6 击后 1 s | `已开启` | `Q` |
+
+  结论：第一击确实熄灭自动大写且 1 s 后没有重新点亮；之前 `setShiftOff` 关不掉的主因是旧手动 `.oneShot` 慢击不熄灭（>0.3 s 后仍为 `oneShot`），叠加 XCUITest off 时 `value` 返回空字符串 `""` 被误当非 nil。临时探测测试在末尾多写了一条「第 6 击后应为 off」的错误断言（初始自动亮时第 6 击本应为 on），故该临时测试整体退出码为 65，但逐行实测值如上且逐行符合 R1.6。
+
+### 未验证项
+
+- 未验证/未跑：真机（无设备）；TalkBack/VoiceOver 真机朗读。Android 端本轮只确认编译通过，按要求未跑测试。

@@ -713,7 +713,7 @@ public final class TypistKeyboardContainerView: UIView {
         super.layoutSubviews()
         let metrics = SelectricLayout(size: bounds.size, clearance: bottomClearance)
         chassis.frame = metrics.casting
-        chassis.setGeometry(metrics, keybed: SelectricLayout.Keybed(size: metrics.bed.size, sideKey: sideKey))
+        chassis.setGeometry(metrics, keybed: SelectricLayout.Keybed(size: metrics.bed.size, sideKey: sideKey, secondRowCount: SelectricLayout.Keybed.secondRowCount(for: keyboardView.rows)))
         let radius = min(13, metrics.bar.height * 0.4)
         layer.cornerRadius = radius
         if systemDock {

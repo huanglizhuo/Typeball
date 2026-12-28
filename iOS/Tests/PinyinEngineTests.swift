@@ -332,15 +332,34 @@ final class PinyinEngineTests: XCTestCase {
     }
 
     func testPunctuation() {
-        XCTAssertEqual(ChinesePunctuation.convert(",", after: "你好"), "，")
+        // 键 id 已经是上屏字符：除数字后 R41 与省略号/破折号外原样返回。
+        XCTAssertEqual(ChinesePunctuation.convert("，", after: "你好"), "，")
+        XCTAssertEqual(ChinesePunctuation.convert(",", after: "你好"), ",")
         XCTAssertEqual(ChinesePunctuation.convert(".", after: "3"), ".")
-        XCTAssertEqual(ChinesePunctuation.convert("\"", after: "他说"), "“")
-        XCTAssertEqual(ChinesePunctuation.convert("\"", after: "他说“好"), "”")
+        XCTAssertEqual(ChinesePunctuation.convert("。", after: "3"), ".")
+        XCTAssertEqual(ChinesePunctuation.convert("，", after: "3"), ",")
+        XCTAssertEqual(ChinesePunctuation.convert("：", after: "3"), ":")
+        XCTAssertEqual(ChinesePunctuation.convert("，", after: "3."), "，")
+        XCTAssertEqual(ChinesePunctuation.convert("，", after: "３"), "，")
+        XCTAssertEqual(ChinesePunctuation.convert("，", after: nil), "，")
+        XCTAssertEqual(ChinesePunctuation.convert("…", after: "你好"), "……")
+        XCTAssertEqual(ChinesePunctuation.convert("—", after: "3"), "——")
+        XCTAssertEqual(ChinesePunctuation.convert("\"", after: "他说"), "\"")
+        XCTAssertEqual(ChinesePunctuation.convert("\"", after: "他说“好"), "\"")
         XCTAssertEqual(ChinesePunctuation.convert("@", after: ""), "@")
-        XCTAssertEqual(ChinesePunctuation.convert("’", after: nil), "、")
-        XCTAssertEqual(ChinesePunctuation.convert("’", after: "你好"), "、")
-        XCTAssertEqual(ChinesePunctuation.convert("\\", after: nil), "、")
-        XCTAssertEqual(ChinesePunctuation.convert("'", after: nil), "‘")
-        XCTAssertEqual(ChinesePunctuation.convert("'", after: "他说‘好"), "’")
+        XCTAssertEqual(ChinesePunctuation.convert("’", after: nil), "’")
+        XCTAssertEqual(ChinesePunctuation.convert("\\", after: nil), "\\")
+        XCTAssertEqual(ChinesePunctuation.convert("<", after: "他说"), "<")
+        XCTAssertEqual(ChinesePunctuation.convert("'", after: "他说‘好"), "'")
+
+        // isRevisable 查的是正文里实际写下的半角符号；纯数字行的句号是编号。
+        XCTAssertTrue(ChinesePunctuation.isRevisable(",", after: "3"))
+        XCTAssertTrue(ChinesePunctuation.isRevisable(":", after: "10"))
+        XCTAssertFalse(ChinesePunctuation.isRevisable(".", after: "3"))
+        XCTAssertFalse(ChinesePunctuation.isRevisable(".", after: "好\n12"))
+        XCTAssertTrue(ChinesePunctuation.isRevisable(".", after: "第3"))
+        XCTAssertTrue(ChinesePunctuation.isRevisable(".", after: "3.1"))
+        XCTAssertFalse(ChinesePunctuation.isRevisable("，", after: "3"))
+        XCTAssertFalse(ChinesePunctuation.isRevisable("?", after: "3"))
     }
 }

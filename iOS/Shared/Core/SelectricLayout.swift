@@ -59,17 +59,35 @@ struct SelectricLayout: Equatable {
 
         static let globe = 29
         static let space = 30
-        /// 底行逗号、句号追加在末尾槽位，原有 0..31 槽号不变（R26）。
         static let comma = 32
         static let period = 33
+        static let extraRow1Key = 34
+        static let slotCount = 35
 
+        let slotRanges: [[Int]]
+        let secondRowCount: Int
         private let fullHeight: CGFloat
         private let columnPitch: CGFloat
         private let rowGap: CGFloat
         let usesVerticalBands: Bool
         let showsBadge: Bool
 
-        init(size: CGSize, sideKey: SelectricSideKey = .globe) {
+        /// 四排各自的槽号，按视觉从左到右排（槽 34 在第二排最右；底行视觉顺序为换页、逗号、地球、空格、句号、回车）。
+        static func slotRanges(secondRowCount: Int = 9) -> [[Int]] {
+            [
+                Array(0..<10),
+                secondRowCount == 10 ? Array(10..<19) + [extraRow1Key] : Array(10..<19),
+                Array(19..<28),
+                [28, comma, globe, space, period, 31],
+            ]
+        }
+
+        static func secondRowCount(for rows: [KeyRow]) -> Int { rows.last?.count == 7 ? 10 : 9 }
+
+        init(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9) {
+            let tenSecondRow = secondRowCount == 10
+            self.secondRowCount = tenSecondRow ? 10 : 9
+            slotRanges = Self.slotRanges(secondRowCount: self.secondRowCount)
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
             let rowGap = 7.1 * sy
@@ -104,28 +122,26 @@ struct SelectricLayout: Equatable {
             let column = 362.7 * sx / 9.88
             let gap = column * 0.12
             let left = (w - 10 * column) / 2
-            // 底行视觉顺序：123/ABC、地球、逗号、空格、句号、回车。无侧键时地球宽 0，空格加宽。
+            // 底行槽 29 地球在视觉第 3 位，逗号在视觉第 2 位；宽度给插座位置，插座图不变。
             let weights: [[CGFloat]] = [
                 Array(repeating: 1, count: 10),
-                Array(repeating: 1, count: 9),
+                Array(repeating: 1, count: tenSecondRow ? 10 : 9),
                 [1.5] + Array(repeating: 1, count: 7) + [1.5],
-                sideKey == .hidden ? [1.4, 0, 1.0, 4.6, 1.0, 2.0] : [1.4, 1.1, 1.0, 3.5, 1.0, 2.0]
+                sideKey == .hidden ? [1.4, 1.0, 0, 4.6, 1.0, 2.0] : [1.4, 1.1, 1.0, 3.5, 1.0, 2.0]
             ]
-            var faces = [CGRect](), bands = [CGRect]()
+            var faces = [CGRect](repeating: .zero, count: Self.slotCount)
+            var bands = [CGRect]()
             for (r, widths) in weights.enumerated() {
-                var x = left + (r == 1 ? column / 2 : 0)
+                var x = left + (r == 1 && !tenSecondRow ? column / 2 : 0)
                 let y = first + CGFloat(r) * pitch
                 let edge = max(0, left - column / 2)
                 bands.append(CGRect(x: edge, y: y - rowGap / 2, width: w - edge * 2, height: pitch))
-                for width in widths {
-                    faces.append(width == 0 ? .zero : CGRect(x: x + gap / 2, y: y, width: width * column - gap, height: pitch - rowGap))
+                for (index, width) in widths.enumerated() {
+                    let face = width == 0 ? .zero : CGRect(x: x + gap / 2, y: y, width: width * column - gap, height: pitch - rowGap)
+                    if slotRanges[r].indices.contains(index) { faces[slotRanges[r][index]] = face }
                     x += width * column
                 }
             }
-            // 底行按视觉顺序排出，再放回槽位顺序：按住中的手指、帧条和换页都认槽号。
-            let bottom = Array(faces.suffix(6))
-            faces.removeLast(6)
-            faces += [0, 1, 3, 5, 2, 4].map { bottom[$0] }
             keys = faces
             rows = bands
             fullHeight = h
@@ -146,25 +162,23 @@ struct SelectricLayout: Equatable {
 
         func hit(_ point: CGPoint) -> Int? {
             guard let row = rows.indices.first(where: { hitBand($0).contains(point) }) else { return nil }
-            let slots = Self.slotRanges[row].filter { !keys[$0].isEmpty }
+            let slots = slotRanges[row].filter { !keys[$0].isEmpty }
             return slots.min { abs(keys[$0].midX - point.x) - keys[$0].width / 2 <
                                abs(keys[$1].midX - point.x) - keys[$1].width / 2 }
         }
 
         /// 手指按住后越过原键命中格边界 8 pt 以内仍算原键。
         func holds(_ slot: Int, at point: CGPoint) -> Bool {
-            let row = Self.slotRanges.firstIndex(where: { $0.contains(slot) })
-            guard keys.indices.contains(slot), !keys[slot].isEmpty, let row else { return false }
+            guard keys.indices.contains(slot), !keys[slot].isEmpty,
+                  let row = slotRanges.firstIndex(where: { $0.contains(slot) }) else { return false }
             var cell = keys[slot].insetBy(dx: -columnPitch * 0.12 / 2, dy: -rowGap / 2)
             if row == 0 {
                 cell = CGRect(x: cell.minX, y: bay.maxY, width: cell.width, height: cell.maxY - bay.maxY)
-            } else if row == Self.slotRanges.count - 1 {
+            } else if row == slotRanges.count - 1 {
                 cell = CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: fullHeight - cell.minY)
             }
             return cell.insetBy(dx: -8, dy: -8).contains(point)
         }
-
-        static let slotRanges = [0..<10, 10..<19, 19..<28, 28..<34]
 
         /// Local position in the rail housing. Both end bearings and both
         /// sliding brackets must clear the sphere even on a narrow split view.
@@ -187,45 +201,47 @@ struct SelectricLayout: Equatable {
     }
 }
 
-/// Centers of the raised dies on the Blender shell. The third
-/// keyboard row contains two controls, which do not occupy cells on the ball.
+/// 字模在球面上的排位。字模表来自 TypeWheel.bands，不再由键位推导。
 struct SelectricCharacterMap {
     let row: Int
     let column: Int
     let glyph: String
 
-    private static let pages = Dictionary(uniqueKeysWithValues: KeyboardPage.allCases.map { ($0, rows(on: $0)) })
-
-    static func rows(on page: KeyboardPage) -> [[String]] {
-        KeyboardLayout.rows(page: page).prefix(3).map { row in
-            row.filter { $0.id.count == 1 }.map(\.label)
+    /// 字球查找前把全角标点折成字模；结果仍是单字符才查。
+    static func fold(_ text: String) -> String {
+        var out = String()
+        out.reserveCapacity(text.count)
+        for ch in text {
+            switch ch {
+            case "，": out.append(",")
+            case "。": out.append(".")
+            case "：": out.append(":")
+            case "；": out.append(";")
+            case "！": out.append("!")
+            case "？": out.append("?")
+            case "（": out.append("(")
+            case "）": out.append(")")
+            case "［", "【": out.append("[")
+            case "］", "】": out.append("]")
+            case "《": out.append("<")
+            case "》": out.append(">")
+            case "…": out.append(".")
+            case "—": out.append("-")
+            default: out.append(ch)
+            }
         }
+        return out
     }
 
-    // Physical bands in Keyboard.blend. Logical QWERTY rows stay unchanged.
-    // Alternate wheels use the same detents for matching touch positions.
-    static let bands = ["1234RETYZUQW56", "7890FGHIJPOX&+", "?!#@VALKMNBCDS"]
-        .map { $0.map(String.init) }
-
-    static func initialGlyph(on page: KeyboardPage) -> String {
-        switch page {
-        case .letters: return "T"
-        case .numbers: return "5"
-        case .symbols: return "#"
-        }
-    }
-
-    init?(_ key: String, page: KeyboardPage) {
-        guard key.count == 1, let rows = Self.pages[page] else { return nil }
-        let symbol = key.uppercased()
-        for (r, letters) in rows.enumerated() {
-            if let c = letters.firstIndex(of: symbol) {
-                guard let letter = Self.pages[.letters]?[r][c],
-                      let band = Self.bands.firstIndex(where: { $0.contains(letter) }),
-                      let index = Self.bands[band].firstIndex(of: letter) else { return nil }
-                row = band
-                column = index
-                glyph = symbol
+    init?(_ glyph: String, on wheel: TypeWheel) {
+        let folded = Self.fold(glyph)
+        guard folded.count == 1, let character = folded.first else { return nil }
+        let key = String(character)
+        for (r, band) in wheel.bands.enumerated() {
+            if let c = band.firstIndex(of: key) {
+                row = r
+                column = c
+                self.glyph = key
                 return
             }
         }
@@ -245,28 +261,30 @@ struct SelectricCharacterMap {
 /// Only the latest printable key carries ink. Switching wheels hides that
 /// selection until its wheel returns or a different character is struck.
 struct SelectricInk {
-    private var last: (page: KeyboardPage, cell: SelectricCharacterMap)?
+    private var last: (wheel: TypeWheel, cell: SelectricCharacterMap)?
 
-    mutating func select(_ key: String, on page: KeyboardPage) -> SelectricCharacterMap? {
-        guard let cell = SelectricCharacterMap(key, page: page) else { return nil }
-        last = (page, cell)
+    /// 按键 id 的字母是小写：letters 球敲大写，lowercase 球敲小写；其余字模精确区分大小写。
+    mutating func select(_ key: String, on wheel: TypeWheel) -> SelectricCharacterMap? {
+        var cell = SelectricCharacterMap(key, on: wheel)
+        if cell == nil, wheel == .letters, key.count == 1, let ch = key.first, ("a"..."z").contains(ch) {
+            cell = SelectricCharacterMap(key.uppercased(), on: wheel)
+        }
+        guard let cell else { return nil }
+        last = (wheel, cell)
         return cell
     }
 
-    /// Use the editor's result, including selection deletion and cursor moves.
-    /// Never retain the document or guess a character when context is withheld.
-    mutating func restore(before context: String?, on page: KeyboardPage) -> SelectricCharacterMap? {
+    /// 退格后按正文原样精确匹配（只折全角标点，不折大小写）。
+    mutating func restore(before context: String?, on wheel: TypeWheel) -> SelectricCharacterMap? {
         last = nil
-        guard let character = context?.last else { return nil }
-        if let cell = select(String(character), on: page) { return cell }
-        for other in KeyboardPage.allCases where other != page {
-            if select(String(character), on: other) != nil { break }
-        }
-        return nil
+        guard let character = context?.last,
+              let cell = SelectricCharacterMap(String(character), on: wheel) else { return nil }
+        last = (wheel, cell)
+        return cell
     }
 
-    func cell(on page: KeyboardPage) -> SelectricCharacterMap? {
-        last?.page == page ? last?.cell : nil
+    func cell(on wheel: TypeWheel) -> SelectricCharacterMap? {
+        last?.wheel == wheel ? last?.cell : nil
     }
 }
 

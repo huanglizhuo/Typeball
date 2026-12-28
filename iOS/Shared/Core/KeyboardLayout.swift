@@ -1,6 +1,6 @@
 import Foundation
 
-/// 键盘页面：字母 / 数字(123) / 符号(#+=)。
+/// 键盘页面：字母 / 数字(123) / 符号。
 public enum KeyboardPage: String, CaseIterable, Equatable, Sendable {
     case letters
     case numbers
@@ -8,7 +8,6 @@ public enum KeyboardPage: String, CaseIterable, Equatable, Sendable {
 }
 
 /// 与 MechanicalUI / KeyboardAudio 共同约定的功能键 ID。
-/// 除这些 ID 外，单字符 ID 表示实际输出的小写字母或符号。
 public enum FunctionKeyID {
     public static let shift = "shift"
     public static let delete = "delete"
@@ -23,74 +22,103 @@ public enum FunctionKeyID {
     public static let language = "language"
 }
 
-/// 一行按键：id 为输出/功能标识，label 为键帽铭文。
+/// 一行按键：单字符键的 id 就是它输出的字符，字母 id 恒小写。
 public typealias KeyRow = [(id: String, label: String)]
 
-/// 逐键布局表（键位表）。字母页键面铭文恒为大写衬线风格（按参考视频），
-/// 输出大小写由 KeyboardInputEngine 依据 shift/自动大写决定。
+/// 逐键布局表（Gboard 18.8.4 键位）。字母键面在 shift 非 off 时大写，off 时小写；
+/// 底行与槽号顺序保持一致，数字/符号页第二排第 10 键追加在底行末尾（槽 34）。
 public enum KeyboardLayout {
-    static let printableIDs = Set(KeyboardPage.allCases.flatMap { rows(page: $0).flatMap { $0.map(\.id) } }.filter { $0.count == 1 })
+    private static let lettersInAlphabet = Set("abcdefghijklmnopqrstuvwxyz".map(String.init))
 
-    private static func letterKeys(_ letters: String) -> KeyRow {
-        letters.map { (id: String($0), label: String($0).uppercased()) }
+    static let printableIDs: Set<String> = {
+        var ids = Set(InputLanguage.allCases.flatMap { language in
+            KeyboardPage.allCases.flatMap { page in
+                rows(page: page, shift: .off, language: language, composing: true).flatMap { $0.map(\.id) }.filter { $0.count == 1 }
+            } + holdSymbols(language: language).values
+        })
+        ids.insert("'")
+        return ids
+    }()
+
+    private static func letterKeys(_ letters: String, shift: ShiftState) -> KeyRow {
+        letters.map { (id: String($0), label: shift == .off ? String($0) : String($0).uppercased()) }
     }
 
     private static func plainKeys(_ symbols: String) -> KeyRow {
         symbols.map { (id: String($0), label: String($0)) }
     }
 
-    private static func bottomRow(_ pageKey: String, _ label: String) -> KeyRow {
-        [
-            (id: pageKey, label: label),
+    private static func bottomRow(pageKey: String, pageLabel: String,
+                                  comma: String, period: String, extra: String? = nil) -> KeyRow {
+        // 槽号顺序：28 换页、29 地球、30 空格、31 回车、32 逗号位、33 句号位、34 第二排第十键。
+        // 视觉顺序与宽度在 Keybed 的 slotRanges 里排，插座位置不变。
+        var row: KeyRow = [
+            (id: pageKey, label: pageLabel),
             (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
             (id: FunctionKeyID.space, label: "space"),
             (id: FunctionKeyID.`return`, label: "⏎"),
-        ] + plainKeys(",.") // 视觉上分在空格两侧；排在最后，原有槽号不变（R26）。
+            (id: comma, label: comma),
+            (id: period, label: period),
+        ]
+        if let extra { row.append((id: extra, label: extra)) }
+        return row
     }
 
-    /// R28：字母页长按给出的字符 = 123 页同一槽位的字符，从两页定义推出，不另写表。
-    public static let holdSymbols: [String: String] = Dictionary(uniqueKeysWithValues:
-        zip(rows(page: .letters).prefix(3).joined(), rows(page: .numbers).prefix(3).joined())
-            .filter { $0.0.id.count == 1 }.map { ($0.0.id, $0.1.id) })
+    /// R28：长按字符表，按 id 查。字母给数字页同一槽位的字符（分语言），中文另有省略号等入口。
+    public static func holdSymbols(language: InputLanguage) -> [String: String] {
+        let letters = rows(page: .letters, shift: .off, language: language, composing: false)
+            .prefix(3).flatMap { $0.map(\.id) }.filter { lettersInAlphabet.contains($0) }
+        let numbers = rows(page: .numbers, shift: .off, language: language, composing: false)
+            .prefix(3).flatMap { $0.map(\.id) }.filter { $0.count == 1 }
+        var result = Dictionary(uniqueKeysWithValues: zip(letters, numbers))
+        if language == .chinese {
+            result["。"] = "…"
+            result["_"] = "—"
+            result["<"] = "《"
+            result[">"] = "》"
+            result["［"] = "【"
+            result["］"] = "】"
+        }
+        return result
+    }
 
-    /// 生成指定页面的键阵行。shiftLocked 时 shift 键铭文换为 ⇪ 以提示锁定。
-    public static func rows(page: KeyboardPage, shiftLocked: Bool = false) -> [KeyRow] {
+    public static func rows(page: KeyboardPage, shift: ShiftState = .off,
+                            language: InputLanguage = .english, composing: Bool = false) -> [KeyRow] {
+        let returnLabel = language == .chinese ? "返回" : "ABC"
         switch page {
         case .letters:
+            let separator = language == .chinese && composing
             return [
-                letterKeys("qwertyuiop"),
-                letterKeys("asdfghjkl"),
-                [
-                    (id: FunctionKeyID.shift, label: shiftLocked ? "⇪" : "⇧"),
-                ] + letterKeys("zxcvbnm") + [
-                    (id: FunctionKeyID.delete, label: "⌫"),
-                ],
-                bottomRow(FunctionKeyID.numbers, "123"),
+                letterKeys("qwertyuiop", shift: shift),
+                letterKeys("asdfghjkl", shift: shift),
+                [(id: separator ? "'" : FunctionKeyID.shift,
+                  label: separator ? "分词" : (shift == .locked ? "⇪" : "⇧"))]
+                    + letterKeys("zxcvbnm", shift: shift) + [(id: FunctionKeyID.delete, label: "⌫")],
+                language == .chinese
+                    ? bottomRow(pageKey: FunctionKeyID.numbers, pageLabel: "?123", comma: "，", period: "。")
+                    : bottomRow(pageKey: FunctionKeyID.numbers, pageLabel: "?123", comma: ",", period: "."),
             ]
         case .numbers:
-            // 按参考帧：第一排 1–0（10 键）；第二排 9 个符号（含 @ 与双引号）；
-            // 第三排 #+= 后依次 . , & ? ! 直撇号 ' 弯撇号 '，尾接退格；
-            // 底行 ABC / 笑脸 / 空格 / 回车。行内键数随屏幕宽度由键阵视图自适应。
+            let chinese = language == .chinese
             return [
                 plainKeys("1234567890"),
-                plainKeys("-/:;()$@\""),
-                [
-                    (id: FunctionKeyID.symbols, label: "#+="),
-                ] + plainKeys(".,&?!'’") + [
-                    (id: FunctionKeyID.delete, label: "⌫"),
-                ],
-                bottomRow(FunctionKeyID.letters, "ABC"),
+                plainKeys(chinese ? "@#$_&-+（）" : "@#$_&-+()"),
+                [(id: FunctionKeyID.symbols, label: "=\\<")]
+                    + plainKeys(chinese ? "、“”：；！？" : "*\"':;!?")
+                    + [(id: FunctionKeyID.delete, label: "⌫")],
+                bottomRow(pageKey: FunctionKeyID.letters, pageLabel: returnLabel,
+                          comma: ",", period: ".", extra: "/"),
             ]
         case .symbols:
+            let chinese = language == .chinese
             return [
-                plainKeys("[]{}#%^*+="),
-                plainKeys("_\\|~<>€£¥"),
-                [
-                    (id: FunctionKeyID.numbers, label: "123"),
-                ] + plainKeys("·.,?!'’") + [
-                    (id: FunctionKeyID.delete, label: "⌫"),
-                ],
-                bottomRow(FunctionKeyID.letters, "ABC"),
+                plainKeys(chinese ? "~`|•√π÷×*§" : "~`|•√π÷×§∆"),
+                plainKeys(chinese ? "£¢€¥^°=「」" : "£¢€¥^°={}"),
+                [(id: FunctionKeyID.numbers, label: "?123")]
+                    + plainKeys(chinese ? "%‘’™✓［］" : "%©®™✓[]")
+                    + [(id: FunctionKeyID.delete, label: "⌫")],
+                bottomRow(pageKey: FunctionKeyID.letters, pageLabel: returnLabel,
+                          comma: "<", period: ">", extra: "\\"),
             ]
         }
     }

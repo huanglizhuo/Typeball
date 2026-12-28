@@ -1,4 +1,5 @@
 import UIKit
+import CoreText
 
 /// R25：键盘的颜色对照表（浅色 / 深色），视图只从这里取色。
 /// `UIColor` 属性随外观自动换色；`CGColor` 要在外观变化时重新解析。
@@ -66,22 +67,62 @@ final class SelectricChassisView: UIView {
         set { well.coversDividers = newValue }
     }
 
+    private var contentsCache: [Int: CGImage] = [:]
+    private var displayedSecondRow = 9
+    private var lastLayoutSize: CGSize = .zero
+    private var bedSize: CGSize = .zero
+
     func setGeometry(_ metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
-        guard keybedLayout != keybed || barHeight != metrics.bar.height || castingHeight != metrics.casting.height else { return }
+        let geometryChanged = barHeight != metrics.bar.height || castingHeight != metrics.casting.height
+            || bedSize != metrics.bed.size || keybedLayout?.usesVerticalBands != keybed.usesVerticalBands
+            || keybedLayout?.showsBadge != keybed.showsBadge
+        let secondChanged = keybedLayout?.secondRowCount != keybed.secondRowCount
         keybedLayout = keybed
         barHeight = metrics.bar.height
         castingHeight = metrics.casting.height
-        setNeedsDisplay()
+        bedSize = metrics.bed.size
+        if geometryChanged { contentsCache.removeAll(); setNeedsLayout() }
+        if geometryChanged || secondChanged || layer.contents == nil { updateHousingContents(force: true) }
     }
 
-    override func draw(_ rect: CGRect) {
-        guard let image = housingImage, bounds.width > 0, bounds.height > 0 else { return }
-        guard let kb = keybedLayout, kb.usesVerticalBands else {
-            image.draw(in: bounds)
-            return
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateHousingContents()
+    }
+
+    private func updateHousingContents(force: Bool = false) {
+        guard let image = housingImage, let kb = keybedLayout,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let second = kb.secondRowCount
+        var rebuilt = false
+        if contentsCache.isEmpty || lastLayoutSize != bounds.size {
+            lastLayoutSize = bounds.size
+            contentsCache[9] = housingBitmap(secondRowCount: 9, image: image)?.cgImage ?? image.cgImage
+            contentsCache[10] = housingBitmap(secondRowCount: 10, image: image)?.cgImage ?? image.cgImage
+            rebuilt = true
         }
+        if (force || rebuilt || displayedSecondRow != second || layer.contents == nil), let cg = contentsCache[second] {
+            displayedSecondRow = second
+            layer.contentsGravity = .resize
+            layer.contentsScale = window?.screen.scale ?? UIScreen.main.scale
+            layer.contents = cg
+        }
+    }
+
+    private func housingBitmap(secondRowCount: Int, image: UIImage) -> UIImage? {
+        let bed = SelectricLayout.Keybed(size: bedSize, sideKey: sideKey, secondRowCount: secondRowCount)
+        guard secondRowCount == 10 || bed.usesVerticalBands else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = window?.screen.scale ?? UIScreen.main.scale
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: bounds.size, format: format).image { [self] ctx in
+            drawHousingBands(image, bed, into: ctx.cgContext)
+        }
+    }
+
+    private func drawHousingBands(_ image: UIImage, _ kb: SelectricLayout.Keybed, into context: CGContext) {
         let bands = housingBands(kb)
-        guard let context = UIGraphicsGetCurrentContext() else { return }
         context.interpolationQuality = .high
         for band in bands {
             if let cross = band.cross {
@@ -192,16 +233,18 @@ final class SelectricChassisView: UIView {
                                     cross: (s0: 111.6, s1: 112.95), badgePatch: kb.showsBadge))
         }
         for r in 0..<4 {
-            let ftSrc = 114.65 + CGFloat(r) * 51, fbSrc = ftSrc + 43.9
+            // 10 键页第二排借第一排的带（源 y 114.65 起），第二排也有 10 个插座。
+            let srcRow = r == 1 && kb.secondRowCount == 10 ? 0 : r
+            let ftSrc = 114.65 + CGFloat(srcRow) * 51, fbSrc = ftSrc + 43.9
             let key = kb.keys[rowStart[r]]
             let ftDst = barHeight + key.minY, fbDst = barHeight + key.maxY
             add(ftSrc - 1.6, ftSrc + 8, ftDst - 1.6 * sy, ftDst + 8 * sy)
             add(ftSrc + 8, fbSrc - 8, ftDst + 8 * sy, fbDst - 8 * sy)
             add(fbSrc - 8, fbSrc + 2.8, fbDst - 8 * sy, fbDst + 2.8 * sy)
             if r < 3 {
-                let nextFtSrc = 114.65 + CGFloat(r + 1) * 51
                 let nextFtDst = barHeight + kb.keys[rowStart[r + 1]].minY
-                add(fbSrc + 2.8, nextFtSrc - 1.6, fbDst + 2.8 * sy, nextFtDst - 1.6 * sy)
+                // 带间 2.7 源点是纯搪瓷直条；借来的带间也用它，不带进相邻排的插座影。
+                add(fbSrc + 2.8, fbSrc + 5.5, fbDst + 2.8 * sy, nextFtDst - 1.6 * sy)
             }
         }
         add(314.35, 420, barHeight + kb.keys[31].maxY + 2.8 * sy, castingHeight)
@@ -228,8 +271,9 @@ final class SelectricChassisView: UIView {
         let name = sideKey == .hidden ? "housing-wide" : "housing"
         housingURL = TypewriterSkin.artwork(name, extension: "png", dark: isDark)
         housingImage = housingURL.flatMap { UIImage(contentsOfFile: $0.path) }
+        contentsCache.removeAll()
         assert(housingImage != nil, "Missing Selectric housing " + name)
-        setNeedsDisplay()
+        updateHousingContents(force: true)
     }
 
     init() {
@@ -333,7 +377,7 @@ final class SelectricKeycapView: UIView {
 
     static func keybed() -> [SelectricKeycapView] {
         var cache: [Shape: [UIImage]] = [:]
-        return (0..<34).map { index in
+        return (0..<SelectricLayout.Keybed.slotCount).map { index in
             let shape = Shape(slot: index)
             if cache[shape] == nil { cache[shape] = shape.frames() }
             return SelectricKeycapView(shape: shape, frames: cache[shape] ?? [])
@@ -370,6 +414,9 @@ final class SelectricKeycapView: UIView {
     private let icon = UIImageView()
     private let latch = CALayer()
     private var latched = false
+    private var opticalKey: String?
+    private var opticalPointSize: CGFloat = 0
+    private var opticalShift: CGFloat = 0
 
     func setLatch(_ active: Bool) {
         latched = active
@@ -402,7 +449,9 @@ final class SelectricKeycapView: UIView {
         let lightCap = shape == .ivory || shape == .home
         label.textColor = lightCap ? KeyboardColor.letterLegend : KeyboardColor.functionLegend
         label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.6
+        label.minimumScaleFactor = 0.5
+        label.lineBreakMode = .byClipping
+        label.baselineAdjustment = .alignCenters
         icon.tintColor = label.textColor
         icon.contentMode = .scaleAspectFit
         latch.isHidden = true
@@ -426,6 +475,7 @@ final class SelectricKeycapView: UIView {
         icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(weight: .medium)) }
         label.text = symbol == nil ? legend : nil
         if id == FunctionKeyID.space { label.textColor = KeyboardColor.spaceLegend }
+        opticalKey = nil
         setNeedsLayout()
     }
 
@@ -441,18 +491,31 @@ final class SelectricKeycapView: UIView {
         if shape == .space || shape == .wideSpace {
             // 语言名比字母小、淡，和其他多字铭文同一字族（R26.2）。
             label.font = .systemFont(ofSize: min(14, size * 0.8), weight: .medium)
+        } else if multi, let text = label.text {
+            let candidate = min(16, size * 1.1)
+            let baseFont = UIFont.systemFont(ofSize: candidate, weight: .medium)
+            let measured = NSAttributedString(string: text, attributes: [.font: baseFont]).size().width
+            let fitted = measured > 0 ? candidate * (0.68 * bounds.width) / measured : candidate
+            label.font = .systemFont(ofSize: max(7, min(candidate, fitted)), weight: .medium)
         } else {
-            label.font = multi ? .systemFont(ofSize: min(19, size * 1.17), weight: .bold)
-                               : UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+            label.font = UIFont(name: "HelveticaNeue-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium)
         }
-        // 全角标点按字宽居中字墨偏左；按字号比例把字墨视觉中心移回键心，随横竖屏字号缩放。
-        if let text = label.text, let scalar = text.unicodeScalars.first, text.count == 1, scalar.value >= 0x3000 {
-            let ratio: CGFloat = ["（", "《", "【"].contains(text) ? -0.26 : 0.27
-            label.transform = CGAffineTransform(translationX: ratio * label.font.pointSize, y: 0)
+        label.bounds.size = CGSize(width: max(1, bounds.width * (multi ? 0.88 : 0.8)), height: bounds.height)
+        // 全角及半角标点的字墨在字宽里偏左/偏右：按 CTLine 实测字墨与 textRect 把视觉中心移回键心。
+        if let text = label.text, text.count == 1, let ch = text.first,
+           !ch.isLetter, !ch.isNumber {
+            if opticalKey != text || opticalPointSize != label.font.pointSize {
+                opticalKey = text
+                opticalPointSize = label.font.pointSize
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: label.font]))
+                let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+                let textRect = label.textRect(forBounds: CGRect(origin: .zero, size: label.bounds.size), limitedToNumberOfLines: 1)
+                opticalShift = label.bounds.midX - textRect.minX - ink.midX
+            }
+            label.transform = CGAffineTransform(translationX: opticalShift, y: 0)
         } else {
             label.transform = .identity
         }
-        label.bounds.size = CGSize(width: max(1, bounds.width * (multi ? 0.88 : 0.8)), height: bounds.height)
         hint.font = .systemFont(ofSize: min(12, side * 0.27), weight: .medium)
         hint.bounds.size = CGSize(width: bounds.width * 0.4, height: hint.font.lineHeight)
         let iconSize = min(26, side * 0.49)
@@ -480,7 +543,7 @@ final class SelectricKeycapView: UIView {
         // Project the pitched stem and the height of the inlay into camera space.
         let travel = (0.55 + 1.36 * depth) * bounds.height / 43.9
         label.center = CGPoint(x: bounds.midX, y: bounds.midY + travel)
-        hint.center = CGPoint(x: bounds.width * 0.66, y: bounds.height * 0.22 + travel)
+        hint.center = CGPoint(x: bounds.width * 0.69, y: bounds.height * 0.20 + travel)
         icon.center = label.center
         if !latch.isHidden {
             CATransaction.begin()

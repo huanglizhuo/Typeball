@@ -61,6 +61,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private var performingKey = false
     private var playback: Task<Void, Never>?
     private var replayPage = KeyboardPage.letters
+    private var replayLanguage: InputLanguage = .english
+    private var replayShift = ShiftState.off
     private var draftSelection: NSRange?
     private var clearedDraft: (String, NSRange)?
     private var undoTimeout: Task<Void, Never>?
@@ -554,7 +556,9 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         container.dismissSettingsPanel()
         container.replaying = true
         replayPage = .letters
-        container.keyboardView.rows = KeyboardLayout.rows(page: replayPage)
+        replayLanguage = controller.inputLanguage
+        replayShift = .off
+        container.keyboardView.rows = KeyboardLayout.rows(page: replayPage, shift: .off, language: replayLanguage)
         container.keyboardView.setShiftState(.off)
         playButton.accessibilityValue = nil
         setReplayButton(playing: true)
@@ -565,7 +569,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             let clock = ContinuousClock()
             var next = clock.now.advanced(by: .milliseconds(Int(rewind*1000)))
             for character in manuscript {
-                let key = trialReplayKey(character)
                 do { try await clock.sleep(until: next) } catch { return }
                 guard !Task.isCancelled else { return }
                 // Let the platen reach its detent before starting the next stroke.
@@ -576,22 +579,22 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
                     next = clock.now
                 }
                 let started = clock.now
-                self.prepareReplayKey(key)
                 var landed = false
                 let printCharacter = { [weak self] in
                     guard let self, self.playback != nil, !landed else { return }
                     self.paper.type(String(character))
                     landed = true
                 }
-                self.container.keyboardView.animateKey(key, impact: printCharacter)
+                let step = self.prepareReplayStep(for: character)
+                self.container.keyboardView.animateKey(step.key, ballKey: String(character), impact: printCharacter)
                 // Changing pages can retire the previous key's animation.
                 // Wait for its ink before advancing, even if rendering runs late.
                 while !landed {
                     do { try await Task.sleep(for: .milliseconds(12)) } catch { return }
                     if !landed, !self.container.keyboardView.hasPendingReplayImpact {
                         // A layout or appearance change may discard an in-flight stroke.
-                        self.container.keyboardView.onProgrammaticStrike?(key)
-                        self.container.keyboardView.onStrike?(key)
+                        self.container.keyboardView.onProgrammaticStrike?(step.key)
+                        self.container.keyboardView.onStrike?(step.key)
                         printCharacter()
                     }
                 }
@@ -610,12 +613,17 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         }
         updateOptions()
     }
-    private func prepareReplayKey(_ id: String) {
-        if !KeyboardLayout.rows(page: replayPage).joined().contains(where: { $0.id == id }),
-           let page = KeyboardPage.allCases.first(where: { KeyboardLayout.rows(page: $0).joined().contains { $0.id == id } }) {
-            replayPage = page
-            container.keyboardView.rows = KeyboardLayout.rows(page: page)
+    private func prepareReplayStep(for character: Character) -> TrialReplayStep {
+        let step = trialReplayStep(for: character, language: replayLanguage, page: replayPage, shift: replayShift)
+        if step.language != replayLanguage || step.page != replayPage || step.shift != replayShift {
+            replayLanguage = step.language
+            replayPage = step.page
+            replayShift = step.shift
+            container.keyboardView.rows = KeyboardLayout.rows(page: step.page, shift: step.shift,
+                                                               language: step.language, composing: false)
+            container.keyboardView.setShiftState(step.shift)
         }
+        return step
     }
     @objc private func stopPlayback() {
         guard let playback else { return }
@@ -623,8 +631,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         self.playback = nil
         container.keyboardView.cancelPlayback()
         container.replaying = false
-        container.keyboardView.rows = controller.engine.rows()
-        container.keyboardView.setShiftState(controller.engine.shift)
+        controller.refreshLayoutRows()
         if let draftSelection { textView.selectedRange = draftSelection }
         draftSelection = nil
         paper.restore()

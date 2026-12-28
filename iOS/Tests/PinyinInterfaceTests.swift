@@ -161,6 +161,24 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertFalse(bar.pinyin.isEmpty, "恢复候选")
         XCTAssertEqual(proxy.text, bodyBefore, "恢复不上屏拼音字母")
         XCTAssertFalse(container.isExpanded, "恢复后展开网格保持关闭")
+        XCTAssertEqual(container.keyboardView.rows[2].first?.id, "'", "恢复组词后键阵也刷新出分词键")
+        XCTAssertEqual(container.keyboardView.rows[2].first?.label, "分词")
+    }
+
+    func testSeparatorKeyFaceAndShiftLettersFollowComposition() {
+        start()
+        XCTAssertEqual(container.keyboardView.rows[2].first?.id, FunctionKeyID.shift)
+        XCTAssertEqual(container.keyboardView.rows[0].first { $0.id == "q" }?.label, "q")
+        type("ni")
+        XCTAssertEqual(container.keyboardView.rows[2].first?.id, "'")
+        XCTAssertEqual(container.keyboardView.rows[2].first?.label, "分词")
+        controller.handleKey(FunctionKeyID.space)
+        XCTAssertTrue(bar.preedit.isEmpty)
+        XCTAssertEqual(container.keyboardView.rows[2].first?.id, FunctionKeyID.shift, "组词结束换回 Shift")
+
+        controller.handleKey(FunctionKeyID.shift)
+        XCTAssertEqual(controller.engine.shift, .oneShot)
+        XCTAssertEqual(container.keyboardView.rows[0].first { $0.id == "q" }?.label, "Q", "Shift 与键面大写同步")
     }
 
     func testKeptPinyinBoundaryAtSixtySecondsAndDropsAfter() {
@@ -834,6 +852,36 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertFalse(retried.state.candidates.isEmpty)
         retried.reset()
     }
+    func testSeparatorKeyReturnsToShiftAfterCandidateRepeatDeleteAndCursorMove() throws {
+        func assertSeparator(_ message: String) {
+            XCTAssertEqual(container.keyboardView.rows[2].first?.id, "'", message)
+        }
+        func assertShiftBack(_ message: String) {
+            XCTAssertEqual(container.keyboardView.rows[2].first?.id, FunctionKeyID.shift, message)
+            XCTAssertFalse(container.keyboardView.rows.flatMap { $0 }.contains { $0.id == "'" }, message)
+        }
+
+        start()
+        type("women")
+        assertSeparator("点候选前应有分词键")
+        let index = try XCTUnwrap(bar.pinyin.firstIndex(of: "我们"))
+        container.onPinyinCandidate?(index)
+        assertShiftBack("点候选上屏后未按其它键就应恢复 Shift")
+
+        start()
+        type("ni")
+        assertSeparator("长按退格前应有分词键")
+        for _ in 0..<5 where engine.isComposing { controller.handleDeleteRepeat(heldFor: 0.5) }
+        XCTAssertFalse(engine.isComposing)
+        assertShiftBack("退格删完拼音后未按其它键就应恢复 Shift")
+
+        start()
+        type("ni")
+        assertSeparator("光标移走前应有分词键")
+        proxy.text = "移走后的正文"
+        controller.textDidChange()
+        assertShiftBack("光标移走后未按其它键就应恢复 Shift")
+    }
 }
 
 /// R42：引擎还在后台加载时键盘照常可用，扣住的键加载完按原顺序补打。
@@ -897,19 +945,23 @@ final class PinyinLoadingTests: XCTestCase {
     // MARK: - R41
 
     func testDigitMarkFollowsTheNextKey() {
+        // R41 只看全角 ， 。 ： 键 id；数字页的半角 , . 键不参与（契约 C 标点第 4 条）。
         for (script, expected) in [
-            ("numbers 3 . 1 4", "3.14"),
-            ("numbers 1 0 : 3 0", "10:30"),
-            ("numbers 3 0 , letters r a n space", "30，然"),
-            ("numbers 3 0 , return", "30，\n"),
-            ("numbers 3 0 , ?", "30，？"),
-            ("numbers 3 0 , space letters a", "30, "),
-            ("numbers 1 . letters n i space", "1.你"),
-            ("numbers 3 0 , letters numbers letters a", "30，"),
-            ("numbers 3 0 , delete letters a", "30"),
-            ("numbers 3 0 , language a language", "30,a"),
-            ("numbers 3 0 , letters q hold:5", "30,5"),
-            ("numbers 3 0 , letters q hold:!", "30，！"),
+            ("numbers 3 。 1 4", "3.14"),
+            ("numbers 1 0 ： 3 0", "10:30"),
+            ("numbers 3 0 ， letters r a n space", "30，然"),
+            ("numbers 3 0 。 letters n i space", "30.你"),
+            ("numbers 3 0 ， return", "30，\n"),
+            ("numbers 3 0 ， ？", "30，？"),
+            ("numbers 3 0 ， space letters a", "30, "),
+            ("numbers 1 。 letters n i space", "1.你"),
+            ("numbers 3 0 ， letters numbers letters a", "30，"),
+            ("numbers 3 0 ， delete letters a", "30"),
+            ("numbers 3 0 ， language a language", "30,a"),
+            ("numbers 3 0 ， letters q hold:5", "30,5"),
+            ("numbers 3 0 ， letters n hold:！", "30，！"),
+            ("numbers 3 0 , letters n i space", "30,你"),
+            ("numbers 3 0 . letters n i space", "30.你"),
         ] {
             start(ready: true)
             press(script)
@@ -923,7 +975,7 @@ final class PinyinLoadingTests: XCTestCase {
 
     func testDigitMarkIsLeftAloneAfterTheUserMovedOrTheHostEdited() {
         start(ready: true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 ， letters")
         buffer.text = "改过30,"
         controller.textDidChange()
         buffer.text = "30,"
@@ -932,23 +984,23 @@ final class PinyinLoadingTests: XCTestCase {
 
         // 宿主没回调时，前文对不上也不动。
         start(ready: true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 ， letters")
         buffer.text = "别处"
         press("a")
         XCTAssertEqual(buffer.text, "别处")
 
         start(ready: true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 ， letters")
         buffer.documentID = UUID()
         press("a")
         XCTAssertEqual(buffer.text, "30,")
 
         start(ready: true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 ， letters")
         controller.pasteOffered("12", sensitive: false)
         XCTAssertEqual(buffer.text, "30,12")
         start(ready: true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 ， letters")
         controller.pasteOffered("元", sensitive: false)
         XCTAssertEqual(buffer.text, "30，元")
     }
@@ -1004,8 +1056,12 @@ final class PinyinLoadingTests: XCTestCase {
             XCTAssertEqual(bar.preedit, "ni hao", finishing)
             XCTAssertEqual(bar.pinyin, shown, finishing)
             XCTAssertNil(bar.undoTitle)
+            if controller.engine.page == .letters {
+                XCTAssertEqual(container.keyboardView.rows[2].first?.id, "'", "恢复后分词键出现：\(finishing)")
+            }
             press("space")
             XCTAssertEqual(buffer.text, "你好", finishing)
+            XCTAssertEqual(container.keyboardView.rows[2].first?.id, FunctionKeyID.shift, finishing)
         }
     }
 

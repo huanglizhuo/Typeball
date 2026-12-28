@@ -3,44 +3,81 @@ import XCTest
 
 @MainActor
 final class TrialShareTests: XCTestCase {
+    private func step(_ character: Character, language: InputLanguage = .chinese,
+                      page: KeyboardPage = .letters, shift: ShiftState = .off) -> TrialReplayStep {
+        trialReplayStep(for: character, language: language, page: page, shift: shift)
+    }
+
     func testReplayKeysForChinese() {
-        XCTAssertEqual(trialReplayKey("中"), "z")
-        XCTAssertEqual(trialReplayKey("文"), "w")
-        XCTAssertEqual(trialReplayKey("女"), "n")
+        XCTAssertEqual(step("中").key, "z")
+        XCTAssertEqual(step("文").key, "w")
+        XCTAssertEqual(step("女").key, "n")
+        for character: Character in ["中", "文", "女"] {
+            let result = step(character)
+            XCTAssertEqual(result.page, .letters)
+            XCTAssertEqual(result.shift, .off)
+            XCTAssertEqual(result.language, .chinese)
+        }
         for polyphone: Character in ["行", "长", "乐", "重"] {
-            let key = trialReplayKey(polyphone)
-            XCTAssertTrue(key.count == 1 && ("a"..."z").contains(key), "\(polyphone) → \(key)")
+            let key = step(polyphone).key
+            XCTAssertTrue(key.count == 1 && ("a"..."z").contains(key.first!), "\(polyphone) → \(key)")
         }
     }
 
-    func testReplayKeysUndoChinesePunctuation() {
-        var marks = 0
-        for row in KeyboardPage.allCases.flatMap({ KeyboardLayout.rows(page: $0) }) {
-            for (id, _) in row where id.count == 1 {
-                // Both directions of the paired quotes.
-                for context in [nil, "“‘"] {
-                    let printed = ChinesePunctuation.convert(id, after: context)
-                    guard printed != id else { continue }
-                    // 省略号、破折号一次打两个字，回放时逐字敲同一个键。
-                    let key = trialReplayKey(printed.first!)
-                    XCTAssertTrue(KeyboardLayout.printableIDs.contains(key), "\(printed) → \(key)")
-                    XCTAssertEqual(ChinesePunctuation.convert(key, after: context), printed)
-                    marks += 1
-                }
+    func testReplayStepsForChinesePunctuationAndHoldSources() {
+        let comma = step("，")
+        XCTAssertEqual(comma, TrialReplayStep(key: "，", language: .chinese, page: .letters, shift: .off))
+        let bang = step("！")
+        XCTAssertEqual(bang, TrialReplayStep(key: "！", language: .chinese, page: .numbers, shift: .off))
+
+        // 省略号、破折号、书名号不是直接键 id，退回对应长按源键。
+        let ellipsis = step("…")
+        XCTAssertEqual(ellipsis, TrialReplayStep(key: "。", language: .chinese, page: .letters, shift: .off))
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: ellipsis.language)[ellipsis.key], "…")
+        let dash = step("—")
+        XCTAssertEqual(dash, TrialReplayStep(key: "_", language: .chinese, page: .numbers, shift: .off))
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: dash.language)[dash.key], "—")
+        let bookTitle = step("《")
+        XCTAssertEqual(bookTitle, TrialReplayStep(key: "<", language: .chinese, page: .symbols, shift: .off))
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: bookTitle.language)[bookTitle.key], "《")
+
+        // 英文起始位置下，中文独有的字也会找到中文键位或长按源。
+        XCTAssertEqual(step("，", language: .english).key, "，")
+        XCTAssertEqual(step("，", language: .english).language, .chinese)
+        XCTAssertEqual(step("…", language: .english).key, "。")
+    }
+
+    func testReplayStepsOtherwiseAsBefore() {
+        for newline: Character in ["\n", "\r\n"] {
+            XCTAssertEqual(step(newline, language: .english, page: .symbols, shift: .oneShot),
+                           TrialReplayStep(key: FunctionKeyID.return, language: .english, page: .symbols, shift: .off))
+        }
+        XCTAssertEqual(step(" ", page: .numbers),
+                       TrialReplayStep(key: FunctionKeyID.space, language: .chinese, page: .numbers, shift: .off))
+
+        let upper = step("A", language: .english)
+        XCTAssertEqual(upper, TrialReplayStep(key: "a", language: .english, page: .letters, shift: .oneShot))
+        let labels = KeyboardLayout.rows(page: upper.page, shift: upper.shift, language: upper.language).flatMap { $0 }
+        XCTAssertEqual(labels.first { $0.id == upper.key }?.label, "A")
+
+        let lower = step("a", language: .english)
+        XCTAssertEqual(lower.shift, .off)
+        XCTAssertEqual(lower.page, .letters)
+        let lowerLabels = KeyboardLayout.rows(page: lower.page, shift: lower.shift, language: lower.language).flatMap { $0 }
+        XCTAssertEqual(lowerLabels.first { $0.id == lower.key }?.label, "a")
+    }
+
+    func testReplayStepsAlwaysTargetRealKeys() {
+        let sample = "abcXYZ019.,?!'\"-/:;()$@&_*<>π∆√§~`#%…—、《》「」“”‘’【】［］中文字母é€😀👨‍👩‍👧　 "
+        for character in sample {
+            for language in [InputLanguage.chinese, .english] {
+                let result = step(character, language: language, page: .numbers, shift: .off)
+                let ids = KeyboardLayout.rows(page: result.page, shift: result.shift, language: result.language).flatMap { $0 }.map(\.id)
+                XCTAssertTrue(ids.contains(result.key), "\(character) → \(result.key) 不在 \(result) 的键阵里")
             }
         }
-        XCTAssertGreaterThan(marks, 20)
-    }
-
-    func testReplayKeysOtherwiseAsBefore() {
-        XCTAssertEqual(trialReplayKey("\n"), FunctionKeyID.return)
-        XCTAssertEqual(trialReplayKey("\r\n"), FunctionKeyID.return)
-        XCTAssertEqual(trialReplayKey(" "), FunctionKeyID.space)
-        for character in "abcXYZ019.,?!'\"-/:;()$@&é€😀👨‍👩‍👧　" {
-            XCTAssertEqual(trialReplayKey(character), String(character).lowercased())
-        }
-        XCTAssertEqual(trialReplayKey("‘"), "'")
-        XCTAssertEqual(trialReplayKey("’"), "'")
+        // 没有对应键或长按的字退回空格走位。
+        XCTAssertEqual(step("😀", language: .english, page: .symbols).key, FunctionKeyID.space)
     }
 
     func testShareScaleLimits() {

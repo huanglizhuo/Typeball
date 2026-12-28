@@ -42,7 +42,7 @@ final class SharedVectorTests: XCTestCase {
     private func punctuationVectors() -> [String: [Any]] {
         let befores: [String?] = [nil, "", "3", "一共30", "10", "1", "12", "  1", "1a", "a1", "第1", "好\n2", "3\n好",
                                   "好\n", "３", "½", "3 ", "3.", "好", "abc", "他说“3"]
-        let marks = [".", ",", ":", ";", "?", "\"", "’"]
+        let marks = ["，", "。", "：", ",", ".", ":", "…", "—", "、", "“"]
         return ["cases": befores.flatMap { before in
             marks.map { mark -> Any in
                 [mark, before ?? NSNull(), ChinesePunctuation.convert(mark, after: before),
@@ -100,13 +100,16 @@ final class SharedVectorTests: XCTestCase {
 
     /// R28 长按符号表；R29 一步删多少、滑多远选几个词。
     private func gestureVectors() -> [String: [Any]] {
-        let symbols = "qwertyuiopasdfghjklzxcvbnm".map { [String($0), KeyboardLayout.holdSymbols[String($0)]!] as [Any] }
+        let english = KeyboardLayout.holdSymbols(language: .english)
+        let chinese = KeyboardLayout.holdSymbols(language: .chinese)
+        let symbols = "qwertyuiopasdfghjklzxcvbnm".map { [String($0), english[String($0)]!] as [Any] }
+        let chineseSymbols = chinese.keys.sorted().map { [$0, chinese[$0]!] as [Any] }
         // 中文分词两端系统各自实现，这里只放结果一致的西文、数字、标点、空白与换行。
         let contexts = ["", "a", "hello world", "hello world ", "one, two. ", "line one\nline two", "a\n\nb", "行\n   ",
                         "wait... what?!", "pi is 3.14", "x = 42;", "it's fine", "tab\there", "   ", "ok 👍 go"]
         let steps = contexts.map { [$0, TypistKeyboardController.wordDeleteSteps(contextBefore: $0)] as [Any] }
         let distances: [CGFloat] = [-30, -0.5, 0, 0.5, 23.5, 24, 47.5, 48, 100]
-        return ["holdSymbols": symbols, "wordSteps": steps,
+        return ["holdSymbols": symbols, "holdSymbolsChinese": chineseSymbols, "wordSteps": steps,
                 "slideCounts": distances.map { [Double($0), SelectricLayout.wordDeleteCount(past: $0)] as [Any] }]
     }
 
@@ -118,10 +121,16 @@ final class SharedVectorTests: XCTestCase {
 
     private func layoutVectors() -> [String: [Any]] {
         var rows: [Any] = []
-        for page in KeyboardPage.allCases {
-            for locked in [false, true] {
-                rows.append(["page": page.rawValue, "shiftLocked": locked,
-                             "rows": KeyboardLayout.rows(page: page, shiftLocked: locked).map { $0.map { [$0.id, $0.label] } }])
+        for language in InputLanguage.allCases {
+            for page in KeyboardPage.allCases {
+                for shift in [ShiftState.off, .oneShot, .locked] {
+                    for composing in [false, true] {
+                        rows.append(["language": language.rawValue, "page": page.rawValue,
+                                     "shift": String(describing: shift), "shiftLocked": shift == .locked,
+                                     "composing": composing,
+                                     "rows": KeyboardLayout.rows(page: page, shift: shift, language: language, composing: composing).map { $0.map { [$0.id, $0.label] } }])
+                    }
+                }
             }
         }
         var layouts: [Any] = [], beds: [Any] = []
@@ -132,8 +141,9 @@ final class SharedVectorTests: XCTestCase {
                             "casting": rect(layout.casting), "bar": rect(layout.bar), "bed": rect(layout.bed),
                             "phoneHeight": Double(SelectricLayout.phoneHeight(width: width, screenHeight: height * 2.5))])
             for side in [true, false] {
+                for secondRowCount in [9, 10] {
                 let size = layout.bed.size
-                let bed = SelectricLayout.Keybed(size: size, sideKey: side ? .globe : .hidden)
+                let bed = SelectricLayout.Keybed(size: size, sideKey: side ? .globe : .hidden, secondRowCount: secondRowCount)
                 // 采样点避开正中线，免得两键距离相等时由舍入决定。
                 var hits: [Any] = []
                 for row in 0..<9 {
@@ -145,13 +155,17 @@ final class SharedVectorTests: XCTestCase {
                 }
                 for point in [CGPoint(x: bed.keys[0].midX, y: bed.bay.maxY + 4),
                               CGPoint(x: bed.keys[0].midX, y: bed.bay.maxY - 4),
-                              CGPoint(x: bed.keys[30].midX, y: size.height - 4)] {
+                              CGPoint(x: bed.keys[30].midX, y: size.height - 4),
+                              CGPoint(x: bed.keys[34].isEmpty ? size.width - 20 : bed.keys[34].midX,
+                                      y: bed.keys[10].midY)] {
                     hits.append([Double(point.x), Double(point.y), bed.hit(point) ?? -1] as [Any])
                 }
                 beds.append(["width": Double(size.width), "height": Double(size.height), "showsSideKey": side,
+                             "secondRowCount": bed.secondRowCount, "secondRowTen": bed.secondRowCount == 10,
                              "bay": rect(bed.bay), "keys": bed.keys.map(rect), "rows": bed.rows.map(rect),
                              "carriage": [-1, 0, 1.0 / 18, 0.5, 1, 2].map { [$0, rect(bed.carriage(at: $0))] as [Any] },
                              "elementFrame": rect(bed.elementFrame), "hits": hits])
+                }
             }
         }
         return ["rows": rows, "layouts": layouts, "keybeds": beds]
@@ -195,31 +209,36 @@ final class SharedVectorTests: XCTestCase {
     }
 
     private func selectricVectors() -> [String: [Any]] {
-        var pages: [Any] = [], cells: [Any] = []
-        for page in KeyboardPage.allCases {
-            pages.append(["page": page.rawValue, "rows": SelectricCharacterMap.rows(on: page),
-                          "wheelRows": SelectricCharacterMap.wheelRows(on: page),
-                          "initialGlyph": SelectricCharacterMap.initialGlyph(on: page)])
-            let ids = KeyboardLayout.rows(page: page).flatMap { $0.map(\.id) }
-            for key in ids + ["A", "z", "5", "ß", "é", "🙂", ""] {
-                cells.append(["key": key, "page": page.rawValue, "cell": cell(SelectricCharacterMap(key, page: page))])
+        var wheels: [Any] = [], cells: [Any] = []
+        let extraKeys = ["a", "A", "t", "T", "z", "Z", "5", "ß", "é", "π", "", "，", "。", "：", "《", "【", "…", "—", "［", "」"]
+        for wheel in TypeWheel.allCases {
+            wheels.append(["wheel": wheel.rawValue, "bands": wheel.bands, "home": wheel.home])
+            let keys = Array(Set(wheel.bands.flatMap { $0 })).sorted() + extraKeys
+            for key in keys {
+                cells.append(["key": key, "wheel": wheel.rawValue,
+                              "cell": cell(SelectricCharacterMap(key, on: wheel))])
             }
         }
         var ink = SelectricInk()
         var inkSteps: [Any] = []
-        func record(_ op: String, _ text: String?, _ page: KeyboardPage, _ result: SelectricCharacterMap?) {
-            inkSteps.append(["op": op, "text": text ?? NSNull(), "page": page.rawValue, "cell": cell(result)] as [String: Any])
+        func record(_ op: String, _ text: String?, _ wheel: TypeWheel, _ result: SelectricCharacterMap?) {
+            inkSteps.append(["op": op, "text": text ?? NSNull(), "wheel": wheel.rawValue,
+                             "cell": cell(result)] as [String: Any])
         }
-        for (op, text, page) in [("cell", nil, KeyboardPage.letters), ("select", "t", .letters), ("select", "space", .letters),
-                                 ("cell", nil, .numbers), ("cell", nil, .letters), ("select", "5", .numbers),
-                                 ("cell", nil, .letters), ("restore", "Typ", .letters), ("restore", "", .letters),
-                                 ("restore", nil, .letters), ("restore", "word ", .letters), ("restore", "T5", .letters),
-                                 ("cell", nil, .numbers), ("restore", "a🙂", .letters), ("restore", "x#", .numbers),
-                                 ("cell", nil, .symbols)] as [(String, String?, KeyboardPage)] {
+        let steps: [(String, String?, TypeWheel)] = [
+            ("cell", nil, .lowercase), ("select", "t", .lowercase), ("select", "t", .letters),
+            ("select", "T", .lowercase), ("cell", nil, .letters), ("cell", nil, .lowercase),
+            ("select", "a", .letters), ("cell", nil, .lowercase), ("select", "5", .numbers),
+            ("cell", nil, .letters), ("restore", "Typ", .letters), ("restore", "TYP", .letters),
+            ("restore", "", .letters), ("restore", nil, .letters), ("restore", "ty", .lowercase),
+            ("restore", "a，", .lowercase), ("restore", "a🙂", .letters), ("select", "space", .letters),
+            ("restore", "（", .numbers), ("cell", nil, .numbers), ("select", "%", .symbols),
+        ]
+        for (op, text, wheel) in steps {
             switch op {
-            case "select": record(op, text, page, ink.select(text!, on: page))
-            case "restore": record(op, text, page, ink.restore(before: text, on: page))
-            default: record(op, text, page, ink.cell(on: page))
+            case "select": record(op, text, wheel, ink.select(text!, on: wheel))
+            case "restore": record(op, text, wheel, ink.restore(before: text, on: wheel))
+            default: record(op, text, wheel, ink.cell(on: wheel))
             }
         }
         var motion: [Any] = []
@@ -245,7 +264,7 @@ final class SharedVectorTests: XCTestCase {
             [Double(yaw), Double(tilt), SelectricSound.rotation(yaw: yaw, tilt: tilt)?.rawValue ?? NSNull()] as [Any]
         }
         let sounds: [Any] = SelectricSound.allCases.map { [$0.rawValue, $0.sample, Double($0.gain)] as [Any] }
-        return ["pages": pages, "cells": cells, "ink": inkSteps, "motion": motion, "cues": cues,
+        return ["wheels": wheels, "cells": cells, "ink": inkSteps, "motion": motion, "cues": cues,
                 "rotations": rotations, "sounds": sounds]
     }
 
@@ -307,7 +326,7 @@ final class SharedVectorTests: XCTestCase {
             }
         }
         var punctuation: [Any] = []
-        for text in ["^", "_", ",", ".", "?", "!", ":", ";", "(", ")", "<", ">", "[", "]", "\\", "\"", "'", "’", "@", "a", " "] {
+        for text in ["，", "。", "：", "…", "—", "、", "“", "”", "（", "）", "；", "！", "？", ",", ".", ":", "?", "!", "<", ">", "［", "］", "@", "a", " "] {
             for context: String? in [nil, "", "你好", "3", "３", "三", "他说“好", "他说“好”", "他说‘好"] {
                 punctuation.append([text, context ?? NSNull(), ChinesePunctuation.convert(text, after: context)] as [Any])
             }
@@ -347,9 +366,9 @@ final class SharedVectorTests: XCTestCase {
              ("auto:He", 0.6), ("e", 0.6), ("l", 0.7), ("shift", 2), ("h", 2.1)],
             [("shift", 0), ("shift", 0.31), ("shift", 0.5), ("shift", 0.7)],
             [("shift", 0), ("shift", 0.1), ("numbers", 0.2), ("1", 0.3), ("shift", 0.4),
-             ("symbols", 0.5), ("[", 0.6), ("numbers", 0.7), ("’", 0.8),
+             ("symbols", 0.5), ("∆", 0.6), ("numbers", 0.7), ("…", 0.8),
              ("letters", 0.9), ("letters", 1), ("a", 1.1)],
-            ["nextKeyboard", "settings", "language", "emoji", "😀", "A", "€", "·", "5"].map { ($0, 1) },
+            ["nextKeyboard", "settings", "language", "emoji", "😀", "A", "€", "·", "5", "π", "'"].map { ($0, 1) },
             // shiftHold / shiftRelease / shiftSlide 是 holdShift 的三种调用，不是键。
             // 按住打两个字母；没用过就松开；锁定后按住再解除。
             [("shift", 0), ("shiftHold", 0), ("a", 0.1), ("b", 0.2), ("shiftRelease", 0.3), ("c", 0.4),
@@ -440,17 +459,5 @@ final class SharedVectorTests: XCTestCase {
         }
         if !equal { XCTFail("\(path): \(actual) ≠ \(expected)") }
         return equal
-    }
-}
-
-/// 字球上实际的排位：向量与布局测试核对用。
-extension SelectricCharacterMap {
-    static func wheelRows(on page: KeyboardPage) -> [[String]] {
-        guard page != .letters else { return bands }
-        let keys = rows(on: page).flatMap { $0 }
-        let mapping = Dictionary(uniqueKeysWithValues: zip(rows(on: .letters).flatMap { $0 }, keys))
-        return bands.map { row in row.enumerated().map { index, letter in
-            mapping[letter] ?? keys[index]
-        } }
     }
 }

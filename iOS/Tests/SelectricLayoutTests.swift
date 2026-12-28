@@ -42,19 +42,39 @@ final class SelectricLayoutTests: XCTestCase {
             XCTAssertEqual(layout.casting.height * 324 / 420, layout.bed.maxY, accuracy: 0.001)
             XCTAssertEqual(layout.bed.minY, layout.bar.maxY)
             XCTAssertLessThanOrEqual(layout.bed.maxY, size.height - CGFloat(safe) + 0.001)
-            let bed = SelectricLayout.Keybed(size: layout.bed.size)
             let bounds = CGRect(origin: .zero, size: layout.bed.size)
-            XCTAssertTrue(bounds.contains(bed.bay))
-            XCTAssertNil(bed.hit(CGPoint(x: bed.bay.midX, y: bed.bay.midY)))
-            XCTAssertEqual(bed.keys.count, 34)
-            for (index, key) in bed.keys.enumerated() {
-                XCTAssertTrue(bounds.contains(key))
-                XCTAssertGreaterThan(key.minY, bed.bay.maxY)
-                XCTAssertFalse(bed.keys.prefix(index).contains(where: { $0.intersects(key) }))
-                for offset in [CGFloat(0.05), 0.5, 0.95] {
-                    XCTAssertEqual(bed.hit(CGPoint(x: key.minX + offset * key.width, y: key.midY)), index)
+            let column = 362.7 * (layout.bed.width / 390) / 9.88
+            for secondRowCount in [9, 10] {
+                let bed = SelectricLayout.Keybed(size: layout.bed.size, secondRowCount: secondRowCount)
+                XCTAssertTrue(bounds.contains(bed.bay))
+                XCTAssertNil(bed.hit(CGPoint(x: bed.bay.midX, y: bed.bay.midY)))
+                XCTAssertEqual(bed.keys.count, 35)
+                XCTAssertEqual(bed.secondRowCount, secondRowCount)
+                XCTAssertEqual(bed.keys[34].isEmpty, secondRowCount == 9)
+                XCTAssertEqual(bed.slotRanges[1], secondRowCount == 10
+                               ? Array(10..<19) + [34] : Array(10..<19))
+                for (index, key) in bed.keys.enumerated() where !key.isEmpty {
+                    XCTAssertTrue(bounds.contains(key))
+                    XCTAssertGreaterThan(key.minY, bed.bay.maxY)
+                    XCTAssertFalse(bed.keys.prefix(index).contains(where: { $0.intersects(key) }))
+                    for offset in [CGFloat(0.05), 0.5, 0.95] {
+                        XCTAssertEqual(bed.hit(CGPoint(x: key.minX + offset * key.width, y: key.midY)), index)
+                    }
+                }
+                if secondRowCount == 10 {
+                    XCTAssertEqual(bed.keys[10].minX, bed.keys[0].minX, accuracy: 0.001)
+                    XCTAssertEqual(bed.keys[34].minX - bed.keys[18].minX,
+                                   bed.keys[1].minX - bed.keys[0].minX, accuracy: 0.001)
+                    XCTAssertEqual(bed.keys[34].minY, bed.keys[10].minY, accuracy: 0.001)
+                    XCTAssertEqual(bed.keys[34].height, bed.keys[10].height, accuracy: 0.001)
+                    XCTAssertEqual(bed.keys[34].width, bed.keys[10].width, accuracy: 0.001)
+                    XCTAssertTrue(bed.holds(34, at: CGPoint(x: bed.keys[34].midX, y: bed.keys[34].midY)))
+                } else {
+                    XCTAssertEqual(bed.keys[10].minX - bed.keys[0].minX, column / 2, accuracy: 0.001)
+                    XCTAssertFalse(bed.holds(34, at: CGPoint(x: bed.keys[34].midX, y: bed.keys[34].midY)))
                 }
             }
+            let bed = SelectricLayout.Keybed(size: layout.bed.size)
             let left = bed.carriage(at: 0), right = bed.carriage(at: 1)
             XCTAssertEqual(left, bed.carriage(at: -1))
             XCTAssertEqual(right, bed.carriage(at: 2))
@@ -130,23 +150,28 @@ final class SelectricLayoutTests: XCTestCase {
             let layout = SelectricLayout(size: CGSize(width: w, height: h), clearance: safe)
             let size = layout.bed.size, sy = size.height / 286
             for side in [true, false] {
-                let bed = SelectricLayout.Keybed(size: size, sideKey: side ? .globe : .hidden)
-                XCTAssertFalse(bed.usesVerticalBands)
-                XCTAssertEqual(bed.bay.minX, 11 * w / 390, accuracy: 0.0001)
-                XCTAssertEqual(bed.bay.width, 368 * w / 390, accuracy: 0.0001)
-                XCTAssertEqual(bed.bay.height, 56 * sy, accuracy: 0.0001)
-                for r in 0..<4 {
-                    XCTAssertEqual(bed.rows[r].height, 51 * sy, accuracy: 0.0001)
-                    for slot in SelectricLayout.Keybed.slotRanges[r] where !bed.keys[slot].isEmpty {
-                        XCTAssertEqual(bed.keys[slot].minY, (76.65 + CGFloat(r) * 51) * sy, accuracy: 0.0001)
-                        XCTAssertEqual(bed.keys[slot].height, 43.9 * sy, accuracy: 0.0001)
+                for secondRowCount in [9, 10] {
+                    let bed = SelectricLayout.Keybed(size: size, sideKey: side ? .globe : .hidden,
+                                                     secondRowCount: secondRowCount)
+                    XCTAssertFalse(bed.usesVerticalBands)
+                    XCTAssertEqual(bed.bay.minX, 11 * w / 390, accuracy: 0.0001)
+                    XCTAssertEqual(bed.bay.width, 368 * w / 390, accuracy: 0.0001)
+                    XCTAssertEqual(bed.bay.height, 56 * sy, accuracy: 0.0001)
+                    XCTAssertEqual(bed.slotRanges, SelectricLayout.Keybed.slotRanges(secondRowCount: secondRowCount))
+                    XCTAssertEqual(bed.slotRanges[3], [28, 32, 29, 30, 33, 31])
+                    for r in 0..<4 {
+                        XCTAssertEqual(bed.rows[r].height, 51 * sy, accuracy: 0.0001)
+                        for slot in bed.slotRanges[r] where !bed.keys[slot].isEmpty {
+                            XCTAssertEqual(bed.keys[slot].minY, (76.65 + CGFloat(r) * 51) * sy, accuracy: 0.0001)
+                            XCTAssertEqual(bed.keys[slot].height, 43.9 * sy, accuracy: 0.0001)
+                        }
                     }
                 }
             }
         }
     }
 
-    /// R26：123、地球、逗号、空格、句号、回车；无侧键时去掉地球、空格加宽。
+    /// 底行视觉顺序：换页、逗号、地球、空格、句号、回车；无侧键时去掉地球、空格加宽。
     func testBottomRowOrderAndWidthsPerSideKey() {
         let globe = SelectricLayout.Keybed.globe, space = SelectricLayout.Keybed.space
         let comma = SelectricLayout.Keybed.comma, period = SelectricLayout.Keybed.period
@@ -155,28 +180,40 @@ final class SelectricLayoutTests: XCTestCase {
                      CGSize(width: 844, height: 171), CGSize(width: 1024, height: 340)] {
             let column = 362.7 * (size.width / 390) / 9.88, gap = column * 0.12
             for key in [SelectricSideKey.globe, .language, .hidden] {
-                let bed = SelectricLayout.Keybed(size: size, sideKey: key)
-                let order = key == .hidden ? [28, comma, space, period, 31] : [28, globe, comma, space, period, 31]
-                let widths: [CGFloat] = key == .hidden ? [1.4, 1.0, 4.6, 1.0, 2.0] : [1.4, 1.1, 1.0, 3.5, 1.0, 2.0]
-                XCTAssertEqual(bed.keys.count, 34)
-                XCTAssertEqual(bed.keys[globe].isEmpty, key == .hidden)
-                var x = (size.width - 10 * column) / 2
-                for (slot, width) in zip(order, widths) {
-                    let face = bed.keys[slot]
-                    XCTAssertEqual(face.minX, x + gap / 2, accuracy: 0.001)
-                    XCTAssertEqual(face.width, width * column - gap, accuracy: 0.001)
-                    // 不比字母键窄；空格最宽。
-                    XCTAssertGreaterThanOrEqual(face.width, bed.keys[0].width - 0.001)
-                    if slot != space { XCTAssertGreaterThan(bed.keys[space].width, face.width) }
-                    XCTAssertEqual(bed.hit(CGPoint(x: face.midX, y: face.midY)), slot)
-                    XCTAssertTrue(bed.holds(slot, at: CGPoint(x: face.midX, y: size.height - 1)))
-                    x += width * column
+                for secondRowCount in [9, 10] {
+                    let bed = SelectricLayout.Keybed(size: size, sideKey: key, secondRowCount: secondRowCount)
+                    let order = [28, comma, globe, space, period, 31]
+                    let widths: [CGFloat] = key == .hidden
+                        ? [1.4, 1.0, 0, 4.6, 1.0, 2.0] : [1.4, 1.1, 1.0, 3.5, 1.0, 2.0]
+                    XCTAssertEqual(bed.keys.count, 35)
+                    XCTAssertEqual(bed.keys[globe].isEmpty, key == .hidden)
+                    XCTAssertEqual(bed.slotRanges[3], order)
+                    XCTAssertFalse(bed.slotRanges[3].contains(34))
+                    var x = (size.width - 10 * column) / 2
+                    for (slot, width) in zip(order, widths) {
+                        let face = bed.keys[slot]
+                        if width == 0 {
+                            XCTAssertTrue(face.isEmpty)
+                        } else {
+                            XCTAssertEqual(face.minX, x + gap / 2, accuracy: 0.001)
+                            XCTAssertEqual(face.width, width * column - gap, accuracy: 0.001)
+                            // 不比字母键窄；空格最宽。
+                            XCTAssertGreaterThanOrEqual(face.width, bed.keys[0].width - 0.001)
+                            if slot != space { XCTAssertGreaterThan(bed.keys[space].width, face.width) }
+                            XCTAssertEqual(bed.hit(CGPoint(x: face.midX, y: face.midY)), slot)
+                            XCTAssertTrue(bed.holds(slot, at: CGPoint(x: face.midX, y: size.height - 1)))
+                        }
+                        x += width * column
+                    }
+                    // 上三行与槽号不受侧键影响。
+                    let regular = SelectricLayout.Keybed(size: size, secondRowCount: secondRowCount)
+                    for slot in 0..<28 { XCTAssertEqual(bed.keys[slot], regular.keys[slot]) }
+                    XCTAssertEqual(bed.keys[34], regular.keys[34])
                 }
-                // 上三行与槽号不受影响。
-                let regular = SelectricLayout.Keybed(size: size)
-                for slot in 0..<28 { XCTAssertEqual(bed.keys[slot], regular.keys[slot]) }
             }
         }
+        XCTAssertNotEqual(SelectricLayout.Keybed(size: CGSize(width: 390, height: 286), secondRowCount: 9),
+                          SelectricLayout.Keybed(size: CGSize(width: 390, height: 286), secondRowCount: 10))
     }
 
     func testReturnLegendsFitWithoutTruncationAtWidth320() throws {
@@ -243,21 +280,36 @@ final class SelectricLayoutTests: XCTestCase {
     func testNoSideKeyWidensTheSpaceBarOnEveryPage() {
         for size in [CGSize(width: 390, height: 286), CGSize(width: 320, height: 225),
                      CGSize(width: 844, height: 171), CGSize(width: 1024, height: 340)] {
-            let regular = SelectricLayout.Keybed(size: size)
-            let wide = SelectricLayout.Keybed(size: size, sideKey: .hidden)
             let globe = SelectricLayout.Keybed.globe, space = SelectricLayout.Keybed.space
-            for page in KeyboardPage.allCases {
-                let keys = KeyboardLayout.rows(page: page).flatMap { $0 }
-                XCTAssertEqual(keys[globe].id, FunctionKeyID.nextKeyboard)
-                XCTAssertEqual(keys[space].id, FunctionKeyID.space)
-                XCTAssertEqual(keys[SelectricLayout.Keybed.comma].id, ",")
-                XCTAssertEqual(keys[SelectricLayout.Keybed.period].id, ".")
-            }
-            XCTAssertTrue(wide.keys[globe].isEmpty)
-            XCTAssertGreaterThan(wide.keys[space].width, regular.keys[space].width)
-            let bar = wide.keys[space]
-            for x in stride(from: bar.minX, through: bar.maxX, by: 1) {
-                XCTAssertEqual(wide.hit(CGPoint(x: x, y: bar.midY)), space)
+            for language in InputLanguage.allCases {
+                for page in KeyboardPage.allCases {
+                    let keys = KeyboardLayout.rows(page: page, language: language).flatMap { $0 }
+                    let secondRowCount = page == .letters ? 9 : 10
+                    let regular = SelectricLayout.Keybed(size: size, secondRowCount: secondRowCount)
+                    let wide = SelectricLayout.Keybed(size: size, sideKey: .hidden, secondRowCount: secondRowCount)
+                    XCTAssertEqual(keys.count, secondRowCount == 10 ? 35 : 34)
+                    XCTAssertEqual(keys[globe].id, FunctionKeyID.nextKeyboard)
+                    XCTAssertEqual(keys[space].id, FunctionKeyID.space)
+                    let expectedComma = page == .symbols ? "<"
+                        : (page == .letters && language == .chinese ? "，" : ",")
+                    let expectedPeriod = page == .symbols ? ">"
+                        : (page == .letters && language == .chinese ? "。" : ".")
+                    XCTAssertEqual(keys[SelectricLayout.Keybed.comma].id, expectedComma)
+                    XCTAssertEqual(keys[SelectricLayout.Keybed.period].id, expectedPeriod)
+                    if page != .letters {
+                        XCTAssertEqual(keys[34].id, page == .numbers ? "/" : "\\")
+                        XCTAssertEqual(wide.keys[34].minY, wide.keys[10].minY, accuracy: 0.001)
+                        XCTAssertEqual(wide.hit(CGPoint(x: wide.keys[34].midX, y: wide.keys[34].midY)), 34)
+                    } else {
+                        XCTAssertTrue(wide.keys[34].isEmpty)
+                    }
+                    XCTAssertTrue(wide.keys[globe].isEmpty)
+                    XCTAssertGreaterThan(wide.keys[space].width, regular.keys[space].width)
+                    let bar = wide.keys[space]
+                    for x in stride(from: bar.minX, through: bar.maxX, by: 1) {
+                        XCTAssertEqual(wide.hit(CGPoint(x: x, y: bar.midY)), space)
+                    }
+                }
             }
         }
     }
@@ -279,9 +331,9 @@ final class SelectricLayoutTests: XCTestCase {
                 XCTAssertEqual(bed.hit(CGPoint(x: bed.keys[space].midX, y: bed.keys[space].midY)), space)
                 // The socket left of the space bar stays touchable in every state.
                 let socket = SelectricLayout.Keybed(size: size).keys[globe]
-                // R26：无侧键时逗号左移，盖住原地球键的中心。
+                // 无侧键时逗号在视觉第 2 位，原地球槽中心落在加宽的空格上。
                 XCTAssertEqual(bed.hit(CGPoint(x: socket.midX, y: socket.midY)),
-                               key == .hidden ? SelectricLayout.Keybed.comma : globe)
+                               key == .hidden ? SelectricLayout.Keybed.space : globe)
             }
         }
     }
@@ -300,104 +352,162 @@ final class SelectricLayoutTests: XCTestCase {
         XCTAssertEqual(bed.keys[30].midX, (390 - 10 * column) / 2 + 5.25 * column, accuracy: 0.001)
     }
 
-    func testEachTypeballOpensOnItsOwnFrontDie() throws {
-        for (page, glyph) in [(KeyboardPage.letters, "T"), (.numbers, "5"), (.symbols, "#")] {
-            let first = SelectricCharacterMap.initialGlyph(on: page)
-            XCTAssertEqual(first, glyph)
-            let cell = try XCTUnwrap(SelectricCharacterMap(first, page: page))
-            XCTAssertEqual(cell.column, 6)
-            XCTAssertEqual(cell.row, 0)
-            for other in KeyboardPage.allCases where other != page {
-                XCTAssertNil(SelectricCharacterMap(first, page: other))
-            }
+    func testTypeWheelBandsAndHomes() {
+        XCTAssertEqual(TypeWheel.allCases, [.letters, .lowercase, .numbers, .symbols])
+        XCTAssertEqual(TypeWheel.allCases.map(\.rawValue), ["letters", "lowercase", "numbers", "symbols"])
+        let homes: [TypeWheel: String] = [.letters: "T", .lowercase: "t", .numbers: "5", .symbols: "%"]
+        let tables: [TypeWheel: [String]] = [
+            .letters: ["1234RETYZUQW56", "7890FGHIJPOX,.", "?!#@VALKMNBCDS"],
+            .lowercase: ["1234retyzuqw56", "7890fghijpox,.", "?!#@valkmnbcds"],
+            .numbers: ["1234567890@#$_", "&-+()/*\"':;!?,", ".、“”1234567890"],
+            .symbols: ["~`|•√π÷×§∆£¢€¥", "^°={}\\%©®™✓[]<", ">*「」‘’~`|•√π÷×"],
+        ]
+        for wheel in TypeWheel.allCases {
+            XCTAssertEqual(wheel.bands.map(\.count), [14, 14, 14])
+            XCTAssertEqual(wheel.bands.map { $0.joined() }, tables[wheel])
+            XCTAssertEqual(wheel.home, homes[wheel])
+            XCTAssertEqual(wheel.bands.flatMap { $0 }.contains(wheel.home), true)
         }
     }
 
-    func testMatchingKeyPositionsShareTheSameDrumGeometry() throws {
-        let letters = SelectricCharacterMap.rows(on: .letters)
-        for page in [KeyboardPage.numbers, .symbols] {
-            let rows = SelectricCharacterMap.rows(on: page)
-            XCTAssertEqual(rows.map(\.count), letters.map(\.count))
-            for (source, target) in zip(letters.joined(), rows.joined()) {
-                let a = try XCTUnwrap(SelectricCharacterMap(source, page: .letters))
-                let b = try XCTUnwrap(SelectricCharacterMap(target, page: page))
-                XCTAssertEqual(a.slot, b.slot)
-                XCTAssertEqual(a.yaw, b.yaw)
-                XCTAssertEqual(a.tilt, b.tilt)
-            }
-        }
-    }
+    func testCharacterMapExactCasePositionsAndFirstMatch() throws {
+        let t = try XCTUnwrap(SelectricCharacterMap("T", on: .letters))
+        XCTAssertEqual([t.row, t.column, t.slot], [0, 6, 6])
+        XCTAssertEqual(t.glyph, "T")
+        let lowerT = try XCTUnwrap(SelectricCharacterMap("t", on: .lowercase))
+        XCTAssertEqual([lowerT.row, lowerT.column, lowerT.slot], [0, 6, 6])
+        XCTAssertNil(SelectricCharacterMap("t", on: .letters))
+        XCTAssertNil(SelectricCharacterMap("T", on: .lowercase))
+        XCTAssertNil(SelectricCharacterMap("z", on: .letters), "letters 球只有大写 Z")
+        XCTAssertEqual(SelectricCharacterMap("Z", on: .letters)?.slot, 8)
+        XCTAssertEqual(SelectricCharacterMap("z", on: .lowercase)?.slot, 8)
 
-    func testEngravedCharactersAndControlKeys() throws {
-        for page in KeyboardPage.allCases {
-            let keys = KeyboardLayout.rows(page: page).flatMap { $0 }
-            var cells = Set<Int>()
-            var seen = Set<String>()
-            for key in keys where seen.insert(key.id).inserted {
-                // 字母页的字球上没有逗号句号（R26）；123 页的两个同名键指向同一个字。
-                guard key.id.count == 1, !(page == .letters && [",", "."].contains(key.id)) else {
-                    XCTAssertNil(SelectricCharacterMap(key.id, page: page))
-                    continue
+        // 重复填满字模的字符取 bands 里第一次出现的位置。
+        XCTAssertEqual(SelectricCharacterMap("~", on: .symbols)?.slot, 0)
+        XCTAssertEqual(SelectricCharacterMap("π", on: .symbols)?.row, 0)
+        XCTAssertEqual(SelectricCharacterMap("π", on: .symbols)?.column, 5)
+        XCTAssertEqual(SelectricCharacterMap("5", on: .numbers)?.slot, 4)
+        XCTAssertEqual(SelectricCharacterMap("%", on: .symbols)?.slot, 20)
+
+        for wheel in TypeWheel.allCases {
+            for r in 0..<3 {
+                for c in 0..<14 {
+                    let glyph = wheel.bands[r][c]
+                    var firstR = 0, firstC = 0
+                    var found = false
+                    for (rr, band) in wheel.bands.enumerated() {
+                        if let cc = band.firstIndex(of: glyph) {
+                            firstR = rr; firstC = cc; found = true; break
+                        }
+                    }
+                    XCTAssertTrue(found)
+                    let cell = try XCTUnwrap(SelectricCharacterMap(glyph, on: wheel))
+                    XCTAssertEqual([cell.row, cell.column], [firstR, firstC], "\(wheel) \(glyph)")
+                    XCTAssertEqual(cell.glyph, glyph)
                 }
-                let cell = try XCTUnwrap(SelectricCharacterMap(key.id, page: page))
-                XCTAssertEqual(cell.glyph, key.label)
-                XCTAssertTrue(cells.insert(cell.slot).inserted)
-                let angle = (Float(cell.column) - 6.5) * (2 * Float.pi / 14)
-                let latitude = [29.5815625, -7.0625, -43.7065625][cell.row] * Double.pi / 180
-                XCTAssertEqual(angle + cell.yaw, 0, accuracy: 0.0001, key.label)
-                XCTAssertEqual(tan(Double(cell.tilt)), 0.975 * tan(latitude), accuracy: 0.0001, key.label)
-            }
-            XCTAssertEqual(cells.count, 26)
-        }
-        XCTAssertEqual(SelectricCharacterMap("T", page: .letters)?.column, 6)
-        XCTAssertEqual(SelectricCharacterMap("z", page: .letters)?.column, 8)
-        XCTAssertNil(SelectricCharacterMap("ß", page: .letters))
-    }
-
-    func testInkPersistsUntilTheNextPrintableKey() {
-        var ink = SelectricInk()
-        XCTAssertNil(ink.cell(on: .letters))
-        XCTAssertEqual(ink.select("t", on: .letters)?.slot, 6)
-        XCTAssertEqual(ink.select("T", on: .letters)?.slot, 6)
-        XCTAssertNil(ink.select("space", on: .letters))
-        XCTAssertNil(ink.cell(on: .numbers))
-        XCTAssertEqual(ink.cell(on: .letters)?.glyph, "T")
-        XCTAssertEqual(ink.select("h", on: .letters)?.slot, 20)
-        XCTAssertEqual(ink.cell(on: .letters)?.glyph, "H")
-        XCTAssertEqual(ink.select("5", on: .numbers)?.slot, 6)
-        XCTAssertNil(ink.cell(on: .letters))
-        XCTAssertEqual(ink.select("#", on: .symbols)?.slot, 6)
-        XCTAssertEqual(ink.cell(on: .symbols)?.glyph, "#")
-        XCTAssertNil(ink.cell(on: .numbers))
-    }
-
-    func testExportedWheelsMatchRuntimeSelection() throws {
-        for page in KeyboardPage.allCases {
-            let bands = SelectricCharacterMap.wheelRows(on: page)
-            XCTAssertEqual(bands.map(\.count), [14, 14, 14])
-            for key in SelectricCharacterMap.rows(on: page).joined() {
-                let cell = try XCTUnwrap(SelectricCharacterMap(key, page: page))
-                XCTAssertEqual(bands[cell.row][cell.column], key)
             }
         }
-        let word = "type".compactMap { SelectricCharacterMap(String($0), page: .letters) }
+        let word = Array("TYPE").compactMap { SelectricCharacterMap(String($0), on: .letters) }
         XCTAssertEqual(word.map(\.slot), [6, 7, 23, 5])
     }
 
-    func testBackspaceTracksContextAndClearsUnavailableInk() {
+    func testCharacterMapDrumGeometryAndFullwidthFolding() throws {
+        for (glyph, wheel) in [("T", TypeWheel.letters), ("t", .lowercase), ("(", .numbers), ("π", .symbols)] {
+            let cell = try XCTUnwrap(SelectricCharacterMap(glyph, on: wheel))
+            XCTAssertEqual(cell.slot, cell.row * 14 + cell.column)
+            let angle = (Float(cell.column) - 6.5) * (2 * Float.pi / 14)
+            let latitude = [29.5815625, -7.0625, -43.7065625][cell.row] * Double.pi / 180
+            XCTAssertEqual(angle + cell.yaw, 0, accuracy: 0.0001)
+            XCTAssertEqual(tan(Double(cell.tilt)), 0.975 * tan(latitude), accuracy: 0.0001)
+        }
+
+        let folds: [(String, String, TypeWheel)] = [
+            ("，", ",", .numbers), ("，", ",", .letters), ("。", ".", .numbers),
+            ("：", ":", .numbers), ("；", ";", .numbers), ("！", "!", .numbers), ("？", "?", .numbers),
+            ("（", "(", .numbers), ("）", ")", .numbers), ("…", ".", .numbers), ("—", "-", .numbers),
+            ("《", "<", .symbols), ("》", ">", .symbols), ("［", "[", .symbols), ("］", "]", .symbols),
+            ("【", "[", .symbols), ("】", "]", .symbols),
+        ]
+        for (fullwidth, folded, wheel) in folds {
+            let a = try XCTUnwrap(SelectricCharacterMap(fullwidth, on: wheel))
+            let b = try XCTUnwrap(SelectricCharacterMap(folded, on: wheel))
+            XCTAssertEqual([a.row, a.column], [b.row, b.column], fullwidth)
+            XCTAssertEqual(a.glyph, folded)
+        }
+        XCTAssertEqual(SelectricCharacterMap("，", on: .letters)?.slot, 26)
+        XCTAssertEqual(SelectricCharacterMap("（", on: .numbers)?.slot, 17)
+        XCTAssertEqual(SelectricCharacterMap("《", on: .symbols)?.slot, 27)
+
+        for invalid in ["", "ab", "，。", "ß", "'", "🙂"] {
+            XCTAssertNil(SelectricCharacterMap(invalid, on: .letters), invalid)
+        }
+    }
+
+    func testInkSelectsExactWheelGlyphsAndUppercasesLettersBall() {
+        var ink = SelectricInk()
+        XCTAssertNil(ink.cell(on: .letters))
+        XCTAssertEqual(ink.select("t", on: .letters)?.glyph, "T")
+        XCTAssertEqual(ink.select("t", on: .letters)?.slot, 6)
+        XCTAssertEqual(ink.cell(on: .letters)?.glyph, "T")
+        XCTAssertNil(ink.cell(on: .lowercase))
+        XCTAssertEqual(ink.select("h", on: .letters)?.slot, 20)
+        XCTAssertEqual(ink.select("H", on: .letters)?.glyph, "H")
+        XCTAssertNil(ink.select("'", on: .letters), "letters 球没有撇号")
+        XCTAssertEqual(ink.cell(on: .letters)?.glyph, "H")
+
+        XCTAssertEqual(ink.select("t", on: .lowercase)?.glyph, "t")
+        XCTAssertNil(ink.cell(on: .letters))
+        XCTAssertNil(ink.select("T", on: .lowercase))
+        XCTAssertEqual(ink.cell(on: .lowercase)?.glyph, "t", "查找失败保留上一次选择")
+
+        XCTAssertEqual(ink.select("5", on: .numbers)?.slot, 4)
+        XCTAssertNil(ink.cell(on: .lowercase))
+        XCTAssertEqual(ink.select("#", on: .numbers)?.slot, 11)
+        XCTAssertNil(ink.select("#", on: .symbols))
+        XCTAssertEqual(ink.select("π", on: .symbols)?.glyph, "π")
+        XCTAssertNil(ink.select("π", on: .numbers))
+        XCTAssertEqual(ink.select("（", on: .numbers)?.glyph, "(")
+        XCTAssertNil(ink.select("space", on: .letters))
+        XCTAssertEqual(ink.cell(on: .numbers)?.glyph, "(")
+    }
+
+    func testExportedBandsMatchRuntimeLookup() throws {
+        for wheel in TypeWheel.allCases {
+            for r in 0..<3 {
+                for c in 0..<14 {
+                    let key = wheel.bands[r][c]
+                    let cell = try XCTUnwrap(SelectricCharacterMap(key, on: wheel))
+                    XCTAssertEqual(wheel.bands[cell.row][cell.column], key)
+                }
+            }
+        }
+    }
+
+    func testBackspaceTracksContextExactCaseAndGivenWheel() {
         var ink = SelectricInk()
         _ = ink.select("e", on: .letters)
-        for (text, glyph) in [("Typ", "P"), ("Ty", "Y"), ("T", "T")] {
+        for (text, glyph) in [("TYP", "P"), ("TY", "Y"), ("T", "T")] {
             XCTAssertEqual(ink.restore(before: text, on: .letters)?.glyph, glyph)
             XCTAssertEqual(ink.cell(on: .letters)?.glyph, glyph)
         }
+        XCTAssertNil(ink.restore(before: "t", on: .letters), "退格查找不折大小写")
+        XCTAssertNil(ink.cell(on: .letters), "查找失败清空墨痕")
+        XCTAssertEqual(ink.restore(before: "t", on: .lowercase)?.glyph, "t")
+        XCTAssertNil(ink.restore(before: "T", on: .lowercase))
+        XCTAssertEqual(ink.restore(before: "，", on: .numbers)?.glyph, ",")
+        XCTAssertEqual(ink.cell(on: .numbers)?.glyph, ",")
+        XCTAssertNil(ink.cell(on: .letters))
+        XCTAssertEqual(ink.restore(before: "，", on: .letters)?.glyph, ",")
+
         for context: String? in ["", nil, "word ", "🙂"] {
             _ = ink.select("t", on: .letters)
             XCTAssertNil(ink.restore(before: context, on: .letters))
             XCTAssertNil(ink.cell(on: .letters))
         }
-        XCTAssertNil(ink.restore(before: "T5", on: .letters))
-        XCTAssertEqual(ink.cell(on: .numbers)?.glyph, "5")
+        // 只读最后一个字符；letters 球上也有数字 5。
+        XCTAssertEqual(ink.restore(before: "T5", on: .letters)?.glyph, "5")
+        XCTAssertNil(ink.restore(before: "T5", on: .symbols), "symbols 球上没有数字 5")
+        XCTAssertEqual(ink.restore(before: "T5", on: .numbers)?.glyph, "5")
     }
 
     func testMechanicalStopsAndRebound() {
@@ -556,7 +666,7 @@ final class SelectricInkRenderingTests: XCTestCase {
         element.advance(to: clock + 1)
         assertInk(-1, 0)
         type("h")
-        element.backspace(context: "t", at: clock)
+        element.backspace(context: "T", at: clock)
         XCTAssertEqual(element.renderedInk.slot, t)
         if !UIAccessibility.isReduceMotionEnabled { XCTAssertEqual(element.renderedInk.amount, 0, "球还没对准") }
         element.advance(to: clock + 1)
@@ -564,19 +674,66 @@ final class SelectricInkRenderingTests: XCTestCase {
         element.backspace(context: "", at: clock + 2)
         element.advance(to: clock + 3)
         assertInk(-1, 0)
+
+        // 小写正文不会在 letters 球上恢复小写 t 的墨痕；换到 lowercase 球才能精确匹配。
+        element.backspace(context: "t", at: clock + 4)
+        element.advance(to: clock + 5)
+        assertInk(-1, 0)
+        element.setWheel(.lowercase, animated: false)
+        element.backspace(context: "t", at: clock + 6)
+        element.advance(to: clock + 7)
+        assertInk(t, 1)
     }
 
-    func testPageChangeHidesAndRestoresTheCharacter() {
+    func testWheelChangeHidesAndRestoresTheCharacter() {
         type("t")
-        element.setPage(.numbers, animated: false)
+        element.setWheel(.numbers, animated: false)
         assertInk(-1, 0)
-        element.setPage(.letters, animated: false)
+        element.setWheel(.letters, animated: false)
         assertInk(t, 1)
-        // 选中后在击打前被取消：从没打出来，换页回来也不黑。
-        element.select("h", at: clock, duration: 0.108)
-        element.setPage(.numbers, animated: false)
-        element.setPage(.letters, animated: false)
-        assertInk(h, 0)
+
+        // 在数字球上打出 5 后，最近一次墨痕属于数字球；回字母球时字母球不再带墨。
+        element.setWheel(.numbers, animated: false)
+        type("5")
+        assertInk(4, 1)
+        element.setWheel(.letters, animated: false)
+        assertInk(-1, 0)
+        element.setWheel(.numbers, animated: false)
+        assertInk(4, 1)
+    }
+
+    func testAnimatedWheelExchangeNeedsWindowAndOffscreenIsImmediate() {
+        let offscreen = SelectricElement()
+        offscreen.setWheel(.numbers, animated: true)
+        XCTAssertFalse(offscreen.isAnimating)
+        XCTAssertEqual(offscreen.dropDepth, 0)
+
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+        let element = SelectricElement()
+        element.frame = window.bounds
+        window.addSubview(element)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        XCTAssertNotNil(element.window)
+
+        let before = CACurrentMediaTime()
+        element.setWheel(.numbers, animated: true)
+        XCTAssertTrue(element.isAnimating)
+        element.advance(to: before + 0.06)
+        XCTAssertGreaterThan(element.dropDepth, 0)
+        XCTAssertLessThan(element.dropDepth, 1)
+        element.advance(to: before + 0.5)
+        XCTAssertFalse(element.isAnimating)
+        XCTAssertEqual(element.dropDepth, 0)
+        assertInkOn(element, -1, 0, "换球落定后停在数字球首页字、未上墨")
+        XCTAssertTrue(element.select("5", at: before + 0.6, duration: 0))
+        assertInkOn(element, 4, 1)
+    }
+
+    private func assertInkOn(_ element: SelectricElement, _ slot: Int, _ amount: Float,
+                             _ message: String = "", line: UInt = #line) {
+        XCTAssertEqual(element.renderedInk.slot, slot, message, line: line)
+        XCTAssertEqual(element.renderedInk.amount, amount, message, line: line)
     }
 }
 
@@ -794,22 +951,36 @@ final class BottomRowTests: XCTestCase {
 
     func testCommaAndStopInChineseEnglishAndAfterPinyin() throws {
         try XCTSkipIf(PinyinEngineTests.engine == nil)
-        controller.handleKey(",")
-        controller.handleKey(".")
+        let zhBottom = controller.engine.rows(language: .chinese, composing: false)[3]
+        XCTAssertEqual([zhBottom[4].id, zhBottom[5].id], ["，", "。"])
+        controller.handleKey(zhBottom[4].id)
+        controller.handleKey(zhBottom[5].id)
         XCTAssertEqual(buffer.text, "，。")
         controller.handleKey("n")
         controller.handleKey("i")
-        controller.handleKey(",")
+        controller.handleKey("，")
         XCTAssertTrue(buffer.text.hasSuffix("，") && buffer.text.count == 4, "首选上屏后接逗号：\(buffer.text)")
         for type in [UIKeyboardType.default, .emailAddress, .URL] {
             buffer.text = ""
             settings.language = .english
             controller.reloadSettings()
             field(type)
-            controller.handleKey(",")
-            controller.handleKey(".")
+            let enBottom = controller.engine.rows(language: .english, composing: false)[3]
+            controller.handleKey(enBottom[4].id)
+            controller.handleKey(enBottom[5].id)
             XCTAssertEqual(buffer.text, ",.", "\(type.rawValue)")
         }
+    }
+
+    func testChineseNumbersHalfwidthMarksAndFullwidthLetterMarks() {
+        settings.language = .chinese
+        controller.reloadSettings()
+        controller.handleKey(FunctionKeyID.numbers)
+        container.layoutIfNeeded()
+        XCTAssertEqual(marks, [",", "."])
+        controller.handleKey(",")
+        controller.handleKey(".")
+        XCTAssertEqual(buffer.text, ",.", "数字页的半角逗号句号不参与全角转换")
     }
 
     /// R26.1：网址、邮箱框照旧可以只切当前框的语言，读屏的长按动作只在键盘扩展里有。
@@ -848,30 +1019,94 @@ final class BottomRowTests: XCTestCase {
         XCTAssertEqual(keyboard.inputModeButton.frame.midX, frame.midX, accuracy: 1)
     }
 
-    /// 123 页上有两个「,」：按哪个，哪个落下。
-    func testTheTouchedKeyOfTwoWithOneIdGoesDown() {
+    /// 槽 34 是数字/符号页第二排第 10 个视觉键；与底行逗号各自落在自己的槽位上。
+    func testAppendedRowKeyAndBottomCommaTouchTheirOwnSlots() {
         settings.language = .english
         controller.reloadSettings()
         controller.handleKey(FunctionKeyID.numbers)
         container.layoutIfNeeded()
-        let both = elements(",")
-        XCTAssertEqual(both.count, 2)
-        let frames = both.map(\.accessibilityFrameInContainerSpace).sorted { $0.minY < $1.minY }
-        for (index, frame) in frames.enumerated() {
-            let slot = index == 0 ? 21 : SelectricLayout.Keybed.comma
+        XCTAssertEqual(SelectricLayout.Keybed.secondRowCount(for: keyboard.rows), 10)
+        XCTAssertEqual(caps.count, 35)
+        XCTAssertFalse(caps[34].isHidden)
+
+        let slash = elements("/"), comma = elements(",")
+        XCTAssertEqual(slash.count, 1)
+        XCTAssertEqual(comma.count, 1)
+        let targets = [(34, slash[0]), (SelectricLayout.Keybed.comma, comma[0])]
+        for (index, (slot, element)) in targets.enumerated() {
+            let frame = element.accessibilityFrameInContainerSpace
             let touch = BottomRowTouch()
             touch.point = CGPoint(x: frame.midX, y: frame.midY)
             keyboard.touchesBegan([touch], with: nil)
             XCTAssertEqual(keyboard.keyPreviews.filter { !$0.isHidden }.count, 1)
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
-            let other = index == 0 ? SelectricLayout.Keybed.comma : 21
+            let other = index == 0 ? SelectricLayout.Keybed.comma : 34
             // 第 1 帧是静止位置。
             XCTAssertGreaterThan(caps[slot].frameIndex, 1)
             XCTAssertEqual(caps[other].frameIndex, 1)
             keyboard.touchesEnded([touch], with: nil)
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
         }
-        XCTAssertEqual(buffer.text, ",,")
+        XCTAssertEqual(buffer.text, "/,")
+    }
+
+    func testBottomLabelsCap34AndVisualAccessibilityOrder() throws {
+        settings.language = .english
+        settings.holdForSymbols = true
+        controller.reloadSettings()
+        container.layoutIfNeeded()
+
+        func keyHints(_ slot: Int) -> [UILabel] {
+            views(UILabel.self, in: caps[slot]).filter { $0.accessibilityIdentifier == "key.hint" }
+        }
+
+        // 字母页：无槽 34 可见键帽；英文 k 的长按提示是 (。
+        XCTAssertEqual(SelectricLayout.Keybed.secondRowCount(for: keyboard.rows), 9)
+        XCTAssertTrue(caps[34].isHidden)
+        XCTAssertEqual(keyHints(17).first?.text, "(")
+
+        // 中文符号页：底行 < > 与槽 34 的 \，非字母页也有长按提示与读屏动作。
+        settings.language = .chinese
+        controller.reloadSettings()
+        controller.handleKey(FunctionKeyID.symbols)
+        container.layoutIfNeeded()
+        XCTAssertEqual(SelectricLayout.Keybed.secondRowCount(for: keyboard.rows), 10)
+        XCTAssertFalse(caps[34].isHidden)
+        XCTAssertEqual(label(28).text, "返回")
+        XCTAssertEqual(label(19).text, "?123")
+        XCTAssertEqual(label(32).text, "<")
+        XCTAssertEqual(label(33).text, ">")
+        XCTAssertEqual(label(34).text, "\\")
+        XCTAssertEqual(keyHints(32).first?.text, "《")
+        XCTAssertEqual(keyHints(33).first?.text, "》")
+        let ltActions = elements("<").first?.accessibilityCustomActions?.map(\.name)
+        XCTAssertEqual(ltActions, ["输入 《"])
+
+        // 中文数字页底行回字母键写「返回」，槽 34 是 /；读屏按视觉顺序排列。
+        controller.handleKey(FunctionKeyID.numbers)
+        container.layoutIfNeeded()
+        XCTAssertEqual(label(28).text, "返回")
+        XCTAssertEqual(label(34).text, "/")
+        let bottomIDs = [
+            "mechanical.key.letters", "mechanical.key.,", "mechanical.key.language",
+            "mechanical.key.space", "mechanical.key..", "mechanical.key.return",
+        ]
+        let seenBottom = (keyboard.accessibilityElements ?? [])
+            .compactMap { $0 as? UIAccessibilityElement }
+            .compactMap(\.accessibilityIdentifier)
+            .filter { bottomIDs.contains($0) }
+        XCTAssertEqual(seenBottom, bottomIDs)
+        let allIDs = (keyboard.accessibilityElements ?? [])
+            .compactMap { $0 as? UIAccessibilityElement }
+            .compactMap(\.accessibilityIdentifier)
+        let closeParen = try XCTUnwrap(allIDs.firstIndex(of: "mechanical.key.）"))
+        XCTAssertEqual(allIDs[closeParen + 1], "mechanical.key./")
+
+        // 回到英文数字页验证返回键面是 ABC。
+        settings.language = .english
+        controller.reloadSettings()
+        container.layoutIfNeeded()
+        XCTAssertEqual(label(28).text, "ABC")
     }
 
     func testHoldHintContrastOnLetterCaps() throws {

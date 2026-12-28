@@ -40,6 +40,8 @@ final class LocalizationTests: XCTestCase {
         "label: \"英\"": "取不到键名时的占位，画的是地球图标",
         "\"你好，世界。\\n打字机装在\\n口袋里。\"": "试打示例跟随打字语言",
         "text.contains(\"你好\") ? \"你好\"": "识别用户打出的内容",
+        "\"返回\"": "中文 Gboard 键面铭文，非界面文案",
+        "\"分词\"": "中文分词键铭文，仅中文键盘显示",
     ]
 
     func testNoChineseLiteralIsLeftInInterfaceCode() throws {

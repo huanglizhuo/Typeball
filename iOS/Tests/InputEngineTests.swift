@@ -209,6 +209,36 @@ final class InputEngineTests: XCTestCase {
         TypingSimulator.type(["symbols", "space", "return", "letters"], into: buffer, engine: engine, time: &time)
         XCTAssertEqual(buffer.text, " \n")
     }
+
+    func testPrintableIdsAndNonAsciiUnderShift() {
+        let engine = KeyboardInputEngine()
+        for key in ["'", "…", "—", "《", "》", "【", "】", "，", "。"] {
+            XCTAssertEqual(engine.handleKey(key).insertedText, key, key)
+        }
+        XCTAssertNil(engine.handleKey("·").insertedText, "旧间隔号不再可输出")
+
+        _ = engine.handleKey("symbols")
+        XCTAssertEqual(engine.handleKey("π").insertedText, "π")
+        _ = engine.handleKey("letters")
+        _ = engine.handleKey("shift", at: 10)
+        XCTAssertEqual(engine.shift, .oneShot)
+        let pi = engine.handleKey("π", at: 10.1)
+        XCTAssertEqual(pi.insertedText, "π")
+        XCTAssertFalse(pi.shiftChanged)
+        XCTAssertEqual(engine.shift, .oneShot, "π 不是 ASCII 字母，不消耗一次性 Shift")
+
+        let a = engine.handleKey("a", at: 10.2)
+        XCTAssertEqual(a.insertedText, "A")
+        XCTAssertTrue(a.shiftChanged)
+        XCTAssertEqual(engine.shift, .off)
+
+        _ = engine.handleKey("shift", at: 11)
+        XCTAssertEqual(engine.shift, .oneShot)
+        let page = engine.handleKey("numbers", at: 11.1)
+        XCTAssertTrue(page.pageChanged)
+        XCTAssertTrue(page.shiftChanged)
+        XCTAssertEqual(engine.shift, .off)
+    }
 }
 
 private extension TypingSimulator {
