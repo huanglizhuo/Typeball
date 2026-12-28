@@ -67,6 +67,77 @@ def glyph(c):
     g=g.buffer(.022).buffer(-.022).buffer(-.032).buffer(.032)
     return fit(g,w,h)
 
+# Lowercase shares one scale and baseline: cap height .95, x-height .66, ascenders to
+# descenders span about 1.34 cap heights inside the +-0.64 local relief envelope.
+LOW_S = .95 / 1507
+LOW_BASE = -.328
+LOW_MAX_W = .94
+SYM_MAX_W = .90
+
+def trace_glyph(c):
+    name = font.getBestCmap()[ord('Δ' if c == '∆' else c)]
+    p = Trace()
+    font.getGlyphSet()[name].draw(p)
+    g = Polygon()
+    for pts in p.loops: g = g.symmetric_difference(Polygon(pts).buffer(0))
+    return g
+
+def stroke(pts, w):
+    return LineString(pts).buffer(w/2, cap_style=2, join_style=2)
+
+def drawn_glyph(c):
+    if c == '√':
+        return sh.union_all([stroke([(110, 900), (430, 0), (1300, 1500)], 215), box(1260, 1395, 1660, 1605)])
+    if c == '✓':
+        return stroke([(130, 840), (480, 40), (1440, 1490)], 215)
+    if c == '、':
+        return stroke([(250, 330), (540, -40)], 235)
+    if c == '「':
+        return sh.union_all([box(180, -450, 375, 1500), box(180, 1305, 1050, 1500)])
+    if c == '」':
+        return sh.union_all([box(855, -450, 1050, 1500), box(180, -450, 1050, -255)])
+
+SYM_SPEC = {
+    '•': dict(k=1.08, center=.03),
+    '°': dict(k=.85, center=.42),
+    '™': dict(h=.40, center=.43, maxw=.88),
+    '©': dict(k=.80, center=.04),
+    '®': dict(k=.80, center=.04),
+    '∆': dict(k=.82, maxw=.90),
+    '√': dict(h=.86, center=0),
+    '✓': dict(h=.80, center=.03),
+    '、': dict(bottom=-.52),
+    '$': dict(k=.88, base=-.32),
+}
+
+def mobile_glyph(c):
+    if c.isascii() and (c.isupper() or c.isdigit()):
+        return glyph(c)
+    if 'a' <= c <= 'z':
+        g = trace_glyph(c)
+        l, b, r, t = g.bounds
+        sy = LOW_S
+        sx = min(sy, LOW_MAX_W/(r-l))
+        g = scale(g, sx, sy, origin=(0,0))
+        cx = font.getGlyphSet()[font.getBestCmap()[ord(c)]].width/2
+        g = translate(g, xoff=-cx*sx, yoff=LOW_BASE)
+    else:
+        g = drawn_glyph(c) if c in '√✓、」「' else trace_glyph(c)
+        sp = SYM_SPEC.get(c, {})
+        sy = sp['h']/(g.bounds[3]-g.bounds[1]) if 'h' in sp else LOW_S*sp.get('k', 1)
+        l, b, r, t = g.bounds
+        sx = min(sy, sp.get('maxw', SYM_MAX_W)/(r-l))
+        g = scale(g, sx, sy, origin=(0,0))
+        l, b, r, t = g.bounds
+        yoff = sp['center']-(b+t)/2 if 'center' in sp else sp['bottom']-b if 'bottom' in sp else sp.get('base', LOW_BASE)
+        g = translate(g, xoff=-(l+r)/2, yoff=yoff)
+    # Gentle corner softening that keeps slab serifs and inner counters open.
+    g = g.buffer(.010, quad_segs=6).buffer(-.010).buffer(-.014, quad_segs=6).buffer(.014, quad_segs=6)
+    l, b, r, t = g.bounds
+    dy = max(0, -.635-b) - max(0, t-.645)
+    if dy: g = translate(g, yoff=dy)
+    return g
+
 def rings(g):
     for poly in sh.get_parts(sh.orient_polygons(g)):
         for ring in [poly.exterior,*poly.interiors]:
@@ -135,12 +206,12 @@ if __name__=='__main__':
                 row.extend(extra[(r*8+j)%len(extra)] for j in range(len(row),14))
     for c in chars:
         print(c,flush=True,end=' ')
-        shape=glyph(c)
         if mobile:
-            dy={'.':-.32,',':-.3,'_':-.35,"'":.3,'’':.3,'"':.3,'^':.22}.get(c,0)
-            shape=translate(shape.simplify(.002),yoff=dy)
+            shape=mobile_glyph(c).simplify(.002)
             outlines[c]=shape
-        out[c]=mesh(shape,profile,.071 if mobile else .042)
+            out[c]=mesh(shape,profile,.071)
+        else:
+            out[c]=mesh(glyph(c),profile,.042)
     if mobile:
         from occlusion import bake
         bake(pages,outlines,profile)

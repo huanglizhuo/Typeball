@@ -31,7 +31,7 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 - 键帽沿 Z 轴上窄下宽。Cycles 用同一盏左上主光渲染键帽、定位条和固定键槽。每个键盘实例内相同样式共用图像。原生字符和图标跟随键面移动，切换字符页沿用现有键位与触摸区域。
 - 正常速度下，键帽用 55 毫秒下沉，松开后在 125 毫秒内越过原位再回落，最大超程为键程的 6.5%。按下时外侧投影缩短，键槽内阴影加深。开启减弱动态效果后省略回弹和字球冲击。
 - 键帽、托架、字球和色带由同一个 CADisplayLink 驱动。编辑器立即处理按键，无需等待动画结束。退格按删除后光标前的字符选字。若该字符只在另一页上，切回相应页时再着墨。删空、无法获取上下文或遇到没有字模的字符时清除墨色。
-- 字母球沿用 Blender 的三圈排列，分别为 `1234RETYZUQW56`、`7890FGHIJPOX&+`、`?!#@VALKMNBCDS`。键盘仍按 QWERTY 排列。数字和符号页按对应键位映射到同一物理槽位。
+- 四个可换字球（`letters`、`lowercase`、`numbers`、`symbols`）的三圈排列由 `iOS/Shared/Core/TypeWheel.swift` 的 `bands` 定义，每球三圈、每圈 14 格。导出脚本直接编译该文件得到排列，不再从键盘键位推导槽位。键盘本身仍按 QWERTY 排列。
 
 上一版机械窗口的 [Blender 参考](iOS/Window/Blender.png)、[App T 键](iOS/Window/T.png) 和 [整张键盘](iOS/Window/Keyboard.png) 留作对照。
 
@@ -52,8 +52,11 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 
 - 相机沿负 Z 轴观察。窗口为 368 × 53 pt，球心距开窗上沿 32.9 pt，半径 22.93 pt。五张移动图层使用同一个 106 × 53 pt 坐标系。导轨在宽屏上仅延伸空白位置，保留两端轴承和刻度数字的比例。
 - 两张阴影图分别取自加载机构前后同一接收面的亮度比。横移时整组随动，敲击时微调接触阴影，换球时减弱遮挡。静态环境反射来自球座位置的材质采样，移动过程中不会实时追踪每个周边零件的倒影。
-- SceneKit 使用实时球壳与当前页凸字网格，按观察空间法线采样 sRGB 材质。颗粒和三页字模遮挡图按线性数据读取。只有当前字符的顶面着黑，换页时由 SelectricInk 保存选择。字球物理槽号为行号乘 14 加列号。
-- 每个网格文件先写入小端 UInt32 顶点数。每个顶点依次存放 8 个 Float32，前六项是坐标和法线，最后两项按用途存放字模槽号与相对高度，或面板的遮挡图坐标及材质标记。顶点之后是 UInt16 三角形索引。改变几何时应同时检查 SelectricCharacterMap、镜头尺寸和布局测试。
+- SceneKit 使用实时球壳与当前字球凸字网格，按观察空间法线采样 sRGB 材质。颗粒和各球字模遮挡图按线性数据读取。只有当前字符的顶面着黑，换页时由 SelectricInk 保存选择。字球物理槽号为行号乘 14 加列号。
+- 每个网格文件先写入小端 UInt32 顶点数。每个顶点依次存放 8 个 Float32，前六项是坐标和法线，最后两项按用途存放字模槽号与相对高度，或面板的遮挡图坐标及材质标记。顶点之后是 UInt16 三角形索引。每个球的顶点数均小于 65536。改变几何时应同时检查 TypeWheel、镜头尺寸和布局测试。
+- 四个球的素材文件为 `typeball-<rawValue>.bin` 与 `typeball-<rawValue>-occlusion.png`（rawValue 为 `letters`、`lowercase`、`numbers`、`symbols`）。大写和数字沿用原有字模风格，符号与标点的字重和大小在各球间保持一致。
+- 小写 `a–z` 使用统一比例和共同基线，不逐字拉伸：取 Rockwell 原字比例（x 高 1051、大写高 1507、升部约 1530、降部约 -496，upem 2048），字高比例定为局部大写高 0.95，升部到降部整体跨度约为大写高的 1.34 倍（局部纵向约 ±0.64），不伸出面板也不碰相邻圈的字。宽度保持原字比例，仅 `m`、`w` 等超宽字横向收窄到上限 0.94。圆角只做小半径柔化，保留 `e`、`a`、`s`、`g` 内白、`i`、`j` 的点与双层 `g`。
+- 符号优先用 Rockwell 原字形按基线定位：引号、`°`、`™` 靠上，`,` `.` `_` `、` 靠下，`•` 居中，`© ®` 与 `™` 单独缩放到内字清晰可辨的大小。`∆` 用 Rockwell 希腊字母 `Δ` 的轮廓；Rockwell 没有的 `√ ✓ 、 「 」` 用与字重相称的直线/多边形绘制，不引入其他字体文件。
 
 ### 重新导出
 
@@ -63,6 +66,6 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 uv run --with numpy,scipy,opencv-python-headless Design/Typeball/icon_probe.py # 镍壳与凸字磨砂采样图（取自 App 图标）
 bash Design/Typeball/export_app.sh --keys    # 键帽、键槽与行程
 bash Design/Typeball/export_app.sh --window  # 机械窗口与金属材质
-bash Design/Typeball/export_app.sh --wheels  # 球壳、三页凸字、遮挡图与颗粒
+bash Design/Typeball/export_app.sh --wheels  # 球壳、四个球的凸字、遮挡图与颗粒
 bash Design/Typeball/export_app.sh           # 全部导出
 ```
