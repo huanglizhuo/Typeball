@@ -33,6 +33,9 @@ import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.KeyboardPage
 import com.clothpath.typeball.core.ShiftState
+import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.core.ReplayTarget
+import com.clothpath.typeball.core.replayTarget
 import com.clothpath.typeball.core.TypingSession
 import com.clothpath.typeball.core.TypistTextProxy
 import com.clothpath.typeball.core.dropLastGraphemes
@@ -76,6 +79,8 @@ class TrialActivity : WorkbenchActivity() {
     /** Non-null while replaying; holds the selection to give back. */
     private var playback: IntRange? = null
     private var replayPage = KeyboardPage.LETTERS
+    private var replayShift = ShiftState.OFF
+    private var replayLanguage = InputLanguage.ENGLISH
     private var generation = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -467,8 +472,11 @@ class TrialActivity : WorkbenchActivity() {
         container.dismissSettingsPanel()
         container.replaying = true
         replayPage = KeyboardPage.LETTERS
-        container.setRows(KeyboardLayout.rows(replayPage))
-        container.setShiftState(ShiftState.OFF)
+        replayShift = ShiftState.OFF
+        replayLanguage = controller.language
+        container.setLanguage(replayLanguage)
+        container.setRows(KeyboardLayout.rows(replayPage, replayShift, replayLanguage))
+        container.setShiftState(replayShift)
         toolbar.setReplayButton(playing = true)
         val rewind = if (reduceMotion) 0.0 else 0.52
         paper.rewind(rewind)
@@ -481,7 +489,7 @@ class TrialActivity : WorkbenchActivity() {
             return
         }
         // Looked up before the wait, so it costs the beat nothing.
-        val key = trialReplayKey(characters[index])
+        val target = replayTarget(characters[index], replayLanguage, replayPage, replayShift, ::pinyin)
         main.postAtTime(object : Runnable {
             var beat = next
             override fun run() {
@@ -492,15 +500,16 @@ class TrialActivity : WorkbenchActivity() {
                     main.postAtTime(this, beat)
                     return
                 }
-                press(characters, index, key, beat, run)
+                press(characters, index, target, beat, run)
             }
         }, next)
     }
 
-    private fun press(characters: List<String>, index: Int, key: String, next: Long, run: Int) {
+    private fun press(characters: List<String>, index: Int, target: ReplayTarget, next: Long, run: Int) {
         val character = characters[index]
+        val key = target.keyID
         val started = SystemClock.uptimeMillis()
-        prepareReplayKey(key)
+        prepareReplayKey(target)
         var landed = false
         val printCharacter = {
             if (run == generation && playback != null && !landed) {
@@ -533,15 +542,14 @@ class TrialActivity : WorkbenchActivity() {
         }.run()
     }
 
-    private fun prepareReplayKey(id: String) {
-        // The bottom row's , and . are on every page but no wheel there has them:
-        // a character is looked for above it, where the ball can strike it.
-        fun has(page: KeyboardPage) = KeyboardLayout.rows(page).let { if (id.length == 1) it.dropLast(1) else it }
-            .any { row -> row.any { it.id == id } }
-        if (has(replayPage)) return
-        val page = KeyboardPage.values().firstOrNull(::has) ?: return
-        replayPage = page
-        container.setRows(KeyboardLayout.rows(page))
+    private fun prepareReplayKey(target: ReplayTarget) {
+        if (target.page == replayPage && target.shift == replayShift && target.language == replayLanguage) return
+        replayPage = target.page
+        replayShift = target.shift
+        replayLanguage = target.language
+        container.setLanguage(replayLanguage)
+        container.setRows(target.rows)
+        container.setShiftState(replayShift)
     }
 
     internal fun stopPlayback() {
@@ -550,8 +558,8 @@ class TrialActivity : WorkbenchActivity() {
         playback = null
         container.keyboardView.cancelPlayback()
         container.replaying = false
-        container.setRows(controller.engine.rows())
-        container.setShiftState(controller.engine.shift)
+        container.setLanguage(controller.language)
+        controller.refreshLayoutRows()
         editor.setSelection(selection.first.coerceIn(0, editor.text.length), selection.last.coerceIn(0, editor.text.length))
         paper.restore()
         toolbar.setReplayButton(playing = false)

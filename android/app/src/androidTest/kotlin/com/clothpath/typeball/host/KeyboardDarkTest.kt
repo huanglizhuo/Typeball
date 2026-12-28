@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.DictionaryStatus
 import com.clothpath.typeball.core.InputLanguage
+import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.KeyboardTheme
 import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.data.Engines
@@ -122,12 +123,12 @@ class KeyboardDarkTest {
             it.controller.handleKey("numbers")
         }
         var kept: Any? = null
-        page.onActivity { kept = it.controller.engine.rows() }
+        page.onActivity { kept = KeyboardLayout.rows(it.controller.engine.page, it.controller.engine.shift, it.controller.language) }
         night(false)
         waitFor(page, "light") { !container.colors.dark }
         page.onActivity {
             assertSame(activity, it)
-            assertEquals(kept, it.controller.engine.rows())
+            assertEquals(kept, KeyboardLayout.rows(it.controller.engine.page, it.controller.engine.shift, it.controller.language))
             it.controller.handleKey("letters")
             it.controller.handleKey("shift")
             kept = it.controller.engine.shift

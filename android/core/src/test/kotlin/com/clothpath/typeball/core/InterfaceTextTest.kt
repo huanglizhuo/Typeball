@@ -51,7 +51,10 @@ class InterfaceTextTest {
         "RootActivity.kt" to Regex("""你好，世界。.*"""),
         "GuideActivity.kt" to Regex("""你好"""),
         // A model value that is never shown or spoken; shared layout vectors compare it.
-        "KeyboardLayout.kt" to Regex("""切换键盘"""),
+        "KeyboardLayout.kt" to listOf(
+            "切换键盘", "分词", "返回", "，", "。", "、", "“", "”", "：", "；", "！", "？", "‘", "’", "［", "］", "「", "」", "《", "》", "【", "】",
+            "@#\\${'$'}_&-+（）", "@#\\${'$'}_&-+（）/", "£¢€¥^°=「」\\\\", "%‘’™✓［］", "、“”：；！？",
+        ).joinToString("|") { java.util.regex.Pattern.quote(it) }.toRegex(),
         // Measured once to load the CJK font.
         "Art.kt" to Regex("""中"""),
     )

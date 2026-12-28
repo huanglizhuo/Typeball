@@ -46,17 +46,17 @@ class EngineLoadingTest {
     fun digitMarkFollowsTheNextKey() {
         for ((script, expected) in listOf(
             "numbers 3 . 1 4" to "3.14",
-            "numbers 1 0 : 3 0" to "10:30",
-            "numbers 3 0 , letters h a o space" to "30，好",
-            "numbers 3 0 , return" to "30，\n",
-            "numbers 3 0 , ?" to "30，？",
-            "numbers 3 0 , space letters a" to "30, ",
-            "numbers 1 . letters n i space" to "1.你",
-            "numbers 3 0 , letters numbers letters a" to "30，",
-            "numbers 3 0 , delete letters a" to "30",
-            "numbers 3 0 , language a language" to "30,a",
-            "numbers 3 0 , letters q hold:5" to "30,5",
-            "numbers 3 0 , letters q hold:!" to "30，！",
+            "numbers 1 0 ： 3 0" to "10:30",
+            "numbers 3 0 letters ， h a o space" to "30，好",
+            "numbers 3 0 letters ， return" to "30，\n",
+            "numbers 3 0 letters ， 。" to "30，。",
+            "numbers 3 0 letters ， space letters a" to "30, ",
+            "numbers 1 letters 。 letters n i space" to "1.你",
+            "numbers 3 0 letters ， numbers letters a" to "30，",
+            "numbers 3 0 letters ， delete letters a" to "30",
+            "numbers 3 0 letters ， language a language" to "30,a",
+            "numbers 3 0 letters ， letters q hold:5" to "30,5",
+            "numbers 3 0 letters ， letters b hold:、" to "30，、",
         )) {
             start(ready = true)
             press(script)
@@ -71,7 +71,7 @@ class EngineLoadingTest {
     @Test
     fun digitMarkIsLeftAloneAfterTheUserMovedOrTheHostEdited() {
         start(ready = true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 letters ，")
         proxy.text = "改过30,"
         session.textDidChange()
         proxy.text = "30,"
@@ -80,30 +80,30 @@ class EngineLoadingTest {
 
         // 宿主没回调时，前文对不上也不动。
         start(ready = true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 letters ，")
         proxy.text = "别处"
         press("a")
         assertEquals("别处", proxy.text)
 
         start(ready = true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 letters ，")
         proxy.documentID = java.util.UUID.randomUUID()
         press("a")
         assertEquals("30,", proxy.text)
 
         start(ready = true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 letters ，")
         session.paste("12")
         assertEquals("30,12", proxy.text)
         start(ready = true)
-        press("numbers 3 0 , letters")
+        press("numbers 3 0 letters ，")
         session.paste("元")
         assertEquals("30，元", proxy.text)
     }
 
     @Test
     fun restoreBringsBackThePinyinAfterSpaceTapAndPunctuation() {
-        for (finishing in listOf("space", ",", "numbers 3", "tap")) {
+        for (finishing in listOf("space", "，", "numbers 3", "tap")) {
             val rime = FakeRime()
             start()
             arrive(rime)
@@ -144,7 +144,7 @@ class EngineLoadingTest {
 
     @Test
     fun nothingToRestoreAfterRawCommitsOrPlainPunctuation() {
-        for (script in listOf("n i return", "n i language", ",", "numbers 3 .")) {
+        for (script in listOf("n i return", "n i language", "，", "numbers 3 .")) {
             start(ready = true)
             press(script)
             assertNull(script, container.undoTitle)

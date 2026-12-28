@@ -64,11 +64,11 @@ class SharedVectorTest {
     @Test
     fun gestures() {
         val json = load("gestures")
-        val symbols = json.getJSONArray("holdSymbols")
-        assertEquals(
-            (0 until symbols.length()).map { symbols.getJSONArray(it).let { pair -> pair.getString(0) to pair.getString(1) } }.toMap(),
-            KeyboardLayout.holdSymbols,
-        )
+        fun pairs(key: String) = json.getJSONArray(key).let { arr ->
+            (0 until arr.length()).map { arr.getJSONArray(it).let { pair -> pair.getString(0) to pair.getString(1) } }.toMap()
+        }
+        assertEquals(pairs("holdSymbols"), KeyboardLayout.holdSymbols(InputLanguage.ENGLISH))
+        assertEquals(pairs("holdSymbolsChinese"), KeyboardLayout.holdSymbols(InputLanguage.CHINESE))
         val slides = json.getJSONArray("slideCounts")
         for (i in 0 until slides.length()) {
             val pair = slides.getJSONArray(i)
@@ -100,8 +100,13 @@ class SharedVectorTest {
     fun layout() {
         val json = load("layout")
         json.cases("rows").forEach { case ->
-            val rows = KeyboardLayout.rows(page(case.getString("page")), case.getBoolean("shiftLocked"))
-            same(case.get("rows"), rows.map { row -> row.map { listOf(it.id, it.label) } }, "rows ${case["page"]}")
+            val page = page(case.getString("page"))
+            val language = InputLanguage(case.getString("language")) ?: error("Unknown language ${case["language"]}")
+            val shift = shift(case.getString("shift"))
+            val composing = case.getBoolean("composing")
+            val rows = KeyboardLayout.rows(page, shift, language, composing)
+            same(case.get("rows"), rows.map { row -> row.map { listOf(it.id, it.label) } },
+                "rows ${case["page"]} $language $shift $composing")
         }
         json.cases("layouts").forEachIndexed { i, case ->
             val width = case.getFloat("width")
@@ -113,8 +118,9 @@ class SharedVectorTest {
             same(case.get("phoneHeight"), SelectricLayout.phoneHeight(width, height * 2.5f), "layout $i phoneHeight")
         }
         json.cases("keybeds").forEachIndexed { i, case ->
+            val secondRowTen = case.getBoolean("secondRowTen")
             val bed = SelectricLayout.Keybed(
-                LayoutSize(case.getFloat("width"), case.getFloat("height")), case.getBoolean("showsSideKey"),
+                LayoutSize(case.getFloat("width"), case.getFloat("height")), case.getBoolean("showsSideKey"), secondRowTen,
             )
             same(case.get("bay"), rect(bed.bay), "keybed $i bay")
             same(case.get("keys"), bed.keys.map(::rect), "keybed $i keys")
@@ -144,31 +150,40 @@ class SharedVectorTest {
 
     private fun page(name: String) = KeyboardPage.valueOf(name.uppercase())
 
+    private fun shift(name: String): ShiftState = when (name) {
+        "off" -> ShiftState.OFF
+        "oneShot" -> ShiftState.ONE_SHOT
+        "locked" -> ShiftState.LOCKED
+        else -> throw IllegalArgumentException("Unknown shift $name")
+    }
+
     private fun cell(cell: SelectricCharacterMap?) = cell?.let {
         mapOf("row" to it.row, "column" to it.column, "glyph" to it.glyph, "slot" to it.slot, "yaw" to it.yaw, "tilt" to it.tilt)
     }
 
+    private fun wheel(name: String) = TypeWheel.entries.single { it.rawValue == name }
+
     @Test
     fun selectric() {
         val json = load("selectric")
-        json.cases("pages").forEach {
-            val page = page(it.getString("page"))
-            same(it.get("rows"), SelectricCharacterMap.rows(page), "rows $page")
-            same(it.get("wheelRows"), SelectricCharacterMap.wheelRows(page), "wheelRows $page")
-            same(it.get("initialGlyph"), SelectricCharacterMap.initialGlyph(page), "initialGlyph $page")
+        json.cases("wheels").forEach { entry ->
+            val w = wheel(entry.getString("wheel"))
+            same(entry.getJSONArray("bands"), w.bands, "bands $w")
+            assertEquals(entry.getString("home"), w.home)
         }
-        json.cases("cells").forEach {
-            val key = it.getString("key")
-            same(it.get("cell"), cell(SelectricCharacterMap(key, page(it.getString("page")))), "cell $key ${it["page"]}")
+        for (case in json.cases("cells")) {
+            val w = wheel(case.getString("wheel"))
+            val key = case.getString("key")
+            same(case.get("cell"), cell(SelectricCharacterMap(key, w)), "cell $key $w")
         }
         val ink = SelectricInk()
         json.cases("ink").forEachIndexed { i, step ->
-            val page = page(step.getString("page"))
+            val w = wheel(step.getString("wheel"))
             val text = if (step.isNull("text")) null else step.getString("text")
             val result = when (step.getString("op")) {
-                "select" -> ink.select(text!!, page)
-                "restore" -> ink.restore(text, page)
-                else -> ink.cell(page)
+                "select" -> ink.select(text!!, w)
+                "restore" -> ink.restore(text, w)
+                else -> ink.cell(w)
             }
             same(step.get("cell"), cell(result), "ink $i")
         }

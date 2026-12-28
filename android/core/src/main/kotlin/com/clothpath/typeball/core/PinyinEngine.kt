@@ -283,46 +283,35 @@ class PinyinEngine(
     }
 }
 
-/** 中文模式下的标点：半角键位输出全角标点。 */
+/** 中文标点：键 id 已是要上屏的字；只剩数字后先上半角（R41）与省略号、破折号双写。 */
 object ChinesePunctuation {
+    private val digitMarks = setOf("，", "。", "：")
+
     fun convert(text: String, after: String?): String {
-        // 3.14、10:30、1,000 中的符号保持半角。
         val last = after?.lastGrapheme()
-        if ((text == "." || text == "," || text == ":") && last != null && last.isASCII && last.isNumber) return text
+        if (text in digitMarks && last != null && last.singleOrNull() in '0'..'9') {
+            return when (text) {
+                "，" -> ","
+                "。" -> "."
+                else -> ":"
+            }
+        }
         return when (text) {
-            "," -> "，"
-            "." -> "。"
-            "?" -> "？"
-            "!" -> "！"
-            ":" -> "："
-            ";" -> "；"
-            "(" -> "（"
-            ")" -> "）"
-            "<" -> "《"
-            ">" -> "》"
-            "[" -> "【"
-            "]" -> "】"
-            "\\" -> "、"
-            "^" -> "……"
-            "_" -> "——"
-            "\"" -> if (opens('“', '”', after)) "“" else "”"
-            "'" -> if (opens('‘', '’', after)) "‘" else "’"
-            "’" -> "、"
+            "…" -> "……"
+            "—" -> "——"
             else -> text
         }
     }
 
-    /** R41：这个标点先上了半角，下一个键还可能让它改成全角。 */
+    /** R41：[mark] 是已写进正文的半角 `,` `.` `:`；紧邻前一个是 ASCII 数字且不是行首纯数字编号时还可能改回全角。 */
     fun isRevisable(mark: String, after: String): Boolean {
-        if ((mark != "." && mark != "," && mark != ":") || convert(mark, after) != mark) return false
+        if (mark != "," && mark != "." && mark != ":") return false
+        val last = after.lastOrNull()
+        if (last == null || last !in '0'..'9') return false
         // R41.3 行首只有数字的 "." 是编号。
         val line = after.substring(after.indexOfLast { it.toString().isNewline } + 1)
         return mark != "." || !line.all { it in '0'..'9' }
     }
-
-    /** 上下文里最近的一个引号若是左引号，则这次闭合。 */
-    private fun opens(left: Char, right: Char, context: String?) =
-        context?.lastOrNull { it == left || it == right } != left
 }
 
 /** R44 查后续词的规则。 */

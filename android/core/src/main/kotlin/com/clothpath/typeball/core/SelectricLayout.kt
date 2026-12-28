@@ -23,13 +23,16 @@ enum class SelectricSideKey {
  * bottom inset. Only the lengths of the rails and key faces vary.
  */
 data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed: LayoutRect) {
-    class Keybed(size: LayoutSize, showsSideKey: Boolean = true) {
+    class Keybed(size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false) {
         val bay: LayoutRect
         val keys: List<LayoutRect>
         val rows: List<LayoutRect>
-        /** The housing is drawn in bands because the bay or the first row moved (R18). */
+        /** 每个视觉行的槽号，行内按视觉从左到右。 */
+        val slotRanges: List<List<Int>>
+        /** The housing is drawn in bands because the bay, first row or second row moved (R18, 槽 34). */
         val usesVerticalBands: Boolean
         val showsBadge: Boolean
+        val secondRowTen: Boolean = secondRowTen
         private val fullHeight: Float
         private val columnPitch: Float
         private val rowGap: Float
@@ -66,23 +69,33 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             bay = LayoutRect(11 * sx, 0f, 368 * sx, bayHeight)
             val bottomSpace = (76.65f + 4 * 51) * sy
             val pitch = if (first != 76.65f * sy) (bottomSpace - first) / 4 else 51 * sy
-            usesVerticalBands = abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
+            usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
             showsBadge = badgeInGap
             val column = 362.7f * sx / 9.88f
             val gap = column * 0.12f
             val left = (w - 10 * column) / 2
+            // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
+            val slotRanges = listOf(
+                (0 until 10).toList(),
+                if (secondRowTen) (10 until 19).toList() + tenthKey else (10 until 19).toList(),
+                (19 until 28).toList(),
+                listOf(28, comma, globe, space, period, 31),
+            )
+            this.slotRanges = slotRanges
             val weights = listOf(
                 List(10) { 1f },
-                List(9) { 1f },
+                if (secondRowTen) List(10) { 1f } else List(9) { 1f },
                 listOf(1.5f) + List(7) { 1f } + 1.5f,
                 // Without a side key its width goes to the space bar.
-                listOf(1.4f, if (showsSideKey) 1.1f else 0f, 1.0f, if (showsSideKey) 3.5f else 4.6f, 1.0f, 2.0f),
+                listOf(
+                    1.4f, if (showsSideKey) 1.1f else 1.0f, if (showsSideKey) 1.0f else 0f,
+                    if (showsSideKey) 3.5f else 4.6f, 1.0f, 2.0f,
+                ),
             )
-            // Indexed by slot; the bottom row is not in slot order.
             val faces = MutableList(slotCount) { LayoutRect.zero }
             val bands = ArrayList<LayoutRect>()
             weights.forEachIndexed { r, widths ->
-                var x = left + if (r == 1) column / 2 else 0f
+                var x = left + if (r == 1 && !secondRowTen) column / 2 else 0f
                 val y = first + r * pitch
                 val edge = max(0f, left - column / 2)
                 bands.add(LayoutRect(edge, y - rowGap / 2, w - edge * 2, pitch))
@@ -155,12 +168,9 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             const val space = 30
             const val comma = 32
             const val period = 33
-            const val slotCount = 34
+            const val tenthKey = 34
+            const val slotCount = 35
             const val cameraSpan = 2.24f
-            /** The slots of each row, left to right. */
-            val slotRanges: List<List<Int>> = listOf(
-                (0 until 10).toList(), (10 until 19).toList(), (19 until 28).toList(), listOf(28, globe, comma, space, period, 31),
-            )
         }
     }
 
@@ -213,70 +223,49 @@ class SelectricCharacterMap private constructor(val row: Int, val column: Int, v
         // Centre latitudes of the three engraved bands on the slightly flattened shell.
         private val latitudes = floatArrayOf(29.5815625f, -7.0625f, -43.7065625f)
 
-        // Physical bands in Keyboard.blend. Alternate wheels use the same detents.
-        private val bands = listOf("1234RETYZUQW56", "7890FGHIJPOX&+", "?!#@VALKMNBCDS")
-            .map { band -> band.map { it.toString() } }
-
-        fun rows(page: KeyboardPage): List<List<String>> =
-            KeyboardLayout.rows(page).take(3).map { row -> row.filter { it.id.length == 1 }.map { it.label } }
-
-        private val pages = KeyboardPage.entries.associateWith { rows(it) }
-
-        internal fun wheelRows(page: KeyboardPage): List<List<String>> {
-            if (page == KeyboardPage.LETTERS) return bands
-            val keys = rows(page).flatten()
-            val mapping = rows(KeyboardPage.LETTERS).flatten().zip(keys).toMap()
-            return bands.map { band -> band.mapIndexed { index, letter -> mapping[letter] ?: keys[index] } }
+        /** 全角标点折成球上的字模后再查。 */
+        fun foldPunctuation(char: Char): Char = when (char) {
+            '，' -> ','; '。' -> '.'; '：' -> ':'; '；' -> ';'; '！' -> '!'; '？' -> '?'
+            '（' -> '('; '）' -> ')'; '［' -> '['; '］' -> ']'
+            '《' -> '<'; '》' -> '>'; '【' -> '['; '】' -> ']'
+            '…' -> '.'; '—' -> '-'
+            else -> char
         }
 
-        fun initialGlyph(page: KeyboardPage): String = when (page) {
-            KeyboardPage.LETTERS -> "T"
-            KeyboardPage.NUMBERS -> "5"
-            KeyboardPage.SYMBOLS -> "#"
-        }
-
-        operator fun invoke(key: String, page: KeyboardPage): SelectricCharacterMap? {
+        operator fun invoke(key: String, wheel: TypeWheel): SelectricCharacterMap? {
             if (key.graphemeCount() != 1) return null
-            val symbol = key.uppercase()
-            pages.getValue(page).forEachIndexed { r, letters ->
-                val c = letters.indexOf(symbol)
-                if (c >= 0) {
-                    val letter = pages.getValue(KeyboardPage.LETTERS)[r].getOrNull(c) ?: return null
-                    val band = bands.indexOfFirst { letter in it }
-                    if (band < 0) return null
-                    return SelectricCharacterMap(band, bands[band].indexOf(letter), symbol)
-                }
+            val symbol = foldPunctuation(key[0]).toString()
+            wheel.bands.forEachIndexed { r, band ->
+                val c = band.indexOf(symbol)
+                if (c >= 0) return SelectricCharacterMap(r, c, symbol)
             }
             return null
         }
     }
 }
 
-/**
- * Only the latest printable key carries ink, and keeps it. Switching wheels hides that selection until
- * its wheel returns or a different character is struck.
- */
+/** Only the latest printable key on each wheel carries ink. */
 class SelectricInk {
-    private var last: Pair<KeyboardPage, SelectricCharacterMap>? = null
+    private var last: Pair<TypeWheel, SelectricCharacterMap>? = null
 
-    fun select(key: String, page: KeyboardPage): SelectricCharacterMap? {
-        val cell = SelectricCharacterMap(key, page) ?: return null
-        last = page to cell
+    /** 按键 id 是小写字母；letters 球上敲对应的大写字模。 */
+    fun select(key: String, wheel: TypeWheel): SelectricCharacterMap? {
+        val lookup = if (wheel == TypeWheel.LETTERS && key.length == 1 && key[0] in 'a'..'z') key.uppercase() else key
+        val cell = SelectricCharacterMap(lookup, wheel) ?: return null
+        last = wheel to cell
         return cell
     }
 
-    /** Use the editor's result. Never guess a character when context is withheld. */
-    fun restore(before: String?, page: KeyboardPage): SelectricCharacterMap? {
+    /** 按正文原样精确匹配当前球，不折大小写。 */
+    fun restore(before: String?, wheel: TypeWheel): SelectricCharacterMap? {
         last = null
         val character = before?.lastGrapheme() ?: return null
-        select(character, page)?.let { return it }
-        for (other in KeyboardPage.entries) {
-            if (other != page && select(character, other) != null) break
-        }
-        return null
+        val cell = SelectricCharacterMap(character, wheel) ?: return null
+        last = wheel to cell
+        return cell
     }
 
-    fun cell(page: KeyboardPage): SelectricCharacterMap? = last?.takeIf { it.first == page }?.second
+    fun cell(wheel: TypeWheel): SelectricCharacterMap? = last?.takeIf { it.first == wheel }?.second
 }
 
 enum class SelectricSound(val gain: Float) {

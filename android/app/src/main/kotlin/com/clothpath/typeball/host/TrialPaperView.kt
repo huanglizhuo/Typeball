@@ -342,5 +342,5 @@ private val hanLatin by lazy {
     if (Build.VERSION.SDK_INT >= 29) Transliterator.getInstance("Han-Latin; NFD; [:Nonspacing Mark:] Remove") else null
 }
 
-private fun pinyin(character: String): String? =
+internal fun pinyin(character: String): String? =
     if (Build.VERSION.SDK_INT >= 29) hanLatin?.transliterate(character) else null

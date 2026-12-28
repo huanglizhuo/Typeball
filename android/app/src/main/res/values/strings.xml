@@ -98,8 +98,6 @@
     <string name="key_next_keyboard">Next keyboard</string>
     <string name="key_language">Switch Chinese or English</string>
     <string name="key_return">Return</string>
-    <string name="key_ellipsis">Ellipsis</string>
-    <string name="key_dash">Dash</string>
     <string name="switch_input_method">Choose input method</string>
     <string name="shift_on">On</string>
     <string name="shift_locked">Locked</string>

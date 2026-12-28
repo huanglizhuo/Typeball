@@ -11,7 +11,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.FunctionKeyID
-import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.TypeWheel
+import com.clothpath.typeball.core.SelectricInk
 import com.clothpath.typeball.core.SelectricCharacterMap
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.host.RootActivity
@@ -108,7 +109,7 @@ class SelectricElementTest {
 
     // The same states, in the same order, as the iOS reference harness.
     private fun apply(state: Int, e: SelectricElement) {
-        fun page(p: KeyboardPage) = e.setPage(p, animated = false)
+        fun page(w: TypeWheel) = e.setWheel(w, animated = false)
         fun strike(key: String, elapsed: Double) {
             val t = now()
             e.select(key, t, 0.0)
@@ -121,13 +122,13 @@ class SelectricElementTest {
             3 -> strike("A", 0.180)
             4 -> e.select("Q", now(), 0.0)
             5 -> strike("M", 0.044)
-            6 -> page(KeyboardPage.NUMBERS)
-            7 -> { page(KeyboardPage.NUMBERS); strike("1", 0.044) }
-            8 -> { page(KeyboardPage.NUMBERS); strike("&", 0.044) }
-            9 -> page(KeyboardPage.SYMBOLS)
-            10 -> { page(KeyboardPage.SYMBOLS); strike("=", 0.044) }
-            11 -> { val t = now(); e.setPage(KeyboardPage.NUMBERS, true); e.advance(t + 0.055) }
-            12 -> { val t = now(); e.setPage(KeyboardPage.NUMBERS, true); e.advance(t + 0.195) }
+            6 -> page(TypeWheel.NUMBERS)
+            7 -> { page(TypeWheel.NUMBERS); strike("1", 0.044) }
+            8 -> { page(TypeWheel.NUMBERS); strike("&", 0.044) }
+            9 -> page(TypeWheel.SYMBOLS)
+            10 -> { page(TypeWheel.SYMBOLS); strike("=", 0.044) }
+            11 -> { val t = now(); e.setWheel(TypeWheel.NUMBERS, true); e.advance(t + 0.055) }
+            12 -> { val t = now(); e.setWheel(TypeWheel.NUMBERS, true); e.advance(t + 0.195) }
             13 -> { val t = now(); e.select("A", t, 0.1); e.advance(t + 0.05) }
             14 -> { val t = now(); e.select("A", t, 0.0); e.backspace("XP", t); e.advance(t + 0.044) }
             15 -> strike("P", 0.044)
@@ -150,7 +151,8 @@ class SelectricElementTest {
         elements.forEachIndexed { i, element ->
             assertEquals("GL errors in $i", 0, element.renderer.errors)
             val image = bitmap(element)
-            assertTrue("state $i is blank", opaquePixels(image) > image.width * image.height / 3)
+            // 11、12 是换球途中旧球已沉下去的画面，球在机芯窗下沿之下，画面大面积透明是正常的。
+            if (i != 11 && i != 12) assertTrue("state $i is blank", opaquePixels(image) > image.width * image.height / 3)
             File(directory, "$i.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         // What SurfaceFlinger actually composites (premultiplied edges over the background).
@@ -207,9 +209,9 @@ class SelectricElementTest {
         }
         assertNull(element.escapementTime)
         assertTrue(sounds.toString(), SelectricSound.IMPACT in sounds)
-        run { element.setPage(KeyboardPage.NUMBERS, true) }
-        run { element.setPage(KeyboardPage.SYMBOLS, true) }
-        run { element.setPage(KeyboardPage.LETTERS, true) }
+        run { element.setWheel(TypeWheel.NUMBERS, true) }
+        run { element.setWheel(TypeWheel.SYMBOLS, true) }
+        run { element.setWheel(TypeWheel.LETTERS, true) }
         run { element.backspace("", now()) }
         assertEquals(0f, element.dropDepth)
         settle(element)
@@ -252,7 +254,7 @@ class SelectricElementTest {
 
     private fun seconds() = System.nanoTime() / 1e9
 
-    private fun dieSlot(key: String, page: KeyboardPage = KeyboardPage.LETTERS) = SelectricCharacterMap(key, page)!!.slot
+    private fun dieSlot(key: String, wheel: TypeWheel = TypeWheel.LETTERS) = SelectricInk().select(key, wheel)!!.slot
 
     /** A tap as the keyboard makes it: aim at contact, strike when the key bottoms out. */
     private fun SelectricElement.type(key: String, at: Double) {
@@ -317,17 +319,18 @@ class SelectricElementTest {
         val element = add(0, 0, 120)
         main {
             val t = seconds()
-            element.type("c", t)
-            element.backspace("ab", t + 2)
-            element.assertInk(dieSlot("b"), 0f)
+            element.type("C", t)
+            element.backspace("AB", t + 2)
+            element.assertInk(dieSlot("B"), 0f)
             element.advance(t + 2.04)
-            element.assertInk(dieSlot("b"), 0f)
+            element.assertInk(dieSlot("B"), 0f)
             element.advance(t + 3)
-            element.assertInk(dieSlot("b"), 1f)
-            element.backspace("bb", t + 4)
-            element.assertInk(dieSlot("b"), 1f)
+            element.assertInk(dieSlot("B"), 1f)
+            element.backspace("BB", t + 4)
+            element.assertInk(dieSlot("B"), 1f)
             element.advance(t + 5)
-            element.backspace(null, t + 6)
+            // restore 精确区分大小写：大写球找不到小写 b，回 home 且不上墨。
+            element.backspace("ab", t + 6)
             element.advance(t + 7)
             element.assertInk(-1, 0f)
         }
@@ -339,20 +342,190 @@ class SelectricElementTest {
         main {
             val t = seconds()
             element.type("a", t)
-            element.setPage(KeyboardPage.NUMBERS, animated = false)
+            element.setWheel(TypeWheel.NUMBERS, animated = false)
             element.assertInk(-1, 0f)
-            element.setPage(KeyboardPage.LETTERS, animated = false)
+            element.setWheel(TypeWheel.LETTERS, animated = false)
             element.assertInk(dieSlot("a"), 1f)
 
             // Struck while the wheel is still being exchanged: not black before contact.
-            element.setPage(KeyboardPage.NUMBERS, animated = true)
+            element.setWheel(TypeWheel.NUMBERS, animated = true)
             val press = seconds()
             element.select("5", press, 0.108)
             element.strike(press + 0.02)
             element.advance(press + 0.08) // new wheel up, before contact
-            element.assertInk(dieSlot("5", KeyboardPage.NUMBERS), 0f)
+            element.assertInk(dieSlot("5", TypeWheel.NUMBERS), 0f)
             element.advance(press + 1)
-            element.assertInk(dieSlot("5", KeyboardPage.NUMBERS), 1f)
+            element.assertInk(dieSlot("5", TypeWheel.NUMBERS), 1f)
         }
     }
+
+    // 约定 D：换球动画与刚打完的字。
+
+    private fun SelectricElement.advanceUntilIdle(timeoutSec: Double = 2.0) {
+        val start = now()
+        while (isAnimating && now() - start < timeoutSec) {
+            advance(now())
+            Thread.sleep(8)
+        }
+        advance(now())
+    }
+
+    @Test
+    fun oneShotStrikeLandsInkBeforeWheelDropsAndKeepsOldInkWhileSinking() {
+        val element = add(0, 0, 120)
+        main {
+            val cell = SelectricInk().select("a", TypeWheel.LETTERS)!!
+            val t = now()
+            element.select("a", t, 0.108)
+            element.strike(t + 0.055)
+            element.advance(t + 0.06)
+            element.setWheel(TypeWheel.LOWERCASE, animated = true)
+
+            // 击打接触在 t+0.108、色带离纸约 strikeStart+0.14（t+0.204）：此前不下沉。
+            element.advance(t + 0.17)
+            assertEquals(0f, element.dropDepth, 0.0001f)
+            assertEquals(TypeWheel.LETTERS, element.currentWheel)
+            assertEquals(cell.slot, element.shownFrame.slot)
+            assertEquals(1f, element.shownFrame.ink, 0.001f)
+            assertTrue(element.shownFrame.offsetY > -0.01f)
+
+            // 下沉途中仍是旧球且保持墨色；去掉随下沉的 ±90° 自转（spin 只随瞄准角变）。
+            element.advance(t + 0.29)
+            assertTrue(element.dropDepth > 0f)
+            assertTrue(element.dropDepth < 1f)
+            assertEquals(TypeWheel.LETTERS, element.shownFrame.wheel)
+            assertEquals(cell.yaw, element.shownFrame.spin, 0.001f)
+            assertEquals(1f, element.shownFrame.ink, 0.001f)
+
+            // 上升段单调从沉底回到 0，不来回弹跳。
+            element.advance(t + 0.34)
+            val d1 = element.dropDepth
+            element.advance(t + 0.38)
+            val d2 = element.dropDepth
+            element.advance(t + 0.42)
+            val d3 = element.dropDepth
+            assertTrue("$d1 $d2 $d3", d1 > d2 && d2 > d3 && d1 <= 1f && d3 >= 0f)
+
+            element.advanceUntilIdle()
+            assertEquals(TypeWheel.LOWERCASE, element.currentWheel)
+            assertEquals(0f, element.dropDepth)
+            assertEquals(0f, element.shownFrame.ink)
+        }
+    }
+
+    @Test
+    fun keyDuringExchangeCompressesItAndAlignsBeforeContact() {
+        val element = add(0, 0, 120)
+        main {
+            element.setWheel(TypeWheel.NUMBERS, animated = false)
+            val cell = SelectricCharacterMap("π", TypeWheel.SYMBOLS)!!
+            val t = now()
+            element.setWheel(TypeWheel.SYMBOLS, animated = true)
+            element.advance(t + 0.04)
+            assertTrue(element.dropDepth > 0f)
+
+            val press = now()
+            assertTrue(element.select("π", press, 0.108))
+            element.strike(press + 0.01)
+            // 压缩后在转动时间内完成换球并对准新字；对准（exchange.end）前不落墨。
+            element.advance(press + 0.06)
+            assertEquals(TypeWheel.SYMBOLS, element.currentWheel)
+            assertEquals(0f, element.shownFrame.ink, 0.0001f)
+            element.advanceUntilIdle()
+            assertEquals(0f, element.dropDepth, 0.0001f)
+            assertEquals(TypeWheel.SYMBOLS, element.shownFrame.wheel)
+            assertEquals(cell.yaw, element.shownFrame.spin, 0.001f)
+            assertEquals(cell.tilt, element.shownFrame.pitch, 0.001f)
+            assertEquals(1f, element.shownFrame.ink, 0.001f)
+        }
+    }
+
+    @Test
+    fun revertingTargetBeforeSwapCancelsExchangeAndRisesInPlace() {
+        val element = add(0, 0, 120)
+        main {
+            val t = now()
+            element.setWheel(TypeWheel.NUMBERS, animated = true)
+            element.advance(t + 0.06)
+            assertTrue(element.dropDepth > 0.01f)
+            element.setWheel(TypeWheel.LETTERS, animated = true)
+            assertNull(element.pendingExchangeWheel)
+            // 原地升回：dropDepth 不再涨到 1，也不换球。
+            element.advance(t + 0.2)
+            assertTrue(element.dropDepth < 0.5f)
+            assertEquals(TypeWheel.LETTERS, element.currentWheel)
+            element.advanceUntilIdle()
+            assertEquals(0f, element.dropDepth)
+            assertEquals(TypeWheel.LETTERS, element.currentWheel)
+        }
+    }
+
+    @Test
+    fun keyWithoutDieOnCurrentWheelDoesNotMoveOrStrike() {
+        val element = add(0, 0, 120)
+        main {
+            val t = now()
+            assertFalse(element.select("'", t, 0.108))
+            element.strike(t + 0.01)
+            element.advance(t + 0.2)
+            assertEquals(0f, element.strikeDepth)
+            assertFalse(element.isAnimating)
+        }
+    }
+
+    @Test
+    fun keyDuringRiseCompressesRiseMonotonicallyWithoutBounce() {
+        val element = add(0, 0, 120)
+        main {
+            val t = now()
+            element.setWheel(TypeWheel.NUMBERS, animated = true)
+            // 已装上 numbers 球且正在升起（过了 stowed，pendingWheel 已清空）。
+            element.advance(t + 0.20)
+            assertEquals(TypeWheel.NUMBERS, element.currentWheel)
+            assertNull(element.pendingExchangeWheel)
+            val before = element.dropDepth
+            assertTrue("expected mid-rise, got $before", before in 0.05f..0.95f)
+
+            val press = t + 0.20
+            assertTrue(element.select("5", press, 0.108))
+            element.strike(press + 0.01)
+            var prev = before
+            for (step in 1..9) {
+                element.advance(press + 0.012 * step)
+                val d = element.dropDepth
+                assertTrue("rise must not bounce back up at step $step: $prev -> $d", d <= prev + 0.0005f)
+                prev = d
+            }
+            element.advance(press + 0.11)
+            assertEquals(0f, element.dropDepth, 0.0005f)
+        }
+    }
+
+    @Test
+    fun backspaceDuringExchangeLeavesRestoredCharacterBlackOnNewBall() {
+        val element = add(0, 0, 120)
+        main {
+            val t = now()
+            element.setWheel(TypeWheel.NUMBERS, animated = true)
+            element.advance(t + 0.05)
+            assertEquals(TypeWheel.NUMBERS, element.pendingExchangeWheel)
+            val cell = SelectricCharacterMap("5", TypeWheel.NUMBERS)!!
+            element.backspace("a5", t + 0.06)
+            element.advance(t + 1.0)
+            assertEquals(cell.slot, element.shownFrame.slot)
+            assertEquals(1f, element.shownFrame.ink, 0f)
+            assertFalse(element.isAnimating)
+        }
+    }
+
+    @Test
+    fun preloadsAllFourWheelsLettersFirst() {
+        assertEquals(
+            listOf(TypeWheel.LETTERS, TypeWheel.LOWERCASE, TypeWheel.NUMBERS, TypeWheel.SYMBOLS),
+            SelectricElement.preloadWheelsOrder,
+        )
+        val element = add(0, 0, 120)
+        main { element.preloadWheels() }
+    }
 }
+

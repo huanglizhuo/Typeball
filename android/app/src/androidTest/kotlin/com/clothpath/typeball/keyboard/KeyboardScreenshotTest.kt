@@ -65,11 +65,14 @@ class KeyboardScreenshotTest {
     fun everyState() = KeyboardHost().use { host ->
         host.idle(1500)
         host.state("letters") {}
-        host.state("numbers") { it.setRows(KeyboardLayout.rows(KeyboardPage.NUMBERS)) }
-        host.state("symbols") { it.setRows(KeyboardLayout.rows(KeyboardPage.SYMBOLS)) }
-        host.state("shift") { it.setShiftState(ShiftState.ONE_SHOT) }
+        host.state("numbers") { it.setRows(KeyboardLayout.rows(KeyboardPage.NUMBERS)); it.setShiftState(ShiftState.OFF) }
+        host.state("symbols") { it.setRows(KeyboardLayout.rows(KeyboardPage.SYMBOLS)); it.setShiftState(ShiftState.OFF) }
+        host.state("shift") {
+            it.setRows(KeyboardLayout.rows(KeyboardPage.LETTERS, ShiftState.ONE_SHOT))
+            it.setShiftState(ShiftState.ONE_SHOT)
+        }
         host.state("locked") {
-            it.setRows(KeyboardLayout.rows(KeyboardPage.LETTERS, shiftLocked = true))
+            it.setRows(KeyboardLayout.rows(KeyboardPage.LETTERS, ShiftState.LOCKED))
             it.setShiftState(ShiftState.LOCKED)
         }
         val slots = listOf(3, 19, 30, 31)

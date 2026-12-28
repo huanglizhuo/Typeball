@@ -103,7 +103,7 @@ class ChineseBoundaryImeTest {
         tapBarItem("\u300A\u300B")
         assertEquals("\u300A\u300B", text())
         assertEquals(1, selectionStart())
-        tapKey("\u2019")
+        tapKey("\u3001")
         assertEquals("\u300A\u3001\u300B", text())
         assertEquals(2, selectionStart())
         tapKey("letters")

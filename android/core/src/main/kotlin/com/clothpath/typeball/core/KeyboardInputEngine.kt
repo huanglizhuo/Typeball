@@ -37,8 +37,6 @@ class KeyboardInputEngine {
         return true
     }
 
-    fun rows(): List<KeyRow> = KeyboardLayout.rows(page, shiftLocked = shift == ShiftState.LOCKED)
-
     /**
      * 控制器在上下文可能变化时调用。[position] 由宿主报告的内容组成（null = 未提供），
      * 只有它变了才算换了位置，重复或迟到的回调不会重新点亮。返回 shift 状态是否变化。
@@ -94,7 +92,7 @@ class KeyboardInputEngine {
             FunctionKeyID.nextKeyboard -> {} // The hosting input service handles this UI event.
             FunctionKeyID.settings -> event.openSettings = true
             else -> if (keyID in KeyboardLayout.printableIDs) {
-                if (page == KeyboardPage.LETTERS && keyID.isLetter && keyID.isLowercase) {
+                if (page == KeyboardPage.LETTERS && keyID.length == 1 && keyID[0] in 'a'..'z') {
                     val upper = shift != ShiftState.OFF || shiftHeld
                     spentPosition = position
                     event.insertedText = if (upper) keyID.uppercase() else keyID
@@ -112,7 +110,8 @@ class KeyboardInputEngine {
             }
         }
         // 字母以外的键改了正文：之后的位置重新判断。
-        if (event.deleteCount > 0 || event.insertedText?.firstOrNull()?.isLetter() == false) spentPosition = null
+        val first = event.insertedText?.firstOrNull()
+        if (event.deleteCount > 0 || (first != null && first !in 'a'..'z' && first !in 'A'..'Z')) spentPosition = null
         return event
     }
 

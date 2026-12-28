@@ -9,7 +9,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.Shader
 import androidx.core.content.ContextCompat
 import com.clothpath.typeball.R
@@ -57,7 +59,6 @@ internal class SelectricChassis(private val context: Context) {
     fun setGeometry(metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
         barHeight = metrics.bar.height
         bands = if (keybed.usesVerticalBands) housingBands(keybed, barHeight, metrics.casting.height) else emptyList()
-        seamKey = ""
     }
 
     /** Source [s0]..[s1] drawn at [d0]..[d1]; [cross] is a second source strip blended in from top to bottom. */
@@ -88,7 +89,9 @@ internal class SelectricChassis(private val context: Context) {
             bands.add(Band(95.2f, 96.9f, bayBottom, row0TopCut, 111.6f to 112.95f, badgePatch = kb.showsBadge))
         }
         for (r in 0 until 4) {
-            val topSource = 114.65f + r * 51
+            // 10 键页的第二排没有源图：借第一排的插座带，目标位置仍用第二排自己的几何。
+            val sourceRow = if (r == 1 && kb.secondRowTen) 0 else r
+            val topSource = 114.65f + sourceRow * 51
             val bottomSource = topSource + 43.9f
             val key = kb.keys[rowStart[r]]
             val top = barHeight + key.minY
@@ -161,7 +164,7 @@ internal class SelectricChassis(private val context: Context) {
         val width = rect.width().roundToInt()
         val height = (ceil(band.d1 * density) - top).toInt()
         if (width <= 0 || height <= 0) return
-        val key = "$housing,$width,$height"
+        val key = "$housing,$width,$height,${band.s0},${band.d0},${band.d1}"
         if (key != seamKey) {
             seamKey = key
             seam = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
@@ -405,15 +408,17 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     }
 
     private fun drawLegend(canvas: Canvas, text: String, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
+        if (text.isEmpty()) return
         val multi = text.codePointCount(0, text.length) > 1
-        val size = minOf(23f, side * 0.46f, h * 0.34f)
+        val lower = !multi && text[0] in 'a'..'z'
+        val size = minOf(23f, side * 0.46f, h * 0.34f) * (if (lower) 0.92f else 1f)
         val font = if (quiet) IosFont.semibold else if (multi) IosFont.bold else IosFont.legend(context)
-        var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(19f, size * 1.17f) else size
+        var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(19f, size * 1.12f) else size
         val cjk = text[0].code >= 0x2e80
         fun apply() {
             font.apply(paint, points * density)
             // The width calibration is for Latin; CJK is already 1 em wide, as in PingFang.
-            if (cjk) paint.textScaleX = 1f
+            paint.textScaleX = if (cjk) 1f else paint.textScaleX
         }
         apply()
         // adjustsFontSizeToFitWidth, minimumScaleFactor 0.6
@@ -424,11 +429,27 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
             points *= max(0.6f, room / width)
             apply()
         }
+        if (!paint.hasGlyph(text)) {
+            // Arimo 缺 √ ✓ ™ 等字模时走系统字体回退链。
+            paint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            paint.textScaleX = 1f
+        }
         paint.color = if (quiet) colors.spaceLegend else ink
+        val baseline = font.baseline(y, points * density) + if (cjk) 0.8f * density else if (lower) 0.5f * density else 0f
+        if (!multi && !Character.isLetter(text[0]) && !Character.isDigit(text[0])) {
+            // 全角标点等单字墨偏离全角框中心：按 getTextBounds 的实际字墨水平居中（角标不动）。
+            val bounds = Rect()
+            paint.getTextBounds(text, 0, text.length, bounds)
+            if (bounds.width() > 0) {
+                paint.textAlign = Paint.Align.LEFT
+                val left = x - (bounds.left + bounds.width() / 2f) * paint.textScaleX
+                canvas.drawText(text, left, baseline, paint)
+                paint.color = -0x1000000
+                return
+            }
+        }
         paint.textAlign = Paint.Align.CENTER
-        // 中/英: Noto CJK sits higher than PingFang.
-        val drop = if (cjk) 0.8f * density else 0f
-        canvas.drawText(text, x, font.baseline(y, points * density) + drop, paint)
+        canvas.drawText(text, x, baseline, paint)
         paint.color = -0x1000000
     }
 

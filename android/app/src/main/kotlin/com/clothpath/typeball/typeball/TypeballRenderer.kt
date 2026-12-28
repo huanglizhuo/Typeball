@@ -13,14 +13,14 @@ import android.opengl.Matrix
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.TypeWheel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One immutable pose, handed from the main thread to the GL thread. */
 internal data class TypeballFrame(
-    val page: KeyboardPage,
+    val wheel: TypeWheel,
     val spin: Float,
     val pitch: Float,
     val offsetY: Float,
@@ -62,6 +62,11 @@ internal class TypeballRenderer(
         if (next == frame) return
         frame = next
         request()
+    }
+
+    /** 预先把字球网格与遮挡图在 GL 线程载入并缓存；换球时主线程不读盘。 */
+    fun preload(wheels: List<TypeWheel>) {
+        Gpu.handler.post { Gpu.preload(assets, art, wheels) }
     }
 
     private fun request() {
@@ -205,6 +210,19 @@ private object Gpu {
 
     fun makeCurrent(window: EGLSurface) = EGL14.eglMakeCurrent(display, window, window, context)
 
+    fun preload(assets: AssetManager, art: String, wheels: List<TypeWheel>) {
+        try {
+            ensureContext()
+            if (!EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, context)) return
+            for (wheel in wheels) {
+                texture(assets, "$art/typeball-${wheel.rawValue}-occlusion.png", color = false, repeat = false)
+                mesh(assets, "$art/typeball-${wheel.rawValue}.bin")
+            }
+        } catch (error: Exception) {
+            Log.w("Typeball", "Typeball preload failed", error)
+        }
+    }
+
     fun swap(window: EGLSurface) = EGL14.eglSwapBuffers(display, window)
 
     fun release(window: EGLSurface, target: Target?) {
@@ -275,17 +293,17 @@ private object Gpu {
             scene = program(SCENE_VERTEX, SCENE_FRAGMENT)
             downsample = program(FULLSCREEN_VERTEX, DOWNSAMPLE_FRAGMENT)
         }
-        val page = pose.page.name.lowercase()
+        val wheel = pose.wheel.rawValue
         // Loaded (and cached) before any state is bound: uploads change the bindings.
         val maps = listOf(
             "satinStudio" to "nickel", "frostStudio" to "frost", "bevelStudio" to "bevel",
-            "grainField" to "grain", "dieVisibility" to "$page-occlusion",
+            "grainField" to "grain", "dieVisibility" to "$wheel-occlusion",
         ).map { (uniform, name) ->
             val color = name != "grain" && !name.endsWith("occlusion")
             uniform to texture(assets, "$art/typeball-$name.png", color, repeat = name == "grain")
         }
         val shell = mesh(assets, "$art/typeball-shell.bin")
-        val dies = mesh(assets, "$art/typeball-$page.bin")
+        val dies = mesh(assets, "$art/typeball-$wheel.bin")
 
         // carriagePivot: translate, then pitch. ballNode: spin about its own polar axis.
         val model = FloatArray(16)
@@ -383,6 +401,7 @@ private object Gpu {
         val buffers = IntArray(2)
         glGenVertexArrays(1, array, 0)
         glGenBuffers(2, buffers, 0)
+        check(array[0] != 0 && buffers.all { it != 0 }) { "VAO/VBO creation failed for $path" }
         glBindVertexArray(array[0])
         glBindBuffer(GL_ARRAY_BUFFER, buffers[0])
         data.position(4)

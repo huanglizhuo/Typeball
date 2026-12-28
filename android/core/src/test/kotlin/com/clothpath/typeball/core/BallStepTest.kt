@@ -279,7 +279,7 @@ class BallStepTest {
         assertEquals(11, cell)
         press(FunctionKeyID.numbers, ",")
         assertEquals(12, cell)
-        press("^")
+        press("…")
         assertEquals("……", proxy.text.takeLast(2))
         assertEquals(14, cell)
         press(FunctionKeyID.letters)

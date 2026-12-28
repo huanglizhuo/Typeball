@@ -37,27 +37,39 @@ class HoldAndSlideTest {
     private fun lift() = keyboard.onDeleteSlideEnd!!(true)
 
     @Test
-    fun everyLetterHoldsTheCharacterInItsSlotOnTheNumberPage() {
-        assertEquals(('a'..'z').map { "$it" }.toSet(), KeyboardLayout.holdSymbols.keys)
-        fun slots(page: KeyboardPage) = KeyboardLayout.rows(page).take(3)
-            .map { row -> row.map { it.id }.filter { it.length == 1 } }
-        val letters = slots(KeyboardPage.LETTERS)
-        val numbers = slots(KeyboardPage.NUMBERS)
-        for ((row, ids) in letters.withIndex()) ids.forEachIndexed { slot, id ->
-            assertEquals(id, numbers[row][slot], KeyboardLayout.holdSymbols[id])
+    fun holdSymbolsFollowLanguageAndId() {
+        val en = KeyboardLayout.holdSymbols(InputLanguage.ENGLISH)
+        assertEquals(('a'..'z').map { "$it" }.toSet(), en.keys)
+        for ((id, symbol) in mapOf("a" to "@", "d" to "$", "k" to "(", "l" to ")", "z" to "*", "x" to "\"", "c" to "'", "v" to ":")) {
+            assertEquals(symbol, en[id])
         }
+        val zh = KeyboardLayout.holdSymbols(InputLanguage.CHINESE)
+        for ((id, symbol) in mapOf("k" to "（", "l" to "）", "z" to "、", "x" to "“", "c" to "”", "v" to "：", "b" to "；", "n" to "！", "m" to "？",
+            "。" to "…", "_" to "—", "<" to "《", ">" to "》", "［" to "【", "］" to "】")) {
+            assertEquals(symbol, zh[id])
+        }
+        assertEquals(26, en.size)
+        assertEquals(32, zh.size)
     }
 
-    /** R28.4: the symbol goes the 123 page's way: punctuation follows the language, pinyin is finished first. */
+    /** R28.4: 长按结果按 id 给出，组词中先上首选再上它。 */
     @Test
-    fun aHeldSymbolTypesAsOnTheNumberPage() {
+    fun aHeldSymbolTypesDirectlyPerLanguage() {
         settings.language = InputLanguage.CHINESE
         start()
         press("n", "i")
-        press(KeyboardLayout.holdSymbols.getValue("x"))
-        assertEquals("你，", proxy.text)
-        press("w", "o", KeyboardLayout.holdSymbols.getValue("q"))
+        press(KeyboardLayout.holdSymbols(InputLanguage.CHINESE).getValue("n"))
+        assertEquals("你！", proxy.text)
+        press("w", "o", KeyboardLayout.holdSymbols(InputLanguage.CHINESE).getValue("q"))
         assertTrue(proxy.text, proxy.text.endsWith("1"))
+
+        // 中文句号键长按出省略号，试打页把已落墨的句号换成「……」。
+        session = session(TypingSession.Host.IN_APP_DEMO)
+        start()
+        press("。")
+        assertEquals("。", proxy.text)
+        keyboard.onHoldReplace!!("…")
+        assertEquals("……", proxy.text)
     }
 
     /** R28.4: a one-shot Shift is left alone by a symbol, as for any non-letter on the letters page. */

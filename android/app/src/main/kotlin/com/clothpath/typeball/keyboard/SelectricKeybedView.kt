@@ -20,7 +20,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The bay (carrier, ribbon and type element riding the rail, clipped) and the 34 caps.
+ * The bay (carrier, ribbon and type element riding the rail, clipped) and the 35 caps.
  * The art is drawn on the canvas; only the element is a child view.
  */
 internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
@@ -46,6 +46,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         }
 
     private var labels: KeyRow = emptyList()
+    private var tenInSecondRow = false
 
     var showsSideKey = true
         set(value) {
@@ -90,21 +91,28 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     }
 
     fun legend(slot: Int) = caps[slot].legend
+    fun legendScale(slot: Int) = caps[slot].legendScale
 
-    fun configure(keys: KeyRow) {
-        labels = keys.ifEmpty { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten() }
+    fun configure(keys: KeyRow, secondRowTen: Boolean = tenInSecondRow) {
+        val next = keys.ifEmpty { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten() }
+        val changedTen = secondRowTen != tenInSecondRow
+        tenInSecondRow = secondRowTen
+        labels = next
         applyLabels()
-        invalidate()
+        if (changedTen) relayout() else invalidate()
     }
 
     private fun applyLabels() {
         labels.zip(caps).forEach { (key, cap) -> cap.configure(key.id, key.label, hints[key.id]) }
+        for (slot in labels.size until caps.size) caps[slot].isHidden = true
+        caps[SelectricLayout.Keybed.tenthKey].isHidden = !tenInSecondRow
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = relayout()
 
     private fun relayout() {
-        keybed = SelectricLayout.Keybed(LayoutSize(width / density, height / density), showsSideKey)
+        keybed = SelectricLayout.Keybed(LayoutSize(width / density, height / density), showsSideKey, tenInSecondRow)
+        caps[SelectricLayout.Keybed.tenthKey].isHidden = !tenInSecondRow
         val side = keybed.elementFrame
         element.place(0f, 0f, side.width * density, side.height * density)
         moveElement()

@@ -25,34 +25,49 @@ class TrialPageLogicTest {
     }
 
     @Test
-    fun chinesePunctuationMapsBackToItsKey() {
-        var marks = 0
-        for (id in KeyboardPage.entries.flatMap { KeyboardLayout.rows(it).flatten() }.map { it.id }) {
-            if (id.length != 1) continue
-            // Both directions of the paired quotes.
-            for (context in listOf(null, "“‘")) {
-                val printed = ChinesePunctuation.convert(id, context)
-                if (printed == id) continue
-                // 省略号、破折号一次打两个字，回放时逐字敲同一个键。
-                val key = replayKey(printed.take(1), none)
-                assertTrue("$printed → $key", key in KeyboardLayout.printableIDs)
-                assertEquals(printed, ChinesePunctuation.convert(key, context))
-                marks++
-            }
-        }
-        assertTrue(marks > 20)
-    }
-
-    @Test
-    fun everythingElseIsAsBefore() {
+    fun replayKeyKeepsMarkIdsAndLowercasesLetters() {
         assertEquals(FunctionKeyID.`return`, replayKey("\n", none))
         assertEquals(FunctionKeyID.`return`, replayKey("\r\n", none))
         assertEquals(FunctionKeyID.space, replayKey(" ", none))
-        for (character in listOf("a", "X", "0", ".", ",", "?", "'", "\"", "é", "€", "😀", "　")) {
-            assertEquals(character.lowercase(), replayKey(character, none))
-        }
-        assertEquals("'", replayKey("‘", none))
-        assertEquals("'", replayKey("’", none))
+        assertEquals("a", replayKey("A", none))
+        assertEquals("a", replayKey("a", none))
+        assertEquals("，", replayKey("，", none))
+        assertEquals("…", replayKey("…", none))
+        assertEquals("€", replayKey("€", none))
+    }
+
+    @Test
+    fun replayTargetFindsFirstMatchingLayoutWithOneShotForUppercase() {
+        val enLower = replayTarget("a", InputLanguage.ENGLISH, KeyboardPage.NUMBERS, ShiftState.OFF, none)
+        assertEquals(KeyboardPage.LETTERS, enLower.page)
+        assertEquals(ShiftState.OFF, enLower.shift)
+        assertEquals("a", enLower.keyID)
+
+        val upper = replayTarget("Q", InputLanguage.ENGLISH, KeyboardPage.LETTERS, ShiftState.OFF, none)
+        assertEquals(KeyboardPage.LETTERS, upper.page)
+        assertEquals(ShiftState.ONE_SHOT, upper.shift)
+        assertEquals("q", upper.keyID)
+        assertEquals("Q", upper.rows[0].first { it.id == "q" }.label)
+
+        // 逗号在字母页底行就有，当前键位直接打出不换页；符号页的 £ 才去符号页。
+        val comma = replayTarget(",", InputLanguage.ENGLISH, KeyboardPage.LETTERS, ShiftState.OFF, none)
+        assertEquals(KeyboardPage.LETTERS, comma.page)
+        val pound = replayTarget("£", InputLanguage.ENGLISH, KeyboardPage.LETTERS, ShiftState.OFF, none)
+        assertEquals(KeyboardPage.SYMBOLS, pound.page)
+
+        // 中文全角逗号优先在当前语言找；当前英文时换中文。
+        val fullComma = replayTarget("，", InputLanguage.ENGLISH, KeyboardPage.LETTERS, ShiftState.OFF, none)
+        assertEquals(InputLanguage.CHINESE, fullComma.language)
+        assertEquals(KeyboardPage.LETTERS, fullComma.page)
+
+        // 当前键位已经有空格和回车：不换页。
+        assertEquals(KeyboardPage.NUMBERS, replayTarget(" ", InputLanguage.ENGLISH, KeyboardPage.NUMBERS, ShiftState.OFF, none).page)
+        assertEquals(KeyboardPage.SYMBOLS, replayTarget("\n", InputLanguage.ENGLISH, KeyboardPage.SYMBOLS, ShiftState.OFF, none).page)
+
+        // 汉字敲拼音首字母。
+        val han = replayTarget("中", InputLanguage.CHINESE, KeyboardPage.LETTERS, ShiftState.OFF) { "zhong" }
+        assertEquals("z", han.keyID)
+        assertEquals(KeyboardPage.LETTERS, han.page)
     }
 
     @Test

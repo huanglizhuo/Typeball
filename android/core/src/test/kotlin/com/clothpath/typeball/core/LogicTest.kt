@@ -108,10 +108,6 @@ class CandidateEngineTest {
         assertEquals("teh", CandidateEngine.correctableWord("𠀀teh", "𠀀"))
         assertNull(CandidateEngine.correctableWord("teh", "x"))
         assertNull(CandidateEngine.correctableWord("teh", "2"))
-        assertEquals("、", ChinesePunctuation.convert("’", "你好"))
-        assertEquals("、", ChinesePunctuation.convert("\\", null))
-        assertEquals("‘", ChinesePunctuation.convert("'", null))
-        assertEquals("’", ChinesePunctuation.convert("'", "他说‘好"))
     }
 
     @Test
@@ -166,8 +162,8 @@ class InputEngineTest {
         assertEquals("T t", type(keys))
         assertEquals("t t", type(keys, caps = AutocapitalizationType.NONE))
         val line1 = letters("a typewriter in my pocket") + listOf("numbers", ".", "letters", "return")
-        val line2 = letters("it") + listOf("numbers", "'", "letters", "s", "space", "numbers", "1", "0", ":", "4", "2", "!")
-        assertEquals("A typewriter in my pocket.\nIt's 10:42!", type(line1 + line2))
+        val line2 = letters("it") + listOf("numbers", "'", "letters", "s", "space", "numbers", "1", "0", ".", "4", "2", "!")
+        assertEquals("A typewriter in my pocket.\nIt's 10.42!", type(line1 + line2))
         // 不自动大写，只看手动 Shift（句首亮着时再按是取消）。
         val none = AutocapitalizationType.NONE
         assertEquals("Hello", type(listOf("shift") + letters("hello"), caps = none))
@@ -186,7 +182,7 @@ class InputEngineTest {
         engine.handleKey("shift", 0.0)
         engine.handleKey("shift", 0.2)
         assertEquals(ShiftState.LOCKED, engine.shift)
-        assertEquals("⇪", engine.rows()[2].first().label)
+        assertEquals("⇪", KeyboardLayout.rows(engine.page, engine.shift)[2].first().label)
         assertEquals("E", engine.handleKey("e", 0.25).insertedText)
         assertEquals(ShiftState.LOCKED, engine.shift)
         engine.handleKey("numbers", 1.0)
@@ -200,14 +196,31 @@ class InputEngineTest {
 class LayoutTest {
     @Test
     fun keyIDContract() {
-        for (page in KeyboardPage.entries) {
-            val rows = KeyboardLayout.rows(page)
-            assertEquals(listOf(10, 9, 9, 6), rows.map { it.size })
-            assertEquals(FunctionKeyID.delete, rows[2].last().id)
-            assertEquals(listOf(FunctionKeyID.space, FunctionKeyID.`return`), rows[3].takeLast(4).take(2).map { it.id })
-            assertTrue(rows.flatten().all { it.id.length == 1 || it.id in FunctionKeyID.allIDs })
-            val engine = KeyboardInputEngine()
-            rows.flatten().forEach { engine.handleKey(it.id, 1.0); engine.reset() }
+        for (language in InputLanguage.entries) {
+            for (page in KeyboardPage.entries) {
+                val ten = page != KeyboardPage.LETTERS
+                val rows = KeyboardLayout.rows(page, language = language)
+                assertEquals(if (ten) listOf(10, 9, 9, 7) else listOf(10, 9, 9, 6), rows.map { it.size })
+                assertEquals(FunctionKeyID.delete, rows[2].last().id)
+                assertEquals(listOf(FunctionKeyID.nextKeyboard, FunctionKeyID.space), rows[3].slice(1..2).map { it.id })
+                assertEquals(FunctionKeyID.`return`, rows[3][3].id)
+                assertTrue(rows.flatten().all { it.id.length == 1 || it.id in FunctionKeyID.allIDs })
+                if (ten) {
+                    val secondTenth = KeyboardLayout.rows(page).let { row2 ->
+                        // 第十键在末尾槽 34，键面与 id 相同。
+                        row2[3].last().id
+                    }
+                    assertEquals(secondTenth, rows[3].last().id)
+                    assertEquals(rows[3].last().id, KeyboardLayout.rows(page, language = language)[3].last().id)
+                }
+                val engine = KeyboardInputEngine()
+                rows.flatten().forEach { key ->
+                    engine.handleKey(FunctionKeyID.letters, 1.0)
+                    val event = engine.handleKey(key.id, 1.0)
+                    if (key.id.length == 1) assertEquals(key.id.length, event.insertedText?.length)
+                    engine.reset()
+                }
+            }
         }
     }
 }
@@ -239,8 +252,10 @@ class SelectricTest {
             assertTrue(layout.bed.maxY <= height - safe + 0.001f)
             val bed = SelectricLayout.Keybed(layout.bed.size)
             assertNull(bed.hit(LayoutPoint(bed.bay.midX, bed.bay.midY)))
-            assertEquals(34, bed.keys.size)
+            assertEquals(35, bed.keys.size)
+            assertTrue(bed.keys[34].isEmpty)
             bed.keys.forEachIndexed { index, key ->
+                if (key.isEmpty) return@forEachIndexed
                 assertTrue(inside(layout.bed.size, key))
                 assertTrue(key.minY > bed.bay.maxY)
                 assertFalse(bed.keys.take(index).any {
@@ -310,13 +325,13 @@ class SelectricTest {
 
     @Test
     fun bottomRowOrderAndWidthsWithAndWithoutASideKey() {
-        val order = listOf(28, 29, 32, 30, 33, 31)
-        assertEquals(listOf("numbers", "nextKeyboard", ",", "space", ".", "return"),
+        val order = listOf(28, 32, 29, 30, 33, 31)
+        assertEquals(listOf("numbers", ",", "nextKeyboard", "space", ".", "return"),
             order.map { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten()[it].id })
         // Narrow phone, phone, landscape, tablet.
         for ((w, h) in listOf(320f to 190f, 390f to 286f, 844f to 130f, 1024f to 300f)) {
             val column = 362.7f * (w / 390) / 9.88f
-            for ((side, columns) in listOf(true to listOf(1.4f, 1.1f, 1f, 3.5f, 1f, 2f), false to listOf(1.4f, 0f, 1f, 4.6f, 1f, 2f))) {
+            for ((side, columns) in listOf(true to listOf(1.4f, 1.1f, 1f, 3.5f, 1f, 2f), false to listOf(1.4f, 1.0f, 0f, 4.6f, 1f, 2f))) {
                 val bed = SelectricLayout.Keybed(LayoutSize(w, h), side)
                 val faces = order.map { bed.keys[it] }.filter { !it.isEmpty }
                 assertEquals(columns.filter { it > 0 }.map { (it - 0.12f) * column }.size, faces.size)
@@ -344,7 +359,7 @@ class SelectricTest {
                 assertEquals(56 * sy, bed.bay.height, 0.0001f)
                 for (r in 0 until 4) {
                     assertEquals(51 * sy, bed.rows[r].height, 0.0001f)
-                    for (slot in SelectricLayout.Keybed.slotRanges[r]) {
+                    for (slot in bed.slotRanges[r]) {
                         if (bed.keys[slot].isEmpty) continue
                         assertEquals((76.65f + r * 51) * sy, bed.keys[slot].minY, 0.0001f)
                         assertEquals(43.9f * sy, bed.keys[slot].height, 0.0001f)
@@ -362,11 +377,13 @@ class SelectricTest {
             val regular = SelectricLayout.Keybed(size)
             val hidden = SelectricLayout.Keybed(size, showsSideKey = false)
             assertEquals(1.4f * column - gap, regular.keys[28].width, 0.001f)
-            assertEquals(1.1f * column - gap, regular.keys[29].width, 0.001f)
+            assertEquals(1.1f * column - gap, regular.keys[32].width, 0.001f)
+            assertEquals(1.0f * column - gap, regular.keys[29].width, 0.001f)
             assertEquals(3.5f * column - gap, regular.keys[30].width, 0.001f)
             assertEquals(2.0f * column - gap, regular.keys[31].width, 0.001f)
             assertTrue(hidden.keys[29].isEmpty)
-            assertEquals(regular.keys[29].minX, hidden.keys[32].minX, 0.001f)
+            assertEquals(1.0f * column - gap, hidden.keys[32].width, 0.001f)
+            assertEquals(regular.keys[32].minX, hidden.keys[32].minX, 0.001f)
             assertEquals(regular.keys[30].maxX, hidden.keys[30].maxX, 0.001f)
             assertEquals(2.0f * column - gap, hidden.keys[31].width, 0.001f)
             for (slot in 28..33) {
@@ -420,7 +437,7 @@ class SelectricTest {
             val regular = SelectricLayout.Keybed(size)
             val wide = SelectricLayout.Keybed(size, showsSideKey = false)
             assertTrue(wide.keys[globe].isEmpty)
-            assertEquals(regular.keys[globe].minX, wide.keys[SelectricLayout.Keybed.comma].minX, 0.001f)
+            assertEquals(regular.keys[SelectricLayout.Keybed.comma].minX, wide.keys[SelectricLayout.Keybed.comma].minX, 0.001f)
             assertEquals(regular.keys[space].maxX, wide.keys[space].maxX, 0.001f)
             val bar = wide.keys[space]
             assertEquals(globe, regular.hit(LayoutPoint(regular.keys[globe].midX, bar.midY)))
@@ -434,31 +451,29 @@ class SelectricTest {
 
     @Test
     fun charactersAndInk() {
-        for (page in KeyboardPage.entries) {
-            // R26's , and . come last; no wheel of the letters page has them.
-            val cells = KeyboardLayout.rows(page).flatten().dropLast(2).mapNotNull { key ->
-                val cell = SelectricCharacterMap(key.id, page)
-                assertEquals(key.id.length == 1, cell != null)
-                cell?.also {
-                    val angle = (it.column - 6.5f) * (2 * Math.PI.toFloat() / 14)
-                    val latitude = Math.toRadians(listOf(29.5815625, -7.0625, -43.7065625)[it.row])
-                    assertEquals(0f, angle + it.yaw, 0.0001f)
-                    assertTrue(abs(it.tilt - atan(0.975 * tan(latitude))) < 0.0001)
-                }
-            }
-            assertEquals(26, cells.map { it.slot }.toSet().size)
-            val first = SelectricCharacterMap(SelectricCharacterMap.initialGlyph(page), page)!!
-            assertEquals(6 to 0, first.column to first.row)
+        for (wheel in TypeWheel.entries) {
+            assertEquals(3, wheel.bands.size)
+            assertTrue(wheel.bands.all { it.size == 14 })
+            val home = SelectricCharacterMap(wheel.home, wheel)!!
+            assertEquals(wheel.home, home.glyph)
         }
-        assertEquals(listOf(6, 7, 23, 5), "type".map { SelectricCharacterMap(it.toString(), KeyboardPage.LETTERS)!!.slot })
+        assertEquals(6, SelectricCharacterMap("t", TypeWheel.LOWERCASE)!!.slot)
+        assertEquals(6, SelectricCharacterMap("T", TypeWheel.LETTERS)!!.slot)
+        assertNull(SelectricCharacterMap("t", TypeWheel.LETTERS))
+        assertEquals(",", SelectricCharacterMap("，", TypeWheel.LOWERCASE)!!.glyph)
+        assertEquals(".", SelectricCharacterMap("…", TypeWheel.LOWERCASE)!!.glyph)
+        assertEquals("<", SelectricCharacterMap("《", TypeWheel.SYMBOLS)!!.glyph)
+
         val ink = SelectricInk()
-        assertNull(ink.cell(KeyboardPage.LETTERS))
-        ink.select("t", KeyboardPage.LETTERS)
-        assertNull(ink.select("space", KeyboardPage.LETTERS))
-        assertEquals("T", ink.cell(KeyboardPage.LETTERS)?.glyph)
-        assertNull(ink.restore("word ", KeyboardPage.LETTERS))
-        assertNull(ink.restore("T5", KeyboardPage.LETTERS))
-        assertEquals("5", ink.cell(KeyboardPage.NUMBERS)?.glyph)
+        assertNull(ink.cell(TypeWheel.LOWERCASE))
+        ink.select("t", TypeWheel.LOWERCASE)
+        assertEquals("t", ink.cell(TypeWheel.LOWERCASE)?.glyph)
+        assertNull(ink.select("space", TypeWheel.LOWERCASE))
+        assertEquals("A", ink.select("a", TypeWheel.LETTERS)?.glyph)
+        assertNull(ink.restore("word A", TypeWheel.LOWERCASE))
+        assertEquals("a", ink.restore("word a", TypeWheel.LOWERCASE)?.glyph)
+        assertNull(ink.cell(TypeWheel.LETTERS))
+        assertEquals("5", ink.restore("T5", TypeWheel.NUMBERS)?.glyph)
     }
 }
 

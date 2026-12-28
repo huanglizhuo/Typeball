@@ -59,6 +59,8 @@ class TypingSession(
     private var predictionGeneration = 0
     private var lastNumeric: Boolean? = null
     private var candidatePage: KeyboardPage? = null
+    private var lastRows: List<KeyRow>? = null
+    private var lastShift: ShiftState? = null
     private var audioActive = false
     private val spaceShortcut = SpaceShortcut()
     private var lastTraits: FieldTraits? = null
@@ -92,7 +94,7 @@ class TypingSession(
     private data class Converted(val neighbors: List<Char?>, val mark: Int, val learned: Boolean)
 
     /** R41：数字后先上半角的标点和当时的光标前文。 */
-    private data class DigitMark(val mark: String, val context: String, val document: UUID?)
+    private data class DigitMark(val mark: String, val full: String, val context: String, val document: UUID?)
 
     private var digitMark: DigitMark? = null
     /** 刚按下的字母让数字后的标点改成了全角（R28.7 换符号时要改回来）。 */
@@ -275,11 +277,12 @@ class TypingSession(
         }
         isCandidateGridOpen = false
         container.setCandidateGrid(false)
-        container.setRows(engine.rows())
-        container.setShiftState(engine.shift)
+        lastRows = null
+        lastShift = null
         synchronizeField()
         refreshCandidates()
         reloadSettings()
+        refreshKeys()
     }
 
     // MARK: - 键事件
@@ -318,20 +321,25 @@ class TypingSession(
     }
 
     private fun perform(keyID: String, tapped: Pair<String, String?>?) {
-        beforeLetter = if (keyID.length == 1 && keyID[0].isLetter()) engine.shiftSnapshot() to automaticBoundary else null
+        beforeLetter = if (keyID.length == 1 && KeyboardLayout.holdSymbols(language).containsKey(keyID)) {
+            engine.shiftSnapshot() to automaticBoundary
+        } else null
         val event = engine.handleKey(keyID, at = scheduler.now())
-        if (event.insertedText?.firstOrNull()?.isLetter() == true) lettersTyped += 1
+        val insertedFirst = event.insertedText?.firstOrNull()
+        if (insertedFirst != null && (insertedFirst in 'a'..'z' || insertedFirst in 'A'..'Z')) lettersTyped += 1
         val neighbor = tapped?.takeIf { it.first == keyID }?.second?.first()
         // R41：改全角要赶在扣住、组词和上屏之前。
         if (event.deleteCount > 0) digitMark = null
         widenedByLast = settleDigitMark(event.insertedText)
-        if (isLoading && hold(event, keyID, neighbor)) return
-        if (isChinese && handlePinyin(event, keyID, neighbor)) {
-            if (event.shiftChanged) container?.setShiftState(engine.shift)
-        } else {
+        if (isLoading && hold(event, keyID, neighbor)) {
+            refreshKeys()
+            return
+        }
+        if (!(isChinese && handlePinyin(event, keyID, neighbor, tapped))) {
             inputDirectly(event, keyID, tapped)
         }
         rememberDigitMark(event.insertedText)
+        refreshKeys()
     }
 
     /** 不经拼音的直接输入。 */
@@ -383,10 +391,6 @@ class TypingSession(
         } else {
             contactContext = null
             wordContacts.clear()
-        }
-        if (event.pageChanged || event.shiftChanged) {
-            container?.setRows(engine.rows())
-            container?.setShiftState(engine.shift)
         }
         if (event.openSettings) toggleSettingsPanel()
         refreshCandidates()
@@ -451,14 +455,13 @@ class TypingSession(
             digitMark = it
         }
         automaticBoundary = boundary
-        if (engine.restoreShift(shift)) container?.setShiftState(engine.shift)
+        if (engine.restoreShift(shift)) refreshKeys()
         handleKey(symbol)
     }
 
     private fun holdShift(held: Boolean, slidToLetter: Boolean = false) {
         if (!engine.holdShift(held, slidToLetter)) return
-        container?.setRows(engine.rows())
-        container?.setShiftState(engine.shift)
+        refreshKeys()
     }
 
     /** 把当前位置是否需要大写告诉状态机，由它点亮或熄灭 Shift。 */
@@ -471,16 +474,37 @@ class TypingSession(
             AutoCapitalize.shouldCapitalize(context, type)
         val position = if (allCaps) "${proxy?.documentID}\u0000$lettersTyped"
         else context?.let { "${proxy?.documentID}\u0000$it\u0000${proxy?.contextAfter.orEmpty()}" }
-        if (engine.setAutoCapitalize(wanted, position)) container?.setShiftState(engine.shift)
+        if (engine.setAutoCapitalize(wanted, position)) refreshKeys()
     }
 
     /** 数字/符号页打完空格回字母页；数字类输入框除外。 */
     private fun returnToLetters() {
         if (engine.page == KeyboardPage.LETTERS || traits.keyboardType.prefersNumbers) return
         engine.handleKey(FunctionKeyID.letters, at = scheduler.now())
-        container?.setRows(engine.rows())
-        container?.setShiftState(engine.shift)
+        refreshKeys()
         refreshCandidates()
+    }
+
+    /** 强制重发 rows 与 Shift 灯并更新缓存（例如试打页重放直接改过视图后恢复）。 */
+    fun refreshLayoutRows() {
+        lastRows = null
+        lastShift = null
+        refreshKeys()
+    }
+
+    /** rows 与 Shift 灯统一刷新：语言与组词状态也取自当前会话；内容没变就不重复下发。 */
+    private fun refreshKeys() {
+        val container = container ?: return
+        val composing = isChinese && (pinyin?.isComposing == true || held.isNotEmpty())
+        val rows = KeyboardLayout.rows(engine.page, engine.shift, language, composing)
+        if (rows != lastRows) {
+            lastRows = rows
+            container.setRows(rows)
+        }
+        if (engine.shift != lastShift) {
+            lastShift = engine.shift
+            container.setShiftState(engine.shift)
+        }
     }
 
     // MARK: - 字球计步（R34）
@@ -543,7 +567,7 @@ class TypingSession(
 
     // MARK: - 中文
 
-    private val language: InputLanguage
+    val language: InputLanguage
         get() = if (traits.isPassword) InputLanguage.ENGLISH else fieldLanguage ?: settings.language
     private val isLoading: Boolean get() = pinyin == null && dictionary == DictionaryStatus.PREPARING
     /** 加载中的中文还是中文：不出英文候选、不自动大写。 */
@@ -628,9 +652,10 @@ class TypingSession(
     fun closeCandidateGrid() = setCandidateGrid(false)
 
     /** 拼音组合优先处理按键；返回 false 时走与英文相同的直接输入。 */
-    private fun handlePinyin(event: InputEvent, keyID: String, neighbor: Char?): Boolean {
-        // 标点转全角用不到引擎。
-        val pinyin = pinyin ?: return isLoading && commitPunctuation(event)
+    private fun handlePinyin(
+        event: InputEvent, keyID: String, neighbor: Char?, tapped: Pair<String, String?>? = null,
+    ): Boolean {
+        val pinyin = pinyin ?: return isLoading && commitPunctuation(event, tapped)
         val composing = pinyin.isComposing
         if (composing && event.deleteCount > 0) {
             deleteComposed(pinyin)
@@ -640,9 +665,8 @@ class TypingSession(
         }
         val text = event.insertedText ?: return false
         val character = text.firstGrapheme() ?: return false
-        if (character.isASCII && (character.isLetter || (composing && character == "'")) &&
-            (composing || character.isLowercase)
-        ) {
+        val asciiLetter = character.singleOrNull() in ('a'..'z') || character.singleOrNull() in ('A'..'Z')
+        if ((asciiLetter || (composing && character == "'")) && (composing || character.singleOrNull() in 'a'..'z')) {
             if (!composing) {
                 compositionStart = proxy?.contextBefore to proxy?.documentID
                 pinyin.fieldAllowsLearning = mayLearn // [pinyin] may have been assigned after the field started.
@@ -665,14 +689,20 @@ class TypingSession(
             }
             return true
         }
-        return commitPunctuation(event)
+        return commitPunctuation(event, tapped)
     }
 
-    /** 没在组词时的中文标点。 */
-    private fun commitPunctuation(event: InputEvent): Boolean {
+    /** 没在组词时的中文标点：非 ASCII、非字母、非数字的单字符走 commitPinyin（R41 半角除外）。 */
+    private fun commitPunctuation(event: InputEvent, tapped: Pair<String, String?>?): Boolean {
         val text = event.insertedText ?: return false
+        if (text.length != 1) return false
+        if (text.isASCII || text.isLetter || text.isNumber) return false
         val punctuation = ChinesePunctuation.convert(text, proxy?.contextBefore)
-        if (punctuation == text) return false
+        if (punctuation != text && punctuation.length == 1) {
+            // R41 数字后先上半角：保持现有直输路径。
+            inputDirectly(event.copy(insertedText = punctuation), text, tapped)
+            return true
+        }
         commitPinyin(punctuation, typed = punctuation)
         return true
     }
@@ -716,16 +746,18 @@ class TypingSession(
         if (first in '0'..'9' || first == ' ' || proxy.contextBefore != pending.context ||
             proxy.documentID != pending.document
         ) return null
-        swapLast(ChinesePunctuation.convert(pending.mark, null))
+        swapLast(pending.full)
         return pending
     }
 
     private fun rememberDigitMark(text: String?) {
         val context = proxy?.contextBefore
-        if (!isChinese || text == null || context == null || !context.endsWith(text) ||
-            !ChinesePunctuation.isRevisable(text, context.dropLast(text.length))
-        ) return
-        digitMark = DigitMark(text, context, proxy?.documentID)
+        if (!isChinese || text == null || text.length != 1 || context == null) return
+        val before = context.dropLast(1)
+        val written = ChinesePunctuation.convert(text, before)
+        if (written == text || (written != "," && written != "." && written != ":")) return
+        if (!context.endsWith(written) || !ChinesePunctuation.isRevisable(written, before)) return
+        digitMark = DigitMark(written, text, context, proxy?.documentID)
     }
 
     /** 换掉光标前的最后一个字。 */
@@ -819,10 +851,6 @@ class TypingSession(
         }
         held.add(Held.Key(event, keyID, neighbor))
         if (event.deleteCount > 0) container?.keyboardView?.backspace(heldText)
-        if (event.pageChanged || event.shiftChanged) {
-            container?.setRows(engine.rows())
-            container?.setShiftState(engine.shift)
-        }
         refreshCandidates()
         return true
     }
@@ -882,6 +910,7 @@ class TypingSession(
             }
         } finally {
             isReplaying = false
+            refreshKeys()
         }
     }
 
@@ -1118,9 +1147,8 @@ class TypingSession(
         spaceShortcut.reset()
         engine.reset()
         if (type.prefersNumbers) engine.handleKey(FunctionKeyID.numbers, at = scheduler.now())
-        container?.setRows(engine.rows())
-        container?.setShiftState(engine.shift)
         syncAutoShift()
+        refreshKeys()
     }
 
     /** 宿主文本变化（文字、光标、选区）→ 旧候选失效，按新上下文重算。 */
@@ -1202,6 +1230,7 @@ class TypingSession(
 
     private fun refreshCandidatesBody() {
         syncAutoShift()
+        refreshKeys()
         followField()
         val context = proxy?.contextBefore
         if (context != null) contextSeen = context
@@ -1362,8 +1391,7 @@ class TypingSession(
         }
         if (engine.page != KeyboardPage.LETTERS) {
             engine.handleKey(FunctionKeyID.letters, at = scheduler.now())
-            container?.setRows(engine.rows())
-            container?.setShiftState(engine.shift)
+            refreshKeys()
         }
         expectedContext = proxy?.contextBefore
         expectedDocument = proxy?.documentID
@@ -1634,6 +1662,7 @@ class TypingSession(
         if (host == Host.KEYBOARD_EXTENSION) container?.keyboardView?.followCaret(0f, animated = false)
         clearUndo()
         pinyin?.reset()
+        refreshKeys()
         deleteDownAt = null
         deleteRepeatPinyinDone = false
         lastRepeatBefore = null

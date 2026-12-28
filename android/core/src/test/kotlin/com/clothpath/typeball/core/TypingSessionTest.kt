@@ -174,7 +174,7 @@ class TypingSessionTest {
         press("return")
         assertEquals("你好ni", proxy.text)
         type("hao")
-        press("numbers", ".")
+        press("。")
         assertEquals("你好ni好。", proxy.text)
         press("letters", "shift", "a")
         assertEquals("你好ni好。A", proxy.text)
@@ -456,7 +456,7 @@ class TypingSessionTest {
         assertEquals(InputLanguage.CHINESE, settings.language)
     }
 
-    /** R26: the keys beside the space bar are the same characters as those on the 123 page. */
+    /** 中文底行逗号句号给全角 id；数字页底行仍是半角。 */
     @Test
     fun commaAndFullStopBesideTheSpaceBar() {
         start()
@@ -465,19 +465,22 @@ class TypingSessionTest {
 
         settings.language = InputLanguage.CHINESE
         start()
-        type(",.")
+        press("，", "。")
         assertEquals("，。", proxy.text)
-        start()
-        type("ni,")
-        assertEquals("你，", proxy.text)
-        type("ni.")
-        assertEquals("你，你。", proxy.text)
+        type("ni")
+        press("，")
+        assertEquals("，。你，", proxy.text)
+        type("ni")
+        press("。")
+        assertEquals("，。你，你。", proxy.text)
+        press("numbers", ",", ".")
+        assertEquals("，。你，你。,.", proxy.text)
 
         for (kind in listOf(KeyboardType.EMAIL_ADDRESS, KeyboardType.URL)) {
             proxy.traits = FieldTraits(keyboardType = kind)
             start("a")
             session.textDidChange()
-            type(".,")
+            press(".", ",")
             assertEquals("a.,", proxy.text)
         }
     }
@@ -566,45 +569,30 @@ class TypingSessionTest {
         settings.language = InputLanguage.CHINESE
         proxy.after = ""
         start("")
-        press("numbers", "3", "0", ",")
-        assertEquals("30,", proxy.text)
+        press("numbers", "3", "0", "：")
+        assertEquals("30:", proxy.text)
         select(1)
-        assertEquals("30，《", proxy.text)
+        assertEquals("30：《", proxy.text)
         assertEquals("》", proxy.after)
     }
 
     @Test
-    fun dunhaoKeyInterruptsPinyinAndSingleQuotePairs() {
+    fun chineseMarksAreKeyIdsAndInterruptPinyin() {
         settings.language = InputLanguage.CHINESE
         start("好")
-        press("numbers", "’")
+        press("numbers", "、")
         assertEquals("好、", proxy.text)
-        press("symbols", "’", "\\")
-        assertEquals("好、、、", proxy.text)
+        press("“", "”")
+        assertEquals("好、“”", proxy.text)
+        assertEquals(KeyboardPage.NUMBERS, session.engine.page)
+        press("symbols", "「", "］")
+        assertEquals("好、“”「］", proxy.text)
         assertEquals(KeyboardPage.SYMBOLS, session.engine.page)
 
         start("")
-        press("n", "i", "’")
+        press("n", "i", "、")
         assertEquals("你、", proxy.text)
-        press("m")
-        container.keyboardView.onHoldReplace!!("’")
-        assertEquals("你、、", proxy.text)
-
-        proxy.after = ""
-        proxy.text = ""
-        session.textDidChange()
-        press("numbers", "'")
-        assertEquals("‘", proxy.text)
-        assertEquals("", proxy.after)
-        press("'")
-        assertEquals("‘’", proxy.text)
-        assertEquals("", proxy.after)
-        assertEquals(KeyboardPage.NUMBERS, session.engine.page)
-
-        settings.language = InputLanguage.ENGLISH
-        start("a")
-        press("numbers", "’")
-        assertEquals("a’", proxy.text)
+        assertEquals("", container.preedit)
     }
 
     @Test
@@ -840,19 +828,31 @@ class TypingSessionTest {
     }
 
     @Test
-    fun ellipsisAndDashInChineseButNotEnglish() {
+    fun ellipsisAndDashDoubleOnlyInChinese() {
         start("a")
-        press("numbers", "symbols", "^", "_")
-        assertEquals("a^_", proxy.text)
+        press("numbers", "_")
+        assertEquals("a_", proxy.text)
+        press("…")
+        assertEquals("a_…", proxy.text)
         settings.language = InputLanguage.CHINESE
         start("好")
-        press("numbers", "symbols", "^", "_")
+        press("…", "—")
         assertEquals("好……——", proxy.text)
-        for ((key, symbol) in listOf("^" to "……", "_" to "——")) {
+        for (mark in listOf("…", "—")) {
+            val symbol = ChinesePunctuation.convert(mark, null)
             start()
-            press("letters", "n", "i", "numbers", "symbols", key)
+            press("n", "i", mark)
             assertEquals("你$symbol", proxy.text)
         }
+        // 试打页按住句号键长按出省略号：先落墨的句号被换成「……」。
+        val demo = TypingSession(TypingSession.Host.IN_APP_DEMO, settings, sounds, FakeScheduler(), null, PinyinEngine(FakeRime()))
+        val demoContainer = FakeContainer()
+        val demoProxy = FakeProxy()
+        demo.attach(demoContainer, demoProxy)
+        demoContainer.onKey!!("。")
+        assertEquals("。", demoProxy.text)
+        demoContainer.keyboardView.onHoldReplace!!("…")
+        assertEquals("……", demoProxy.text)
     }
 
     // 网址/邮箱输入框（R8）

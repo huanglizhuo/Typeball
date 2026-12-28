@@ -266,7 +266,7 @@ class TypistKeyboardContainerView(context: Context) :
         val h = (b - t).toFloat()
         val next = SelectricLayout(LayoutSize(w / density, h / density), bottomClearance)
         metrics = next
-        chassis.setGeometry(next, SelectricLayout.Keybed(next.bed.size))
+        chassis.setGeometry(next, SelectricLayout.Keybed(next.bed.size, secondRowTen = keyboardView.secondRowTen))
         cornerRadius = min(13f, next.bar.height * 0.4f) * density
         invalidateOutline()
         placeCandidateBar(next)
@@ -367,7 +367,12 @@ class TypistKeyboardContainerView(context: Context) :
     override fun hideSwitchHint() = candidateBar.hideSwitchHint()
 
     override fun setRows(rows: List<KeyRow>) {
+        val wasTen = keyboardView.secondRowTen
         keyboardView.rows = rows
+        if (wasTen != keyboardView.secondRowTen) {
+            metrics?.let { chassis.setGeometry(it, SelectricLayout.Keybed(it.bed.size, secondRowTen = keyboardView.secondRowTen)) }
+            invalidate()
+        }
     }
 
     override fun setShiftState(state: ShiftState) = keyboardView.setShiftState(state)

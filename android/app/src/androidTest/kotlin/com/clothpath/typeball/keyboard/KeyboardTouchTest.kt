@@ -217,7 +217,10 @@ class KeyboardTouchTest {
                 events.add("key $key")
                 val event = engine.handleKey(key)
                 event.insertedText?.let(typed::append)
-                if (event.pageChanged) keyboard.rows = engine.rows()
+                if (event.pageChanged || event.shiftChanged) {
+                    keyboard.rows = KeyboardLayout.rows(engine.page, engine.shift)
+                    keyboard.setShiftState(engine.shift)
+                }
             }
         }
         return typed
@@ -299,8 +302,8 @@ class KeyboardTouchTest {
         host.idle(50)
         up(1)
         up(0)
-        // R28: the letters are held past the long press, so their symbols go in.
-        assertEquals(listOf(FunctionKeyID.delete, "-", FunctionKeyID.space, "!"), keys())
+        // R28: the letters are held past the long press, so their symbols (a→@, b→;) go in.
+        assertEquals(listOf(FunctionKeyID.delete, "@", FunctionKeyID.space, ";"), keys())
         assertTrue("$events", "repeat" !in events && "cursor true" !in events)
     }
 
@@ -331,6 +334,7 @@ class KeyboardTouchTest {
 
     private fun keybed() = SelectricLayout.Keybed(
         LayoutSize(keyboard.width / keyboard.resources.displayMetrics.density, keyboard.height / keyboard.resources.displayMetrics.density),
+        secondRowTen = keyboard.secondRowTen,
     )
 
     private fun point(xDp: Float, yDp: Float): Pair<Float, Float> {
@@ -496,7 +500,7 @@ class KeyboardTouchTest {
     @Test
     fun aPreviewShowsAtContactFollowsTheSlideAndGoesOnLift() {
         down(0, center("q"))
-        assertEquals(listOf("Q"), shown())
+        assertEquals(listOf("q"), shown())
         assertFalse(container.isLayoutRequested)
         val density = container.resources.displayMetrics.density
         val frame = preview().plates.single().frame
@@ -506,9 +510,9 @@ class KeyboardTouchTest {
         assertTrue("$frame", frame.minX >= 3 && frame.minY * density >= keyboard.top - 1)
 
         move(0, center("w"))
-        assertEquals(listOf("W"), shown())
+        assertEquals(listOf("w"), shown())
         move(0, center("g"))
-        assertEquals(listOf("G"), shown())
+        assertEquals(listOf("g"), shown())
         up(0)
         assertEquals(emptyList<String>(), shown())
     }
@@ -517,7 +521,7 @@ class KeyboardTouchTest {
     fun functionKeysTheBayAndCancelHideThePreview() {
         for (id in listOf(FunctionKeyID.shift, FunctionKeyID.delete, FunctionKeyID.space, FunctionKeyID.`return`, FunctionKeyID.numbers)) {
             down(0, center("g"))
-            assertEquals(listOf("G"), shown())
+            assertEquals(listOf("g"), shown())
             move(0, center(id))
             assertEquals(id, emptyList<String>(), shown())
             send(MotionEvent.ACTION_CANCEL, 0)
@@ -533,7 +537,7 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), shown())
         up(0)
         down(0, center("m"))
-        assertEquals(listOf("M"), shown())
+        assertEquals(listOf("m"), shown())
         send(MotionEvent.ACTION_CANCEL, 0)
         assertEquals(emptyList<String>(), shown())
     }
@@ -542,9 +546,9 @@ class KeyboardTouchTest {
     fun twoFingersShowTwoPreviewsWithTheFaceLegends() {
         down(0, center("q"))
         down(1, center("m"))
-        assertEquals(listOf("Q", "M"), shown())
+        assertEquals(listOf("q", "m"), shown())
         up(0)
-        assertEquals(listOf("M"), shown())
+        assertEquals(listOf("m"), shown())
         up(1)
         assertEquals(emptyList<String>(), shown())
     }
@@ -596,7 +600,7 @@ class KeyboardTouchTest {
             val traits = field.traits
             host.run { container.setSecureField(traits.isPassword) }
             down(0, center("q"))
-            assertEquals("$type", if (type in passwords) emptyList() else listOf("Q"), shown())
+            assertEquals("$type", if (type in passwords) emptyList() else listOf("q"), shown())
             up(0)
         }
     }
@@ -872,7 +876,7 @@ class KeyboardTouchTest {
         host.run { assertEquals(listOf("1"), shown()) }
         points[1] = center("q").first to 1f
         send(MotionEvent.ACTION_POINTER_DOWN, 1, miss)
-        host.run { assertEquals(listOf("Q"), shown()) }
+        host.run { assertEquals(listOf("q"), shown()) }
         up(1, miss)
         up(0)
         settle()
@@ -1035,40 +1039,47 @@ class KeyboardTouchTest {
         assertEquals(emptyList<Pair<String, Float>>(), keyboard.strokeDepths)
     }
 
-    /** R26: globe, the language on the space bar, and the keys beside it. */
+    /** 底行与换页：逗号在槽 32、地球在槽 29、句号在槽 33；槽 34 是第二排第十键。 */
     @Test
-    fun theBottomRowFollowsTheLanguage() {
+    fun theBottomRowFollowsTheLanguageAndPage() {
         host.run { container.showsGlobe = false }
         for (page in KeyboardPage.entries) {
-            host.run { keyboard.rows = KeyboardLayout.rows(page) }
-            for ((language, faces) in listOf(
-                InputLanguage.ENGLISH to listOf("英文", ",", "."), InputLanguage.CHINESE to listOf("中文", "，", "。"),
-            )) {
+            for ((language, spaceFace) in listOf(InputLanguage.ENGLISH to "英文", InputLanguage.CHINESE to "中文")) {
+                val marks = when {
+                    page == KeyboardPage.SYMBOLS -> "<" to ">"
+                    language == InputLanguage.CHINESE && page == KeyboardPage.LETTERS -> "，" to "。"
+                    else -> "," to "."
+                }
                 host.run {
                     keyboard.setLanguage(language)
-                    assertEquals(faces, listOf(30, 32, 33).map { keyboard.capLegend(it) })
-                    // The globe key is a symbol, not a letter.
+                    keyboard.rows = KeyboardLayout.rows(page, language = language)
+                    assertEquals(listOf(spaceFace, marks.first, marks.second), listOf(30, 32, 33).map { keyboard.capLegend(it) })
                     assertEquals(null, keyboard.capLegend(29))
+                    assertEquals(marks.first, keyboard.capLegend(32))
                 }
             }
         }
     }
 
-    /** The 123 page has two keys each for , and . and the touched one goes down. */
     @Test
-    fun eachOfTwoKeysWithOneIdMovesAlone() {
+    fun tenthKeyOfRowTwoHitsSlotThirtyFour() {
         host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS) }
         host.idle()
-        for (slot in listOf(SelectricLayout.Keybed.comma, SelectricLayout.Keybed.period)) {
-            val face = keybed().keys[slot]
-            down(0, point(face.midX, face.midY))
-            host.idle(60)
-            host.run { assertTrue("${keyboard.strokeDepths}", keyboard.strokeDepths.isNotEmpty()) }
-            host.run { assertEquals(slot, keyboard.strokeSlots.single()) }
-            up(0)
-            settle()
-        }
-        assertEquals(listOf(",", "."), keys())
+        val tenth = keybed().keys[34]
+        assertTrue(!tenth.isEmpty)
+        down(0, point(tenth.midX, tenth.midY))
+        host.idle(60)
+        host.run { assertEquals(listOf(34), keyboard.strokeSlots) }
+        up(0)
+        settle()
+        assertEquals(listOf("/"), keys())
+
+        // 字母页没有槽 34：同一 x 在第二排落在槽 18（p 行右侧区域 l 键）。
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.LETTERS) }
+        host.idle()
+        assertEquals(18, keybed().hit(android.graphics.PointF(tenth.midX, tenth.midY).let {
+            com.clothpath.typeball.core.LayoutPoint(it.x, it.y)
+        }))
     }
 
     @Test
@@ -1106,9 +1117,14 @@ class KeyboardTouchTest {
         assertEquals("数字", n["numbers"]?.contentDescription?.toString())
         assertEquals("换行", n["return"]?.contentDescription?.toString())
         assertEquals("切换中英文", n["language"]?.contentDescription?.toString())
-        assertEquals("Q", n["q"]?.contentDescription?.toString())
+        assertEquals("q", n["q"]?.contentDescription?.toString())
 
-        host.run { keyboard.setShiftState(ShiftState.ONE_SHOT) }
+        host.run {
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.LETTERS, ShiftState.ONE_SHOT)
+            keyboard.setShiftState(ShiftState.ONE_SHOT)
+        }
+        n = nodes()
+        assertEquals("Q", n["q"]?.contentDescription?.toString())
         n = nodes()
         assertEquals("已开启", n["shift"]!!.stateDescription.toString())
         assertTrue(n["shift"]!!.isSelected)
@@ -1140,51 +1156,76 @@ class KeyboardTouchTest {
     }
 
     @Test
-    fun chineseNamesTheEllipsisAndDashKeys() = host.run {
-        fun names() = (0 until 34).mapNotNull { keyboard.accessibilityNodeProvider!!.createAccessibilityNodeInfo(it) }
-            .associate { it.viewIdResourceName to it.contentDescription?.toString() }
-        keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS)
-        keyboard.setLanguage(InputLanguage.CHINESE)
-        assertEquals("省略号", names()["mechanical.key.^"])
-        assertEquals("破折号", names()["mechanical.key._"])
-        keyboard.setLanguage(InputLanguage.ENGLISH)
-        assertEquals("^", names()["mechanical.key.^"])
+    fun slotThirtyFourAccessibilityFollowsVisualOrderAndPage() {
+        val provider = keyboard.accessibilityNodeProvider!!
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS) }
+        assertEquals("mechanical.key./", provider.createAccessibilityNodeInfo(34)?.viewIdResourceName)
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.LETTERS) }
+        assertEquals(null, provider.createAccessibilityNodeInfo(34)?.viewIdResourceName)
     }
 
     @Test
-    fun chineseSymbolKeycapsAndHintsShowPrintedMarks() {
+    fun chineseSymbolKeycapsAndHintsShowKeyLabelsAndHoldValues() = host.run {
         fun slotOf(page: KeyboardPage, id: String) =
-            KeyboardLayout.rows(page).flatten().indexOfFirst { it.id == id }
+            KeyboardLayout.rows(page, language = InputLanguage.CHINESE).flatten().indexOfFirst { it.id == id }
+        keyboard.setLanguage(InputLanguage.CHINESE)
+        keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS, language = InputLanguage.CHINESE)
+        keyboard.holdsForSymbols = true
+        assertEquals("（", keyboard.capLegend(17))
+        assertEquals("/", keyboard.capLegend(34))
+        assertEquals("、", keyboard.capLegend(slotOf(KeyboardPage.NUMBERS, "、")))
+        assertEquals("“", keyboard.capLegend(slotOf(KeyboardPage.NUMBERS, "“")))
+        assertEquals("返回", keyboard.capLegend(28))
+        keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS, language = InputLanguage.CHINESE)
+        assertEquals("「", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "「")))
+        assertEquals("［", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "［")))
+        assertEquals("=", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "=")))
+    }
+
+    @Test
+    fun caseChangeWithSecondFingerDoesNotDropKeyOrPreview() {
+        val typed = typing()
+        down(0, center("q"))
+        host.idle(40)
+        assertTrue(keyboard.strokeSlots.contains(0))
+        // 第二根手指按下 Shift：第一根手指的字母先打出，键帽不抬起、预览不消失。
+        down(1, center(FunctionKeyID.shift))
+        host.idle(40)
         host.run {
-            keyboard.setLanguage(InputLanguage.CHINESE)
-            keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS)
-            assertEquals(
-                listOf("。", "，", "？", "！", "\"", "'", "、", "，", "。"),
-                listOf(20, 21, 23, 24, 18, 25, 26, 32, 33).map { keyboard.capLegend(it) },
-            )
-            assertEquals(
-                "？", keyboard.accessibilityNodeProvider!!
-                    .createAccessibilityNodeInfo(slotOf(KeyboardPage.NUMBERS, "?"))?.contentDescription?.toString(),
-            )
-            keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS)
-            assertEquals("、", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "\\")))
-            assertEquals("《", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "<")))
-            assertEquals("》", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, ">")))
-            assertEquals("、", keyboard.capLegend(slotOf(KeyboardPage.SYMBOLS, "’")))
-            keyboard.rows = KeyboardLayout.rows(KeyboardPage.LETTERS)
-            keyboard.holdsForSymbols = true
+            assertTrue("${keyboard.strokeSlots}", keyboard.strokeSlots.contains(0))
+            assertEquals(ShiftState.ONE_SHOT, engine.shift)
+            assertEquals("Q", keyboard.capLegend(0))
         }
-        down(0, center("m"))
-        hold()
-        host.run { assertEquals(listOf("、"), keyboard.previews.map { it.second }) }
+        assertTrue(shown().isNotEmpty())
+        up(1)
         up(0)
         settle()
-        assertEquals(listOf("’"), keys())
+        // q 在第二指落下时已按按下顺序先提交了一次（小写 q）；随后松手不重复也不丢键。
+        assertEquals("q", typed.toString())
+    }
 
+    @Test
+    fun chineseMultiCharacterLegendsFitAndShowAsText() {
+        host.run { keyboard.setLanguage(InputLanguage.CHINESE) }
         host.run {
-            keyboard.setLanguage(InputLanguage.ENGLISH)
-            keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS)
-            assertEquals(listOf(",", ".", "?", "!", "’"), listOf(21, 20, 23, 24, 26).map { keyboard.capLegend(it) })
+            keyboard.rows = KeyboardLayout.rows(KeyboardPage.NUMBERS, language = InputLanguage.CHINESE)
+            keyboard.setShiftState(ShiftState.OFF)
         }
+        host.idle(300)
+        assertEquals("返回", keyboard.capLegend(28))
+        assertEquals("=\\<", keyboard.capLegend(19))
+        assertTrue(keyboard.capLegendScale(28) >= 0.6f)
+        assertTrue(keyboard.capLegendScale(19) >= 0.6f)
+
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.SYMBOLS, language = InputLanguage.CHINESE) }
+        host.idle(300)
+        assertEquals("?123", keyboard.capLegend(19))
+        assertTrue(keyboard.capLegendScale(19) >= 0.6f)
+
+        host.run { keyboard.rows = KeyboardLayout.rows(KeyboardPage.LETTERS, language = InputLanguage.CHINESE, composing = true) }
+        host.idle(300)
+        assertEquals("分词", keyboard.capLegend(19))
+        assertTrue(keyboard.capLegendScale(19) >= 0.6f)
     }
 }
+

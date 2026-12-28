@@ -97,8 +97,6 @@
     <string name="key_next_keyboard">切换键盘</string>
     <string name="key_language">切换中英文</string>
     <string name="key_return">换行</string>
-    <string name="key_ellipsis">省略号</string>
-    <string name="key_dash">破折号</string>
     <string name="switch_input_method">切换输入法</string>
     <string name="shift_on">已开启</string>
     <string name="shift_locked">已锁定</string>
