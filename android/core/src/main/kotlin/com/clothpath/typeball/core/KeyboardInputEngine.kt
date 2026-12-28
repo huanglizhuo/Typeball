@@ -71,9 +71,9 @@ class KeyboardInputEngine {
                     ShiftState.OFF -> if (cancelledAutoShift && isDoubleTap) ShiftState.LOCKED else ShiftState.ONE_SHOT
                     ShiftState.ONE_SHOT -> when {
                         autoShift -> ShiftState.OFF
-                        // 与上一次按下 shift 的间隔在阈值内 → 锁定，否则仍为一次性。
+                        // 手动点亮的一次性 Shift 再单击：双击间隔内锁定，超过间隔关掉。
                         isDoubleTap -> ShiftState.LOCKED
-                        else -> ShiftState.ONE_SHOT
+                        else -> ShiftState.OFF
                     }
                     ShiftState.LOCKED -> ShiftState.OFF
                 }

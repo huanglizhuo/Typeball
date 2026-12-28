@@ -191,6 +191,26 @@ class InputEngineTest {
         for (key in listOf(FunctionKeyID.nextKeyboard, "emoji", "😀")) assertNull(engine.handleKey(key).insertedText)
         assertEquals(1, engine.handleDeleteRepeat())
     }
+
+    @Test
+    fun manualOneShotShiftSlowTapTurnsItOffFastTapLocks() {
+        val engine = KeyboardInputEngine()
+        assertEquals(ShiftState.OFF, engine.shift)
+
+        fun tap(at: Double, expected: ShiftState) {
+            val event = engine.handleKey("shift", at)
+            assertEquals(expected, engine.shift)
+            assertTrue(event.shiftChanged)
+        }
+
+        // 关 → 单击亮 → 慢速单击灭 → 单击亮 → 快速再击锁定 → 单击灭。
+        tap(0.0, ShiftState.ONE_SHOT)
+        tap(0.4, ShiftState.OFF)
+        tap(1.0, ShiftState.ONE_SHOT)
+        tap(1.1, ShiftState.LOCKED)
+        tap(2.0, ShiftState.OFF)
+        assertEquals("a", engine.handleKey("a", 2.1).insertedText)
+    }
 }
 
 class LayoutTest {
