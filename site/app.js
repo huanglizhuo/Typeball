@@ -1,3 +1,5 @@
+import { Typeball3D } from '/typeball-3d.js';
+
 (function () {
   const I18N = {
     zh: {
@@ -134,6 +136,7 @@
   const paperLine = document.getElementById('paperLine');
   const cursorReadout = document.getElementById('cursorReadout');
   const ballHandle = document.getElementById('ballHandle');
+  const ballCanvas = document.getElementById('ballCanvas');
   const ballChar = document.getElementById('ballChar');
   const carriageRail = document.getElementById('carriageRail');
 
@@ -143,11 +146,28 @@
   let text = INITIAL_TEXT;
   let cursor = text.length;
   let struckIndex = -1;
-  let spinAngle = 0;
+
+  // Real Three.js port of SelectricElement.swift
+  let ball3d = null;
+  if (ballCanvas) {
+    try {
+      const instance = new Typeball3D(ballCanvas, '/assets/selectric');
+      instance.load().then(() => {
+        ball3d = instance;
+        ballHandle.classList.add('webgl-ready');
+        const currentChar = text[Math.max(0, cursor - 1)] || 'T';
+        ball3d.select(currentChar, { duration: 0, strike: false, inkOnArrival: true });
+      }).catch((err) => {
+        console.warn('Typeball 3D fallback to static image:', err);
+      });
+    } catch (err) {
+      console.warn('WebGL unavailable, fallback to static image:', err);
+    }
+  }
 
   function updateBallPosition() {
     const railWidth = carriageRail.clientWidth;
-    const maxOffset = Math.max(80, Math.min(railWidth / 2 - 52, 260));
+    const maxOffset = Math.max(80, Math.min(railWidth / 2 - 64, 260));
     const ratio = text.length === 0 ? 0.5 : cursor / text.length;
     const x = (ratio - 0.5) * 2 * maxOffset;
     ballHandle.style.transform = `translate3d(${x}px, 0, 0)`;
@@ -175,23 +195,16 @@
     updateBallPosition();
   }
 
-  function triggerBallStrike(ch) {
-    spinAngle = (spinAngle + 38 + (ch.charCodeAt(0) % 5) * 14) % 360;
-    ballHandle.style.setProperty('--spin-deg', `${spinAngle}deg`);
-    if (ballChar) ballChar.textContent = ch === ' ' ? '␣' : ch;
-    ballHandle.classList.remove('striking');
-    void ballHandle.offsetWidth;
-    ballHandle.classList.add('striking');
-    setTimeout(() => ballHandle.classList.remove('striking'), 130);
-  }
-
   function typeChar(raw) {
     const ch = raw.toUpperCase();
     if (text.length >= 24) return;
     text = text.slice(0, cursor) + ch + text.slice(cursor);
     struckIndex = cursor;
     cursor += 1;
-    triggerBallStrike(ch);
+    if (ballChar) ballChar.textContent = ch === ' ' ? '␣' : ch;
+    if (ball3d) {
+      ball3d.select(ch, { duration: 0.088, strike: true });
+    }
     renderPaper();
   }
 
@@ -200,7 +213,11 @@
     text = text.slice(0, cursor - 1) + text.slice(cursor);
     cursor -= 1;
     struckIndex = -1;
-    triggerBallStrike('⌫');
+    const prev = text[Math.max(0, cursor - 1)] || 'T';
+    if (ballChar) ballChar.textContent = prev === ' ' ? '␣' : prev;
+    if (ball3d) {
+      ball3d.backspace(prev);
+    }
     renderPaper();
   }
 
@@ -212,7 +229,8 @@
         text = INITIAL_TEXT;
         cursor = text.length;
         struckIndex = -1;
-        triggerBallStrike('L');
+        if (ballChar) ballChar.textContent = '1';
+        if (ball3d) ball3d.select('1', { duration: 0.14, strike: true });
         renderPaper();
       } else {
         typeChar(key);
@@ -237,11 +255,10 @@
     if (!dragging) return;
     const dx = e.clientX - startX;
     const railWidth = carriageRail.clientWidth;
-    const maxOffset = Math.max(80, Math.min(railWidth / 2 - 52, 260));
+    const maxOffset = Math.max(80, Math.min(railWidth / 2 - 64, 260));
     const pxPerChar = Math.max(16, (maxOffset * 2) / Math.max(1, text.length));
     const nextCursor = Math.max(0, Math.min(text.length, Math.round(startCursor + dx / pxPerChar)));
 
-    // Keep the ball visually following finger smoothly between stops
     const startRatio = text.length === 0 ? 0.5 : startCursor / text.length;
     const baseX = (startRatio - 0.5) * 2 * maxOffset;
     const clampedX = Math.max(-maxOffset, Math.min(maxOffset, baseX + dx));
@@ -250,8 +267,9 @@
     if (nextCursor !== cursor) {
       cursor = nextCursor;
       struckIndex = -1;
-      const previewChar = text[Math.max(0, cursor - 1)] || '·';
+      const previewChar = text[Math.max(0, cursor - 1)] || 'T';
       if (ballChar) ballChar.textContent = previewChar === ' ' ? '␣' : previewChar;
+      if (ball3d) ball3d.aimForCursor(previewChar);
       renderPaperOnly();
     }
   }
@@ -303,6 +321,9 @@
     }
   });
 
-  window.addEventListener('resize', updateBallPosition);
+  window.addEventListener('resize', () => {
+    updateBallPosition();
+    ball3d?.resize();
+  });
   renderPaper();
 })();

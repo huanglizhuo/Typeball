@@ -376,8 +376,8 @@ h2 {
 
 .carriage-rail {
   position: relative;
-  height: 108px;
-  margin: 18px 0 10px;
+  height: 136px;
+  margin: 14px 0 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -413,10 +413,10 @@ h2 {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 82px;
-  height: 82px;
-  margin-left: -41px;
-  margin-top: -41px;
+  width: 112px;
+  height: 112px;
+  margin-left: -56px;
+  margin-top: -56px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -433,12 +433,30 @@ h2 {
 
 .ball-shadow {
   position: absolute;
-  inset: 12px 10px -2px;
+  inset: 18px 14px 2px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(28, 27, 25, 0.34), transparent 70%);
-  transform: translateY(14px) scale(0.95);
-  filter: blur(4px);
+  background: radial-gradient(circle, rgba(28, 27, 25, 0.32), transparent 70%);
+  transform: translateY(16px) scale(0.92);
+  filter: blur(5px);
   pointer-events: none;
+}
+
+.ball-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.ball-handle.webgl-ready .ball-canvas {
+  opacity: 1;
+}
+
+.ball-handle.webgl-ready .ball-img {
+  display: none;
 }
 
 .ball-img {
@@ -448,12 +466,7 @@ h2 {
   object-fit: contain;
   display: block;
   pointer-events: none;
-  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.22));
-}
-
-.ball-handle.striking .ball-img {
-  transform: translateY(-16px) scale(1.12) rotate(var(--spin-deg, 18deg));
 }
 
 .ball-badge {

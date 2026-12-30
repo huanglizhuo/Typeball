@@ -108,6 +108,7 @@
               title="按住左右拖拽移动光标"
             >
               <span class="ball-shadow" aria-hidden="true"></span>
+              <canvas class="ball-canvas" id="ballCanvas" width="220" height="220" aria-hidden="true"></canvas>
               <img class="ball-img" id="ballImg" src="/assets/ball.png" alt="Selectric typeball" draggable="false">
               <span class="ball-badge" id="ballChar">L</span>
             </button>
@@ -119,15 +120,36 @@
 
           <div class="mini-keyboard" id="miniKeyboard" role="group" aria-label="Interactive mechanical keys">
             <div class="key-row">
+              <button class="mkey" data-key="Q" type="button">Q</button>
+              <button class="mkey" data-key="W" type="button">W</button>
+              <button class="mkey" data-key="E" type="button">E</button>
+              <button class="mkey" data-key="R" type="button">R</button>
               <button class="mkey" data-key="T" type="button">T</button>
               <button class="mkey" data-key="Y" type="button">Y</button>
-              <button class="mkey" data-key="P" type="button">P</button>
-              <button class="mkey" data-key="E" type="button">E</button>
-              <button class="mkey" data-key="B" type="button">B</button>
-              <button class="mkey" data-key="A" type="button">A</button>
-              <button class="mkey" data-key="L" type="button">L</button>
+              <button class="mkey" data-key="U" type="button">U</button>
+              <button class="mkey" data-key="I" type="button">I</button>
               <button class="mkey" data-key="O" type="button">O</button>
+              <button class="mkey" data-key="P" type="button">P</button>
+            </div>
+            <div class="key-row">
+              <button class="mkey" data-key="A" type="button">A</button>
               <button class="mkey" data-key="S" type="button">S</button>
+              <button class="mkey" data-key="D" type="button">D</button>
+              <button class="mkey" data-key="F" type="button">F</button>
+              <button class="mkey" data-key="G" type="button">G</button>
+              <button class="mkey" data-key="H" type="button">H</button>
+              <button class="mkey" data-key="J" type="button">J</button>
+              <button class="mkey" data-key="K" type="button">K</button>
+              <button class="mkey" data-key="L" type="button">L</button>
+            </div>
+            <div class="key-row">
+              <button class="mkey" data-key="Z" type="button">Z</button>
+              <button class="mkey" data-key="X" type="button">X</button>
+              <button class="mkey" data-key="C" type="button">C</button>
+              <button class="mkey" data-key="V" type="button">V</button>
+              <button class="mkey" data-key="B" type="button">B</button>
+              <button class="mkey" data-key="N" type="button">N</button>
+              <button class="mkey" data-key="M" type="button">M</button>
               <button class="mkey" data-key="!" type="button">!</button>
             </div>
             <div class="key-row">
@@ -243,6 +265,6 @@
     </div>
   </footer>
 
-  <script src="/app.js"></script>
+  <script type="module" src="/app.js"></script>
 </body>
 </html>
