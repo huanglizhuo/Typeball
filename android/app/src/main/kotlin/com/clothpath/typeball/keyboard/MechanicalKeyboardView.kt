@@ -254,6 +254,10 @@ class MechanicalKeyboardView(context: Context) :
         var slideWords = -1
         /** A held Shift may still slide to another key until a second finger lands. */
         var slidable = false
+        /** 球头拖拽移光标：记录起点以让 carriage 1:1 跟手。 */
+        var dragsTypeball = false
+        var dragStartX = 0f
+        var dragStartFraction = 0f
     }
 
     private val activeStrokes = ArrayList<KeyStroke>()
@@ -330,8 +334,13 @@ class MechanicalKeyboardView(context: Context) :
         onPreviewsChanged?.invoke()
     }
 
+    private var displayedCaretFraction = 0f
+
     override fun followCaret(fraction: Float, animated: Boolean) {
         caretFraction = min(1f, max(0f, fraction))
+        // 手指拖着球头时 carriage 跟手走，只记录控制器回报的目标比例，松手再归位。
+        if (touchStrokes.values.any { it.dragsTypeball }) return
+        displayedCaretFraction = caretFraction
         selectric.followCaret(caretFraction, animated)
         if (activeStrokes.isNotEmpty()) onPreviewsChanged?.invoke()
         if (selectric.isAnimating) startDisplayLink()
@@ -470,9 +479,34 @@ class MechanicalKeyboardView(context: Context) :
         return true
     }
 
+    /** 球头可抓取热区：球体外沿略外扩并限制在球头槽内，不抢占首行键位（dp）。 */
+    private fun typeballGrabRect(): LayoutRect {
+        val rect = loupeBounds
+        val bay = selectric.keybed.bay
+        val x0 = maxOf(rect.minX - 6f, bay.minX)
+        val y0 = maxOf(rect.minY - 4f, bay.minY)
+        val x1 = minOf(rect.maxX + 6f, bay.maxX)
+        val y1 = minOf(rect.maxY + 4f, bay.maxY)
+        return if (x1 > x0 && y1 > y0) LayoutRect(x0, y0, x1 - x0, y1 - y0) else LayoutRect.zero
+    }
+
     private fun touchBegan(pointer: Int, x: Float, y: Float, time: Long) {
         // Committing may change the page, so hit testing comes after it.
         commitHeldStrokes(time)
+        if (typeballGrabRect().contains(LayoutPoint(x, y))) {
+            // 拖拽球头移光标：不进 activeStrokes、不出预览也不击字，直接走光标步进管线。
+            val stroke = KeyStroke(0, "typeballCursor")
+            stroke.keyCommitted = true
+            stroke.strikeFired = true
+            stroke.inCursorMode = true
+            stroke.dragsTypeball = true
+            stroke.dragStartX = x
+            stroke.dragStartFraction = displayedCaretFraction
+            stroke.lastCursorX = x
+            touchStrokes[pointer] = stroke
+            onCursorMode?.invoke(true)
+            return
+        }
         val (slot, neighbor) = hitTestSlot(x, y) ?: return
         val key = flatKeys.getOrNull(slot) ?: return
         if (key.id == FunctionKeyID.nextKeyboard) return
@@ -506,6 +540,12 @@ class MechanicalKeyboardView(context: Context) :
             if (steps != 0) {
                 stroke.cursorRemainder -= steps * CURSOR_STEP
                 onCursorStep?.invoke(steps)
+            }
+            if (stroke.dragsTypeball) {
+                val keybed = selectric.keybed
+                val track = (keybed.carriage(1f).midX - keybed.carriage(0f).midX).coerceAtLeast(1f)
+                displayedCaretFraction = (stroke.dragStartFraction + (x - stroke.dragStartX) / track).coerceIn(0f, 1f)
+                selectric.followCaret(displayedCaretFraction, animated = false)
             }
             return
         }
@@ -550,6 +590,14 @@ class MechanicalKeyboardView(context: Context) :
 
     private fun touchEnded(pointer: Int, cancelled: Boolean) {
         val stroke = touchStrokes.remove(pointer) ?: return
+        if (stroke.dragsTypeball) {
+            stroke.dragsTypeball = false
+            if (touchStrokes.values.none { it.dragsTypeball }) {
+                displayedCaretFraction = caretFraction
+                selectric.followCaret(caretFraction, animated = true)
+                if (selectric.isAnimating) startDisplayLink()
+            }
+        }
         val cursor = stroke.inCursorMode
         if (cursor) {
             stroke.inCursorMode = false

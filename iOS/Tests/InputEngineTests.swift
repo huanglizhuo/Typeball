@@ -69,7 +69,7 @@ final class InputEngineTests: XCTestCase {
         var time: TimeInterval = 0
         _ = engine.handleKey("shift", at: time)
         _ = engine.handleKey("shift", at: time + 0.2)
-        XCTAssertEqual(engine.shift, .locked, "双击（间隔 0.2s < 0.3s）进入锁定")
+        XCTAssertEqual(engine.shift, .locked, "双击（间隔 0.2s < 0.4s）进入锁定")
         let event = engine.handleKey("e", at: time + 0.25)
         XCTAssertEqual(event.insertedText, "E", "锁定后字母大写")
         XCTAssertEqual(engine.shift, .locked, "锁定不被字母消耗")

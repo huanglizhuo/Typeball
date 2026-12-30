@@ -145,6 +145,44 @@ final class KeyboardTouchTests: XCTestCase {
         XCTAssertEqual(engine.shift, .off)
     }
 
+    func testDraggingTypeballMovesCursorWithoutStrikingKeys() {
+        var cursorSteps: [Int] = []
+        view.onCursorStep = { cursorSteps.append($0) }
+        let lens = view.loupeBounds
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+        XCTAssertTrue(events.contains("cursor true"))
+
+        let right = finger.withPoint(CGPoint(x: start.x + 36, y: start.y))
+        view.touchesMoved([right], with: nil)
+        XCTAssertEqual(view.loupeBounds.midX - lens.midX, 36, accuracy: 1.5, "拖动中球头应 1:1 跟手")
+        view.followCaret(0.9, animated: true)
+        XCTAssertEqual(view.loupeBounds.midX - lens.midX, 36, accuracy: 1.5, "拖动中不被控制器动画抢走球头")
+        let back = right.withPoint(start)
+        view.touchesMoved([back], with: nil)
+        up(finger)
+
+        XCTAssertTrue(events.contains("cursor false"))
+        XCTAssertEqual(cursorSteps.filter { $0 > 0 }.reduce(0, +), 3, "右拖 36pt = +3 格")
+        XCTAssertEqual(cursorSteps.reduce(0, +), 0, "往返拖动净位移为 0")
+        XCTAssertTrue(keys.isEmpty, "拖球头不应打出按键 \(keys)")
+        XCTAssertTrue(typed.isEmpty)
+        XCTAssertFalse(events.contains(where: { $0.hasPrefix("strike ") }), "拖球头不应击打球 \(events)")
+    }
+
+    func testSlidingRowOneKeyUpIntoTypeballStillCancelsInsteadOfDraggingCursor() {
+        var steps = 0
+        view.onCursorStep = { steps += $0 }
+        let q = down("q")
+        q.point = CGPoint(x: view.loupeBounds.midX, y: view.loupeBounds.midY)
+        view.touchesMoved([q], with: nil)
+        up(q)
+        XCTAssertEqual(keys, [], "首行键向上滑进球头区仍是取消")
+        XCTAssertEqual(steps, 0)
+        XCTAssertFalse(events.contains("cursor true"))
+    }
+
     func testUnusedShiftKeepsItsStateAndDoubleTapHoldStaysLocked() {
         up(down("shift"))
         XCTAssertEqual(engine.shift, .oneShot)

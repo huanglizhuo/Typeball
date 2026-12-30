@@ -364,7 +364,7 @@ final class SharedVectorTests: XCTestCase {
             [("auto:", 0)] + ["t", "space", "t", "delete", "t", "return"].enumerated().map { ($0.element, Double($0.offset)) },
             [("shift", 0), ("h", 0.1), ("e", 0.2), ("shift", 0.3), ("shift", 0.5),
              ("auto:He", 0.6), ("e", 0.6), ("l", 0.7), ("shift", 2), ("h", 2.1)],
-            [("shift", 0), ("shift", 0.31), ("shift", 0.5), ("shift", 0.7)],
+            [("shift", 0), ("shift", 0.41), ("shift", 0.5), ("shift", 0.7)],
             [("shift", 0), ("shift", 0.1), ("numbers", 0.2), ("1", 0.3), ("shift", 0.4),
              ("symbols", 0.5), ("∆", 0.6), ("numbers", 0.7), ("…", 0.8),
              ("letters", 0.9), ("letters", 1), ("a", 1.1)],

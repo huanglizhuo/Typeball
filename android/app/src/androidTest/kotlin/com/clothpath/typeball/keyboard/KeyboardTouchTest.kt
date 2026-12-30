@@ -826,6 +826,25 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), keys())
     }
 
+    @Test
+    fun draggingTheTypeballMovesTheCursorWithoutTyping() {
+        val density = keyboard.resources.displayMetrics.density
+        val lens = keyboard.loupeBounds
+        val x = lens.midX * density
+        val y = lens.midY * density
+        down(0, x to y)
+        for (i in 1..3) move(0, x + 12f * i * density to y)
+        assertTrue("${keyboard.loupeBounds}", kotlin.math.abs(keyboard.loupeBounds.midX - lens.midX - 36f) < 2f)
+        move(0, x to y)
+        up(0)
+        assertTrue("$events", "cursor true" in events && "cursor false" in events)
+        val steps = events.filter { it.startsWith("step ") }.map { it.removePrefix("step ").toInt() }
+        assertEquals("$events", 3, steps.filter { it > 0 }.sum())
+        assertEquals("$events", 0, steps.sum())
+        assertEquals(emptyList<String>(), keys())
+        assertTrue("$events", events.none { it.startsWith("strike ") })
+    }
+
     /** R28.2: the symbol goes in on lift, in place of the letter. */
     @Test
     fun aHeldLetterTypesItsSymbolOnLift() {

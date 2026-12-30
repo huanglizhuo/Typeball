@@ -205,7 +205,7 @@ class InputEngineTest {
 
         // 关 → 单击亮 → 慢速单击灭 → 单击亮 → 快速再击锁定 → 单击灭。
         tap(0.0, ShiftState.ONE_SHOT)
-        tap(0.4, ShiftState.OFF)
+        tap(0.5, ShiftState.OFF)
         tap(1.0, ShiftState.ONE_SHOT)
         tap(1.1, ShiftState.LOCKED)
         tap(2.0, ShiftState.OFF)

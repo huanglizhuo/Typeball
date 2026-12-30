@@ -28,7 +28,7 @@ public struct InputEvent: Equatable, Sendable {
 public final class KeyboardInputEngine {
 
     /// 双击 shift 进入锁定的最大间隔。
-    private let doubleTapShiftInterval: TimeInterval = 0.3
+    private let doubleTapShiftInterval: TimeInterval = 0.4
 
     public private(set) var page: KeyboardPage = .letters
     public private(set) var shift: ShiftState = .off

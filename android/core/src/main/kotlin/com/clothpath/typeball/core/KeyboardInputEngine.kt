@@ -168,7 +168,7 @@ class KeyboardInputEngine {
     }
 
     companion object {
-        private const val DOUBLE_TAP_SHIFT_INTERVAL = 0.3
+        private const val DOUBLE_TAP_SHIFT_INTERVAL = 0.4
         /** 单调时钟（秒）。 */
         fun currentTime(): Double = System.nanoTime() / 1e9
     }

@@ -185,6 +185,10 @@ public final class MechanicalKeyboardView: UIView {
         var startedByTouch = false
         /// R29 已进入按词删除时选中的词数。
         var wordDelete: Int?
+        /// 球头拖拽移光标：记录起点以让 carriage 1:1 跟手。
+        var dragsTypeball = false
+        var dragStartX: CGFloat = 0
+        var dragStartFraction: CGFloat = 0
 
         init(slot: Int, keyID: String, ballKey: String? = nil) {
             self.slot = slot
@@ -267,16 +271,36 @@ public final class MechanicalKeyboardView: UIView {
 
     /// 测试观察字球的位置（R34）。
     var onFollowCaret: ((CGFloat) -> Void)?
+    private var displayedCaretFraction: CGFloat = 0
 
     func followCaret(_ fraction: CGFloat, animated: Bool) {
         onFollowCaret?(fraction)
         caretFraction = min(1, max(0, fraction))
+        // 手指拖着球头时 carriage 跟手走，只记录控制器回报的目标比例，松手再归位。
+        guard !touchStrokes.values.contains(where: { $0.dragsTypeball }) else { return }
+        displayedCaretFraction = caretFraction
         selectric.followCaret(caretFraction, animated: animated)
         if !activeStrokes.isEmpty { updateVisibleKeyPreviews() }
         if selectric.isAnimating { startDisplayLink() }
     }
 
+    private func moveCarriageWithFinger(_ fraction: CGFloat) {
+        displayedCaretFraction = min(1, max(0, fraction))
+        selectric.followCaret(displayedCaretFraction, animated: false)
+    }
+
+
+
     var loupeBounds: CGRect { selectric.loupeBounds }
+
+    /// 球头可抓取热区：球体外沿略外扩并限制在球头槽内，不抢占首行键位。
+    private var typeballGrabRect: CGRect {
+        let rect = selectric.loupeBounds.insetBy(dx: -6, dy: -4)
+        let bay = selectric.layout.bay
+        let x = max(rect.minX, bay.minX), y = max(rect.minY, bay.minY)
+        let w = min(rect.maxX, bay.maxX) - x, h = min(rect.maxY, bay.maxY) - y
+        return w > 0 && h > 0 ? CGRect(x: x, y: y, width: w, height: h) : .zero
+    }
 
     /// 测试观察字球的退格调用（R33）。
     var onBackspace: ((String?) -> Void)?
@@ -426,6 +450,14 @@ public final class MechanicalKeyboardView: UIView {
 
     /// 手指离开或作废：光标模式先退出，且不打字。
     private func liftStroke(_ stroke: KeyStroke, commit: Bool) {
+        // 先在 touchStrokes 之外判断剩余球头拖拽：调用方随后才移除字典项。
+        let otherBallDrags = touchStrokes.values.contains { $0 !== stroke && $0.dragsTypeball }
+        if stroke.dragsTypeball, !otherBallDrags {
+            stroke.dragsTypeball = false
+            displayedCaretFraction = caretFraction
+            selectric.followCaret(caretFraction, animated: true)
+            if selectric.isAnimating { startDisplayLink() }
+        }
         let cursor = stroke.inCursorMode
         if cursor {
             stroke.inCursorMode = false
@@ -467,6 +499,20 @@ public final class MechanicalKeyboardView: UIView {
             // Committing may change the page, so hit testing comes after it.
             commitHeldStrokes(at: touch.timestamp)
             let pt = touch.location(in: self)
+            if typeballGrabRect.contains(pt) {
+                // 拖拽球头移光标：不进 activeStrokes、不出预览也不击字，直接走光标步进管线。
+                let stroke = KeyStroke(slot: 0, keyID: "typeballCursor")
+                stroke.keyCommitted = true
+                stroke.strikeFired = true
+                stroke.inCursorMode = true
+                stroke.dragsTypeball = true
+                stroke.dragStartX = pt.x
+                stroke.dragStartFraction = displayedCaretFraction
+                stroke.lastCursorX = pt.x
+                touchStrokes[ObjectIdentifier(touch)] = stroke
+                onCursorMode?(true)
+                continue
+            }
             guard let hit = hitTestSlot(at: pt), flatKeys.indices.contains(hit.slot) else { continue }
             let key = flatKeys[hit.slot]
             if key.id == FunctionKeyID.nextKeyboard { continue }
@@ -504,6 +550,10 @@ public final class MechanicalKeyboardView: UIView {
                 if steps != 0 {
                     stroke.cursorRemainder -= CGFloat(steps) * Self.cursorStepPoints
                     onCursorStep?(steps)
+                }
+                if stroke.dragsTypeball {
+                    let track = max(1, selectric.layout.carriage(at: 1).midX - selectric.layout.carriage(at: 0).midX)
+                    moveCarriageWithFinger(stroke.dragStartFraction + (pt.x - stroke.dragStartX) / track)
                 }
                 continue
             }
