@@ -498,6 +498,28 @@ class KeyboardTouchTest {
 
 
     @Test
+    fun firstRowPreviewClearsTheLensAtBothKeyboardHeights() {
+        for (height in listOf(324f, 164f)) {
+            container = host.container(height)
+            keyboard = container.keyboardView
+            host.run { keyboard.followCaret(0.5f, animated = false) }
+            down(0, center("y"))
+            host.run {
+                val plate = preview().plates.single().frame
+                val lens = keyboard.loupeBounds
+                val density = keyboard.resources.displayMetrics.density
+                val x = keyboard.x / density
+                val y = keyboard.y / density
+                assertTrue("preview $plate over lens $lens at $height",
+                    plate.minY >= lens.maxY + y - 0.5f || plate.maxX <= lens.minX + x + 0.5f ||
+                        plate.minX >= lens.maxX + x - 0.5f)
+                assertTrue(plate.minX >= 0 && plate.maxX <= container.width / density)
+            }
+            up(0)
+        }
+    }
+
+    @Test
     fun aPreviewShowsAtContactFollowsTheSlideAndGoesOnLift() {
         down(0, center("q"))
         assertEquals(listOf("q"), shown())
@@ -1188,8 +1210,10 @@ class KeyboardTouchTest {
         down(0, center("q"))
         host.idle(40)
         assertTrue(keyboard.strokeSlots.contains(0))
-        // 第二根手指按下 Shift：第一根手指的字母先打出，键帽不抬起、预览不消失。
-        down(1, center(FunctionKeyID.shift))
+        // The emulator may spend longer than the hold timeout waiting for the
+        // first GL frame. Keep the actual Shift contact 40 ms after q.
+        points[1] = center(FunctionKeyID.shift)
+        send(MotionEvent.ACTION_POINTER_DOWN, 1, downTime + 40)
         host.idle(40)
         host.run {
             assertTrue("${keyboard.strokeSlots}", keyboard.strokeSlots.contains(0))

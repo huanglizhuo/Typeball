@@ -109,7 +109,20 @@ final class SelectricKeybedView: UIView {
         support.center = CGPoint(x: carriage.bounds.midX, y: carriage.bounds.midY)
         ribbon.bounds = carriage.bounds
         ribbon.center = support.center
-        element.frame = layout.elementFrame
+        // 只加宽透明两侧，给放大镜两端轴承留位置。
+        let frame = layout.elementFrame
+        let width = 62 * (carriage.bounds.height / 56)
+        element.frame = CGRect(x: frame.midX - width / 2, y: frame.minY, width: width, height: frame.height)
+    }
+
+    /// 键区坐标系里的镜筒外沿，含回弹余量。
+    var loupeBounds: CGRect {
+        let c = layout.carriage(at: fraction)
+        let frame = layout.elementFrame
+        let cx = layout.bay.minX + c.midX
+        let cy = layout.bay.minY + c.minY + frame.midY
+        let radius = frame.height * 0.33 + 2
+        return CGRect(x: cx - radius, y: cy - radius, width: 2 * radius, height: 2 * radius)
     }
 
     func followCaret(_ value: CGFloat, animated: Bool) {

@@ -38,6 +38,14 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
     private val surface = TextureView(context)
     internal val renderer = TypeballRenderer(context.assets, art) { post(::showFallback) }
 
+    // A persistent magnifier must never disclose a password, even on leaving the field.
+    internal var secure = false
+        set(value) {
+            if (field == value) return
+            field = value
+            select(FunctionKeyID.`return`, mediaTime(), 0.0)
+        }
+
     private var activeWheel = TypeWheel.LETTERS
     private var pendingWheel: TypeWheel? = null
     private var ink = SelectricInk()
@@ -130,16 +138,14 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        fallback.measure(
-            MeasureSpec.makeMeasureSpec((measuredWidth * 0.9f).toInt(), MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec((measuredHeight * 0.9f).toInt(), MeasureSpec.EXACTLY),
-        )
+        val side = MeasureSpec.makeMeasureSpec((min(measuredWidth, measuredHeight) * 0.9f).toInt(), MeasureSpec.EXACTLY)
+        fallback.measure(side, side)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        val x = ((right - left) * 0.05f).toInt()
-        val y = ((bottom - top) * 0.05f).toInt()
+        val x = (right - left - fallback.measuredWidth) / 2
+        val y = (bottom - top - fallback.measuredHeight) / 2
         fallback.layout(x, y, x + fallback.measuredWidth, y + fallback.measuredHeight)
     }
 
@@ -249,6 +255,10 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
             }
             return false
         }
+        if (secure) {
+            hasSelection = false
+            return false
+        }
         val angles = ink.select(key, wheel)
         hasSelection = angles != null
         if (angles == null) return false
@@ -260,7 +270,7 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
     fun backspace(context: String?, at: Double) {
         val wheel = pendingWheel ?: activeWheel
         onSound?.invoke(SelectricSound.REVERSE)
-        val restored = ink.restore(context, wheel)
+        val restored = ink.restore(if (secure) null else context, wheel)
         awaitingStrike = false
         hasSelection = true
         val angles = restored ?: SelectricCharacterMap(wheel.home, wheel) ?: return
@@ -415,8 +425,12 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         // so the sunk ball is clipped by the view itself, never over the key caps.
         val offsetY = strikeDepth * 0.048f + ribbonLift * 0.038f - dropDepth * 2.25f
         val offsetZ = -strikeDepth * 0.207f
-        val pitch = tilt - 0.089f * strikeDepth
-        pose = pose.copy(wheel = activeWheel, spin = yaw, pitch = pitch, offsetY = offsetY, offsetZ = offsetZ, ink = inkAmount)
+        val nod = 0.089f * strikeDepth
+        // The lens follows the face of the die through the strike, but never spins.
+        pose = pose.copy(
+            wheel = activeWheel, spin = yaw, pitch = tilt - nod, offsetY = offsetY, offsetZ = offsetZ,
+            ink = inkAmount, loupeY = if (secure) null else offsetY + sin(nod),
+        )
         renderer.show(pose)
     }
 

@@ -13,6 +13,7 @@ import android.opengl.Matrix
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import com.clothpath.typeball.core.SelectricLayout.Keybed
 import com.clothpath.typeball.core.TypeWheel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -27,6 +28,7 @@ internal data class TypeballFrame(
     val offsetZ: Float,
     val ink: Float,
     val slot: Int,
+    val loupeY: Float? = 0f,
 )
 
 /**
@@ -273,8 +275,8 @@ private object Gpu {
 
             glBindTexture(GL_TEXTURE_2D, color[0])
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, w, h)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
             glBindFramebuffer(GL_FRAMEBUFFER, framebuffers[1])
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color[0], 0)
             check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) { "Resolve target" }
@@ -296,12 +298,13 @@ private object Gpu {
         val wheel = pose.wheel.rawValue
         // Loaded (and cached) before any state is bound: uploads change the bindings.
         val maps = listOf(
-            "satinStudio" to "nickel", "frostStudio" to "frost", "bevelStudio" to "bevel",
-            "grainField" to "grain", "dieVisibility" to "$wheel-occlusion",
+            "satinStudio" to "satin", "frostStudio" to "face", "bevelStudio" to "edge",
+            "glassStudio" to "optic", "grainField" to "grain", "dieVisibility" to "$wheel-occlusion",
         ).map { (uniform, name) ->
             val color = name != "grain" && !name.endsWith("occlusion")
             uniform to texture(assets, "$art/typeball-$name.png", color, repeat = name == "grain")
         }
+        val mount = texture(assets, "$art/typeball-loupe.png", color = false, repeat = false)
         val shell = mesh(assets, "$art/typeball-shell.bin")
         val dies = mesh(assets, "$art/typeball-$wheel.bin")
 
@@ -312,8 +315,9 @@ private object Gpu {
         Matrix.rotateM(model, 0, Math.toDegrees(pose.pitch.toDouble()).toFloat(), 1f, 0f, 0f)
         Matrix.rotateM(model, 0, Math.toDegrees(pose.spin.toDouble()).toFloat(), 0f, 1f, 0f)
         val projection = FloatArray(16)
-        val half = com.clothpath.typeball.core.SelectricLayout.Keybed.cameraSpan / 2
-        Matrix.orthoM(projection, 0, -half, half, -half, half, 0.5f, 20f)
+        val half = Keybed.cameraSpan / 2
+        val halfWidth = half * target.width / target.height
+        Matrix.orthoM(projection, 0, -halfWidth, halfWidth, -half, half, 0.5f, 20f)
 
         glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffers[0])
         glViewport(0, 0, target.width * SUPERSAMPLE, target.height * SUPERSAMPLE)
@@ -336,9 +340,13 @@ private object Gpu {
         )
         glUniform1f(glGetUniformLocation(scene, "selectedSlot"), pose.slot.toFloat())
         glUniform1f(glGetUniformLocation(scene, "inkAmount"), pose.ink)
+        // The second instance projects the same mesh directly into the aperture.
+        // It gets the full MSAA and supersampling budget, even at 2.2x.
+        glUniform1f(glGetUniformLocation(scene, "axisY"), pose.loupeY ?: 0f)
+        val instances = if (pose.loupeY == null) 1 else 2
         for (mesh in listOf(shell, dies)) {
             glBindVertexArray(mesh.array)
-            glDrawElements(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0)
+            glDrawElementsInstanced(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0, instances)
         }
         glBindVertexArray(0)
 
@@ -356,6 +364,15 @@ private object Gpu {
         glUseProgram(downsample)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, target.color[0])
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, mount)
+        glUniform1i(glGetUniformLocation(downsample, "mount"), 1)
+        val scale = target.height / Keybed.cameraSpan
+        glUniform2f(
+            glGetUniformLocation(downsample, "loupe"),
+            if (pose.loupeY == null) 0f else scale / Keybed.elementRadius,
+            (pose.loupeY ?: 0f) * scale,
+        )
         glDrawArrays(GL_TRIANGLES, 0, 3)
     }
 
@@ -378,7 +395,7 @@ private object Gpu {
                 GL_TEXTURE_2D, 0, if (color) GL_SRGB8_ALPHA8 else GL_RGBA8,
                 bitmap.width, bitmap.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels,
             )
-            // Studio probes: single level. Data maps: trilinear.
+            // Studio probes: single level. Data maps and the premultiplied mount: trilinear.
             if (!color) glGenerateMipmap(GL_TEXTURE_2D)
             val wrap = if (repeat) GL_REPEAT else GL_CLAMP_TO_EDGE
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap)
@@ -443,23 +460,41 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 texcoord;
 uniform mat4 model;
 uniform mat4 projection;
+uniform float axisY;
 out vec3 vPosition;
-out vec3 vNormal;
-out vec2 vDie;
+centroid out vec3 vNormal;
+centroid out vec2 vDie;
+flat out highp int magnified;
+out vec2 lensPoint;
 void main() {
     // The camera sits on +z looking at the origin, so view space is a translation.
     vPosition = (model * vec4(position, 1.0)).xyz - vec3(0.0, 0.0, $CAMERA_DISTANCE);
     vNormal = mat3(model) * normal;
     vDie = texcoord;
-    gl_Position = projection * vec4(vPosition, 1.0);
+    vec3 projected = vPosition;
+    lensPoint = vec2(0.0);
+    magnified = gl_InstanceID;
+    if (magnified == 1) {
+        // Invert the asphere's radial map from Cradle/magnifier.py in design points.
+        vec2 center = vec2(0.0, axisY);
+        vec2 ideal = (vPosition.xy - center) * 2.2 * ${Keybed.elementRadius};
+        float q = min(length(ideal) / 14.55, 1.056);
+        float t = q / (1.0 + 0.056 * q*q*q*q);
+        lensPoint = ideal / (1.0 + 0.056 * t*t*t*t);
+        projected.xy = center + lensPoint / ${Keybed.elementRadius};
+        // Put the magnified copy in front of the entire original depth range.
+        projected.z += 3.0;
+    }
+    gl_Position = projection * vec4(projected, 1.0);
 }
 """
 
-// The Metal surface modifier of SelectricElement.swift, line for line. Output is
+// Based on the Metal surface modifier of SelectricElement.swift. Output is
 // linear; the sRGB render target encodes it, as SceneKit's constant lighting does.
 private const val SCENE_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D satinStudio;
+uniform sampler2D glassStudio;
 uniform sampler2D frostStudio;
 uniform sampler2D bevelStudio;
 uniform sampler2D dieVisibility;
@@ -468,10 +503,14 @@ uniform float selectedSlot;
 uniform float inkAmount;
 uniform vec4 pose;
 in vec3 vPosition;
-in vec3 vNormal;
-in vec2 vDie;
+centroid in vec3 vNormal;
+centroid in vec2 vDie;
+flat in highp int magnified;
+in vec2 lensPoint;
 out vec4 result;
 void main() {
+    // The cut falls under the opaque inner baffle of the Blender mount.
+    if (dot(lensPoint, lensPoint) > 14.12 * 14.12) discard;
     vec2 die = vDie;
     vec3 n = normalize(vNormal);
 
@@ -485,51 +524,33 @@ void main() {
     // keeps the fine pits stable as the die moves through the highlight.
     vec3 grit = texture(grainField, (local.xy + local.z * vec2(0.73, -0.41)) * 2.66).rgb
               + texture(grainField, (local.yz + local.x * vec2(-0.51, 0.68)) * 2.21).rgb - 1.0;
-    // Sampled outside the branches: implicit derivatives need uniform control flow.
     vec3 vis = texture(dieVisibility, die + vec2(10.0, 0.0)).rgb;
-    vec3 pits = texture(grainField, local.xy * 5.3 + local.z * vec2(3.1, -2.3)).rgb
-              + texture(grainField, local.yz * 4.7 + local.x * vec2(-2.9, 3.7)).rgb - 1.0;
-    float face = die.x >= 0.0 ? smoothstep(0.73, 0.93, die.y) : 0.0;
-    float grain = die.x < -2.5 && die.x > -6.0 ? 0.013 : mix(0.033, 0.057, face);
+    // Each probe was exposed in the same Cycles rig. Keep the surface
+    // texture in object space and its reflection in camera space.
+    vec3 up = normalize(p);
+    vec3 key = normalize(vec3(-0.36, 0.55, 0.76));
+    float lean = length(n - up);
+    float grain = die.x >= 0.0 ? 0.065 : 0.026;
     vec3 micro = normalize(n + grain * grit);
-    // The probes occupy 96% of the map. Sample inside
-    // their silhouette to avoid mixing in the transparent background.
     vec2 disc = micro.xy;
-    disc *= min(1.0, 0.978 / max(0.001, length(disc)));
+    disc *= min(1.0, 0.977 / max(0.001, length(disc)));
     vec2 uv = 0.5 + vec2(0.48, -0.48) * disc;
     vec3 color;
-    vec3 up = normalize(p);
-    // How far a facet leans away from the ball: panel rims and seam walls.
-    float lean = length(n - up);
     if (die.x >= 0.0) {
-        // Bead-blasted nickel. Fine pits scatter the normal, so the face
-        // sparkles softly instead of carrying one smooth sheen.
-        // A slow waviness under the pits breaks up the reflection like cast metal.
-        vec3 wave = textureLod(grainField, local.xy * 0.55 + local.z * vec2(0.31, 0.43), 2.5).rgb
-                  + textureLod(grainField, local.yz * 0.47 + local.x * vec2(0.39, -0.28), 2.5).rgb - 1.0;
-        vec3 blast = normalize(n + 0.13 * pits + 0.55 * wave);
-        vec2 spot = blast.xy * min(1.0, 0.978 / max(0.001, length(blast.xy)));
-        vec2 blastUV = 0.5 + vec2(0.48, -0.48) * spot;
-        vec3 frost = texture(frostStudio, blastUV).rgb;
-        // The pits only break up the diffuse map; a crisp sheen edge would turn them to dirt.
-        vec3 soft = normalize(n + 0.45 * wave);
-        vec3 sheen = texture(bevelStudio, 0.5 + vec2(0.46, -0.46) * soft.xy).rgb;
-        frost = mix(frost, vec3(dot(frost, vec3(0.3, 0.6, 0.1))), 0.12);
-        frost = (frost * 0.68 + sheen * sheen * vec3(1.02, 0.96, 0.87) * 0.85) * (1.0 + 0.42 * pits.z);
+        // A blasted face, polished bevel and occluded foot on the same raised die.
+        vec3 frost = texture(frostStudio, uv).rgb;
         vec3 bevel = texture(bevelStudio, uv).rgb;
-        vec2 panelUV = 0.5 + vec2(0.46, -0.46) * up.xy;
-        vec3 fill = texture(satinStudio, panelUV).rgb;
-        // Smooth flanks: dark at the root, mirror-like where they face the key.
-        float tall = smoothstep(0.03, 0.78, die.y);
-        vec3 wall = mix(bevel * bevel * vec3(1.45, 1.50, 1.60), fill * 0.6, 0.40) * (0.14 + 0.72 * tall);
-        float flash = smoothstep(0.30, 0.95, dot(n - up, normalize(vec3(-0.35, 0.80, 0.30))));
-        wall += flash * (0.06 + 0.94 * smoothstep(0.35, 0.92, die.y)) * vec3(0.30, 0.335, 0.38);
-        // Polished arris between the flank and the blasted face.
-        float arris = smoothstep(0.78, 0.90, die.y) * (1.0 - smoothstep(0.95, 0.998, die.y));
-        wall += arris * bevel * vec3(0.95, 0.91, 0.84);
-        float selected = 1.0 - step(0.5, abs(die.x - selectedSlot));
-        // The struck letter is pure black, edges included.
-        color = mix(wall, frost, smoothstep(0.95, 0.995, die.y)) * (1.0 - selected * inkAmount);
+        float tall = smoothstep(0.03, 0.92, die.y);
+        float shoulder = smoothstep(0.72, 0.90, die.y) * (1.0 - smoothstep(0.94, 1.0, die.y));
+        float light = max(0.0, dot(n, key));
+        vec3 wall = bevel * (0.19 + 0.84 * tall) + 0.035 * tall * light;
+        wall += shoulder * (0.10 + 0.28 * light);
+        float face = smoothstep(0.945, 0.998, die.y);
+        color = mix(wall, frost * (0.87 + 0.16 * light), face);
+        // Carbon ink still has a grazing highlight and a raised, bevelled edge.
+        float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
+        vec3 carbon = vec3(0.007, 0.006, 0.005) + 0.024 * bevel + shoulder * 0.036 * light;
+        color = mix(color, carbon, ink);
     } else if (die.x < -3.5 && die.x > -6.0) {
         color = die.x < -4.5 ? texture(satinStudio, uv).rgb * 0.51 : vec3(0.005);
     } else if (die.x < -2.5 && die.x > -6.0) {
@@ -540,23 +561,31 @@ void main() {
         float streak = pow(max(0.0, front), 5.0) + 0.35 * pow(max(0.0, -front), 4.0);
         steel = (0.16 + 0.34 * steel + 0.85 * streak * smoothstep(0.22, 0.46, r)) * vec3(0.66, 0.61, 0.545);
         float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
-        color = mix(texture(satinStudio, uv).rgb * 0.42, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
+        color = mix(texture(satinStudio, uv).rgb * vec3(0.16, 0.22, 0.32), steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
     } else if (die.x < -1.5 && die.x > -6.0) {
-        color = texture(satinStudio, uv).rgb * mix(0.10, 0.62, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
+        color = texture(satinStudio, uv).rgb * vec3(0.56, 0.74, 1.0)
+              * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
     } else {
         color = texture(satinStudio, uv).rgb;
-        color *= 0.66 + 0.80 * color;
-        // Rolled panel rims: the side toward the key light glints, the
-        // other side falls into the seam.
-        float roll = dot(n - up, normalize(vec3(-0.35, 0.80, 0.30)));
-        color += smoothstep(0.10, 0.50, roll) * (color * 0.8 + vec3(0.040, 0.049, 0.058));
-        color *= 1.0 - 0.75 * smoothstep(0.06, 0.34, lean) * (1.0 - smoothstep(-0.05, 0.12, roll));
+        // The asphere redirects the studio reflections on a smooth nickel
+        // sphere. Blend back to the normal probe wherever the panel rolls
+        // into a seam. Occlusion and grain still travel with the real mesh.
+        if (magnified == 1) {
+            vec2 glassUV = 0.5 + lensPoint * vec2(1.0, -1.0) / 32.0;
+            vec3 reflected = textureLod(glassStudio, glassUV, 0.0).rgb;
+            float smoothPanel = 1.0 - smoothstep(0.035, 0.26, lean);
+            color = mix(color, reflected, smoothPanel * 0.88);
+        }
+        // A shallow rolled lip catches the upper-left softbox. Deep grooves
+        // stay dark, without a bright outline on both sides of every seam.
+        float roll = dot(n - up, key);
+        color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.028);
+        color *= 1.0 - 0.46 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
         if (die.x < -6.0) {
             vec3 east = normalize(cross(north, n));
-            vec3 key = normalize(vec3(-0.32, 0.46, 1.0));
             vec2 light = vec2(dot(key, east), dot(key, cross(n, east)));
             float blocked = clamp(vis.r + 1.1 * dot(vis.gb - 0.5, light), 0.0, 1.0);
-            color *= 0.16 + 0.84 * pow(1.0 - blocked, 1.8);
+            color *= 0.28 + 0.72 * pow(1.0 - blocked, 1.55);
         }
     }
     // The lower seat and fork hide part of the light. Stay in carriage
@@ -564,7 +593,7 @@ void main() {
     vec2 seat = vPosition.xy;
     float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
     float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
-    result = vec4(color * (1.0 - 0.18 * rim - 0.19 * base) * (1.0 + grain * 2.3 * grit.z), 1.0);
+    result = vec4(color * (1.0 - 0.15 * rim - 0.12 * base) * (1.0 + grain * 2.3 * grit.z), 1.0);
 }
 """
 
@@ -574,18 +603,42 @@ void main() {
 }
 """
 
-// UIKit's compositing of a 2x supersampled layer: the premultiplied, sRGB-encoded
-// samples are averaged as stored. texelFetch decodes, so encode again first.
+// Downsample the 2x render in display space before compositing the lens mount.
 private const val DOWNSAMPLE_FRAGMENT = """#version 300 es
 precision highp float;
 uniform highp sampler2D source;
+uniform sampler2D mount; // premultiplied sRGB, transparent through the aperture
+uniform vec2 loupe;      // pixels per design point, optical axis lift in pixels
 out vec4 result;
-vec4 stored(ivec2 at) {
-    vec4 c = texelFetch(source, at, 0);
-    return vec4(mix(c.rgb * 12.92, 1.055 * pow(c.rgb, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c.rgb)), c.a);
+vec4 stored(vec4 c) {
+    // MSAA resolves coverage in linear light. Encode straight RGB before
+    // premultiplying for Android, or the silhouette grows a bright fringe.
+    vec3 rgb = c.rgb / max(c.a, 0.001);
+    vec3 encoded = mix(rgb * 12.92, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, rgb));
+    return vec4(encoded * c.a, c.a);
+}
+vec4 downsample() {
+    ivec2 at = ivec2(gl_FragCoord.xy) * 2;
+    return 0.25 * (stored(texelFetch(source, at, 0)) + stored(texelFetch(source, at + ivec2(1, 0), 0))
+                 + stored(texelFetch(source, at + ivec2(0, 1), 0)) + stored(texelFetch(source, at + ivec2(1), 0)));
 }
 void main() {
-    ivec2 at = ivec2(gl_FragCoord.xy) * 2;
-    result = 0.25 * (stored(at) + stored(at + ivec2(1, 0)) + stored(at + ivec2(0, 1)) + stored(at + ivec2(1, 1)));
+    result = downsample();
+    if (loupe.x == 0.0) return;
+    vec2 size = vec2(textureSize(source, 0)) * 0.5;
+    vec2 center = size * 0.5 + vec2(0.0, loupe.y);
+    vec2 p = (gl_FragCoord.xy - center) / loupe.x;
+    // Keep the two screws seated on the carriage as the bridge tilts upward.
+    p.y += max(loupe.y, 0.0) / loupe.x * smoothstep(16.5, 25.0, abs(p.x));
+    vec2 uv = vec2(0.5) + p / vec2(64.0, -40.0);
+    if (abs(p.y) > 17.3 || abs(p.x) > 30.5) return;
+    // The retaining ring is less than two pixels wide at phone scale.
+    // Sample its 8 px/pt artwork over each quarter-pixel footprint.
+    float lod = max(0.0, log2(4.0 / loupe.x));
+    vec2 delta = 0.25 / (vec2(64.0, 40.0) * loupe.x);
+    vec4 frame = 0.25 * (textureLod(mount, uv + delta, lod) + textureLod(mount, uv - delta, lod)
+                       + textureLod(mount, uv + vec2(delta.x, -delta.y), lod)
+                       + textureLod(mount, uv + vec2(-delta.x, delta.y), lod));
+    result = frame + (1.0 - frame.a) * result;
 }
 """

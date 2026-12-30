@@ -35,6 +35,21 @@ uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
 
 上一版机械窗口的 [Blender 参考](iOS/Window/Blender.png)、[App T 键](iOS/Window/T.png) 和 [整张键盘](iOS/Window/Keyboard.png) 留作对照。
 
+### 随动放大镜 · Blender 设计稿
+
+用 Blender 5.3 打开 [Ivory-Magnifier.blend](Phone/Ivory/Cradle/Ivory-Magnifier.blend)，按 F12 查看第 102 帧的 W。实体视图隐藏镜片表面，Cycles 渲染时才可见折射。原始 [Ivory.blend](Phone/Ivory/Cradle/Ivory.blend) 仍用于 App 导出。
+
+- [原字球](../Previews/Magnifier/Original-W.png) · [放大镜](../Previews/Magnifier/Typeball-W.png) · [击打瞬间](../Previews/Magnifier/Typeball-Strike.png) · [键盘全景](../Previews/Magnifier/Keyboard.png)
+- [上圈 T](../Previews/Magnifier/Typeball-T.png) · [中圈 O](../Previews/Magnifier/Typeball-O.png) · [下圈 A](../Previews/Magnifier/Typeball-A.png)
+- 在 `18  |  Magnifier • optical carriage` 集合内调整镜架。镜筒外径 33.6 pt，通光直径 27.6 pt，中心倍率约 2.2 倍。镜片随滑座移动，驱动器补偿击打时的抬升和后退。切换到 `01 • Keyboard` 相机时，将分辨率设为 1560 × 1296。
+
+需要重新生成时，在仓库根目录运行以下命令。它会覆盖放大镜版本和对应的预览图，请先另存手工修改。
+
+```sh
+cradle=Design/Typeball/Phone/Ivory/Cradle
+/Applications/Blender.app/Contents/MacOS/Blender -b "$cradle/Ivory.blend" --python-exit-code 1 -P "$cradle/magnifier.py" -- --render
+```
+
 ### 资源和尺寸
 
 主 App 和键盘扩展共用 `iOS/MechanicalUI/selectric`，运行时不需要 Blender。视觉基准是 [Keyboard.blend](Phone/Keyboard.blend) 的 01 • Ivory 场景。导出脚本只在内存中改变物体可见性和相机位置，保留实际的灯光、环境反射、曝光与 AgX 变换。

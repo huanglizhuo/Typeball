@@ -177,6 +177,7 @@ public final class TypistKeyboardController: NSObject {
             guard let self else { return false }
             return settings.keyPreviewEnabled && self.proxy?.isSecureTextEntry != true
         }
+        container.keyboardView.isSecureField = proxy.isSecureTextEntry == true
         clearUndo()
         container.keyboardView.onLetterContact = { [weak self] in self?.contact = ($0, $1) }
         container.keyboardView.onCursorMode = { [weak self] active in
@@ -1133,6 +1134,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 宿主文本变化（textDidChange、光标移动）→ 旧候选失效，按新上下文重算。
     func synchronizeField(force: Bool = false) {
+        container?.keyboardView.isSecureField = proxy?.isSecureTextEntry == true
         let type = proxy?.keyboardType ?? .default
         // 换输入框时标识符会瞬间为 nil，只认两个确定的标识符之间的变化。
         if let document = proxy?.documentID, document != ballDocument {
@@ -1714,6 +1716,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 键盘再次出现：满足 R14 条件时把原始字母重新输入引擎以恢复拼音和候选。
     public func keyboardWillAppear() {
+        container?.keyboardView.isSecureField = proxy?.isSecureTextEntry == true
         KeyboardPerfTrace.shared.mark(.keyboardFocus)
         defer { KeyboardPerfTrace.shared.mark(.keyboardReady) }
         isDismissed = false

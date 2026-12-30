@@ -18,6 +18,7 @@ import com.clothpath.typeball.typeball.SelectricElement
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 
 /**
  * The bay (carrier, ribbon and type element riding the rail, clipped) and the 35 caps.
@@ -114,7 +115,9 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         keybed = SelectricLayout.Keybed(LayoutSize(width / density, height / density), showsSideKey, tenInSecondRow)
         caps[SelectricLayout.Keybed.tenthKey].isHidden = !tenInSecondRow
         val side = keybed.elementFrame
-        element.place(0f, 0f, side.width * density, side.height * density)
+        // Extend only the transparent sides to fit the loupe's two bearings.
+        val width = 62f * keybed.carriage(fraction).height / 56f
+        element.place(0f, 0f, width * density, side.height * density)
         moveElement()
         invalidate()
     }
@@ -122,8 +125,11 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     private fun moveElement() {
         val carriage = keybed.carriage(fraction)
         val frame = keybed.elementFrame
-        element.translationX = (keybed.bay.minX + carriage.minX + frame.minX) * density
-        element.translationY = (keybed.bay.minY + carriage.minY + frame.minY) * density
+        // Fractional TextureView placement bilinearly filters the entire GL
+        // surface a second time. Keep the pivot on a pixel at each stop.
+        val x = (keybed.bay.minX + carriage.midX) * density - element.width / 2f
+        element.translationX = if (move == null) round(x) else x
+        element.translationY = round((keybed.bay.minY + carriage.minY + frame.minY) * density)
     }
 
     fun followCaret(value: Float, animated: Boolean) {

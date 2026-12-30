@@ -114,6 +114,7 @@ class MechanicalKeyboardView(context: Context) :
     var isSecureField = false
         set(value) {
             field = value
+            selectricElement.secure = value
             onPreviewsChanged?.invoke()
         }
 
@@ -127,6 +128,17 @@ class MechanicalKeyboardView(context: Context) :
                 val key = flatKeys.getOrNull(stroke.slot) ?: return@mapNotNull null
                 slotRect(stroke.slot)?.let { it to (stroke.symbol ?: key.label) }
             }
+        }
+
+    /** Resting lens bounds in keybed coordinates, including clearance for rebound. */
+    internal val loupeBounds: LayoutRect
+        get() {
+            val e = selectricElement
+            val radius = e.height / density * 0.33f + 2f
+            return LayoutRect(
+                (e.x + e.width / 2f) / density - radius, (e.y + e.height / 2f) / density - radius,
+                2 * radius, 2 * radius,
+            )
         }
 
     /** The system switch key. The host handles the switch; only the cap moves here. */
@@ -321,6 +333,7 @@ class MechanicalKeyboardView(context: Context) :
     override fun followCaret(fraction: Float, animated: Boolean) {
         caretFraction = min(1f, max(0f, fraction))
         selectric.followCaret(caretFraction, animated)
+        if (activeStrokes.isNotEmpty()) onPreviewsChanged?.invoke()
         if (selectric.isAnimating) startDisplayLink()
     }
 
@@ -807,7 +820,11 @@ class MechanicalKeyboardView(context: Context) :
     private fun renderActiveMotion(now: Double) {
         val slotDepths = HashMap<Int, Float>()
         for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)
+        val previousX = selectricElement.x
         selectric.render(slotDepths, now)
+        if (selectricElement.x != previousX && activeStrokes.any { it.previews && !it.released }) {
+            onPreviewsChanged?.invoke()
+        }
     }
 
     /** Holds keys at [depth] of their travel; for tests and screenshots. */

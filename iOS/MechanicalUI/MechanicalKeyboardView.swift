@@ -54,6 +54,13 @@ public final class MechanicalKeyboardView: UIView {
 
     /// 按键预览（R20）是否可以出现：设置开关与密码框，接触时询问。
     var allowsKeyPreview: () -> Bool = { true }
+    var isSecureField = false {
+        didSet {
+            guard oldValue != isSecureField else { return }
+            selectricElement.secure = isSecureField
+            if isSecureField { hideKeyPreviews() } else { updateVisibleKeyPreviews() }
+        }
+    }
     /// 读屏激活会合成一次触摸，那时不出预览。
     var assistiveTouchRunning: () -> Bool = { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }
     /// 复用的预览板；两根拇指两块，更多手指时才再添。
@@ -255,6 +262,7 @@ public final class MechanicalKeyboardView: UIView {
             inputModeButton.frame = globeRect
         }
         rebuildAccessibilityElements()
+        updateVisibleKeyPreviews()
     }
 
     /// 测试观察字球的位置（R34）。
@@ -264,8 +272,11 @@ public final class MechanicalKeyboardView: UIView {
         onFollowCaret?(fraction)
         caretFraction = min(1, max(0, fraction))
         selectric.followCaret(caretFraction, animated: animated)
+        if !activeStrokes.isEmpty { updateVisibleKeyPreviews() }
         if selectric.isAnimating { startDisplayLink() }
     }
+
+    var loupeBounds: CGRect { selectric.loupeBounds }
 
     /// 测试观察字球的退格调用（R33）。
     var onBackspace: ((String?) -> Void)?
@@ -362,7 +373,7 @@ public final class MechanicalKeyboardView: UIView {
 
     /// 只给打出一个可见字符的键；内容就是此刻键面上的字。
     private func showKeyPreview(_ stroke: KeyStroke) {
-        guard stroke.keyID.count == 1, flatKeys.indices.contains(stroke.slot),
+        guard !isSecureField, stroke.keyID.count == 1, flatKeys.indices.contains(stroke.slot),
               let face = slotRect(at: stroke.slot), allowsKeyPreview(), !assistiveTouchRunning() else { return }
         let preview: KeyPreviewView
         if let free = keyPreviews.first(where: \.isHidden) {
@@ -373,9 +384,21 @@ public final class MechanicalKeyboardView: UIView {
             addSubview(preview)
         }
         // 键区与容器同宽，顶边就是候选栏下沿。
+        let plate = SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0)
         preview.show(flatKeys[stroke.slot].label,
-                     in: SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0))
+                     in: SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width))
         stroke.preview = preview
+    }
+
+    private func updateVisibleKeyPreviews() {
+        guard !isSecureField else { return }
+        for stroke in activeStrokes {
+            guard let preview = stroke.preview, !preview.isHidden, stroke.keyID.count == 1,
+                  flatKeys.indices.contains(stroke.slot), let face = slotRect(at: stroke.slot) else { continue }
+            let plate = SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0)
+            let rect = SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width)
+            if preview.frame != rect { preview.show(preview.label.text ?? flatKeys[stroke.slot].label, in: rect) }
+        }
     }
 
     private func hideKeyPreview(_ stroke: KeyStroke) {
@@ -803,6 +826,7 @@ public final class MechanicalKeyboardView: UIView {
 
     private func renderActiveMotion(at now: CFTimeInterval) {
         selectric.render(depths: Dictionary(activeStrokes.map { ($0.slot, $0.depth) }, uniquingKeysWith: max), at: now)
+        if activeStrokes.contains(where: { $0.preview != nil }) { updateVisibleKeyPreviews() }
     }
 
     // MARK: - Accessibility

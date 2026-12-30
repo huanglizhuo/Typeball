@@ -441,8 +441,13 @@ final class KeyboardTouchTests: XCTestCase {
         let q = down("q")
         XCTAssertEqual(previews, [keyLabel("q")])
         let plate = view.keyPreviews.first { !$0.isHidden }!
-        XCTAssertEqual(plate.frame, SelectricLayout.keyPreviewFrame(
-            key: keyFrame("q"), containerWidth: view.bounds.width, barBottom: 0))
+        let raw = SelectricLayout.keyPreviewFrame(key: keyFrame("q"), containerWidth: view.bounds.width, barBottom: 0)
+        let expected = SelectricLayout.avoidLoupe(
+            plate: raw, key: keyFrame("q"), loupe: view.loupeBounds, containerWidth: view.bounds.width)
+        XCTAssertEqual(plate.frame.minX, expected.minX, accuracy: 0.001)
+        XCTAssertEqual(plate.frame.minY, expected.minY, accuracy: 0.001)
+        XCTAssertEqual(plate.frame.width, expected.width, accuracy: 0.001)
+        XCTAssertEqual(plate.frame.height, expected.height, accuracy: 0.001)
         XCTAssertFalse(plate.isUserInteractionEnabled)
         XCTAssertTrue(plate.accessibilityElementsHidden)
         up(q)
@@ -517,6 +522,25 @@ final class KeyboardTouchTests: XCTestCase {
         let finger = down("a")
         XCTAssertEqual(previews, [])
         up(finger)
+    }
+
+    func testFirstRowPreviewClearsTheLensAtBothKeyboardHeights() {
+        for height in [CGFloat(286), CGFloat(164)] {
+            let keyboard = MechanicalKeyboardView(frame: CGRect(x: 0, y: 0, width: 390, height: height))
+            keyboard.rows = KeyboardLayout.rows(page: .letters)
+            keyboard.layoutIfNeeded()
+            keyboard.followCaret(0.5, animated: false)
+            let finger = FakeTouch()
+            finger.point = centerOn(keyboard, "y")
+            keyboard.touchesBegan([finger], with: nil)
+            let shown = keyboard.keyPreviews.filter { !$0.isHidden }
+            XCTAssertEqual(shown.count, 1, "height \(height)")
+            let plate = shown[0].frame, lens = keyboard.loupeBounds
+            let clears = plate.minY >= lens.maxY || plate.maxX <= lens.minX || plate.minX >= lens.maxX
+            XCTAssertTrue(clears, "preview \(plate) over lens \(lens) at \(height)")
+            XCTAssertTrue(plate.minX >= 0 && plate.maxX <= keyboard.bounds.width)
+            keyboard.touchesEnded([finger], with: nil)
+        }
     }
 
     func testControllerHidesPreviewWhenOffInPasswordFieldsAndWhenDismissed() {

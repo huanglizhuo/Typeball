@@ -1,4 +1,5 @@
 import XCTest
+import SceneKit
 
 final class SelectricLayoutTests: XCTestCase {
     func testTypeballSoundFollowsRenderedContactAndRecoil() {
@@ -683,6 +684,94 @@ final class SelectricInkRenderingTests: XCTestCase {
         element.backspace(context: "t", at: clock + 6)
         element.advance(to: clock + 7)
         assertInk(t, 1)
+    }
+
+    func testMagnifiedLensRendersLargerDieAndHidesInSecureFields() {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let element = SelectricElement(preloadInBackground: false)
+        let h: CGFloat = 180
+        let w = h * (62 / (SelectricLayout.Keybed.elementRadius * SelectricLayout.Keybed.cameraSpan))
+        element.frame = CGRect(origin: .zero, size: CGSize(width: w, height: h))
+        window.addSubview(element)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        element.setWheel(.lowercase, animated: false)
+        element.select("d", at: CACurrentMediaTime(), duration: 0)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+        func snapshotRows() -> (rows: Int, midOffset: CGFloat, size: Int, dark: Int) {
+            guard let scn = element.subviews.compactMap({ $0 as? SCNView }).first else { return (-1, 0, 0, 0) }
+            scn.setNeedsDisplay()
+            let img = scn.snapshot()
+            guard let cg = img.cgImage else { return (-1, 0, 0, 0) }
+            let W = cg.width, H = cg.height
+            var pixels = [UInt8](repeating: 0, count: W * H * 4)
+            let ctx = CGContext(data: &pixels, width: W, height: H, bitsPerComponent: 8,
+                                bytesPerRow: W * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+            let loupeY = element.renderedLoupeY ?? 0
+            let center = Int(Double(H) * (0.5 - Double(loupeY) / Double(SelectricLayout.Keybed.cameraSpan)))
+            let radius = H / 5
+            var darkRows = [Int](), darkCount = 0
+            for y in max(0, center - radius)...min(H - 1, center + radius) {
+                var rowDarkCount = 0
+                for x in (W/2 - radius)...(W/2 + radius) {
+                    let o = (y * W + x) * 4
+                    if pixels[o + 3] > 240 {
+                        darkCount += 1
+                        if max(pixels[o], max(pixels[o + 1], pixels[o + 2])) < 48 { rowDarkCount += 1 }
+                    }
+                }
+                if rowDarkCount >= H / 100 { darkRows.append(y) }
+            }
+            let mid = darkRows.isEmpty ? 0 : CGFloat(darkRows.first! + darkRows.last!) / 2 - CGFloat(center)
+            return (darkRows.count, mid, H, darkCount)
+        }
+
+        let normal = snapshotRows()
+        XCTAssertGreaterThan(Double(normal.rows), Double(normal.size) * 0.28)
+        XCTAssertLessThan(abs(normal.midOffset) / CGFloat(normal.size), 0.05)
+        XCTAssertGreaterThan(normal.dark, normal.size * normal.size / 20, "ball silhouette rendered (not blank)")
+
+        let restY = element.renderedLoupeY!
+        let t = CACurrentMediaTime()
+        element.strike(at: t)
+        element.advance(to: t + Double(SelectricMotion.contact))
+        XCTAssertGreaterThan(element.renderedLoupeY!, restY)
+        element.secure = true
+        XCTAssertNil(element.renderedLoupeY)
+        let secure = snapshotRows()
+        XCTAssertLessThan(Double(secure.rows), Double(secure.size) * 0.28)
+    }
+
+    func testSecureFieldHidesLoupeAndNeverShowsOrRestoresItsLastDie() {
+        element.setWheel(.lowercase, animated: false)
+        XCTAssertTrue(element.select("a", at: clock, duration: 0))
+        XCTAssertNotNil(element.renderedLoupeY)
+        assertInk(SelectricCharacterMap("a", on: .lowercase)!.slot, 1)
+        element.secure = true
+        XCTAssertNil(element.renderedLoupeY)
+        assertInk(-1, 0)
+        XCTAssertFalse(element.select("b", at: clock + 2, duration: 0))
+        element.backspace(context: "c", at: clock + 4)
+        element.advance(to: clock + 5)
+        assertInk(-1, 0)
+        XCTAssertNil(element.renderedLoupeY)
+        element.secure = false
+        XCTAssertNotNil(element.renderedLoupeY)
+        assertInk(-1, 0)
+        XCTAssertTrue(element.select("d", at: clock + 6, duration: 0))
+        assertInk(SelectricCharacterMap("d", on: .lowercase)!.slot, 1)
+    }
+
+    func testLoupeFollowsStrikeLift() {
+        element.select("t", at: clock, duration: 0)
+        let rest = element.renderedLoupeY
+        element.strike(at: clock)
+        element.advance(to: clock + SelectricMotion.contact)
+        XCTAssertNotNil(element.renderedLoupeY)
+        XCTAssertGreaterThan(element.renderedLoupeY!, rest!)
     }
 
     func testWheelChangeHidesAndRestoresTheCharacter() {

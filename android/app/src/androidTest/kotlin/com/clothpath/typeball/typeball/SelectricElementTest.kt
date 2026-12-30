@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.TypeWheel
 import com.clothpath.typeball.core.SelectricInk
+import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.SelectricCharacterMap
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.host.RootActivity
@@ -266,6 +267,65 @@ class SelectricElementTest {
     private fun SelectricElement.assertInk(slot: Int, ink: Float) {
         assertEquals(slot, shownFrame.slot)
         assertEquals(ink, shownFrame.ink, 0f)
+    }
+
+    @Test
+    fun loupeMagnifiesTheInkedDieAndFollowsItsLift() {
+        val e = add(0, 0, 100)
+        main {
+            e.setWheel(TypeWheel.LOWERCASE, false)
+            e.select("d", now(), 0.0)
+        }
+        settle(e)
+        // Measure the black type itself in the central aperture. The unmagnified
+        // d is about 17% of the view height, the 2.2x impression about 36%.
+        fun checkDie() {
+            val im = bitmap(e)
+            val center = (im.height * (0.5f - e.shownFrame.loupeY!! / SelectricLayout.Keybed.cameraSpan)).toInt()
+            val radius = im.height / 5
+            val rows = (center - radius..center + radius).filter { y ->
+                (im.width / 2 - radius..im.width / 2 + radius).any { x ->
+                    val pixel = im.getPixel(x, y)
+                    // Carbon now reflects a little studio light. Separate the dark
+                    // face from the nickel, not just pixels that are pure black.
+                    Color.alpha(pixel) == 255 && maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) < 48
+                }
+            }
+            assertTrue("inked rows: ${rows.size}", rows.size > im.height * 0.28f)
+            assertTrue(abs((rows.first() + rows.last()) / 2 - center) < im.height * 0.05f)
+        }
+        checkDie()
+        main {
+            val t = now()
+            e.strike(t)
+            e.advance(t + 0.044)
+            assertTrue(e.shownFrame.loupeY!! > e.shownFrame.offsetY)
+        }
+        settle(e)
+        checkDie()
+        assertEquals(0, e.renderer.errors)
+    }
+
+    @Test
+    fun secureFieldNeverShowsOrRestoresItsLastDie() {
+        val e = add(0, 0, 52)
+        main {
+            val t = now()
+            e.type("a", t)
+            e.secure = true
+            assertNull(e.shownFrame.loupeY)
+            e.assertInk(-1, 0f)
+            e.type("b", t + 2)
+            e.backspace("c", t + 4)
+            e.advance(t + 5)
+            e.assertInk(-1, 0f)
+            assertNull(e.shownFrame.loupeY)
+            e.secure = false
+            assertNotNull(e.shownFrame.loupeY)
+            e.assertInk(-1, 0f)
+            e.type("d", t + 6)
+            e.assertInk(dieSlot("d"), 1f)
+        }
     }
 
     @Test

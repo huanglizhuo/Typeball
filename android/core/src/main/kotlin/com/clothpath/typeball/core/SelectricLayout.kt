@@ -159,7 +159,7 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
         val elementFrame: LayoutRect
             get() {
                 val unit = carrierScale
-                val side = 22.93f * 1.095f * 0.92f * cameraSpan * unit
+                val side = elementRadius * cameraSpan * unit
                 return LayoutRect(56 * unit - side / 2, 29.94f * unit - side / 2, side, side)
             }
 
@@ -170,6 +170,7 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             const val period = 33
             const val tenthKey = 34
             const val slotCount = 35
+            const val elementRadius = 22.93f * 1.095f * 0.92f
             const val cameraSpan = 2.24f
         }
     }

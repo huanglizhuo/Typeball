@@ -185,8 +185,25 @@ class TypistKeyboardContainerView(context: Context) :
         val m = metrics ?: return
         preview.plates = keyboardView.previews.map { (key, text) ->
             val face = LayoutRect(key.minX + m.bed.minX, key.minY + m.bed.minY, key.width, key.height)
-            KeyPreviewView.Plate(SelectricLayout.keyPreviewFrame(face, m.casting.width, m.bar.maxY), text)
+            val plate = SelectricLayout.keyPreviewFrame(face, m.casting.width, m.bar.maxY)
+            KeyPreviewView.Plate(avoidLoupe(plate, face, m), text)
         }
+    }
+
+    // Keep the preview over the key where possible. Compact keyboards have
+    // too little room below the lens, so use the nearer side of the frame.
+    private fun avoidLoupe(plate: LayoutRect, face: LayoutRect, layout: SelectricLayout): LayoutRect {
+        val lens = keyboardView.loupeBounds
+        val left = lens.minX + layout.bed.minX
+        val right = lens.maxX + layout.bed.minX
+        val bottom = lens.maxY + layout.bed.minY
+        if (plate.minY >= bottom || plate.maxX <= left || plate.minX >= right) return plate
+        val room = face.minY - 1f - bottom
+        if (room >= 22f) return plate.copy(y = bottom, height = min(room, plate.height))
+        val before = left - plate.width
+        val after = right
+        val useLeft = before >= 3 && (plate.midX < (left + right) / 2 || after + plate.width > layout.casting.width - 3)
+        return plate.copy(x = if (useLeft) before else after)
     }
 
     private fun updateSideKey() {
@@ -271,7 +288,11 @@ class TypistKeyboardContainerView(context: Context) :
         invalidateOutline()
         placeCandidateBar(next)
         preview.place(0f, 0f, w, h)
-        keyboardView.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
+        // The typeball's TextureView also inherits this translation.
+        keyboardView.place(
+            next.bed.minX * density, (next.bed.minY * density).roundToInt().toFloat(),
+            next.bed.width * density, next.bed.height * density,
+        )
         grid.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
         clips.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
         panel?.let {

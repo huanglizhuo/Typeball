@@ -42,6 +42,19 @@ struct SelectricLayout: Equatable {
         return CGRect(x: x, y: barBottom, width: width, height: height)
     }
 
+    /// 预览尽量留在原键上方；镜筒挡在下方时先压到镜筒下沿，空间不够再挪到较合适的侧面。
+    static func avoidLoupe(plate: CGRect, key: CGRect, loupe: CGRect, containerWidth: CGFloat) -> CGRect {
+        if plate.minY >= loupe.maxY || plate.maxX <= loupe.minX || plate.minX >= loupe.maxX { return plate }
+        let room = key.minY - 1 - loupe.maxY
+        if room >= 22 {
+            return CGRect(x: plate.minX, y: loupe.maxY, width: plate.width, height: min(room, plate.height))
+        }
+        let before = loupe.minX - plate.width
+        let after = loupe.maxX
+        let useLeft = before >= 3 && (plate.midX < loupe.midX || after + plate.width > containerWidth - 3)
+        return CGRect(x: useLeft ? before : after, y: plate.minY, width: plate.width, height: plate.height)
+    }
+
     init(size: CGSize, clearance: CGFloat) {
         let w = max(0, size.width), h = max(0, size.height)
         let safe = min(max(0, clearance), h * 0.32)
@@ -192,9 +205,10 @@ struct SelectricLayout: Equatable {
         // Keep the saddle seated on the lower rail without stretching the sphere.
         private var carrierScale: CGFloat { min(bay.height / 56, bay.width / 368) }
         static let cameraSpan: CGFloat = 2.24
+        static let elementRadius: CGFloat = 22.93 * 1.095 * 0.92
         var elementFrame: CGRect {
             let unit = carrierScale
-            let side = 22.93 * 1.095 * 0.92 * Self.cameraSpan * unit
+            let side = Self.elementRadius * Self.cameraSpan * unit
             return CGRect(x: 56 * unit - side / 2, y: 29.94 * unit - side / 2,
                           width: side, height: side)
         }

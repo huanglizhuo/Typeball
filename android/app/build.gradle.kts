@@ -89,7 +89,14 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
         (pinyinData.resolve("build") to "Generate it first: iOS/Scripts/build-pinyin-data.sh")
     content = Action {
         from(files)
-        folders.forEach { (name, dir) -> from(dir) { into(name); exclude("**/.DS_Store") } }
+        folders.forEach { (name, dir) ->
+            from(dir) {
+                into(name)
+                exclude("**/.DS_Store")
+                // Android uses the Cradle exposures from scripts/bake-typeball.py.
+                if (name == "selectric") exclude("typeball-nickel.png", "typeball-frost.png", "typeball-bevel.png")
+            }
+        }
     }
     doLast {
         // Password and no-learning fields rely on these.
