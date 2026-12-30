@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Typeball — 灵感源自 IBM Selectric 的机械字球输入法</title>
+  <meta name="description" content="Typeball 是一款灵感源自 IBM Selectric 球式打字机的机械输入法，支持 iOS 与 Android。每按一键，字球旋转、敲击、右移一格；左右拖拽字球即可精准移动光标。完全离线，不上传输入内容。">
+  <meta property="og:title" content="Typeball — 机械字球输入法">
+  <meta property="og:description" content="每按一键，字球旋转敲击；左右拖拽字球，精准移动光标。支持 iOS 与 Android，完全离线保护隐私。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://typeball.clothpath.com/">
+  <meta property="og:image" content="https://typeball.clothpath.com/assets/og-icon.png">
+  <link rel="icon" type="image/png" href="/assets/icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img src="/assets/icon.png" alt="Typeball" width="32" height="32">
+        <span>Typeball</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#interactive" data-i18n="nav_demo">交互体验</a>
+        <a href="#features" data-i18n="nav_features">特色功能</a>
+        <a href="#screenshots" data-i18n="nav_screens">界面预览</a>
+        <a href="/privacy/" data-i18n="nav_privacy">隐私</a>
+        <a href="/support/" data-i18n="nav_support">支持</a>
+        <button class="lang-btn" id="langToggle" type="button" aria-label="Switch language">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="dot"></span>
+            <span data-i18n="hero_eyebrow">iOS &amp; Android · 离线机械字球输入法</span>
+          </div>
+          <h1 data-i18n="hero_title">每一次击键，<br>都是一次<span class="accent">机械敲击</span></h1>
+          <p class="hero-lead" data-i18n="hero_lead">
+            灵感源自经典的 IBM Selectric 球式打字机。按下按键，字球旋转到对应字母、向前敲击、再右移一格；按住字球左右拖拽，就能顺滑精准地移动光标。
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#download" data-i18n="cta_ios">
+              <svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><path d="M13.1 9.5c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.6-1.3-.1-2.5.8-3.1.8-.6 0-1.6-.8-2.7-.7-1.4 0-2.7.8-3.4 2.1-1.4 2.5-.4 6.2 1 8.2.7 1 1.5 2.1 2.6 2 1 0 1.4-.7 2.7-.7 1.2 0 1.6.7 2.7.6 1.1 0 1.8-1 2.5-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.2-.8-2.2-3.2zM11 3.2c.6-.7 1-1.7.8-2.7-.8 0-1.8.6-2.4 1.3-.5.6-1 1.6-.8 2.6.9.1 1.9-.5 2.4-1.2z"/></svg>
+              iOS · App Store 即将上线
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/huanglizhuo/Typeball/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="cta_android">
+              下载 Android APK
+            </a>
+          </div>
+          <p class="hero-meta" data-i18n="hero_meta">
+            完全离线 · 不上传输入内容 · 最低支持 iOS 16 / Android 8.0 (arm64-v8a)
+          </p>
+        </div>
+
+        <div class="hero-visual">
+          <div class="phone-frame">
+            <div class="phone-notch" aria-hidden="true"></div>
+            <video
+              class="hero-video"
+              autoplay
+              loop
+              muted
+              playsinline
+              poster="/assets/ios-typing-light.webp"
+              aria-label="Typeball typing animation"
+            >
+              <source src="/assets/typeball-mechanics.mp4" type="video/mp4">
+              <img src="/assets/typeball-mechanics.gif" alt="Typeball 球形字头打字动画">
+            </video>
+          </div>
+          <div class="visual-caption" data-i18n="hero_video_caption">实机渲染 · 字球旋转与敲击过程</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section interactive-section" id="interactive">
+      <div class="container">
+        <div class="section-head">
+          <span class="kicker" data-i18n="demo_kicker">LIVE DEMO</span>
+          <h2 data-i18n="demo_title">亲手试试：敲击字球，拖拽移动光标</h2>
+          <p data-i18n="demo_desc">点击下方键帽触发字球旋转敲击，或者直接按住金属字球左右拖动，感受 1:1 的精准光标定位。</p>
+        </div>
+
+        <div class="workbench" id="typeballDemo">
+          <div class="paper-window">
+            <div class="paper-header">
+              <span class="paper-label" data-i18n="demo_paper_label">稿纸 · 实时输入</span>
+              <span class="cursor-readout" id="cursorReadout">COL 13 / 13</span>
+            </div>
+            <div class="paper-line" id="paperLine" aria-live="polite"></div>
+            <div class="paper-ruler" aria-hidden="true"></div>
+          </div>
+
+          <div class="carriage-rail" id="carriageRail">
+            <div class="rail-track" aria-hidden="true"></div>
+            <div class="rail-hint left" data-i18n="demo_drag_left">← 拖向左</div>
+            <div class="rail-hint right" data-i18n="demo_drag_right">拖向右 →</div>
+            <button
+              class="ball-handle"
+              id="ballHandle"
+              type="button"
+              aria-label="Drag typeball to move cursor"
+              title="按住左右拖拽移动光标"
+            >
+              <span class="ball-shadow" aria-hidden="true"></span>
+              <img class="ball-img" id="ballImg" src="/assets/ball.png" alt="Selectric typeball" draggable="false">
+              <span class="ball-badge" id="ballChar">L</span>
+            </button>
+          </div>
+
+          <div class="demo-tip" data-i18n="demo_tip">
+            提示：按住上方球形字头左右拖拽可移动光标，也可以直接点击按键或使用实体键盘输入。
+          </div>
+
+          <div class="mini-keyboard" id="miniKeyboard" role="group" aria-label="Interactive mechanical keys">
+            <div class="key-row">
+              <button class="mkey" data-key="T" type="button">T</button>
+              <button class="mkey" data-key="Y" type="button">Y</button>
+              <button class="mkey" data-key="P" type="button">P</button>
+              <button class="mkey" data-key="E" type="button">E</button>
+              <button class="mkey" data-key="B" type="button">B</button>
+              <button class="mkey" data-key="A" type="button">A</button>
+              <button class="mkey" data-key="L" type="button">L</button>
+              <button class="mkey" data-key="O" type="button">O</button>
+              <button class="mkey" data-key="S" type="button">S</button>
+              <button class="mkey" data-key="!" type="button">!</button>
+            </div>
+            <div class="key-row">
+              <button class="mkey wide" data-key=" " type="button" data-i18n="key_space">空格</button>
+              <button class="mkey action" data-key="BACKSPACE" type="button" data-i18n="key_backspace">⌫ 删除</button>
+              <button class="mkey action" data-key="RESET" type="button" data-i18n="key_reset">重置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="kicker" data-i18n="feat_kicker">MECHANICS &amp; CRAFT</span>
+          <h2 data-i18n="feat_title">不止复古造型，更是日常主力输入法</h2>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card">
+            <div class="card-num">01</div>
+            <h3 data-i18n="f1_title">球形字头敲击动画</h3>
+            <p data-i18n="f1_desc">由 Blender 精心建模与烘焙的金属字球。每敲击一个按键，字球迅速旋转至对应字符，完成敲击动作并随输入节奏右移。</p>
+          </article>
+          <article class="card">
+            <div class="card-num">02</div>
+            <h3 data-i18n="f2_title">拖拽字球移动光标</h3>
+            <p data-i18n="f2_desc">除了按住空格滑动，你还可以直接拖拽球形字头左右滑动，配合放大镜视野，在手机小屏幕上也能精确落点光标。</p>
+          </article>
+          <article class="card">
+            <div class="card-num">03</div>
+            <h3 data-i18n="f3_title">中文拼音与英文混输</h3>
+            <p data-i18n="f3_desc">内置 librime 引擎与裁剪优化的万象词库。支持拼写容错（如 zhogn）、独立开关模糊音，中文模式下也能直接输入英文词。</p>
+          </article>
+          <article class="card">
+            <div class="card-num">04</div>
+            <h3 data-i18n="f4_title">英文纠错与一键撤回</h3>
+            <p data-i18n="f4_desc">按空格时自动修正有把握的拼写错误；紧接着按下退格键即可立刻恢复原词，不打断你的打字心流。</p>
+          </article>
+          <article class="card">
+            <div class="card-num">05</div>
+            <h3 data-i18n="f5_title">机械声音、震动与手势</h3>
+            <p data-i18n="f5_desc">真实采样的机械按键音、触感震动与按键预览均可单独开关。支持长按字母出符号、按住退格左滑删整词。</p>
+          </article>
+          <article class="card">
+            <div class="card-num">06</div>
+            <h3 data-i18n="f6_title">完全离线，严守隐私</h3>
+            <p data-i18n="f6_desc">输入内容永不上传。Android 版无联网权限；iOS「完全访问」仅用于跨 App 声音、同步设置与一键粘贴，不开也能正常打字。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section screens-section" id="screenshots">
+      <div class="container">
+        <div class="section-head row-between">
+          <div>
+            <span class="kicker" data-i18n="scr_kicker">APPEARANCE</span>
+            <h2 data-i18n="scr_title">浅色象牙白与深色石墨黑</h2>
+          </div>
+          <div class="segmented" role="tablist" aria-label="Theme preview">
+            <button class="seg-btn active" data-theme-preview="light" type="button" data-i18n="theme_light">浅色</button>
+            <button class="seg-btn" data-theme-preview="dark" type="button" data-i18n="theme_dark">深色</button>
+          </div>
+        </div>
+
+        <div class="screens-grid">
+          <figure class="screen-card">
+            <img id="shotIos" src="/assets/ios-typing-light.webp" alt="Typeball iOS 试打页截图" loading="lazy">
+            <figcaption>iOS · Typeball</figcaption>
+          </figure>
+          <figure class="screen-card">
+            <img id="shotAndroid" src="/assets/android-typing-light.webp" alt="Typeball Android 试打页截图" loading="lazy">
+            <figcaption>Android · Typeball</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section download-section" id="download">
+      <div class="container">
+        <div class="download-box">
+          <div class="download-icon">
+            <img src="/assets/icon.png" alt="Typeball App Icon" width="76" height="76">
+          </div>
+          <h2 data-i18n="dl_title">把机械打字机装进口袋</h2>
+          <p data-i18n="dl_desc">支持 iOS 16+（iPhone）与 Android 8.0+（arm64-v8a）。无广告、不联网、不收集你的任何输入数据。</p>
+          <div class="cta-row center">
+            <a class="btn btn-primary" href="/support/" data-i18n="dl_ios">iOS · App Store 即将上线（查看说明）</a>
+            <a class="btn btn-secondary" href="https://github.com/huanglizhuo/Typeball/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dl_android">Android · 前往 GitHub 下载 APK</a>
+          </div>
+          <p class="dl-note" data-i18n="dl_note">
+            提示：Android 安装包通过 GitHub Releases 直接发布，安装时需允许浏览器/文件管理器安装未知来源应用，随后在系统输入法设置中启用并切换为 Typeball。
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Typeball</strong> · <span data-i18n="footer_copy">离线机械字球输入法</span>
+      </div>
+      <div class="footer-links">
+        <a href="/privacy/" data-i18n="nav_privacy">隐私政策</a>
+        <a href="/support/" data-i18n="nav_support">技术支持</a>
+        <a href="https://github.com/huanglizhuo/Typeball" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/rime/librime" target="_blank" rel="noopener noreferrer">librime (BSD-3)</a>
+        <a href="https://github.com/amzxyz/rime_wanxiang" target="_blank" rel="noopener noreferrer">万象词库 (CC BY 4.0)</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

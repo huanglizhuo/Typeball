@@ -4,6 +4,9 @@
 # Local secrets backup (NEVER commit)
 secret/
 
+# Wrangler local cache
+.wrangler/
+
 # Xcode
 xcuserdata/
 *.xcscmblueprint
