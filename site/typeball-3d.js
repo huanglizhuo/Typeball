@@ -1,10 +1,15 @@
-// WebGL (Three.js) port of iOS/MechanicalUI/SelectricElement.swift & SelectricLayout.swift.
-// Uses the exact Blender meshes (.bin), studio probes (.png), character band map,
-// easing curves, shortest-path rotation, tilt, strike recoil, and carbon-ink shader.
+// WebGL (Three.js) 1:1 port of iOS/MechanicalUI/SelectricElement.swift & SelectricLayout.swift.
+// Includes:
+// - Real Blender meshes (typeball-shell.bin, typeball-letters.bin)
+// - Pass 1 unmagnified metallic nickel/carbon-ink shader
+// - Pass 2 2.2x barrel-magnified optical loupe pass with glassStudio reflection
+// - 2D Canvas LoupeMountView overlay (typeball-loupe.png) with 64-strip bracket flex
+// - Exact SelectricMotion curves (turn, strike, ribbon, ink, carriage, escapement)
 
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
-const CAMERA_SPAN = 2.24;
+export const CAMERA_SPAN = 2.24;
+export const ELEMENT_RADIUS = 22.93 * 1.095 * 0.92; // 23.099732
 const CAMERA_DISTANCE = 8.22;
 const COLUMNS = 14;
 const LATITUDES = [29.5815625, -7.0625, -43.7065625];
@@ -51,14 +56,18 @@ export function mapCharacter(raw) {
   return null;
 }
 
-// SelectricMotion curves (verbatim from SelectricLayout.swift)
-const Motion = {
+export const SelectricMotion = {
   contact: 0.044,
   rebound: 0.096,
   escapement: 0.064,
+  spinDuration: 0.108,
   ease(t) {
     const u = Math.min(1, Math.max(0, t));
     return u * u * (3 - 2 * u);
+  },
+  carriage(t) {
+    if (t < 0.76) return 1.018 * this.ease(t / 0.76);
+    return 1 + 0.018 * (1 - this.ease((t - 0.76) / 0.24));
   },
   turn(t) {
     if (t < 0.8) return 1.016 * this.ease(t / 0.8);
@@ -79,6 +88,11 @@ const Motion = {
     return 0.03 * (1 - this.ease((elapsed - 0.14) / 0.034));
   },
 };
+
+function smoothstep(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
 
 function parseMeshBinary(buffer) {
   const view = new DataView(buffer);
@@ -118,7 +132,7 @@ function parseMeshBinary(buffer) {
   return geom;
 }
 
-const VERTEX_SHADER = `
+const BASE_VERTEX_SHADER = `
 varying vec3 vViewPos;
 varying vec3 vViewNormal;
 varying vec2 vDieUv;
@@ -132,11 +146,53 @@ void main() {
 }
 `;
 
-// GLSL port of SelectricElement.metalFinish(magnified: false)
-const FRAGMENT_SHADER = `
+// Exact port of SelectricElement.magnifyGeometry
+const MAG_VERTEX_SHADER = `
+uniform float uLoupeAxisY;
+varying vec2 vLensPoint;
+varying vec3 vViewPos;
+varying vec3 vViewNormal;
+varying vec2 vDieUv;
+
+void main() {
+  vec3 origView = (modelViewMatrix * vec4(position, 1.0)).xyz;
+  vec2 center = vec2(0.0, uLoupeAxisY);
+  vec2 ideal = (origView.xy - center) * 2.2 * ${ELEMENT_RADIUS.toFixed(6)};
+  float q = min(length(ideal) / 14.55, 1.056);
+  float q2 = q * q;
+  float t = q / (1.0 + 0.056 * q2 * q2);
+  float t2 = t * t;
+  vec2 lensPoint = ideal / (1.0 + 0.056 * t2 * t2);
+  vLensPoint = lensPoint;
+  vViewPos = origView;
+  vViewNormal = normalize(normalMatrix * normal);
+  vDieUv = uv;
+
+  vec2 projectedXY = center + lensPoint / ${ELEMENT_RADIUS.toFixed(6)};
+  vec4 magViewPos = vec4(projectedXY, origView.z + 3.0, 1.0);
+  gl_Position = projectionMatrix * magViewPos;
+}
+`;
+
+function buildFragmentShader(magnified) {
+  const varyings = magnified ? 'varying vec2 vLensPoint;' : '';
+  const cut = magnified
+    ? 'if (dot(vLensPoint, vLensPoint) > 14.12 * 14.12) { discard; }'
+    : '';
+  const glass = magnified
+    ? `
+      vec2 glassUV = 0.5 + vLensPoint * vec2(1.0, -1.0) / 32.0;
+      vec3 reflected = toLinear(texture2D(uGlassStudio, glassUV).rgb);
+      float smoothPanel = 1.0 - smoothstep(0.035, 0.26, lean);
+      color = mix(color, reflected, smoothPanel * 0.88);
+    `
+    : '';
+
+  return `
 precision highp float;
 
 uniform sampler2D uSatinStudio;
+uniform sampler2D uGlassStudio;
 uniform sampler2D uFrostStudio;
 uniform sampler2D uBevelStudio;
 uniform sampler2D uDieVisibility;
@@ -148,6 +204,7 @@ uniform vec4 uPose;
 varying vec3 vViewPos;
 varying vec3 vViewNormal;
 varying vec2 vDieUv;
+${varyings}
 
 vec3 toLinear(vec3 c) {
   return pow(max(c, vec3(0.0)), vec3(2.2));
@@ -158,10 +215,10 @@ vec3 toSrgb(vec3 c) {
 }
 
 void main() {
+  ${cut}
   vec2 die = vDieUv;
   vec3 n = normalize(vViewNormal);
 
-  // Undo view and carriage transforms so the brushed grain stays locked to the metal.
   vec3 p = vViewPos + vec3(0.0, uPose.z, uPose.w);
   vec3 north = vec3(0.0, cos(uPose.y), sin(uPose.y));
   float z = dot(p, vec3(0.0, -north.z, north.y));
@@ -213,6 +270,7 @@ void main() {
           * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
   } else {
     color = toLinear(texture2D(uSatinStudio, uv).rgb);
+    ${glass}
     float roll = dot(n - up, key);
     color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.028);
     color *= 1.0 - 0.46 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
@@ -231,11 +289,16 @@ void main() {
   gl_FragColor = vec4(toSrgb(finalLin), 1.0);
 }
 `;
+}
 
 export class Typeball3D {
-  constructor(canvas, baseUrl = '/assets/selectric') {
+  constructor(canvas, loupeCanvas, baseUrl = '/assets/selectric', onFrame = null) {
     this.canvas = canvas;
+    this.loupeCanvas = loupeCanvas;
+    this.loupeCtx = loupeCanvas ? loupeCanvas.getContext('2d') : null;
+    this.loupeImg = null;
     this.baseUrl = baseUrl;
+    this.onFrame = onFrame;
     this.ready = false;
     this.destroyed = false;
 
@@ -257,9 +320,21 @@ export class Typeball3D {
     this.inkAmount = 0;
     this.inkedSlot = -1;
     this.inkOnArrival = false;
-    this.rafId = 0;
+    this.loupeY = 0;
+
+    this.cssWidth = 124;
+    this.cssHeight = 104;
 
     this.initScene();
+  }
+
+  get escapementTime() {
+    if (!this.strikeActive || this.strikeStrength !== 1) return null;
+    return this.strikeStart + SelectricMotion.escapement;
+  }
+
+  get isAnimating() {
+    return this.travelTime > 0 || this.strikeActive;
   }
 
   initScene() {
@@ -282,16 +357,40 @@ export class Typeball3D {
     this.ballPivot = new THREE.Group();
     this.carriagePivot.add(this.ballPivot);
     this.scene.add(this.carriagePivot);
+
+    this.magPivot = new THREE.Group();
+    this.magBallPivot = new THREE.Group();
+    this.magPivot.add(this.magBallPivot);
+    this.scene.add(this.magPivot);
+
     this.resize();
   }
 
   resize() {
     if (!this.renderer || !this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
-    const size = Math.max(80, Math.round(Math.min(rect.width || 110, rect.height || 110)));
+    const w = Math.max(40, rect.width || this.cssWidth);
+    const h = Math.max(40, rect.height || this.cssHeight);
+    this.cssWidth = w;
+    this.cssHeight = h;
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(size, size, false);
+    this.renderer.setSize(w, h, false);
+
+    const halfY = CAMERA_SPAN / 2;
+    const halfX = halfY * (w / h);
+    this.camera.left = -halfX;
+    this.camera.right = halfX;
+    this.camera.top = halfY;
+    this.camera.bottom = -halfY;
+    this.camera.updateProjectionMatrix();
+
+    if (this.loupeCanvas) {
+      this.loupeCanvas.width = Math.round(w * dpr);
+      this.loupeCanvas.height = Math.round(h * dpr);
+    }
+    if (this.ready) this.applyTransforms();
   }
 
   async load() {
@@ -322,48 +421,79 @@ export class Typeball3D {
       return parseMeshBinary(await res.arrayBuffer());
     };
 
+    const loadImage = (file) =>
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = `${this.baseUrl}/${file}`;
+      });
+
     const [
       shellGeom,
       diesGeom,
       satin,
+      glass,
       face,
       edge,
       grain,
       occlusion,
+      loupeImg,
     ] = await Promise.all([
       loadBin('typeball-shell.bin'),
       loadBin('typeball-letters.bin'),
       loadTex('typeball-satin.png'),
+      loadTex('typeball-optic.png'),
       loadTex('typeball-face.png'),
       loadTex('typeball-edge.png'),
       loadTex('typeball-grain.png', { repeat: true, mipmaps: true }),
       loadTex('typeball-letters-occlusion.png', { mipmaps: true }),
+      loadImage('typeball-loupe.png'),
     ]);
 
     if (this.destroyed) return;
+    this.loupeImg = loupeImg;
 
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER,
-      uniforms: {
-        uSatinStudio: { value: satin },
-        uFrostStudio: { value: face },
-        uBevelStudio: { value: edge },
-        uDieVisibility: { value: occlusion },
-        uGrainField: { value: grain },
-        uSelectedSlot: { value: -1 },
-        uInkAmount: { value: 0 },
-        uPose: { value: new THREE.Vector4(0, 0, 0, CAMERA_DISTANCE) },
-      },
+    const makeUniforms = () => ({
+      uSatinStudio: { value: satin },
+      uGlassStudio: { value: glass },
+      uFrostStudio: { value: face },
+      uBevelStudio: { value: edge },
+      uDieVisibility: { value: occlusion },
+      uGrainField: { value: grain },
+      uSelectedSlot: { value: -1 },
+      uInkAmount: { value: 0 },
+      uPose: { value: new THREE.Vector4(0, 0, 0, CAMERA_DISTANCE) },
+      uLoupeAxisY: { value: 0 },
+    });
+
+    this.ballMaterial = new THREE.ShaderMaterial({
+      vertexShader: BASE_VERTEX_SHADER,
+      fragmentShader: buildFragmentShader(false),
+      uniforms: makeUniforms(),
       transparent: false,
       depthTest: true,
       depthWrite: true,
     });
 
-    const shellMesh = new THREE.Mesh(shellGeom, this.material);
-    const diesMesh = new THREE.Mesh(diesGeom, this.material);
-    this.ballPivot.add(shellMesh);
-    this.ballPivot.add(diesMesh);
+    this.magMaterial = new THREE.ShaderMaterial({
+      vertexShader: MAG_VERTEX_SHADER,
+      fragmentShader: buildFragmentShader(true),
+      uniforms: makeUniforms(),
+      transparent: false,
+      depthTest: true,
+      depthWrite: true,
+    });
+
+    this.ballPivot.add(new THREE.Mesh(shellGeom, this.ballMaterial));
+    this.ballPivot.add(new THREE.Mesh(diesGeom, this.ballMaterial));
+
+    const magShell = new THREE.Mesh(shellGeom, this.magMaterial);
+    const magDies = new THREE.Mesh(diesGeom, this.magMaterial);
+    magShell.renderOrder = 10;
+    magDies.renderOrder = 10;
+    this.magBallPivot.add(magShell);
+    this.magBallPivot.add(magDies);
 
     this.ready = true;
     const home = mapCharacter(HOME_CHAR);
@@ -373,13 +503,14 @@ export class Typeball3D {
       this.inkedSlot = home.slot;
       this.inkAmount = 1;
     }
+    this.resize();
     this.applyTransforms();
   }
 
-  select(key, { duration = 0.088, strike = true, inkOnArrival = false } = {}) {
-    if (!this.ready) return;
+  select(key, { duration = SelectricMotion.spinDuration, strike = true, inkOnArrival = false } = {}) {
+    if (!this.ready) return false;
     const cell = mapCharacter(key);
-    if (!cell) return;
+    if (!cell) return false;
 
     const now = performance.now() / 1000;
     this.advance(now);
@@ -408,17 +539,17 @@ export class Typeball3D {
 
     if (strike) {
       this.strikeStrength = 1;
-      this.strikeStart = now + Math.max(0, this.travelTime - Motion.contact);
+      this.strikeStart = now + Math.max(0, this.travelTime - SelectricMotion.contact);
       this.strikeActive = true;
     } else if (duration === 0) {
       this.yaw = this.destYaw;
       this.tilt = this.destTilt;
       this.inkAmount = 1;
       this.applyTransforms();
-      return;
+      return true;
     }
 
-    this.scheduleFrame();
+    return true;
   }
 
   backspace(prevChar) {
@@ -431,39 +562,25 @@ export class Typeball3D {
     this.strikeStart = now;
     this.strikeStrength = 0.44;
     this.strikeActive = true;
-    this.scheduleFrame();
   }
 
   aimForCursor(ch) {
     if (!this.ready) return;
     const cell = mapCharacter(ch);
     if (!cell) return;
-    this.select(cell.glyph, { duration: 0.075, strike: false, inkOnArrival: true });
-  }
-
-  scheduleFrame() {
-    if (this.rafId) return;
-    const tick = () => {
-      this.rafId = 0;
-      if (this.destroyed) return;
-      const now = performance.now() / 1000;
-      const active = this.advance(now);
-      if (active) this.scheduleFrame();
-    };
-    this.rafId = requestAnimationFrame(tick);
+    this.select(cell.glyph, { duration: 0.078, strike: false, inkOnArrival: true });
   }
 
   advance(now) {
     let needsRender = false;
-    let keepRunning = false;
 
     if (this.strikeActive) {
       const elapsed = now - this.strikeStart;
       if (elapsed >= 0) {
-        this.strikeDepth = this.strikeStrength * Motion.strike(elapsed);
-        this.ribbonLift = this.strikeStrength === 1 ? Motion.ribbon(elapsed) : 0;
+        this.strikeDepth = this.strikeStrength * SelectricMotion.strike(elapsed);
+        this.ribbonLift = this.strikeStrength === 1 ? SelectricMotion.ribbon(elapsed) : 0;
         if (this.strikeStrength === 1 && this.inkedSlot >= 0) {
-          this.inkAmount = Math.max(this.inkAmount, Motion.ink(elapsed));
+          this.inkAmount = Math.max(this.inkAmount, SelectricMotion.ink(elapsed));
         }
         if (elapsed >= 0.212) {
           this.strikeActive = false;
@@ -472,12 +589,11 @@ export class Typeball3D {
         }
       }
       needsRender = true;
-      if (this.strikeActive) keepRunning = true;
     }
 
     if (this.travelTime > 0) {
       const t = Math.min(1, Math.max(0, (now - this.startTime) / this.travelTime));
-      const k = Motion.turn(t);
+      const k = SelectricMotion.turn(t);
       const kick = this.sameKeyKick * Math.sin(Math.PI * t) * (1 - t);
       this.yaw = this.initialYaw + (this.destYaw - this.initialYaw) * k + kick;
       this.tilt = this.initialTilt + (this.destTilt - this.initialTilt) * k;
@@ -488,18 +604,66 @@ export class Typeball3D {
           this.inkAmount = 1;
           this.inkOnArrival = false;
         }
-      } else {
-        keepRunning = true;
       }
       needsRender = true;
     }
 
-    if (needsRender) this.applyTransforms();
-    return keepRunning;
+    if (needsRender) {
+      this.applyTransforms();
+      if (this.onFrame) this.onFrame(this.ribbonLift);
+    }
+    return this.isAnimating;
+  }
+
+  drawLoupeMount() {
+    if (!this.loupeCtx || !this.loupeCanvas || !this.loupeImg) return;
+    const ctx = this.loupeCtx;
+    const dpr = this.loupeCanvas.width / Math.max(1, this.cssWidth);
+    const w = this.cssWidth;
+    const h = this.cssHeight;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const scalePt = h / CAMERA_SPAN;
+    const kPt = scalePt / ELEMENT_RADIUS;
+    const cx = w / 2;
+    const cy = h / 2 - this.loupeY * scalePt;
+    const deltaP = Math.max(this.loupeY, 0) * ELEMENT_RADIUS;
+
+    const drawSlice = (px0, px1) => {
+      const clipX0 = Math.max(px0, -30.5);
+      const clipX1 = Math.min(px1, 30.5);
+      if (clipX1 <= clipX0) return;
+      const shift = kPt * deltaP * smoothstep(16.5, 25.0, Math.abs((px0 + px1) / 2));
+      const fullX = cx - 32 * kPt;
+      const fullY = cy - 20 * kPt + shift;
+      const fullW = 64 * kPt;
+      const fullH = 40 * kPt;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx + clipX0 * kPt, cy - 17.3 * kPt + shift, (clipX1 - clipX0) * kPt, 34.6 * kPt);
+      ctx.clip();
+      ctx.drawImage(this.loupeImg, fullX, fullY, fullW, fullH);
+      ctx.restore();
+    };
+
+    if (deltaP === 0) {
+      drawSlice(-32, 32);
+    } else {
+      const strips = 64;
+      const step = 64 / strips;
+      for (let i = 0; i < strips; i++) {
+        const x0 = -32 + i * step;
+        drawSlice(x0, x0 + step);
+      }
+    }
   }
 
   applyTransforms() {
-    if (!this.ready || !this.material) return;
+    if (!this.ready || !this.ballMaterial || !this.magMaterial) return;
     const strike = this.strikeDepth;
     const offsetY = strike * 0.048 + this.ribbonLift * 0.038;
     const offsetZ = -strike * 0.207;
@@ -510,16 +674,25 @@ export class Typeball3D {
     this.carriagePivot.rotation.set(pitch, 0, 0);
     this.ballPivot.rotation.set(0, spin, 0);
 
-    this.material.uniforms.uSelectedSlot.value = this.inkedSlot;
-    this.material.uniforms.uInkAmount.value = this.inkAmount;
-    this.material.uniforms.uPose.value.set(spin, pitch, -offsetY, CAMERA_DISTANCE - offsetZ);
+    this.magPivot.position.set(0, offsetY, offsetZ);
+    this.magPivot.rotation.set(pitch, 0, 0);
+    this.magBallPivot.rotation.set(0, spin, 0);
+
+    this.loupeY = offsetY + Math.sin(0.089 * strike);
+
+    for (const mat of [this.ballMaterial, this.magMaterial]) {
+      mat.uniforms.uSelectedSlot.value = this.inkedSlot;
+      mat.uniforms.uInkAmount.value = this.inkAmount;
+      mat.uniforms.uPose.value.set(spin, pitch, -offsetY, CAMERA_DISTANCE - offsetZ);
+      mat.uniforms.uLoupeAxisY.value = this.loupeY;
+    }
 
     this.renderer.render(this.scene, this.camera);
+    this.drawLoupeMount();
   }
 
   destroy() {
     this.destroyed = true;
-    if (this.rafId) cancelAnimationFrame(this.rafId);
     this.renderer?.dispose();
   }
 }

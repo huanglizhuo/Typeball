@@ -1,4 +1,4 @@
-import { Typeball3D } from '/typeball-3d.js';
+import { Typeball3D, SelectricMotion, CAMERA_SPAN, ELEMENT_RADIUS } from '/typeball-3d.js';
 
 (function () {
   const I18N = {
@@ -133,28 +133,136 @@ import { Typeball3D } from '/typeball-3d.js';
   });
 
   // Interactive Typeball & Cursor Demo
+  // Interactive Typeball & Cursor Demo (1:1 SelectricKeybedView + MechanicalKeyboardView)
   const paperLine = document.getElementById('paperLine');
   const cursorReadout = document.getElementById('cursorReadout');
-  const ballHandle = document.getElementById('ballHandle');
-  const ballCanvas = document.getElementById('ballCanvas');
-  const ballChar = document.getElementById('ballChar');
   const carriageRail = document.getElementById('carriageRail');
+  const ballHandle = document.getElementById('ballHandle');
+  const carriageRibbon = document.getElementById('carriageRibbon');
+  const elementSlot = document.getElementById('elementSlot');
+  const ballCanvas = document.getElementById('ballCanvas');
+  const loupeCanvas = document.getElementById('loupeCanvas');
 
-  if (!paperLine || !ballHandle || !carriageRail) return;
+  if (!paperLine || !ballHandle || !carriageRail || !elementSlot) return;
 
   const INITIAL_TEXT = 'TYPEBALL 1961';
   let text = INITIAL_TEXT;
   let cursor = text.length;
   let struckIndex = -1;
 
-  // Real Three.js port of SelectricElement.swift
+  // Carriage & animation loop state (matches SelectricKeybedView.swift)
+  let unit = 1;
+  let bayWidth = 368;
+  let bayHeight = 56;
+  let fraction = 1;
+  let move = null; // { from, to, start }
+  let dragging = false;
+  let rafId = 0;
+
   let ball3d = null;
+
+  function applyCarriagePosition(f) {
+    const clamped = Math.min(1, Math.max(0, f));
+    const d = 56 * unit;
+    const margin = 58 * unit;
+    const centerX = margin + (bayWidth - 2 * margin) * clamped;
+    const left = centerX - d;
+    const top = bayHeight - d;
+    ballHandle.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  }
+
+  function layoutBay() {
+    const rect = carriageRail.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    bayWidth = rect.width;
+    bayHeight = rect.height;
+    unit = Math.min(bayHeight / 56, bayWidth / 368);
+
+    const d = 56 * unit;
+    ballHandle.style.width = `${2 * d}px`;
+    ballHandle.style.height = `${d}px`;
+
+    // Matches SelectricKeybedView.layoutSubviews()
+    const elemSide = ELEMENT_RADIUS * CAMERA_SPAN * unit;
+    const elemWidth = 62 * unit;
+    const elemLeft = 56 * unit - elemWidth / 2;
+    const elemTop = 29.94 * unit - elemSide / 2;
+    elementSlot.style.left = `${elemLeft}px`;
+    elementSlot.style.top = `${elemTop}px`;
+    elementSlot.style.width = `${elemWidth}px`;
+    elementSlot.style.height = `${elemSide}px`;
+
+    applyCarriagePosition(fraction);
+    ball3d?.resize();
+  }
+
+  function updateRibbon(ribbonLift) {
+    if (!carriageRibbon) return;
+    carriageRibbon.style.transform = `translate3d(0, ${-3.85 * unit * ribbonLift}px, 0)`;
+  }
+
+  function ensureLoop() {
+    if (rafId) return;
+    const tick = () => {
+      rafId = 0;
+      const now = performance.now() / 1000;
+      let active = false;
+
+      if (ball3d) {
+        if (ball3d.advance(now)) active = true;
+      }
+
+      if (move && !dragging) {
+        const duration = Math.min(0.38, 0.105 + 0.275 * Math.abs(move.to - move.from));
+        const t = (now - move.start) / duration;
+        if (t >= 0) {
+          fraction = move.from + (move.to - move.from) * SelectricMotion.carriage(t);
+          if (t >= 1) {
+            fraction = move.to;
+            move = null;
+          }
+          applyCarriagePosition(fraction);
+        }
+        if (move) active = true;
+      }
+
+      if (active) ensureLoop();
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function followCaret(target, animated = true, isFeed = false) {
+    const clamped = Math.min(1, Math.max(0, target));
+    if (!animated || dragging) {
+      move = null;
+      fraction = clamped;
+      applyCarriagePosition(fraction);
+      return;
+    }
+    const currentTarget = move ? move.to : fraction;
+    if (Math.abs(clamped - currentTarget) < 1e-4) return;
+    const now = performance.now() / 1000;
+    const earliest = isFeed ? ball3d?.escapementTime : null;
+    move = {
+      from: fraction,
+      to: clamped,
+      start: Math.max(now + 0.032, earliest ?? now),
+    };
+    ensureLoop();
+  }
+
+  function caretFraction() {
+    return text.length === 0 ? 0.5 : cursor / text.length;
+  }
+
+  // Real Three.js port of SelectricElement.swift (Pass 1 + Pass 2 Optical Loupe + LoupeMountView)
   if (ballCanvas) {
     try {
-      const instance = new Typeball3D(ballCanvas, '/assets/selectric');
+      const instance = new Typeball3D(ballCanvas, loupeCanvas, '/assets/selectric', updateRibbon);
       instance.load().then(() => {
         ball3d = instance;
         ballHandle.classList.add('webgl-ready');
+        layoutBay();
         const currentChar = text[Math.max(0, cursor - 1)] || 'T';
         ball3d.select(currentChar, { duration: 0, strike: false, inkOnArrival: true });
       }).catch((err) => {
@@ -165,15 +273,7 @@ import { Typeball3D } from '/typeball-3d.js';
     }
   }
 
-  function updateBallPosition() {
-    const railWidth = carriageRail.clientWidth;
-    const maxOffset = Math.max(80, Math.min(railWidth / 2 - 64, 260));
-    const ratio = text.length === 0 ? 0.5 : cursor / text.length;
-    const x = (ratio - 0.5) * 2 * maxOffset;
-    ballHandle.style.transform = `translate3d(${x}px, 0, 0)`;
-  }
-
-  function renderPaper() {
+  function renderPaper(animatedCarriage = true, isFeed = false) {
     paperLine.innerHTML = '';
     for (let i = 0; i <= text.length; i++) {
       if (i === cursor) {
@@ -192,7 +292,9 @@ import { Typeball3D } from '/typeball-3d.js';
     if (cursorReadout) {
       cursorReadout.textContent = `COL ${cursor} / ${text.length}`;
     }
-    updateBallPosition();
+    if (!dragging) {
+      followCaret(caretFraction(), animatedCarriage, isFeed);
+    }
   }
 
   function typeChar(raw) {
@@ -201,11 +303,11 @@ import { Typeball3D } from '/typeball-3d.js';
     text = text.slice(0, cursor) + ch + text.slice(cursor);
     struckIndex = cursor;
     cursor += 1;
-    if (ballChar) ballChar.textContent = ch === ' ' ? '␣' : ch;
     if (ball3d) {
-      ball3d.select(ch, { duration: 0.088, strike: true });
+      ball3d.select(ch, { duration: SelectricMotion.spinDuration, strike: true });
+      ensureLoop();
     }
-    renderPaper();
+    renderPaper(true, true);
   }
 
   function backspace() {
@@ -214,11 +316,11 @@ import { Typeball3D } from '/typeball-3d.js';
     cursor -= 1;
     struckIndex = -1;
     const prev = text[Math.max(0, cursor - 1)] || 'T';
-    if (ballChar) ballChar.textContent = prev === ' ' ? '␣' : prev;
     if (ball3d) {
       ball3d.backspace(prev);
+      ensureLoop();
     }
-    renderPaper();
+    renderPaper(true, false);
   }
 
   document.querySelectorAll('.mkey').forEach((btn) => {
@@ -229,49 +331,61 @@ import { Typeball3D } from '/typeball-3d.js';
         text = INITIAL_TEXT;
         cursor = text.length;
         struckIndex = -1;
-        if (ballChar) ballChar.textContent = '1';
-        if (ball3d) ball3d.select('1', { duration: 0.14, strike: true });
-        renderPaper();
+        if (ball3d) {
+          ball3d.select('1', { duration: SelectricMotion.spinDuration, strike: true });
+          ensureLoop();
+        }
+        renderPaper(true, false);
       } else {
         typeChar(key);
       }
     });
   });
 
-  // Draggable Typeball cursor control (1:1 pointer tracking)
-  let dragging = false;
+  // Draggable Typeball cursor control (1:1 MechanicalKeyboardView.swift)
   let startX = 0;
-  let startCursor = 0;
+  let startFraction = 0;
+  let lastCursorX = 0;
+  let cursorRemainder = 0;
 
   function onPointerDown(e) {
     dragging = true;
+    move = null;
     startX = e.clientX;
-    startCursor = cursor;
+    lastCursorX = e.clientX;
+    cursorRemainder = 0;
+    startFraction = fraction;
     ballHandle.classList.add('dragging');
     ballHandle.setPointerCapture(e.pointerId);
   }
 
   function onPointerMove(e) {
     if (!dragging) return;
-    const dx = e.clientX - startX;
-    const railWidth = carriageRail.clientWidth;
-    const maxOffset = Math.max(80, Math.min(railWidth / 2 - 64, 260));
-    const pxPerChar = Math.max(16, (maxOffset * 2) / Math.max(1, text.length));
-    const nextCursor = Math.max(0, Math.min(text.length, Math.round(startCursor + dx / pxPerChar)));
+    const dx = e.clientX - lastCursorX;
+    lastCursorX = e.clientX;
 
-    const startRatio = text.length === 0 ? 0.5 : startCursor / text.length;
-    const baseX = (startRatio - 0.5) * 2 * maxOffset;
-    const clampedX = Math.max(-maxOffset, Math.min(maxOffset, baseX + dx));
-    ballHandle.style.transform = `translate3d(${clampedX}px, 0, 0)`;
-
-    if (nextCursor !== cursor) {
-      cursor = nextCursor;
-      struckIndex = -1;
-      const previewChar = text[Math.max(0, cursor - 1)] || 'T';
-      if (ballChar) ballChar.textContent = previewChar === ' ' ? '␣' : previewChar;
-      if (ball3d) ball3d.aimForCursor(previewChar);
-      renderPaperOnly();
+    const track = Math.max(1, bayWidth - 2 * 58 * unit);
+    const stepPx = Math.max(12, track / Math.max(1, text.length));
+    cursorRemainder += dx;
+    const steps = Math.round(cursorRemainder / stepPx);
+    if (steps !== 0) {
+      cursorRemainder -= steps * stepPx;
+      const nextCursor = Math.max(0, Math.min(text.length, cursor + steps));
+      if (nextCursor !== cursor) {
+        cursor = nextCursor;
+        struckIndex = -1;
+        const previewChar = text[Math.max(0, cursor - 1)] || 'T';
+        if (ball3d) {
+          ball3d.aimForCursor(previewChar);
+          ensureLoop();
+        }
+        renderPaperOnly();
+      }
     }
+
+    // Carriage tracks finger 1:1 along the chrome rails while dragging
+    fraction = Math.min(1, Math.max(0, startFraction + (e.clientX - startX) / track));
+    applyCarriagePosition(fraction);
   }
 
   function renderPaperOnly() {
@@ -298,7 +412,8 @@ import { Typeball3D } from '/typeball-3d.js';
     dragging = false;
     ballHandle.classList.remove('dragging');
     try { ballHandle.releasePointerCapture(e.pointerId); } catch (_) {}
-    updateBallPosition();
+    // Smoothly settle carriage to exact caret fraction (matches liftStroke)
+    followCaret(caretFraction(), true, false);
   }
 
   ballHandle.addEventListener('pointerdown', onPointerDown);
@@ -310,9 +425,21 @@ import { Typeball3D } from '/typeball-3d.js';
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     if (e.key === 'ArrowLeft') {
-      if (cursor > 0) { cursor -= 1; struckIndex = -1; renderPaper(); }
+      if (cursor > 0) {
+        cursor -= 1;
+        struckIndex = -1;
+        const ch = text[Math.max(0, cursor - 1)] || 'T';
+        if (ball3d) { ball3d.aimForCursor(ch); ensureLoop(); }
+        renderPaper(true, false);
+      }
     } else if (e.key === 'ArrowRight') {
-      if (cursor < text.length) { cursor += 1; struckIndex = -1; renderPaper(); }
+      if (cursor < text.length) {
+        cursor += 1;
+        struckIndex = -1;
+        const ch = text[Math.max(0, cursor - 1)] || 'T';
+        if (ball3d) { ball3d.aimForCursor(ch); ensureLoop(); }
+        renderPaper(true, false);
+      }
     } else if (e.key === 'Backspace' && document.activeElement === document.body) {
       e.preventDefault();
       backspace();
@@ -321,9 +448,7 @@ import { Typeball3D } from '/typeball-3d.js';
     }
   });
 
-  window.addEventListener('resize', () => {
-    updateBallPosition();
-    ball3d?.resize();
-  });
-  renderPaper();
+  window.addEventListener('resize', layoutBay);
+  layoutBay();
+  renderPaper(false, false);
 })();

@@ -96,22 +96,29 @@
             <div class="paper-ruler" aria-hidden="true"></div>
           </div>
 
-          <div class="carriage-rail" id="carriageRail">
-            <div class="rail-track" aria-hidden="true"></div>
-            <div class="rail-hint left" data-i18n="demo_drag_left">← 拖向左</div>
-            <div class="rail-hint right" data-i18n="demo_drag_right">拖向右 →</div>
-            <button
-              class="ball-handle"
-              id="ballHandle"
-              type="button"
-              aria-label="Drag typeball to move cursor"
-              title="按住左右拖拽移动光标"
-            >
-              <span class="ball-shadow" aria-hidden="true"></span>
-              <canvas class="ball-canvas" id="ballCanvas" width="220" height="220" aria-hidden="true"></canvas>
-              <img class="ball-img" id="ballImg" src="/assets/ball.png" alt="Selectric typeball" draggable="false">
-              <span class="ball-badge" id="ballChar">L</span>
-            </button>
+          <div class="selectric-bay-shell">
+            <div class="selectric-bay" id="carriageRail">
+              <img class="bay-track" src="/assets/selectric/window-track.png" alt="" aria-hidden="true" draggable="false">
+              <div
+                class="carriage-unit"
+                id="ballHandle"
+                role="slider"
+                tabindex="0"
+                aria-label="Drag typeball to move cursor"
+                title="按住字球左右拖拽移动光标"
+              >
+                <img class="carriage-layer" src="/assets/selectric/window-carrier.png" alt="" aria-hidden="true" draggable="false">
+                <img class="carriage-layer carriage-ribbon" id="carriageRibbon" src="/assets/selectric/window-ribbon.png" alt="" aria-hidden="true" draggable="false">
+                <div class="element-slot" id="elementSlot">
+                  <canvas class="ball-canvas" id="ballCanvas" aria-hidden="true"></canvas>
+                  <canvas class="loupe-canvas" id="loupeCanvas" aria-hidden="true"></canvas>
+                  <img class="ball-img" id="ballImg" src="/assets/ball.png" alt="Selectric typeball" draggable="false">
+                </div>
+              </div>
+            </div>
+            <div class="bay-badge-row" aria-hidden="true">
+              <img class="bay-badge" src="/assets/selectric/badge.jpg" alt="TYPEBALL" draggable="false">
+            </div>
           </div>
 
           <div class="demo-tip" data-i18n="demo_tip">

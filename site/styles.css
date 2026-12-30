@@ -374,118 +374,114 @@ h2 {
   opacity: 0.8;
 }
 
-.carriage-rail {
+/* Mechanical Selectric Bay (1:1 proportions with iOS SelectricKeybedView) */
+.selectric-bay-shell {
+  margin: 18px auto 12px;
+  max-width: 736px;
+  padding: 12px 12px 8px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #D5CEC0 0%, #DFD8CB 55%, #CFC6B7 100%);
+  border: 1px solid #C2B9A8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 6px 18px rgba(28, 27, 25, 0.08);
+}
+
+.selectric-bay {
   position: relative;
-  height: 136px;
-  margin: 14px 0 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 100%;
+  aspect-ratio: 368 / 56;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #14171A;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.55);
   touch-action: none;
   user-select: none;
 }
 
-.rail-track {
+.bay-track {
   position: absolute;
-  left: 12px;
-  right: 12px;
-  height: 10px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #CFC8B8, #ECE8DF 50%, #C7BFAF);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.14);
-}
-
-.rail-hint {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 600;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
   pointer-events: none;
-  opacity: 0.72;
+  display: block;
 }
 
-.rail-hint.left { left: 16px; }
-.rail-hint.right { right: 16px; }
-
-.ball-handle {
+.carriage-unit {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 112px;
-  height: 112px;
-  margin-left: -56px;
-  margin-top: -56px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  left: 0;
+  top: 0;
   cursor: grab;
-  z-index: 5;
-  transform: translate3d(0, 0, 0);
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  outline: none;
 }
 
-.ball-handle.dragging {
+.carriage-unit.dragging {
   cursor: grabbing;
-  transition: none;
 }
 
-.ball-shadow {
+.carriage-layer {
   position: absolute;
-  inset: 18px 14px 2px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(28, 27, 25, 0.32), transparent 70%);
-  transform: translateY(16px) scale(0.92);
-  filter: blur(5px);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  display: block;
+}
+
+.carriage-ribbon {
+  will-change: transform;
+}
+
+.element-slot {
+  position: absolute;
   pointer-events: none;
 }
 
-.ball-canvas {
-  position: relative;
+.ball-canvas,
+.loupe-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.22s ease;
 }
 
-.ball-handle.webgl-ready .ball-canvas {
+.carriage-unit.webgl-ready .ball-canvas,
+.carriage-unit.webgl-ready .loupe-canvas {
   opacity: 1;
 }
 
-.ball-handle.webgl-ready .ball-img {
+.carriage-unit.webgl-ready .ball-img {
   display: none;
 }
 
 .ball-img {
-  position: relative;
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 6% 12%;
+  width: 76%;
+  height: 88%;
   object-fit: contain;
   display: block;
   pointer-events: none;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.22));
 }
 
-.ball-badge {
-  position: absolute;
-  right: -2px;
-  bottom: 0;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  font-weight: 700;
+.bay-badge-row {
   display: flex;
-  align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(200, 62, 43, 0.45);
-  pointer-events: none;
+  margin-top: 7px;
+}
+
+.bay-badge {
+  height: 16px;
+  width: auto;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  display: block;
 }
 
 .demo-tip {
