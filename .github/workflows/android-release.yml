@@ -21,7 +21,9 @@ permissions:
 
 jobs:
   build-apk:
-    runs-on: ubuntu-latest
+    # build-pinyin-data.sh uses librime's macOS universal binary + shasum/clang,
+    # so running on macOS lets both pinyin-data and Android NDK builds run natively.
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,24 +34,33 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK & NDK
-        uses: android-actions/setup-android@v3
+      - name: Install build tools (cmake)
+        run: brew install cmake
 
-      - name: Install NDK 28.2.13676358 and CMake 3.31.5
+      - name: Set up Android SDK, NDK, and CMake
         run: |
-          yes | sdkmanager --install "ndk;28.2.13676358" "cmake;3.31.5" "platforms;android-36" "build-tools;36.0.0" > /dev/null
-
-      - name: Install Python & build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3 python3-pip pkg-config
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_ROOT" ]; then
+            SDK_ROOT="$HOME/Library/Android/sdk"
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "ndk;28.2.13676358" \
+            "cmake;3.31.5" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" > /dev/null
+          "$SDKMANAGER" --install "platforms;android-37" > /dev/null || \
+            "$SDKMANAGER" --channel=3 --install "platforms;android-37" > /dev/null || true
 
       - name: Cache pinyin data
         id: cache-pinyin
         uses: actions/cache@v4
         with:
           path: iOS/Vendor/pinyin-data
-          key: pinyin-data-${{ hashFiles('iOS/Scripts/build-pinyin-data.sh', 'iOS/Scripts/pinyin_dict.py', 'iOS/Scripts/pinyin-tool.c') }}
+          key: pinyin-data-macos-${{ hashFiles('iOS/Scripts/build-pinyin-data.sh', 'iOS/Scripts/pinyin_dict.py', 'iOS/Scripts/pinyin-tool.c') }}
 
       - name: Build pinyin data
         if: steps.cache-pinyin.outputs.cache-hit != 'true'
@@ -60,12 +71,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/vendor/librime
-          key: librime-android-${{ hashFiles('android/scripts/build-librime.sh') }}
+          key: librime-android-macos-${{ hashFiles('android/scripts/build-librime.sh', 'iOS/Scripts/build-librime.sh') }}
 
       - name: Build Android librime
         if: steps.cache-librime-android.outputs.cache-hit != 'true'
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/28.2.13676358
         run: bash android/scripts/build-librime.sh
 
       - name: Restore Android signing keystore
@@ -100,7 +109,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME:-ci}"
           OUT="dist/Typeball-${VERSION}-arm64-v8a.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$OUT"
-          (cd dist && sha256sum "$(basename "$OUT")" > SHA256SUMS.txt)
+          (cd dist && shasum -a 256 "$(basename "$OUT")" > SHA256SUMS.txt)
           ls -lh dist/
 
       - name: Upload APK artifact

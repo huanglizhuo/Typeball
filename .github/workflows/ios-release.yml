@@ -1,26 +1,27 @@
-name: iOS TestFlight & Release
+name: iOS TestFlight & App Store
 
 on:
-  push:
-    tags:
-      - "ios-v*"
+  # Manual trigger only (no automatic push/tag builds for App Store)
   workflow_dispatch:
     inputs:
       mode:
-        description: "testflight = upload to TestFlight only; release = upload & submit via ASC"
+        description: "testflight = upload to TestFlight; release = upload & attach/submit for App Store review"
         type: choice
         options:
           - testflight
           - release
         default: testflight
       marketing_version:
-        description: "Optional CFBundleShortVersionString override (e.g. 1.0.0)"
+        description: "CFBundleShortVersionString (matches App Store Connect version)"
         type: string
-        default: ""
+        default: "1.0"
       build_number:
         description: "Optional CFBundleVersion override (defaults to github.run_number)"
         type: string
         default: ""
+
+env:
+  ASC_APP_ID: "6854251074"
 
 jobs:
   archive-and-upload:
@@ -33,7 +34,7 @@ jobs:
         run: |
           brew install xcodegen cmake
           if [ "${{ inputs.mode }}" = "release" ]; then
-            brew install asc || true
+            brew install asc
           fi
 
       - name: Cache iOS librime.xcframework
@@ -41,7 +42,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: iOS/Vendor/librime/librime.xcframework
-          key: librime-ios-${{ hashFiles('iOS/Scripts/build-librime.sh') }}
+          key: librime-ios-macos-${{ hashFiles('iOS/Scripts/build-librime.sh') }}
 
       - name: Build iOS librime.xcframework
         if: steps.cache-librime-ios.outputs.cache-hit != 'true'
@@ -52,7 +53,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: iOS/Vendor/pinyin-data
-          key: pinyin-data-${{ hashFiles('iOS/Scripts/build-pinyin-data.sh', 'iOS/Scripts/pinyin_dict.py', 'iOS/Scripts/pinyin-tool.c') }}
+          key: pinyin-data-macos-${{ hashFiles('iOS/Scripts/build-pinyin-data.sh', 'iOS/Scripts/pinyin_dict.py', 'iOS/Scripts/pinyin-tool.c') }}
 
       - name: Build pinyin data
         if: steps.cache-pinyin-ios.outputs.cache-hit != 'true'
@@ -61,7 +62,7 @@ jobs:
       - name: Regenerate Xcode project
         run: bash iOS/Scripts/generate-project.sh
 
-      - name: Set build version numbers
+      - name: Set version and build numbers
         env:
           MARKETING_VERSION: ${{ inputs.marketing_version }}
           BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
@@ -80,7 +81,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           if [ -z "$ASC_PRIVATE_KEY" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ]; then
-            echo "::error::ASC_PRIVATE_KEY, ASC_KEY_ID, and ASC_ISSUER_ID secrets are required."
+            echo "::error::Missing ASC_PRIVATE_KEY, ASC_KEY_ID, or ASC_ISSUER_ID in GitHub repository secrets."
             exit 1
           fi
           mkdir -p "$HOME/.appstoreconnect/private_keys"
@@ -109,7 +110,7 @@ jobs:
           </plist>
           EOF
 
-      - name: Archive & Upload to App Store Connect / TestFlight
+      - name: Archive & Upload to TestFlight / App Store Connect
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -136,6 +137,24 @@ jobs:
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Attach build & submit for App Store review (release mode only)
+        if: inputs.mode == 'release'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_PATH: /Users/runner/.appstoreconnect/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          MARKETING_VERSION: ${{ inputs.marketing_version }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+        run: |
+          asc versions attach-build \
+            --app "$ASC_APP_ID" \
+            --version "$MARKETING_VERSION" \
+            --build-number "$BUILD_NUMBER"
+          asc review submit \
+            --app "$ASC_APP_ID" \
+            --version "$MARKETING_VERSION" \
+            --confirm
 
       - name: Clean up ASC key
         if: always()
