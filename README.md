@@ -2,7 +2,7 @@
 
 # Typeball
 
-IBM Selectric 风格的机械打字机键盘，支持 iOS 和 Android。每按一个键，字球就转到那个字母，敲下去，再右移一格。
+设计灵感来源于 IBM Selectric 球式打字机的机械打字机键盘，支持 iOS 和 Android。每按一个键，字球就转到那个字母，敲下去，再右移一格。
 
 <table>
   <tr>

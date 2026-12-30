@@ -37,7 +37,7 @@ final class SelectricKeybedView: UIView {
         func plate(_ part: String) -> UIImage {
             guard let url = TypewriterSkin.artwork("window-" + part, extension: "png"),
                   let image = UIImage(contentsOfFile: url.path) else {
-                assertionFailure("Missing Selectric window pass " + part)
+                assertionFailure("Missing window pass " + part)
                 return UIImage()
             }
             return image

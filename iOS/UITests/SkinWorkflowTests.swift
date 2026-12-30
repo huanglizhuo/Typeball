@@ -3,7 +3,7 @@ import XCTest
 final class SkinWorkflowTests: XCTestCase {
     private func captureMechanism(_ name: String) {
         let frame = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        frame.name = "Selectric-" + name
+        frame.name = "Typeball-" + name
         frame.lifetime = .keepAlways
         add(frame)
     }
@@ -76,8 +76,8 @@ final class SkinWorkflowTests: XCTestCase {
         XCTAssertTrue(keys["mechanical.key.s"].waitForExistence(timeout: 6))
         defer { XCUIDevice.shared.orientation = .portrait }
         let editor = app.textViews["trial.manuscript"]
-        for letter in "selectric" { keys["mechanical.key." + String(letter)].tap() }
-        XCTAssertEqual(editor.value as? String, "Selectric")
+        for letter in "typing" { keys["mechanical.key." + String(letter)].tap() }
+        XCTAssertEqual(editor.value as? String, "Typing")
         let q = keys["mechanical.key.q"], p = keys["mechanical.key.p"]
         let portraitDistance = p.frame.midX - q.frame.midX
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -89,7 +89,7 @@ final class SkinWorkflowTests: XCTestCase {
         p.tap()
         captureMechanism("wide")
         keys["mechanical.key.delete"].tap()
-        XCTAssertEqual(editor.value as? String, "Selectricq")
+        XCTAssertEqual(editor.value as? String, "Typingq")
     }
 
     func testTopRowAndSettingsHitAreaAfterCropping() throws {

@@ -1,4 +1,4 @@
-"""Rebuild the Selectric mechanism layers from the bundled key recordings."""
+"""Rebuild the typeball mechanism layers from the bundled key recordings."""
 from pathlib import Path
 import numpy as np
 from scipy.io import wavfile

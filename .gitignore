@@ -1,6 +1,9 @@
 # macOS
 .DS_Store
 
+# Local secrets backup (NEVER commit)
+secret/
+
 # Xcode
 xcuserdata/
 *.xcscmblueprint
@@ -45,6 +48,11 @@ iOS/Vendor/pinyin-data/
 android/.gradle/
 android/.kotlin/
 android/local.properties
+android/keystore.properties
+android/*.jks
+android/*.keystore
+android/app/*.jks
+android/app/*.keystore
 android/app/.cxx/
 # Built by android/scripts/build-librime.sh
 android/vendor/

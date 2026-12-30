@@ -1,6 +1,31 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.isFile) {
+        keystorePropertiesFile.inputStream().use(::load)
+    }
+}
+
+fun releaseSigningValue(propertyKey: String, envKey: String): String? =
+    keystoreProperties.getProperty(propertyKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStorePath = releaseSigningValue("storeFile", "TYPEBALL_KEYSTORE_PATH")
+val releaseStorePassword = releaseSigningValue("storePassword", "TYPEBALL_STORE_PASSWORD")
+val releaseKeyAlias = releaseSigningValue("keyAlias", "TYPEBALL_KEY_ALIAS")
+val releaseKeyPassword = releaseSigningValue("keyPassword", "TYPEBALL_KEY_PASSWORD")
+val releaseStoreFile = releaseStorePath?.let { path ->
+    file(path).takeIf { it.isAbsolute } ?: rootProject.file(path)
+}
+val hasReleaseSigning = releaseStoreFile?.isFile == true &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.clothpath.typeball"
@@ -18,11 +43,27 @@ android {
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn("Typeball: release signing is not configured; set android/keystore.properties or TYPEBALL_* env vars to produce a signed APK.")
+            }
         }
     }
 

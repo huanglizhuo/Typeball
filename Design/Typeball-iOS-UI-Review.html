@@ -129,7 +129,7 @@ ${added?'':`<div style="margin:12px 0 16px">点「键盘」，打开 Typeball �
 }
 function trial(id){
 const writing=['typed','menu','dark'].includes(id),dark=id==='dark',compose=id==='compose'
-return `<div class="navbar" style="padding:0 12px"><div class="circle">${ic('back')}</div><div style="margin-left:14px;flex:1">试打<div class="sm" style="font-size:12px">IBM Selectric</div></div>
+return `<div class="navbar" style="padding:0 12px"><div class="circle">${ic('back')}</div><div style="margin-left:14px;flex:1">试打<div class="sm" style="font-size:12px">Typeball</div></div>
 <div class="play" style="${writing?'':'opacity:.35'}">▶ 重播</div><div class="tool" style="${writing?'':'opacity:.35'}">${ic('share',22)}</div><div class="tool" style="letter-spacing:2px">•••</div></div>
 <div class="paper ${dark?'nightpage':''}">${!writing&&!compose?`<div class="pos" style="left:49px;top:108px"><div class="red" style="font-size:14px;font-weight:600">试着打出「你好」</div><div style="font:600 30px/37px ui-monospace,Menlo,monospace;letter-spacing:4px">nihao</div><div class="mute" style="font-size:15px;line-height:37px">再点选候选栏里的「你好」</div></div>`:''}
 ${compose?'<div class="pos" style="top:277px;left:49px;font:600 17px/25px Menlo;color:#07565d;border-bottom:2px solid #07565d">ni hao</div>':''}

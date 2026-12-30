@@ -1,6 +1,6 @@
 import UIKit
 
-/// Modular IBM Selectric mechanical typewriter keybed with a moving type element.
+/// Modular mechanical typewriter keybed with a moving type element.
 public final class MechanicalKeyboardView: UIView {
 
     // MARK: - Public API

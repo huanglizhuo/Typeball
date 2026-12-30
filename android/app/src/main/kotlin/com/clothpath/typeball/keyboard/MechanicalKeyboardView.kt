@@ -41,7 +41,7 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
 
-/** Modular IBM Selectric mechanical typewriter keybed with a moving type element. */
+/** Modular mechanical typewriter keybed with a moving type element. */
 class MechanicalKeyboardView(context: Context) :
     ViewGroup(context), TypingKeyboardView {
 

@@ -272,7 +272,7 @@ final class SelectricChassisView: UIView {
         housingURL = TypewriterSkin.artwork(name, extension: "png", dark: isDark)
         housingImage = housingURL.flatMap { UIImage(contentsOfFile: $0.path) }
         contentsCache.removeAll()
-        assert(housingImage != nil, "Missing Selectric housing " + name)
+        assert(housingImage != nil, "Missing typewriter housing " + name)
         updateHousingContents(force: true)
     }
 
@@ -362,7 +362,7 @@ final class SelectricKeycapView: UIView {
             guard let url = TypewriterSkin.artwork("key-" + rawValue, extension: "png", dark: dark),
                   let strip = UIImage(contentsOfFile: url.path)?.cgImage,
                   strip.height.isMultiple(of: 10) else {
-                assertionFailure("Missing Selectric key strip " + rawValue)
+                assertionFailure("Missing key strip " + rawValue)
                 return []
             }
             let h = strip.height / 10

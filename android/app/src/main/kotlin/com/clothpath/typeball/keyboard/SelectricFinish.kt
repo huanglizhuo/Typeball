@@ -500,7 +500,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         private fun frames(context: Context, shape: Shape, dark: Boolean): List<Bitmap> = synchronized(cache) {
             cache.getOrPut(Art.path("key-" + shape.art, dark)) {
                 val strip = Art.load(context, "key-" + shape.art, dark)
-                check(strip.height % 10 == 0) { "Missing Selectric key strip ${shape.art}" }
+                check(strip.height % 10 == 0) { "Missing key strip ${shape.art}" }
                 val h = strip.height / 10
                 List(10) { Bitmap.createBitmap(strip, 0, h * it, strip.width, h) }
             }

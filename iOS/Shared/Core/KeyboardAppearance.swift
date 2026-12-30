@@ -10,10 +10,8 @@ enum KeyboardTheme: String, CaseIterable {
     }
 }
 
-/// 唯一的打字机（蓝键 IBM Selectric）。
+/// 唯一的打字机主题（蓝键球式打字机）。
 enum TypewriterSkin {
-    static let model = "IBM Selectric"
-
     /// `dark`：取 `dark/` 子目录里的深色版（只有机壳和键帽有，R25）。
     static func artwork(_ name: String, extension ext: String, dark: Bool = false) -> URL? {
         Bundle.keyboardResources.url(forResource: name, withExtension: ext,

@@ -87,7 +87,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         let heading = WorkbenchStyle.text(String(localized: "试打"), style: .headline, size: 18, weight: .semibold,
                                            color: WorkbenchStyle.Trial.title)
         heading.accessibilityTraits.insert(.header)
-        model.text = TypewriterSkin.model
+        model.text = "Typeball"
         model.numberOfLines = 1
         model.adjustsFontSizeToFitWidth = true
         model.minimumScaleFactor = 0.8

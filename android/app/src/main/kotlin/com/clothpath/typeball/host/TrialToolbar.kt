@@ -15,16 +15,16 @@ import android.widget.TextView
 import android.widget.Toolbar
 import com.clothpath.typeball.R
 
-/** The bar of the trial page: back, "试打" over the model, replay and more. */
+/** The bar of the trial page: back, "试打" over the app name, replay and more. */
 class TrialToolbar(context: Context) : Toolbar(context) {
     val play = Button(context, null, android.R.attr.borderlessButtonStyle)
     val more = ImageButton(context, null, android.R.attr.borderlessButtonStyle)
 
-    /** A navigation prompt such as "草稿尚未保存", shown in place of the model name. */
+    /** A navigation prompt such as "草稿尚未保存", shown in place of the app name. */
     var prompt: String? = null
         set(value) {
             field = value
-            subtitle = value ?: MODEL
+            subtitle = value ?: context.getString(R.string.app_name)
         }
 
     init {
@@ -32,7 +32,7 @@ class TrialToolbar(context: Context) : Toolbar(context) {
         setTitleTextAppearance(context, R.style.TrialTitle)
         setSubtitleTextAppearance(context, R.style.TrialSubtitle)
         setTitle(R.string.trial)
-        subtitle = MODEL
+        subtitle = context.getString(R.string.app_name)
         titleIsHeading()
         setNavigationIcon(R.drawable.ic_chevron_backward)
         navigationContentDescription = context.getString(R.string.back)
@@ -109,9 +109,5 @@ class TrialToolbar(context: Context) : Toolbar(context) {
         }
         popup.show()
         return popup
-    }
-
-    private companion object {
-        const val MODEL = "IBM Selectric"
     }
 }
