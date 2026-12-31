@@ -23,6 +23,7 @@ import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.ShiftState
 import com.clothpath.typeball.ime.InputConnectionProxy
+import com.clothpath.typeball.typeball.SelectricElement
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -161,6 +162,44 @@ class KeyboardTouchTest {
     }
 
     @Test
+    fun longHoldCommitsEvenIfTimerHasNotRunAndOnlyNumberHintsAreShown() {
+        host.run {
+            keyboard.numberHintsOnly = true
+            down(0, center("d"))
+            up(0, SystemClock.uptimeMillis() + ViewConfiguration.getLongPressTimeout() + 5)
+        }
+        assertEquals(listOf("$"), keys())
+        assertEquals(1, events.count { it == "haptic" })
+    }
+
+    @Test
+    fun deleteCountLeavesRoomForTheSelectionAndClearsForMaskedText() {
+        host.run { container.showDeleteSelection("one two", 2) }
+        host.idle()
+        host.run {
+            val description = container.context.getString(com.clothpath.typeball.R.string.delete_count, 2)
+            val count = find(container) { it is LabelView && it.text == description }!!
+            val selection = find(container) { it is LabelView && it.resourceId == "delete.selection" }!!
+            assertTrue(count.isShown && selection.isShown)
+            assertTrue(bounds(count).right <= bounds(selection).left)
+            container.showDeleteSelection("••••")
+            assertFalse(count.isShown)
+            assertTrue(selection.isShown)
+            container.showDeleteSelection(null)
+            assertFalse(selection.isShown)
+        }
+    }
+
+    @Test
+    fun badgeIsNotAnExtraKey() {
+        val badge = keybed().badge
+        assertTrue(!badge.isEmpty)
+        down(0, point(badge.midX, badge.midY))
+        up(0)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
     fun aShortTapStrikesThenReportsContactBeforeTheKey() {
         down(0, center("q"))
         up(0)
@@ -232,7 +271,9 @@ class KeyboardTouchTest {
     }
 
     @Test
-    fun heldShiftCapitalisesEveryLetterThenReleases() {
+    // Keep short gestures in one main-thread turn. Waiting for an emulator
+    // frame between down and up can exceed the system long-press timeout.
+    fun heldShiftCapitalisesEveryLetterThenReleases() = host.run {
         val typed = typing()
         down(0, center(FunctionKeyID.shift))
         assertEquals(ShiftState.ONE_SHOT, engine.shift)
@@ -393,7 +434,7 @@ class KeyboardTouchTest {
     }
 
     @Test
-    fun edgeTapsTypeAndSlidingOutKeepsKeyExceptUpwards() {
+    fun edgeTapsTypeAndSlidingOutKeepsKeyExceptUpwards() = host.run {
         val bed = keybed()
         val widthDp = keyboard.width / keyboard.resources.displayMetrics.density
         val heightDp = keyboard.height / keyboard.resources.displayMetrics.density
@@ -827,6 +868,35 @@ class KeyboardTouchTest {
     }
 
     @Test
+    fun loupeSwitchPreservesTheDieAndRespectsPasswordFields() {
+        val settings = FakeSettings()
+        val element = find(keyboard) { it is SelectricElement } as SelectricElement
+        host.run {
+            container.applyAppearance(settings)
+            container.actions.onLoupe = {
+                settings.loupeEnabled = it
+                container.applyAppearance(settings)
+            }
+            element.select("a", mediaTime(), 0.0)
+            val inked = element.shownFrame
+            assertEquals(1f, inked.ink)
+            assertTrue(inked.loupeY != null)
+            container.setSettingsPanel(visible = true)
+            val toggle = find(container.panel!!) { it.contentDescription == "显示放大镜" && it.isClickable }!!
+            toggle.performClick()
+            assertEquals(inked.copy(loupeY = null), element.shownFrame)
+            toggle.performClick()
+            assertEquals(inked, element.shownFrame)
+            container.setSecureField(true)
+            toggle.performClick()
+            toggle.performClick()
+            assertEquals(null, element.shownFrame.loupeY)
+            container.setSecureField(false)
+            assertTrue(element.shownFrame.loupeY != null)
+        }
+    }
+
+    @Test
     fun draggingTheTypeballMovesTheCursorWithoutTyping() {
         val density = keyboard.resources.displayMetrics.density
         val lens = keyboard.loupeBounds
@@ -843,6 +913,84 @@ class KeyboardTouchTest {
         assertEquals("$events", 0, steps.sum())
         assertEquals(emptyList<String>(), keys())
         assertTrue("$events", events.none { it.startsWith("strike ") })
+    }
+
+    @Test
+    fun typeballDragBeyondRailHasNoDeadZoneAndDoesNotFlyBackOnRelease() {
+        val density = keyboard.resources.displayMetrics.density
+        val lens = keyboard.loupeBounds
+        val bed = keybed()
+        val track = bed.carriage(1f).midX - bed.carriage(0f).midX
+        val railEndMidX = lens.midX + track
+        val x0 = lens.midX * density
+        val y = lens.midY * density
+        down(0, x0 to y)
+        // Finger 160dp past the rail end: ball yields 0.25x into a small overdrag.
+        move(0, x0 + (track + 160f) * density to y)
+        val farMidX = keyboard.loupeBounds.midX
+        assertEquals("overshoot is damped, not clamped hard", railEndMidX + 40f, farMidX, 2f)
+        host.run { keyboard.followCaret(0.05f, animated = true) }
+        assertTrue("controller fraction cannot steal ball during drag", kotlin.math.abs(keyboard.loupeBounds.midX - farMidX) < 1f)
+        // Still past the rail end: reversing 60dp moves the ball left immediately.
+        move(0, x0 + (track + 100f) * density to y)
+        assertEquals("reverse beyond rail responds without dead zone", railEndMidX + 25f, keyboard.loupeBounds.midX, 2f)
+        move(0, x0 + (track + 600f) * density to y)
+        val steps = events.filter { it.startsWith("step ") }.map { it.removePrefix("step ").toInt() }
+        assertTrue("cursor steps keep going past rail travel: $steps", steps.filter { it > 0 }.sum() > 40)
+        // Release far beyond the stop: only settles to rail end, never flies back to 0.05 fraction.
+        up(0)
+        host.idle(600)
+        assertEquals(railEndMidX, keyboard.loupeBounds.midX, 2f)
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    @Test
+    fun typeballDragInsideRailStaysWhereReleasedWhenControllerFractionDiffers() {
+        val density = keyboard.resources.displayMetrics.density
+        val lens = keyboard.loupeBounds
+        val x0 = lens.midX * density
+        val y = lens.midY * density
+        down(0, x0 to y)
+        move(0, x0 + 48f * density to y)
+        host.run { keyboard.followCaret(0.85f, animated = true) }
+        up(0)
+        host.idle(600)
+        assertEquals(lens.midX + 48f, keyboard.loupeBounds.midX, 2f)
+    }
+
+    @Test
+    fun holdingTypeballPastRailEndAutoRepeatsCursorUntilMovedBackOrReleased() {
+        val density = keyboard.resources.displayMetrics.density
+        val lens = keyboard.loupeBounds
+        val bed = keybed()
+        val track = bed.carriage(1f).midX - bed.carriage(0f).midX
+        val x0 = lens.midX * density
+        val y = lens.midY * density
+        fun stepSum(): Int {
+            host.run { }
+            return events.filter { it.startsWith("step ") }.sumOf { it.removePrefix("step ").toInt() }
+        }
+
+        down(0, x0 to y)
+        move(0, x0 + (track + 40f) * density to y)
+        val beforeHold = stepSum()
+        host.idle(700)
+        assertTrue("holding past right stop keeps moving cursor: ${stepSum() - beforeHold}", stepSum() - beforeHold >= 5)
+
+        move(0, x0 + 24f * density to y)
+        val afterReturn = stepSum()
+        host.idle(400)
+        assertEquals("returning inside rail stops auto-repeat immediately", afterReturn, stepSum())
+
+        move(0, x0 - 80f * density to y)
+        val beforeLeft = stepSum()
+        host.idle(700)
+        assertTrue("holding past left stop moves cursor left: ${stepSum() - beforeLeft}", stepSum() - beforeLeft <= -5)
+
+        up(0)
+        val afterUp = stepSum()
+        host.idle(400)
+        assertEquals("lifting past stop cancels auto-repeat", afterUp, stepSum())
     }
 
     /** R28.2: the symbol goes in on lift, in place of the letter. */
@@ -1095,7 +1243,7 @@ class KeyboardTouchTest {
                     keyboard.setLanguage(language)
                     keyboard.rows = KeyboardLayout.rows(page, language = language)
                     assertEquals(listOf(spaceFace, marks.first, marks.second), listOf(30, 32, 33).map { keyboard.capLegend(it) })
-                    assertEquals(null, keyboard.capLegend(29))
+                    assertEquals(if (language == InputLanguage.CHINESE) "En" else "中", keyboard.capLegend(29))
                     assertEquals(marks.first, keyboard.capLegend(32))
                 }
             }
@@ -1194,6 +1342,22 @@ class KeyboardTouchTest {
         host.run { view.setReturnFace("⏎") }
         assertEquals("换行", nodes()["return"]?.contentDescription?.toString())
         assertEquals("切换键盘", keyboard.inputModeButton.contentDescription.toString())
+    }
+
+    @Test
+    fun accessibilityActionsMoveCursorOrDeleteAWordWithoutPrintingSpace() {
+        host.run {
+            val provider = keyboard.accessibilityNodeProvider!!
+            val space = SelectricLayout.Keybed.space
+            assertTrue(provider.performAction(space, com.clothpath.typeball.R.id.cursor_left, null))
+            assertTrue(provider.performAction(space, com.clothpath.typeball.R.id.cursor_right, null))
+            assertTrue(provider.performAction(27, com.clothpath.typeball.R.id.delete_word, null))
+            keyboard.isSecureField = true
+            assertFalse(provider.performAction(27, com.clothpath.typeball.R.id.delete_word, null))
+        }
+        assertTrue("step -1" in events && "step 1" in events)
+        assertTrue("select 1" in events && "selectEnd true" in events)
+        assertTrue(keys().isEmpty())
     }
 
     @Test

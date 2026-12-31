@@ -117,7 +117,7 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         exact(surface, side, 0, width, height)
         val margin = textMargin(width)
         val line = (TrialTextView.LINE * density).roundToInt()
-        val bottom = (16 * density).roundToInt()
+        val bottom = ((if (height < 120 * density) 8 else 16) * density).roundToInt()
         val top = max(0, height - line - bottom)
         for (view in listOfNotNull(editor, copy, rewindSheet)) {
             // Half a pixel of slack: nineteen advances fill the line exactly.

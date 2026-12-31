@@ -61,6 +61,7 @@
     <string name="key_sound">Key sounds</string>
     <string name="key_haptics">Key haptics</string>
     <string name="key_preview">Key preview</string>
+    <string name="show_loupe">Show magnifier</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -85,7 +86,13 @@
     <string name="undo_insert">Undo insert</string>
     <string name="undo_restore">Restore %1$s</string>
     <string name="cursor_hint">Slide to move the cursor</string>
-    <string name="switch_hint">Hold the globe key to change keyboards</string>
+    <string name="language_key_zh" translatable="false">中</string>
+    <string name="language_key_en" translatable="false">En</string>
+    <string name="cursor_left">Move cursor left</string>
+    <string name="cursor_right">Move cursor right</string>
+    <string name="delete_count">×%1$d  → Cancel</string>
+    <string name="delete_word">Delete previous word</string>
+    <string name="switch_hint">Hold the language key to switch keyboards</string>
     <string name="subtype_label">Chinese, English</string>
     <string name="expand_candidates">Show all candidates</string>
     <string name="collapse_candidates">Hide candidates</string>
@@ -101,6 +108,8 @@
     <string name="switch_input_method">Choose input method</string>
     <string name="shift_on">On</string>
     <string name="shift_locked">Locked</string>
+    <string name="number_hints">Only show number hints</string>
+    <string name="ball_hint">Drag the typeball to move the cursor</string>
     <string name="hold_symbols">Hold keys for symbols</string>
     <string name="enter_symbol">Enter %1$s</string>
     <string name="clipboard">Clipboard</string>

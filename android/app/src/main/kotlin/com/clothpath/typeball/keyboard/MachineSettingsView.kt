@@ -85,8 +85,10 @@ class MachineSettingsView(
     private val sound: Switch
     private val haptics: Switch
     private val keyPreview: Switch
+    private val loupe: Switch
     private val candidateAnimation: Switch
     private val holdSymbols: Switch
+    private val numbersOnly: Switch
     private val learnsWords: Switch
     private val fuzzy: List<Switch>
     private val clearButton: Button
@@ -138,13 +140,18 @@ class MachineSettingsView(
             autoSpace = toggle(group, R.string.auto_space) { actions.onAutoSpace?.invoke(it) }
             note(group, context.getString(R.string.auto_space_note)).setPadding(0, 0, dp(40), dp(8))
             autoCorrect = toggle(group, R.string.auto_correct) { actions.onAutoCorrect?.invoke(it) }
-            holdSymbols = toggle(group, R.string.hold_symbols) { actions.onHoldForSymbols?.invoke(it) }
+            holdSymbols = toggle(group, R.string.hold_symbols) { on ->
+                actions.onHoldForSymbols?.invoke(on)
+                enableNumberHints(on)
+            }
+            numbersOnly = toggle(group, R.string.number_hints) { actions.onNumberHintsOnly?.invoke(it) }
         }
         footer = note(list, "").apply { visibility = GONE; setPadding(dp(8), dp(4), dp(8), dp(4)) }
         card(R.string.section_feedback).let { group ->
             sound = toggle(group, R.string.key_sound) { actions.onSound?.invoke(it) }
             haptics = toggle(group, R.string.key_haptics) { actions.onHaptics?.invoke(it) }
             keyPreview = toggle(group, R.string.key_preview) { actions.onKeyPreview?.invoke(it) }
+            loupe = toggle(group, R.string.show_loupe) { actions.onLoupe?.invoke(it) }
             candidateAnimation = toggle(group, R.string.candidate_mode) { actions.onMode?.invoke(it) }
         }
         card(R.string.clipboard, visible = inApp || clipboardList).let { group ->
@@ -193,7 +200,10 @@ class MachineSettingsView(
     }
 
     private fun dp(value: Int) = context.dp(value)
-    private fun padList() = list.setPadding(dp(16), 0, dp(16), dp(20) + bottomClearance.roundToInt())
+    private fun padList() = list.setPadding(
+        dp(16), 0, dp(16),
+        dp(20) + (bottomClearance * context.resources.displayMetrics.density).roundToInt(),
+    )
 
     private fun addBar() {
         val bar = LinearLayout(themed).apply { tag = TAG_PAGE }
@@ -355,6 +365,11 @@ class MachineSettingsView(
 
     private fun select(group: RadioGroup, index: Int) = set(group.getChildAt(index) as RadioButton, true)
 
+    private fun enableNumberHints(enabled: Boolean) {
+        numbersOnly.isEnabled = enabled
+        numbersOnly.alpha = if (enabled) 1f else 0.5f
+    }
+
     fun display(settings: TypingSettings) {
         set(history, clipboard.enabled)
         clipboard.history.items()
@@ -366,7 +381,10 @@ class MachineSettingsView(
         set(sound, settings.soundEnabled)
         set(haptics, settings.hapticsEnabled)
         set(keyPreview, settings.keyPreviewEnabled)
+        set(loupe, settings.loupeEnabled)
         set(holdSymbols, settings.holdForSymbols)
+        set(numbersOnly, settings.numberHintsOnly)
+        enableNumberHints(settings.holdForSymbols)
         set(learnsWords, settings.learnsWords)
         FuzzyPinyin.entries.zip(fuzzy).forEach { (group, toggle) -> set(toggle, group in settings.fuzzyPinyin) }
     }

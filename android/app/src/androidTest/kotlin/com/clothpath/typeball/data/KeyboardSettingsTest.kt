@@ -46,6 +46,7 @@ class KeyboardSettingsTest {
         assertTrue(settings.soundEnabled)
         assertTrue(settings.hapticsEnabled)
         assertTrue(settings.keyPreviewEnabled)
+        assertTrue(settings.loupeEnabled)
         assertTrue(settings.automaticWordSpace)
         assertTrue(settings.autoCorrect)
         assertTrue(settings.animatesCompletions)
@@ -55,6 +56,13 @@ class KeyboardSettingsTest {
         assertFalse(context.getSharedPreferences(suite, Context.MODE_PRIVATE).contains("clothtype.language"))
 
         val other = KeyboardSettings(context, suite)
+        settings.loupeEnabled = false
+        assertTrue(other.loupeEnabled)
+        other.reload()
+        assertFalse(other.loupeEnabled)
+        assertFalse(KeyboardSettings(context, suite).loupeEnabled)
+        assertTrue(other.keyPreviewEnabled)
+
         settings.soundEnabled = false
         settings.hapticsEnabled = false
         settings.automaticWordSpace = false

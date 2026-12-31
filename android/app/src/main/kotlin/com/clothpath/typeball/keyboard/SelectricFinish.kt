@@ -46,7 +46,12 @@ internal class SelectricChassis(private val context: Context) {
     /** Empty where the housing is drawn whole (landscape, tablets, tall phones). */
     private var bands = emptyList<Band>()
     private var barHeight = 0f
+    private var compactLandscape = false
+    private var spanLeftDp = 0f
+    private var spanRightDp = 0f
     private val bandTarget = RectF()
+    private val srcSlice = Rect()
+    private val dstSlice = RectF()
     private var seam: Bitmap? = null
     private var seamKey = ""
 
@@ -57,6 +62,9 @@ internal class SelectricChassis(private val context: Context) {
     /** Slot numbers and band edges do not depend on the side key. */
     fun setGeometry(metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
         barHeight = metrics.bar.height
+        compactLandscape = keybed.compactLandscape
+        spanLeftDp = keybed.bay.minX
+        spanRightDp = keybed.bay.maxX
         bands = if (keybed.usesVerticalBands) housingBands(keybed, barHeight, metrics.casting.height) else emptyList()
     }
 
@@ -140,7 +148,11 @@ internal class SelectricChassis(private val context: Context) {
         canvas.restore()
     }
 
-    /** [rect] is the casting, in pixels. */
+    /**
+     * [rect] is the casting, in pixels. Horizontally split at source x = 11 and 379 (the bay/key
+     * socket span): outer margins stretch into the side wings without moving socket edges, and
+     * the middle maps linearly to [spanLeftDp, spanRightDp] so sockets always align with keys.
+     */
     private fun drawBand(
         canvas: Canvas, image: Bitmap, s0: Float, s1: Float, d0: Float, d1: Float, density: Float, overlap: Float = 0.4f
     ) {
@@ -149,10 +161,26 @@ internal class SelectricChassis(private val context: Context) {
         val top = max(0f, d0 - overlap) * density
         val bottom = min(rect.bottom, (d1 + overlap) * density)
         if (bottom <= top) return
+        val dstTop = b * density
+        val dstBottom = (b + a * 420) * density
+        val x0 = rect.left
+        val x1 = spanLeftDp * density
+        val x2 = spanRightDp * density
+        val x3 = rect.right
         canvas.save()
-        canvas.clipRect(rect.left, top, rect.right, bottom)
-        bandTarget.set(rect.left, b * density, rect.right, (b + a * 420) * density)
-        canvas.drawArt(image, bandTarget, paint)
+        canvas.clipRect(x0, top, x3, bottom)
+        fun slice(sl: Float, sr: Float, dl: Float, dr: Float) {
+            if (dr <= dl + 0.1f) return
+            val slPx = (sl * image.width).roundToInt()
+            val srPx = (sr * image.width).roundToInt()
+            if (srPx <= slPx) return
+            srcSlice.set(slPx, 0, srPx, image.height)
+            dstSlice.set(dl, dstTop, dr, dstBottom)
+            canvas.drawBitmap(image, srcSlice, dstSlice, paint)
+        }
+        slice(0f, 11f / 390f, x0, x1)
+        slice(11f / 390f, 379f / 390f, x1, x2)
+        slice(379f / 390f, 1f, x2, x3)
         canvas.restore()
     }
 
@@ -218,14 +246,61 @@ internal class SelectricChassis(private val context: Context) {
         finishEdges(rect.width(), height, extendsBelowKeys)
         canvas.drawRect(0f, 0f, rect.width(), height, gradient)
         val w = rect.width().roundToInt()
-        val h = (height * 38 / 324).roundToInt()
+        val h = (barHeight * density).roundToInt()
         if (w <= 0 || h <= 0) return
-        val key = "$w,$h,$coversDividers,${colors.paper}"
+        val key = "$w,$h,$coversDividers,${colors.paper},$compactLandscape"
         if (key != wellKey) {
             wellKey = key
-            well = drawWell(w, h, rect.width(), height * 38 / 324)
+            well = if (compactLandscape) drawLandscapeWell(w, h) else drawWell(w, h, rect.width(), barHeight * density)
         }
         canvas.drawBitmap(well!!, 0f, 0f, null)
+    }
+
+    /** Landscape strip: aperture drawn in unscaled pixels with an opaque paper interior, no baked portrait studs. */
+    private fun drawLandscapeWell(width: Int, height: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val dp = context.resources.displayMetrics.density
+        val padX = 5 * dp
+        val padY = 2.5f * dp
+        canvas.drawColor(colors.enamel)
+        val aperture = RectF(spanLeftDp * dp + padX * 0.4f, padY, spanRightDp * dp - padX * 0.4f, height - padY)
+        val radius = min(6f * dp, aperture.height() * 0.4f)
+        val edge = Path().apply { addRoundRect(aperture, radius, radius, Path.Direction.CW) }
+
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.paper
+            style = Paint.Style.FILL
+        }
+        canvas.drawPath(edge, fill)
+
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 0.85f * dp
+        fill.color = colors.wellLip
+        canvas.save()
+        canvas.translate(0f, 0.35f * dp)
+        canvas.drawPath(edge, fill)
+        canvas.restore()
+
+        val outside = Path(edge).apply {
+            addRect(RectF(aperture).apply { inset(-8f * dp, -8f * dp) }, Path.Direction.CW)
+            fillType = Path.FillType.EVEN_ODD
+        }
+        val layer = canvas.saveLayer(null, null)
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
+        for ((offset, blur, alpha) in listOf(Triple(1.4f, 2.8f, 0.4f), Triple(0.5f, 0.8f, 0.32f))) {
+            shadow.color = rgb(colors.wellShade, alpha)
+            val sigmaPx = blur * dp / 2
+            shadow.maskFilter = BlurMaskFilter(max(0.01f, (sigmaPx - 0.5f) / 0.57735f), BlurMaskFilter.Blur.NORMAL)
+            canvas.save()
+            canvas.translate(0f, offset * dp)
+            canvas.drawPath(outside, shadow)
+            canvas.restore()
+        }
+        val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+        canvas.drawPath(Path(edge).apply { toggleInverseFillType() }, mask)
+        canvas.restoreToCount(layer)
+        return bitmap
     }
 
     /**
@@ -354,7 +429,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         symbol = when (id) {
             FunctionKeyID.shift -> if (legend == "⇪") CAPSLOCK else SHIFT
             FunctionKeyID.delete -> DELETE
-            FunctionKeyID.nextKeyboard, FunctionKeyID.language -> GLOBE
+            FunctionKeyID.nextKeyboard -> GLOBE
             FunctionKeyID.`return` -> if (legend == "⏎") RETURN else null
             else -> null
         }
@@ -384,9 +459,9 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         val phase = min(9f, max(0f, 1 + if (shown < 0) shown / 0.065f else shown * 8))
         val frame = phase.toInt()
         paint.alpha = 255
-        canvas.drawArt(frames[frame], rect, paint)
+        drawCapArt(canvas, frames[frame], rect)
         paint.alpha = ((phase - frame) * 255).roundToInt()
-        if (paint.alpha > 0) canvas.drawArt(frames[min(9, frame + 1)], rect, paint)
+        if (paint.alpha > 0) drawCapArt(canvas, frames[min(9, frame + 1)], rect)
         paint.alpha = 255
 
         // Project the pitched stem and the height of the inlay into camera space.
@@ -395,8 +470,8 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         val centerX = face.midX * density
         val centerY = (face.midY + travel) * density
         legend?.let { drawLegend(canvas, it, side, w, h, centerX, centerY, density) }
-        symbol?.let { drawSymbol(canvas, it, side, w, centerX, centerY, density) }
-        hint?.let { drawHint(canvas, it, face, travel, density) }
+        symbol?.let { drawSymbol(canvas, it, side, w, h, centerX, centerY, density) }
+        if (h >= 34) hint?.let { drawHint(canvas, it, face, travel, density) }
         if (latchVisible) {
             paint.color = if (latched) colors.latchOn else colors.latchOff
             canvas.drawCircle(
@@ -406,11 +481,35 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         }
     }
 
+    private val capSrc = Rect()
+    private val capDst = RectF()
+
+    /** Horizontal 3-slice draw: left/right corners keep the height's scale, only the flat middle stretches. */
+    private fun drawCapArt(canvas: Canvas, bitmap: Bitmap, into: RectF) {
+        val edgeDst = min(into.width() * 0.3f, bitmap.width * 0.25f * (into.height() / bitmap.height))
+        if (into.width() <= edgeDst * 2f || edgeDst <= 0f) {
+            canvas.drawArt(bitmap, into, paint)
+            return
+        }
+        val cut = (bitmap.width * 0.25f).roundToInt()
+        val h = bitmap.height
+        fun part(sl: Int, sr: Int, dl: Float, dr: Float) {
+            capSrc.set(sl, 0, sr, h)
+            capDst.set(dl, into.top, dr, into.bottom)
+            canvas.drawBitmap(bitmap, capSrc, capDst, paint)
+        }
+        part(0, cut, into.left, into.left + edgeDst)
+        part(cut, bitmap.width - cut, into.left + edgeDst, into.right - edgeDst)
+        part(bitmap.width - cut, bitmap.width, into.right - edgeDst, into.right)
+    }
+
     private fun drawLegend(canvas: Canvas, text: String, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
         if (text.isEmpty()) return
         val multi = text.codePointCount(0, text.length) > 1
         val lower = !multi && text[0] in 'a'..'z'
-        val size = minOf(23f, side * 0.46f, h * 0.34f) * (if (lower) 0.92f else 1f)
+        val compact = h < 34f && w > h
+        val size = if (compact) min(15f, h * 0.54f) else
+            minOf(23f, side * 0.46f, h * 0.34f) * (if (lower) 0.92f else 1f)
         val font = if (multi && !quiet) IosFont.bold else IosFont.semibold
         var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(19f, size * 1.12f) else size
         val cjk = text[0].code >= 0x2e80
@@ -449,25 +548,26 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
 
     /** R28: small and fainter than the letter, in the upper right corner, moving with the cap. */
     private fun drawHint(canvas: Canvas, text: String, face: LayoutRect, travel: Float, density: Float) {
-        val points = minOf(11f, face.height * 0.23f, face.width * 0.32f)
+        val points = minOf(11f, face.height * 0.24f, face.width * 0.32f)
         IosFont.semibold.apply(paint, points * density)
         paint.color = colors.holdHint
         paint.textAlign = Paint.Align.RIGHT
         canvas.drawText(
-            text, (face.maxX - face.width * 0.13f) * density, (face.minY + face.height * 0.09f + points * 0.8f + travel) * density, paint
+            text, (face.maxX - face.width * 0.17f) * density, (face.minY + face.height * 0.12f + points * 0.8f + travel) * density, paint
         )
         paint.color = -0x1000000
     }
 
-    private fun drawSymbol(canvas: Canvas, symbol: Symbol, side: Float, w: Float, x: Float, y: Float, density: Float) {
-        val iconSize = min(26f, side * 0.49f)
+    private fun drawSymbol(canvas: Canvas, symbol: Symbol, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
+        val iconSize = min(26f, if (w > h * 1.4f) h * 0.64f else side * 0.49f)
         val scale = min(min(w - 9, iconSize * 1.32f) / symbol.width, iconSize / symbol.height) * density
         // Where the ink lands inside the aspect-fitted symbol image.
         val left = x + (symbol.ink.left - symbol.width / 2) * scale
         val top = y + (symbol.ink.top - symbol.height / 2) * scale
         val sx = symbol.ink.width() * scale / symbol.art.width()
         val sy = symbol.ink.height() * scale / symbol.art.height()
-        val drawable = ContextCompat.getDrawable(context, symbol.drawable)!!.mutate()
+        val art = if (symbol === SHIFT && latched) R.drawable.ic_shift_fill else symbol.drawable
+        val drawable = ContextCompat.getDrawable(context, art)!!.mutate()
         drawable.setTint(ink)
         drawable.setBounds(0, 0, 240, 240)
         canvas.save()

@@ -31,8 +31,11 @@ interface TypingSettings {
     var soundEnabled: Boolean
     var hapticsEnabled: Boolean
     var keyPreviewEnabled: Boolean
+    var loupeEnabled: Boolean
     /** R28: holding a letter gives a symbol. */
     var holdForSymbols: Boolean
+    var numberHintsOnly: Boolean
+    var ballHintSeen: Boolean
     var learnsWords: Boolean
 
     /** R37 撤销过纠正的词（小写，最近的在后）。 */
@@ -72,6 +75,7 @@ interface TypingKeyboardView {
     var onDeleteSlideEnd: ((Boolean) -> Unit)?
     var onMechanism: ((SelectricSound) -> Unit)?
 
+    fun clearPrintedDie() {}
     fun backspace(context: String?)
     fun followCaret(fraction: Float, animated: Boolean)
     fun animateKey(id: String, speed: Double = 1.0, impact: () -> Unit)
@@ -93,6 +97,8 @@ class SettingsActions {
     var onSound: ((Boolean) -> Unit)? = null
     var onHaptics: ((Boolean) -> Unit)? = null
     var onKeyPreview: ((Boolean) -> Unit)? = null
+    var onLoupe: ((Boolean) -> Unit)? = null
+    var onNumberHintsOnly: ((Boolean) -> Unit)? = null
     var onHoldForSymbols: ((Boolean) -> Unit)? = null
     var onLearnsWords: ((Boolean) -> Unit)? = null
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
@@ -115,6 +121,7 @@ interface TypingContainer {
     val canHoldToSwitch: Boolean
 
     /** 只在候选栏没有别的内容时显示提示并返回 true。 */
+    fun showBallHint(): Boolean = false
     fun showSwitchHint(): Boolean
     fun hideSwitchHint()
 
@@ -149,8 +156,9 @@ interface TypingContainer {
     /** R32: the paste button in the undo's place; [preview] null says only 粘贴. */
     fun showPaste(preview: String?, perform: () -> Unit)
     /** R29: the text the slide will delete, over the strip; null to give the strip back. */
-    fun showDeleteSelection(text: String?)
+    fun showDeleteSelection(text: String?, steps: Int = 0)
     fun showCursorMode(active: Boolean)
+    fun showCursorOffset(offset: Int) {}
     fun applyAppearance(settings: TypingSettings)
     fun setSettingsPanel(visible: Boolean)
     fun dismissSettingsPanel()

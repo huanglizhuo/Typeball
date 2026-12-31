@@ -1,6 +1,8 @@
 package com.clothpath.typeball.ime
 
+import android.app.LocaleManager
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -46,10 +48,20 @@ class KeyboardService : InputMethodService() {
     /** As the input view was built. */
     private val configuration = Configuration()
     private var modeChangedAt = -3_000L
+    private var configChangedAt = 0L
+    private val appConfigCallback = object : android.content.ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            configChangedAt = SystemClock.uptimeMillis()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
+    }
     private val verify = Runnable { if (proxy.verify()) session.textDidChange() }
 
     override fun onCreate() {
         super.onCreate()
+        applicationContext.registerComponentCallbacks(appConfigCallback)
         KeyboardPerfTrace.spanListener = { span, begin ->
             if (begin) Trace.beginSection(span.traceName) else Trace.endSection()
         }
@@ -84,13 +96,27 @@ class KeyboardService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         if (configuration.updateFrom(newConfig) and ActivityInfo.CONFIG_UI_MODE.inv() == 0) {
             modeChangedAt = SystemClock.uptimeMillis()
-            return
         }
-        super.onConfigurationChanged(newConfig)
+        // configChanges 覆盖各配置位后，ActivityThread 对旋转/横竖切换不再派发重建回调；
+        // 仍走到这里时（如个别机型的 locale 合并）交由窗口重排驱动尺寸更新，不调用 super 触发 reset。
+        container?.requestLayout()
+        (container?.parent as? View)?.requestLayout()
+    }
+
+    // An IME window can inherit the system locale even when the user selected
+    // a different app language. Keep the window's display and font settings.
+    private fun keyboardContext(): Context {
+        if (Build.VERSION.SDK_INT < 33) return this
+        val locales = getSystemService(LocaleManager::class.java).applicationLocales
+        if (locales.isEmpty || resources.configuration.locales[0] == locales[0]) return this
+        return createConfigurationContext(Configuration().apply {
+            fontScale = 0f
+            setLocales(locales)
+        })
     }
 
     override fun onCreateInputView(): View {
-        val container = TypistKeyboardContainerView(this)
+        val container = TypistKeyboardContainerView(keyboardContext())
         this.container = container
         container.systemDock = true
         // The navigation bar draws the keyboard switcher, like the globe under a Face ID iPhone.
@@ -115,7 +141,7 @@ class KeyboardService : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         main.removeCallbacks(verify)
-        proxy.start(attribute, restarting)
+        proxy.start(attribute, restarting, keyboardContext())
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -148,12 +174,16 @@ class KeyboardService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        super.onFinishInputView(finishingInput)
+        // 旋转/配置切换中窗口短暂重绑不算收起键盘：保留面板、Shift 与未提交拼音，避免下次出现前被清空。
+        val transientConfigCycle = SystemClock.uptimeMillis() - configChangedAt < 1500
+        super.onFinishInputView(if (transientConfigCycle) true else finishingInput)
         main.removeCallbacks(verify)
         container?.showClipboard(false)
         session.withdrawPaste()
-        session.keyboardWillDisappear()
-        clipboard.history.items() // Expired text leaves the file.
+        if (!transientConfigCycle) {
+            session.keyboardWillDisappear()
+            clipboard.history.items() // Expired text leaves the file.
+        }
     }
 
     /** The keyboard never covers the app with its own text field. */
@@ -166,6 +196,7 @@ class KeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        applicationContext.unregisterComponentCallbacks(appConfigCallback)
         KeyboardPerfTrace.spanListener = null
         main.removeCallbacks(verify)
         getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipboardChanged)

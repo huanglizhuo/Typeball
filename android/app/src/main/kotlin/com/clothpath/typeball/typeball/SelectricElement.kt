@@ -38,17 +38,28 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
     private val surface = TextureView(context)
     internal val renderer = TypeballRenderer(context.assets, art) { post(::showFallback) }
 
+    internal var showsLoupe = true
+        set(value) {
+            if (field == value) return
+            field = value
+            applyTransforms()
+        }
+
     // A persistent magnifier must never disclose a password, even on leaving the field.
     internal var secure = false
         set(value) {
             if (field == value) return
             field = value
+            previousInk = null
             select(FunctionKeyID.`return`, mediaTime(), 0.0)
         }
 
     private var activeWheel = TypeWheel.LETTERS
     private var pendingWheel: TypeWheel? = null
     private var ink = SelectricInk()
+    // Only one manual stroke is uncommitted. A second finger commits the first.
+    private var previousInk: SelectricInk? = null
+    private val visibleInk get() = if (previousInk == null) inkAmount else 0f
 
     // start..stowed sinks to 1; stowed..rise holds and swaps; rise..end rises from upFrom to 0.
     private class Exchange(
@@ -238,9 +249,47 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
     }
 
     private fun highlight(cell: SelectricCharacterMap, inked: Boolean = true) {
-        fallback.text = cell.glyph
-        pose = pose.copy(ink = inkAmount, slot = if (inked) cell.slot else -1)
+        fallback.text = if (secure) "" else cell.glyph
+        fallback.alpha = if (inked && previousInk == null) 1f else 0.25f
+        pose = pose.copy(ink = visibleInk, slot = if (inked) cell.slot else -1)
         renderer.show(pose)
+    }
+
+    /** Turn immediately, but keep the old print until the finger chooses its final key. */
+    fun preview(key: String, at: Double, duration: Double) {
+        if (secure) return
+        if (previousInk == null) previousInk = ink
+        ink = SelectricInk()
+        if (!select(key, at, duration)) showRestingDie(at)
+    }
+
+    fun finishPreview(commit: Boolean, at: Double) {
+        val previous = previousInk ?: return
+        previousInk = null
+        if (commit) {
+            fallback.alpha = if (pose.slot >= 0) 1f else 0.25f
+            applyTransforms()
+        } else {
+            ink = previous
+            showRestingDie(at)
+        }
+    }
+
+    fun clearPrintedDie(at: Double) {
+        previousInk = null
+        ink = SelectricInk()
+        showRestingDie(at)
+    }
+
+    private fun showRestingDie(at: Double) {
+        val wheel = pendingWheel ?: activeWheel
+        val restored = ink.cell(wheel)
+        val target = restored ?: SelectricCharacterMap(wheel.home, wheel) ?: return
+        hasSelection = restored != null
+        awaitingStrike = false
+        val duration = if (reduceMotion) 0.0 else 0.086
+        val deferred = aim(target, restored != null, at, duration)
+        if (restored != null && !deferred && duration > 0) inksOnArrival = true
     }
 
     /** 返回当前（或正在换去的）字球是否有这个字。 */
@@ -429,7 +478,7 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         // The lens follows the face of the die through the strike, but never spins.
         pose = pose.copy(
             wheel = activeWheel, spin = yaw, pitch = tilt - nod, offsetY = offsetY, offsetZ = offsetZ,
-            ink = inkAmount, loupeY = if (secure) null else offsetY + sin(nod),
+            ink = visibleInk, loupeY = if (showsLoupe && !secure) offsetY + sin(nod) else null,
         )
         renderer.show(pose)
     }

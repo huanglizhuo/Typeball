@@ -86,6 +86,27 @@ class SettingsChineseTest {
     }
 
     @Test
+    fun loupeSwitchPersistsAcrossRecreation() {
+        val settings = KeyboardSettings(context)
+        val saved = settings.loupeEnabled
+        try {
+            settings.loupeEnabled = true
+            ActivityScenario.launch(SettingsActivity::class.java).use { page ->
+                page.click("显示放大镜")
+                page.recreate()
+                page.onActivity {
+                    val toggle = find(it.window.decorView, "显示放大镜") as android.widget.CompoundButton
+                    assertEquals(false, toggle.isChecked)
+                }
+            }
+            settings.reload()
+            assertEquals(false, settings.loupeEnabled)
+        } finally {
+            settings.loupeEnabled = saved
+        }
+    }
+
+    @Test
     fun soundAndHapticsRowsAreAdjacentAndStored() {
         val prefs = context.getSharedPreferences(KeyboardSettings.SUITE_NAME, Context.MODE_PRIVATE)
         val settings = KeyboardSettings(context)

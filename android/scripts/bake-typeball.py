@@ -1,12 +1,11 @@
-"""Bake the Android typeball probes with Blender 5.3, without saving the scene.
+"""Bake the Android typeball optical probe with Blender 5.3, without saving the scene.
 
 From android/ run
     blender -b ../Design/Typeball/Phone/Ivory/Cradle/Ivory-Magnifier.blend \
         --python-exit-code 1 -P scripts/bake-typeball.py
 
-The first three images map view-space normals to the lit finishes. The fourth
-measures the satin response through the asphere over a 32 pt square. No text,
-ink or seams are baked into these images.
+This measures the satin response through the asphere over a 32 pt square.
+Run python3 scripts/bake-typeball-metal.py separately for the metal finishes.
 """
 
 from pathlib import Path
@@ -77,21 +76,13 @@ def finish(prefix):
     return material
 
 
-def bake(name, material, through_glass=False):
-    for obj in assembly.objects:
-        if obj.type == "MESH":
-            obj.hide_render = not through_glass
-    objects["Loupe  /  Asphere • real refraction"].visible_camera = through_glass
-    camera.data.ortho_scale = 32 if through_glass else radius / 0.48
-    render.resolution_x = render.resolution_y = 256 if through_glass else 512
-    sphere.data.materials.clear()
-    sphere.data.materials.append(material)
-    render.filepath = str(output / f"typeball-{name}.png")
-    bpy.ops.render.render(write_still=True)
-
-
-satin = finish("53 • Typeball / satin nickel")
-bake("satin", satin)
-bake("face", finish("02a •"))
-bake("edge", finish("02b •"))
-bake("optic", satin, through_glass=True)
+for obj in assembly.objects:
+    if obj.type == "MESH":
+        obj.hide_render = False
+objects["Loupe  /  Asphere • real refraction"].visible_camera = True
+camera.data.ortho_scale = 32
+render.resolution_x = render.resolution_y = 256
+sphere.data.materials.clear()
+sphere.data.materials.append(finish("53 • Typeball / satin nickel"))
+render.filepath = str(output / "typeball-optic.png")
+bpy.ops.render.render(write_still=True)

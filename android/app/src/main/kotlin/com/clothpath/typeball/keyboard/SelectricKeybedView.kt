@@ -9,6 +9,7 @@ import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyRow
 import com.clothpath.typeball.core.KeyboardLayout
 import com.clothpath.typeball.core.KeyboardPage
+import com.clothpath.typeball.core.LayoutRect
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.SelectricMotion
@@ -57,9 +58,15 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
             caps[SelectricLayout.Keybed.space].setSpaceWidth(wide = !value)
             relayout()
         }
-    var keybed = SelectricLayout.Keybed(LayoutSize(0f, 0f))
+    var keybed = SelectricLayout.Keybed.forDisplay(LayoutSize(0f, 0f))
         private set
     private var fraction = 0f
+    var compactLandscape: Boolean? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (width > 0 && height > 0) relayout()
+        }
 
     private class Move(val from: Float, val to: Float, val start: Double, var cue: SelectricSound?)
 
@@ -112,24 +119,43 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = relayout()
 
     private fun relayout() {
-        keybed = SelectricLayout.Keybed(LayoutSize(width / density, height / density), showsSideKey, tenInSecondRow)
+        keybed = SelectricLayout.Keybed.forDisplay(
+            LayoutSize(width / density, height / density), showsSideKey, tenInSecondRow,
+            compactLandscape = compactLandscape ?: (width > height * 2.2f && height < 195f * density),
+        )
         caps[SelectricLayout.Keybed.tenthKey].isHidden = !tenInSecondRow
         val side = keybed.elementFrame
         // Extend only the transparent sides to fit the loupe's two bearings.
-        val width = 62f * keybed.carriage(fraction).height / 56f
+        val width = 62f * keybed.carriage(0f).height / 56f
         element.place(0f, 0f, width * density, side.height * density)
         moveElement()
         invalidate()
     }
 
+    /** 与 carriage(at:) 在线段 [0,1] 上完全一致，但保留拖拽越界与归位插值时的线性位置。 */
+    private fun carriageBounds(at: Float): LayoutRect {
+        val left = keybed.carriage(0f)
+        val span = keybed.carriage(1f).minX - left.minX
+        return LayoutRect(left.minX + span * at, left.minY, left.width, left.height)
+    }
+
     private fun moveElement() {
-        val carriage = keybed.carriage(fraction)
+        val carriage = carriageBounds(fraction)
         val frame = keybed.elementFrame
         // Fractional TextureView placement bilinearly filters the entire GL
         // surface a second time. Keep the pivot on a pixel at each stop.
         val x = (keybed.bay.minX + carriage.midX) * density - element.width / 2f
         element.translationX = if (move == null) round(x) else x
         element.translationY = round((keybed.bay.minY + carriage.minY + frame.minY) * density)
+    }
+
+    /** 球头拖拽跟手：允许端点外的阻尼越界比例，并立即取消尚未播完的归位动画。 */
+    fun followDragFraction(value: Float) {
+        move = null
+        feed = null
+        fraction = value
+        moveElement()
+        invalidate()
     }
 
     fun followCaret(value: Float, animated: Boolean) {
@@ -180,7 +206,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     override fun onDraw(canvas: Canvas) {
         val bay = keybed.bay
         if (bay.isEmpty) return
-        val carriage = keybed.carriage(fraction)
+        val carriage = carriageBounds(fraction)
         canvas.save()
         rect.set(bay, density)
         canvas.clipRect(rect)

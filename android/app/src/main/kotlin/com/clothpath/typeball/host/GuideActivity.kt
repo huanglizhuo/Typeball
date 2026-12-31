@@ -20,6 +20,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toolbar
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import com.clothpath.typeball.R
 import com.clothpath.typeball.core.InputLanguage
@@ -87,10 +88,14 @@ class GuideActivity : WorkbenchActivity() {
             navigationContentDescription = getString(R.string.back)
             setNavigationOnClickListener { finish() }
         }
-        val side = max(dp(24), (resources.displayMetrics.widthPixels - dp(560)) / 2)
-        val bottom = LinearLayout(this).apply {
+        val bottom = object : LinearLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val side = max(dp(24), (MeasureSpec.getSize(widthMeasureSpec) - dp(560)) / 2)
+                setPadding(side, dp(8), side, dp(8))
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             setBackgroundColor(getColor(R.color.workbench_page))
-            setPadding(side, dp(8), side, dp(8))
             addView(practice, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         val root = LinearLayout(this).apply {
@@ -100,9 +105,36 @@ class GuideActivity : WorkbenchActivity() {
                 addView(ColumnLayout(this@GuideActivity).apply { addView(content) })
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(bottom)
-            WorkbenchStyle.fitSafeArea(this, ime = true)
             isFocusableInTouchMode = true
         }
+        // adjustResize 在不同 API/decorFits 下可能缩窗口也可能只发 inset：统一按屏幕可见区域算实际遮挡，避免双扣。
+        var bottomBarShown = true
+        fun syncImeSpace() {
+            val r = android.graphics.Rect()
+            root.getWindowVisibleDisplayFrame(r)
+            val loc = IntArray(2)
+            root.getLocationOnScreen(loc)
+            val occluded = (root.height - (r.bottom - loc[1])).coerceIn(0, root.height)
+            val bars = androidx.core.view.ViewCompat.getRootWindowInsets(root)
+                ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val barsBottom = bars?.bottom ?: 0
+            val padBottom = maxOf(barsBottom, occluded)
+            if (root.paddingBottom != padBottom) {
+                root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, padBottom)
+            }
+            val show = occluded <= dp(80)
+            if (show != bottomBarShown) {
+                bottomBarShown = show
+                bottom.visibility = if (show) View.VISIBLE else View.GONE
+            }
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { target, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            target.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        root.viewTreeObserver.addOnGlobalLayoutListener { syncImeSpace() }
+        ViewCompat.requestApplyInsets(root)
         ViewCompat.setAccessibilityPaneTitle(root, getString(R.string.guide_row))
         setContentView(root)
         refresh()
@@ -188,6 +220,7 @@ class GuideActivity : WorkbenchActivity() {
         field.hint =
             if (KeyboardSettings(this).language == InputLanguage.CHINESE) getString(R.string.guide_hint_chinese) else getString(R.string.guide_hint_english)
         field.setHintTextColor(getColor(R.color.workbench_muted))
+        showSuccess()
         render(KeyboardStatus.of(this))
     }
 

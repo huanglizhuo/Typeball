@@ -20,11 +20,21 @@ class TrialToolbar(context: Context) : Toolbar(context) {
     val play = Button(context, null, android.R.attr.borderlessButtonStyle)
     val more = ImageButton(context, null, android.R.attr.borderlessButtonStyle)
 
+    /** 横屏单行紧凑栏：只留标题，给稿纸让出高度。 */
+    var compactLandscape = false
+        set(value) {
+            if (field == value) return
+            field = value
+            minimumHeight = context.dp(if (value) 44 else 56)
+            subtitle = prompt ?: if (value) null else context.getString(R.string.app_name)
+            requestLayout()
+        }
+
     /** A navigation prompt such as "草稿尚未保存", shown in place of the app name. */
     var prompt: String? = null
         set(value) {
             field = value
-            subtitle = value ?: context.getString(R.string.app_name)
+            subtitle = value ?: if (compactLandscape) null else context.getString(R.string.app_name)
         }
 
     init {
@@ -33,6 +43,8 @@ class TrialToolbar(context: Context) : Toolbar(context) {
         setSubtitleTextAppearance(context, R.style.TrialSubtitle)
         setTitle(R.string.trial)
         subtitle = context.getString(R.string.app_name)
+        compactLandscape = resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
         titleIsHeading()
         setNavigationIcon(R.drawable.ic_chevron_backward)
         navigationContentDescription = context.getString(R.string.back)

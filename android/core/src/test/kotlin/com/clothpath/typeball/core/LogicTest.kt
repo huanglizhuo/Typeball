@@ -260,6 +260,21 @@ class SelectricTest {
     }
 
     @Test
+    fun visibleBadgeDoesNotTypeButTheFirstRowStillDoes() {
+        for (size in listOf(LayoutSize(390f, 286f), LayoutSize(427f, 313f), LayoutSize(375f, 275f))) {
+            val bed = SelectricLayout.Keybed(size)
+            assertTrue(bed.showsBadge)
+            val badge = bed.badge
+            for (x in listOf(badge.minX + 1, badge.midX, badge.maxX - 1)) {
+                for (y in listOf(badge.minY + 1, badge.midY, badge.maxY - 1)) {
+                    assertNull(bed.hit(LayoutPoint(x, y)))
+                }
+            }
+            for (i in 4..5) assertEquals(i, bed.hit(LayoutPoint(bed.keys[i].midX, bed.keys[i].minY)))
+        }
+    }
+
+    @Test
     fun touchGeometryAcrossHostSizes() {
         fun inside(outer: LayoutSize, r: LayoutRect) =
             r.minX >= 0 && r.minY >= 0 && r.maxX <= outer.width + 0.001f && r.maxY <= outer.height + 0.001f
@@ -364,7 +379,7 @@ class SelectricTest {
     }
 
     @Test
-    fun landscapeAndTabletKeybedGeometryUnchanged() {
+    fun compactLandscapeUsesBadgeSpaceForKeysAndTabletsKeepTheirGeometry() {
         for ((w, h, safe) in listOf(
             Triple(844f, 190f, 12f), Triple(932f, 204f, 21f), Triple(667f, 175f, 0f), Triple(568f, 160f, 0f),
             Triple(768f, 340f, 20f), Triple(1024f, 360f, 20f), Triple(1366f, 394f, 20f), Triple(820f, 360f, 20f)
@@ -372,7 +387,15 @@ class SelectricTest {
             val size = SelectricLayout(LayoutSize(w, h), safe).bed.size
             val sy = size.height / 286
             for (side in listOf(true, false)) {
-                val bed = SelectricLayout.Keybed(size, side)
+                val bed = SelectricLayout.Keybed.forDisplay(size, side)
+                if (h <= 204f) {
+                    assertTrue(bed.usesVerticalBands)
+                    assertFalse(bed.showsBadge)
+                    assertTrue(bed.keys[0].height > 43.9f * sy)
+                    assertTrue(bed.bay.maxY < bed.keys[0].minY)
+                    assertTrue(bed.keys[31].maxY <= size.height)
+                    continue
+                }
                 assertFalse(bed.usesVerticalBands)
                 assertEquals(11 * w / 390, bed.bay.minX, 0.0001f)
                 assertEquals(368 * w / 390, bed.bay.width, 0.0001f)

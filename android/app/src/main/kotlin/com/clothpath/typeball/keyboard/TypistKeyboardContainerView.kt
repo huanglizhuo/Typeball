@@ -114,6 +114,7 @@ class TypistKeyboardContainerView(context: Context) :
     /** R25: what the whole keyboard is drawn in; the navigation bar icons follow it. */
     internal var colors = KeyboardColors.LIGHT
         private set
+    internal val backingColor: Int get() = colors.enamel
     var onDarkChanged: (() -> Unit)? = null
 
     // The application's configuration is the system's: a host activity overrides its own
@@ -193,6 +194,7 @@ class TypistKeyboardContainerView(context: Context) :
     // Keep the preview over the key where possible. Compact keyboards have
     // too little room below the lens, so use the nearer side of the frame.
     private fun avoidLoupe(plate: LayoutRect, face: LayoutRect, layout: SelectricLayout): LayoutRect {
+        if (!keyboardView.showsLoupe) return plate
         val lens = keyboardView.loupeBounds
         val left = lens.minX + layout.bed.minX
         val right = lens.maxX + layout.bed.minX
@@ -266,35 +268,66 @@ class TypistKeyboardContainerView(context: Context) :
      * The strip is shorter than a finger, so the bar reaches down over the typeball: 40 dp,
      * or 32 in landscape. The open grid's rows start below that; its paper covers the gap.
      */
-    private fun placeCandidateBar(next: SelectricLayout) {
+    private fun placeCandidateBar(next: SelectricLayout, kb: SelectricLayout.Keybed, w: Float, h: Float) {
         val bar = next.bar
         val touch = max(bar.height, if (bar.height >= 30) 40f else 32f)
+        candidateBar.landscapeCompact = next.landscapeCompact
         candidateBar.stripHeight = (bar.height * density).roundToInt()
-        candidateBar.place(bar.minX * density, bar.minY * density, bar.width * density, touch * density)
-        // From the bar's pixel edge: rounded on its own, the first row can sit 1 px under the bar.
-        // [place] puts the grid and the list at the floor of the bed's top.
-        val covered = candidateBar.bottom - floor(next.bed.minY * density).toInt()
-        grid.setPadding(0, covered, 0, 0)
-        clips.setPadding(0, covered, 0, 0)
+        if (next.landscapeCompact) {
+            candidateBar.place(kb.bay.minX * density, bar.minY * density, kb.bay.width * density, touch * density)
+        } else {
+            candidateBar.place(bar.minX * density, bar.minY * density, bar.width * density, touch * density)
+        }
+        if (next.landscapeCompact) {
+            // 背景从 bed 顶部铺起遮住 bay 缝隙，行本身排在候选条触摸区之下；底部 inset 只扣一次。
+            val bedTop = floor(next.bed.minY * density).toInt()
+            val topPad = (candidateBar.bottom - bedTop).coerceAtLeast(0)
+            val bottomPad = ((if (systemDock) bottomClearance + 12f else bottomClearance) * density).roundToInt()
+            grid.setPadding(0, topPad, 0, bottomPad)
+            clips.setPadding(0, topPad, 0, bottomPad)
+        } else {
+            // From the bar's pixel edge: rounded on its own, the first row can sit 1 px under the bar.
+            val covered = candidateBar.bottom - floor(next.bed.minY * density).toInt()
+            val extra = if (systemDock) ((48f - bottomClearance).coerceAtLeast(0f) * density).roundToInt() else 0
+            grid.setPadding(0, covered, 0, extra)
+            clips.setPadding(0, covered, 0, extra)
+        }
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = (r - l).toFloat()
         val h = (b - t).toFloat()
-        val next = SelectricLayout(LayoutSize(w / density, h / density), bottomClearance)
+        val raw = SelectricLayout(LayoutSize(w / density, h / density), bottomClearance)
+        // 核心 SelectricLayout 的比例与 iOS 共享向量保持一致；容器内横屏单独加高单行候选条。
+        val next = if (raw.landscapeCompact) {
+            val barH = min(28f, raw.bed.maxY * 0.18f)
+            raw.copy(bar = raw.bar.copy(height = barH), bed = raw.bed.copy(y = barH, height = raw.bed.maxY - barH))
+        } else raw
         metrics = next
-        chassis.setGeometry(next, SelectricLayout.Keybed(next.bed.size, secondRowTen = keyboardView.secondRowTen))
+        val showsSide = SelectricSideKey(showsGlobe, showsLanguageKey) != SelectricSideKey.HIDDEN
+        keyboardView.compactLandscape = next.landscapeCompact
+        val kb = SelectricLayout.Keybed.forDisplay(
+            next.bed.size, showsSide, keyboardView.secondRowTen, compactLandscape = next.landscapeCompact,
+        )
+        chassis.setGeometry(next, kb)
         cornerRadius = min(13f, next.bar.height * 0.4f) * density
         invalidateOutline()
-        placeCandidateBar(next)
+        placeCandidateBar(next, kb, w, h)
         preview.place(0f, 0f, w, h)
         // The typeball's TextureView also inherits this translation.
         keyboardView.place(
             next.bed.minX * density, (next.bed.minY * density).roundToInt().toFloat(),
             next.bed.width * density, next.bed.height * density,
         )
-        grid.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
-        clips.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
+        if (next.landscapeCompact) {
+            val bedTopPx = floor(next.bed.minY * density)
+            val ph = (h - bedTopPx).coerceAtLeast(0f)
+            grid.place(next.bed.minX * density, bedTopPx.toFloat(), next.bed.width * density, ph)
+            clips.place(next.bed.minX * density, bedTopPx.toFloat(), next.bed.width * density, ph)
+        } else {
+            grid.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
+            clips.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
+        }
         panel?.let {
             it.place(0f, 0f, w, h)
             it.bottomClearance = bottomClearance
@@ -343,8 +376,10 @@ class TypistKeyboardContainerView(context: Context) :
 
     override fun applyAppearance(settings: TypingSettings) {
         preferences = settings
+        keyboardView.showsLoupe = settings.loupeEnabled
         keyboardView.showsPreviews = settings.keyPreviewEnabled
         keyboardView.holdsForSymbols = settings.holdForSymbols
+        keyboardView.numberHintsOnly = settings.numberHintsOnly
         updateColors()
         if (isSettingsPanelVisible) panel?.display(settings)
         requestLayout()
@@ -379,19 +414,21 @@ class TypistKeyboardContainerView(context: Context) :
         candidateBar.onUndo = perform
     }
 
-    override fun showDeleteSelection(text: String?) = candidateBar.showSelection(text)
+    override fun showDeleteSelection(text: String?, steps: Int) = candidateBar.showSelection(text, steps)
 
+    override fun showCursorOffset(offset: Int) = candidateBar.showCursorOffset(offset)
     override fun showCursorMode(active: Boolean) = candidateBar.showCursorMode(active)
 
     override val canHoldToSwitch: Boolean get() = keyboardView.onSwitchInputMethod != null
-    override fun showSwitchHint() = candidateBar.showSwitchHint()
+    override fun showBallHint() = candidateBar.showHint(R.string.ball_hint)
+    override fun showSwitchHint() = candidateBar.showHint(R.string.switch_hint)
     override fun hideSwitchHint() = candidateBar.hideSwitchHint()
 
     override fun setRows(rows: List<KeyRow>) {
         val wasTen = keyboardView.secondRowTen
         keyboardView.rows = rows
         if (wasTen != keyboardView.secondRowTen) {
-            metrics?.let { chassis.setGeometry(it, SelectricLayout.Keybed(it.bed.size, secondRowTen = keyboardView.secondRowTen)) }
+            metrics?.let { chassis.setGeometry(it, SelectricLayout.Keybed.forDisplay(it.bed.size, secondRowTen = keyboardView.secondRowTen)) }
             invalidate()
         }
     }

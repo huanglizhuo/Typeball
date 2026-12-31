@@ -56,7 +56,7 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         set(value) = store.edit().putString("clothtype.fuzzyPinyin", FuzzyPinyin.letters(value)).apply()
 
 
-    /** The four switches as last read or set: another instance's writes wait for [reload]. */
+    /** Cached switches as last read or set: another instance's writes wait for [reload]. */
     private val switches = HashMap<String, Boolean>()
 
     init {
@@ -82,10 +82,22 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = switches.getValue(KEY_PREVIEW_ENABLED_KEY)
         set(value) = keep(KEY_PREVIEW_ENABLED_KEY, value)
 
+    override var loupeEnabled: Boolean
+        get() = switches.getValue(LOUPE_ENABLED_KEY)
+        set(value) = keep(LOUPE_ENABLED_KEY, value)
+
     /** R28: 长按输入符号。默认开启。A snapshot, refreshed by [reload]. */
     override var holdForSymbols: Boolean
         get() = switches.getValue(HOLD_FOR_SYMBOLS_KEY)
         set(value) = keep(HOLD_FOR_SYMBOLS_KEY, value)
+
+    override var numberHintsOnly: Boolean
+        get() = store.getBoolean("clothtype.numberHintsOnly", false)
+        set(value) = store.edit().putBoolean("clothtype.numberHintsOnly", value).apply()
+
+    override var ballHintSeen: Boolean
+        get() = store.getBoolean("clothtype.ballHintSeen", false)
+        set(value) = store.edit().putBoolean("clothtype.ballHintSeen", value).apply()
 
     private fun keep(key: String, value: Boolean) {
         switches[key] = value
@@ -93,7 +105,7 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
     }
 
     override fun reload() {
-        for (key in listOf(SOUND_ENABLED_KEY, HAPTICS_ENABLED_KEY, KEY_PREVIEW_ENABLED_KEY, HOLD_FOR_SYMBOLS_KEY)) {
+        for (key in listOf(SOUND_ENABLED_KEY, HAPTICS_ENABLED_KEY, KEY_PREVIEW_ENABLED_KEY, LOUPE_ENABLED_KEY, HOLD_FOR_SYMBOLS_KEY)) {
             switches[key] = store.getBoolean(key, true)
         }
     }
@@ -105,6 +117,7 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         const val SOUND_ENABLED_KEY = "clothtype.soundEnabled"
         const val HAPTICS_ENABLED_KEY = "clothtype.hapticsEnabled"
         const val KEY_PREVIEW_ENABLED_KEY = "clothtype.keyPreviewEnabled"
+        const val LOUPE_ENABLED_KEY = "clothtype.loupeEnabled"
         const val HOLD_FOR_SYMBOLS_KEY = "clothtype.holdForSymbols"
     }
 }

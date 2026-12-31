@@ -55,15 +55,24 @@ class FieldsActivity : Activity() {
             partial.setOnEditorActionListener { _, action, _ -> status.text = "action=$action"; true }
             column.addView(partial)
         }
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val terminal = Terminal(this, status).apply { tag = "terminal" }
-        column.addView(terminal, LinearLayout.LayoutParams.MATCH_PARENT, 100)
-        setContentView(column)
+        val terminalH = if (landscape) (56 * resources.displayMetrics.density).toInt() else 100
+        column.addView(terminal, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, terminalH))
+        if (landscape) setContentView(android.widget.ScrollView(this).apply { addView(column) })
+        else setContentView(column)
+        savedInstanceState?.getCharSequence("status")?.let { status.text = it }
         column.findViewWithTag<View>(intent.getStringExtra("focus") ?: "plain").let { target ->
             target.requestFocus()
             target.postDelayed({
                 getSystemService(InputMethodManager::class.java).showSoftInput(target, 0)
             }, 500)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putCharSequence("status", window.decorView.findViewWithTag<TextView>("status")?.text)
     }
 
     /** Returns only a short tail of context before the caret, like hosts that withhold full text. */

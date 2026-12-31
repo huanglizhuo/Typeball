@@ -162,6 +162,33 @@ class SelectricElementTest {
     }
 
     @Test
+    fun bareWheelSeparatesBlueSteelFromWarmType() {
+        val element = add(0, 50, 120)
+        main { element.showsLoupe = false }
+        settle(element)
+        assertEquals(0, element.renderer.errors)
+        val image = bitmap(element)
+        val directory = File(instrumentation.targetContext.filesDir, "typeball").apply { mkdirs() }
+        File(directory, "bare.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        // Sample the type rows, excluding the cap. Check area, not exact texels,
+        // so this also catches a build that overlays the neutral shared probes.
+        var steel = 0
+        var nickel = 0
+        for (y in image.height / 3 until image.height * 2 / 3) {
+            for (x in image.width / 5 until image.width * 4 / 5) {
+                val pixel = image.getPixel(x, y)
+                val warmth = Color.red(pixel) - Color.blue(pixel)
+                if (warmth < -10) steel++
+                if (warmth > 10 && Color.red(pixel) > 120) nickel++
+            }
+        }
+        val area = image.width * image.height / 5
+        assertTrue("steel area: $steel / $area", steel > area / 3)
+        assertTrue("nickel area: $nickel / $area", nickel > area / 16)
+    }
+
+    @Test
     fun fallsBackToTextWhenArtCannotLoad() {
         val element = main {
             SelectricElement(root.context, "missing").also { root.addView(it, FrameLayout.LayoutParams(300, 300)) }
@@ -267,6 +294,31 @@ class SelectricElementTest {
     private fun SelectricElement.assertInk(slot: Int, ink: Float) {
         assertEquals(slot, shownFrame.slot)
         assertEquals(ink, shownFrame.ink, 0f)
+    }
+
+    @Test
+    fun cancelledPreviewRestoresLastPrintAndMissingSymbolParksTheWheel() {
+        val e = add(0, 0, 100)
+        main {
+            val t = seconds()
+            e.setWheel(TypeWheel.LETTERS, animated = false)
+            e.type("a", t)
+            e.preview("e", t + 2, 0.108)
+            e.strike(t + 2.055)
+            e.advance(t + 3)
+            e.assertInk(dieSlot("e"), 0f)
+            e.finishPreview(false, t + 3)
+            e.advance(t + 4)
+            e.assertInk(dieSlot("a"), 1f)
+            e.preview("d", t + 5, 0.0)
+            e.preview("$", t + 6, 0.0)
+            e.finishPreview(true, t + 7)
+            e.advance(t + 8)
+            e.assertInk(-1, 0f)
+            e.preview("1", t + 9, 0.0)
+            e.finishPreview(true, t + 9)
+            e.assertInk(dieSlot("1"), 1f)
+        }
     }
 
     @Test

@@ -30,21 +30,22 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         set(value) {
             field = value
             ink = value.ink
-            for (label in words + listOf(undo, cursorLabel, message, selection) + pinyinButtons) label.color = ink
-            preeditLabel.color = faded(191)
+            for (label in words + listOf(undo, cursorLabel, message, selection, selectionCount) + pinyinButtons) label.color = ink
+            preeditLabel.color = faded(222)
             settings.imageTintList = ColorStateList.valueOf(ink)
             expand.setColorFilter(ink)
             pinyinContent.setColors(value)
             displayWords() // A disabled word is fainter.
         }
 
-    val settings = ImageView(context)
+    val settings = ImageButton(context)
     val words = List(3) { LabelView(context) }
     var onWord: ((Int) -> Unit)? = null
     private val undo = LabelView(context)
     private val cursorLabel = LabelView(context)
     /** R29: what the ⌫ slide will delete; the front gives way, so the end stays. */
     private val selection = LabelView(context)
+    private val selectionCount = LabelView(context)
     /** Fades the right end while more candidates remain to the right; never at the end. */
     private val pinyinRow = object : HorizontalScrollView(context) {
         init {
@@ -82,6 +83,13 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     var onUndo: (() -> Unit)? = null
     /** The printed strip's height. The view may be taller, so a candidate is tall enough to touch. */
     var stripHeight = 0
+    var landscapeCompact = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+            invalidate()
+        }
     private var cursorShown = false
     private var undoTitle: String? = null
     private val wordTags = intArrayOf(0, 1, 2)
@@ -117,11 +125,15 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         selection.truncation = TextUtils.TruncateAt.START
         selection.resourceId = "delete.selection"
         addView(selection)
+        selectionCount.color = ink
+        selectionCount.font = IosFont.semibold
+        selectionCount.minimumScale = 0.8f
+        addView(selectionCount)
 
         pinyinRow.isHorizontalScrollBarEnabled = false
         pinyinRow.overScrollMode = View.OVER_SCROLL_NEVER
         pinyinRow.addView(pinyinContent)
-        preeditLabel.color = faded(191)
+        preeditLabel.color = faded(222)
         preeditLabel.truncation = TextUtils.TruncateAt.START
         preeditLabel.centered = false
         preeditLabel.font = IosFont.preedit
@@ -155,12 +167,12 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     }
 
     /** R39 借光标提示的那一行。只在栏里没有别的内容时出现（返回 true）；之后任何内容都把它撤掉。 */
-    fun showSwitchHint(): Boolean {
+    fun showHint(message: Int): Boolean {
         if (preedit.isNotEmpty() || status != null || undoTitle != null || items.isNotEmpty() ||
             currentWord != null || cursorShown || selection.text.isNotEmpty()
         ) return false
         hinting = true
-        cursorLabel.text = context.getString(R.string.switch_hint)
+        cursorLabel.text = context.getString(message)
         updateVisibility()
         return true
     }
@@ -176,11 +188,24 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
 
     fun showCursorMode(active: Boolean) {
         hideSwitchHint()
+        cursorLabel.text = context.getString(R.string.cursor_hint)
         cursorShown = active
         updateVisibility()
     }
 
-    fun showSelection(text: String?) {
+    fun showCursorOffset(offset: Int) {
+        if (!cursorShown) return
+        cursorLabel.text = when {
+            offset < 0 -> "←  ${-offset}"
+            offset > 0 -> "$offset  →"
+            else -> context.getString(R.string.cursor_hint)
+        }
+    }
+
+    fun showSelection(text: String?, steps: Int) {
+        val count = if (steps > 0) context.getString(R.string.delete_count, steps) else ""
+        if (selectionCount.text.isEmpty() != count.isEmpty()) requestLayout()
+        selectionCount.text = count
         if (text != null) hideSwitchHint()
         selection.text = text?.replace("\n", "⏎").orEmpty()
         updateVisibility()
@@ -204,8 +229,9 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         show(expand, !cursorShown && composing && pinyin.isNotEmpty())
         val selecting = selection.text.isNotEmpty()
         show(selection, selecting)
+        show(selectionCount, selecting && selectionCount.text.isNotEmpty())
         if (selecting) for (view in words + listOf(undo, message, pinyinRow, preeditLabel, expand)) show(view, false)
-        onComposing?.invoke(hinting || !cursorShown && (composing || explaining || selecting)) // 长提示压过分隔线。
+        onComposing?.invoke(cursorShown || composing || explaining || selecting) // 长提示压过分隔线。
     }
 
     fun setStatus(status: DictionaryStatus?) {
@@ -267,16 +293,17 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
 
     private fun layoutPinyin() {
         if (width == 0) return
+        if (landscapeCompact) return layoutLandscapePinyin()
         val unit = width / 390f
         val line = stripHeight / 38f
         // A phone's landscape bar is too short for two lines; the preedit leads the row.
         val stacked = stripHeight >= 30 * density
-        val preeditSize = if (stacked) min(13 * density, 9.5f * line) else min(12 * density, 20f * line)
+        val preeditSize = if (stacked) min(13 * density, 11.6f * line) else min(12 * density, 20f * line)
         preeditLabel.textSize = preeditSize
         var rowStart = 54 * unit
         if (stacked) {
-            preeditLabel.textArea = 0f to 9f * line
-            preeditLabel.place(62 * unit, 4.5f * line, 276 * unit, 10.5f * line)
+            preeditLabel.textArea = 0f to 11.5f * line
+            preeditLabel.place(62 * unit, 3f * line, 276 * unit, 12f * line)
         } else {
             // One shared area above the underline keeps preedit and candidates on one baseline.
             val area = 4.5f * line to 26.7f * line
@@ -312,7 +339,40 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         pinyinContent.invalidate()
     }
 
+    private fun layoutLandscapePinyin() {
+        val h = stripHeight.toFloat()
+        val rightLimit = (width - 44 * density).coerceAtLeast(0f)
+        preeditLabel.textSize = 13 * density
+        preeditLabel.textArea = 0f to h
+        val startX = 46 * density
+        val labelWidth = min(180 * density, ceil(preeditLabel.measureText() / density) * density + 8 * density)
+        preeditLabel.place(startX, 0f, labelWidth, h)
+        val rowStart = startX + labelWidth + 6 * density
+        var x = 0
+        var firstTextWidth = 0f
+        pinyinButtons.take(pinyin.size).forEachIndexed { i, button ->
+            button.font = if (i == 0) IosFont.semibold else IosFont.regular
+            button.textSize = 15 * density
+            button.textArea = 0f to h
+            val textWidth = button.measureText()
+            if (i == 0) firstTextWidth = textWidth
+            val buttonWidth = ceil(max(44 * density, ceil(textWidth / density) * density + 20 * density)).toInt()
+            button.layoutParams.width = buttonWidth
+            x += buttonWidth
+        }
+        pinyinContent.contentWidth = x
+        pinyinContent.underline = if (pinyin.isEmpty() || firstTextWidth <= 0f) null else {
+            val left = ((pinyinButtons[0].layoutParams.width - firstTextWidth) / 2f).coerceAtLeast(0f)
+            RectF(left, h - 5.5f * density, left + firstTextWidth, h - 4f * density)
+        }
+        pinyinContent.forceLayout()
+        pinyinRow.forceLayout()
+        pinyinRow.place(rowStart, 0f, max(0f, rightLimit - rowStart), height.toFloat())
+        pinyinContent.invalidate()
+    }
+
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        if (landscapeCompact) return layoutLandscapeBar(l, t, r, b)
         val w = (r - l).toFloat()
         val h = stripHeight.toFloat()
         val unit = w / 390
@@ -336,10 +396,55 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         expand.setPadding(0, 0, 0, b - t - stripHeight)
         expand.place(342 * unit, 0f, 48 * unit, (b - t).toFloat())
         selection.textSize = size
-        selection.place(56 * unit, 0f, 299 * unit, h)
+        val countWidth = if (selectionCount.text.isEmpty()) 0f else min(92 * density, 99 * unit)
+        selectionCount.textSize = min(13 * density, size)
+        selectionCount.place(54 * unit, 0f, countWidth, h)
+        selection.place(56 * unit + countWidth, 0f, 299 * unit - countWidth, h)
         message.textSize = size
         message.place(51 * unit, 0f, 309 * unit, h)
         layoutPinyin()
+    }
+
+    private fun layoutLandscapeBar(l: Int, t: Int, r: Int, b: Int) {
+        val w = (r - l).toFloat()
+        val h = stripHeight.toFloat()
+        val touchH = (b - t).toFloat()
+        val rightLimit = (w - 44 * density).coerceAtLeast(0f)
+        settings.place(0f, 0f, 44 * density, h)
+        val icon = min(18 * density, h * 0.68f).roundToInt()
+        settings.setPadding(
+            ((44 * density - icon) / 2f).roundToInt().coerceAtLeast(0),
+            ((h - icon) / 2f).roundToInt().coerceAtLeast(0),
+            ((44 * density - icon) / 2f).roundToInt().coerceAtLeast(0),
+            ((h - icon) / 2f).roundToInt().coerceAtLeast(0),
+        )
+        expand.setPadding(0, 0, 0, (touchH - h).roundToInt().coerceAtLeast(0))
+        expand.place(rightLimit, 0f, (w - rightLimit).coerceAtLeast(0f), touchH)
+        val slotStart = 46 * density
+        val slotW = min(160 * density, ((rightLimit - slotStart) / 3f).coerceAtLeast(0f))
+        val size = 15 * density
+        words.forEachIndexed { i, button ->
+            button.textSize = size
+            button.textArea = 0f to h
+            button.place(slotStart + i * slotW, 0f, slotW, touchH)
+        }
+        undo.textSize = size
+        undo.textArea = 0f to h
+        undo.place(slotStart, 0f, slotW, touchH)
+        cursorLabel.textSize = 13 * resources.configuration.fontScale * density
+        cursorLabel.textArea = 0f to h
+        cursorLabel.place(slotStart, 0f, (rightLimit - slotStart).coerceAtLeast(0f), touchH)
+        selection.textSize = size
+        selection.textArea = 0f to h
+        val countWidth = if (selectionCount.text.isEmpty()) 0f else min(84 * density, slotW * 0.5f)
+        selectionCount.textSize = min(13 * density, size)
+        selectionCount.textArea = 0f to h
+        selectionCount.place(slotStart, 0f, countWidth, touchH)
+        selection.place(slotStart + countWidth, 0f, (rightLimit - slotStart - countWidth).coerceAtLeast(0f), touchH)
+        message.textSize = size
+        message.textArea = 0f to h
+        message.place(slotStart, 0f, (rightLimit - slotStart).coerceAtLeast(0f), touchH)
+        layoutLandscapePinyin()
     }
 
     private var items: List<CandidateItem> = emptyList()

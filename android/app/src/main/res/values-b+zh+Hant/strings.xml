@@ -60,6 +60,7 @@
     <string name="key_sound">按键音</string>
     <string name="key_haptics">按键震动</string>
     <string name="key_preview">按键预览</string>
+    <string name="show_loupe">显示放大镜</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
@@ -84,7 +85,11 @@
     <string name="undo_insert">撤销插入</string>
     <string name="undo_restore">恢复 %1$s</string>
     <string name="cursor_hint">左右滑动移动光标</string>
-    <string name="switch_hint">长按地球键换输入法</string>
+    <string name="cursor_left">光标左移一字</string>
+    <string name="cursor_right">光标右移一字</string>
+    <string name="delete_count">×%1$d  → 取消</string>
+    <string name="delete_word">删除前一个词</string>
+    <string name="switch_hint">长按语言键换输入法</string>
     <string name="subtype_label">中文、英文</string>
     <string name="expand_candidates">展开候选</string>
     <string name="collapse_candidates">收起候选</string>
@@ -100,6 +105,8 @@
     <string name="switch_input_method">切换输入法</string>
     <string name="shift_on">已开启</string>
     <string name="shift_locked">已锁定</string>
+    <string name="number_hints">只显示数字角标</string>
+    <string name="ball_hint">左右拖动字球，也能移动光标</string>
     <string name="hold_symbols">长按输入符号</string>
     <string name="enter_symbol">输入 %1$s</string>
     <string name="clipboard">剪贴板</string>

@@ -173,7 +173,8 @@ class TypingSession(
         this.proxy = proxy
 
         val keyboard = container.keyboardView
-        keyboard.confirmsAtImpact = host == Host.IN_APP_DEMO
+        // Manual input stays cancellable until lift in both hosts. Replay still uses impact.
+        keyboard.confirmsAtImpact = false
         container.actions.onAutoSpace = { settings.automaticWordSpace = it }
         container.actions.onAutoCorrect = {
             settings.autoCorrect = it
@@ -184,18 +185,25 @@ class TypingSession(
         keyboard.onManualTouch = { finishPendingCompletion() }
         clearUndo()
         keyboard.onLetterContact = { key, neighbor -> contact = key to neighbor }
+        var cursorOffset = 0
+        var movedCursor = false
         keyboard.onCursorMode = { active ->
-            if (active) {
-                clearUndo()
-                automaticBoundary = null
-                spaceShortcut.reset()
-                contactContext = null
-            }
+            cursorOffset = 0
+            movedCursor = false
             this.container?.showCursorMode(active)
         }
         keyboard.onCursorStep = { steps ->
-            moveCaret(steps)
-            textDidChange()
+            val moved = moveCaret(steps)
+            if (moved != 0) {
+                if (!movedCursor) {
+                    keyboard.clearPrintedDie()
+                    if (!settings.ballHintSeen) settings.ballHintSeen = true
+                    movedCursor = true
+                }
+                cursorOffset += moved
+                textDidChange()
+                this.container?.showCursorOffset(cursorOffset)
+            }
         }
         container.onKey = {
             val typing = it.length == 1 || it == FunctionKeyID.space || it == FunctionKeyID.delete || it == FunctionKeyID.`return`
@@ -257,6 +265,14 @@ class TypingSession(
         container.actions.onSound = { setSoundEnabled(it) }
         container.actions.onHaptics = { setHapticsEnabled(it) }
         container.actions.onKeyPreview = { setKeyPreviewEnabled(it) }
+        container.actions.onLoupe = {
+            settings.loupeEnabled = it
+            showSetting()
+        }
+        container.actions.onNumberHintsOnly = {
+            settings.numberHintsOnly = it
+            showSetting()
+        }
         container.actions.onHoldForSymbols = { setHoldForSymbols(it) }
         container.actions.onLearnsWords = {
             settings.learnsWords = it
@@ -537,9 +553,8 @@ class TypingSession(
         if (proxy.contextBefore == "") column = 0 else step(-count)
     }
 
-    private fun moveCaret(steps: Int) {
-        digitMark = null
-        val proxy = proxy ?: return
+    private fun moveCaret(steps: Int): Int {
+        val proxy = proxy ?: return 0
         val count = abs(steps)
         // 知道光标那一侧剩下多少字时，只走那么多。
         val there = if (steps < 0) {
@@ -547,9 +562,18 @@ class TypingSession(
         } else {
             proxy.contextAfter?.graphemes()?.take(count)?.size
         } ?: count
+        // Pressing the ball or dragging against a known boundary is not an edit.
+        if (there == 0) return 0
+        clearUndo()
+        automaticBoundary = null
+        spaceShortcut.reset()
+        contactContext = null
+        digitMark = null
+        val moved = if (steps < 0) -there else there
         proxy.moveCursor(steps)
-        step(if (steps < 0) -there else there)
+        step(moved)
         if (steps < 0 && proxy.contextBefore == "") column = 0
+        return moved
     }
 
     private inline fun composed(pinyin: PinyinEngine, change: () -> Unit) {
@@ -725,6 +749,7 @@ class TypingSession(
         converted: String, letters: String, mark: String = "", learned: Boolean,
     ) {
         val kept = neighbors(letters.length)
+        if (mark.isEmpty()) container?.keyboardView?.clearPrintedDie()
         commitPinyin(converted + mark, typed = mark)
         // R43.4 原样上屏的不给恢复；密码框里不把拼音显示出来。
         val proxy = proxy
@@ -1012,6 +1037,7 @@ class TypingSession(
                 traits.isPassword -> "•".repeat(text.graphemeCount())
                 else -> text
             },
+            steps = if (traits.isPassword || slide.pinyin != null) 0 else steps,
         )
     }
 
@@ -1226,6 +1252,12 @@ class TypingSession(
 
     private fun refreshCandidates() {
         KeyboardPerfTrace.measure(KeyboardPerfSpan.CANDIDATES_REFRESH) { refreshCandidatesBody() }
+        if (host == Host.IN_APP_DEMO && !isReplaying && !traits.isPassword && !settings.ballHintSeen &&
+            !proxy?.contextBefore.isNullOrEmpty() && container?.showBallHint() == true
+        ) {
+            settings.ballHintSeen = true
+            switchHintExpiry = scheduler.schedule(3.0) { hideSwitchHint() }
+        }
     }
 
     private fun refreshCandidatesBody() {

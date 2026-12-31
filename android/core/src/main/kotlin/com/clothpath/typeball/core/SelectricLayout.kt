@@ -22,8 +22,14 @@ enum class SelectricSideKey {
  * Geometry is in points. The keyboard host owns the height, including any reserved
  * bottom inset. Only the lengths of the rails and key faces vary.
  */
-data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed: LayoutRect) {
-    class Keybed(size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false) {
+data class SelectricLayout(
+    val casting: LayoutRect, val bar: LayoutRect, val bed: LayoutRect,
+    val landscapeCompact: Boolean = false,
+) {
+    class Keybed(
+        size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false,
+        val compactLandscape: Boolean = false,
+    ) {
         val bay: LayoutRect
         val keys: List<LayoutRect>
         val rows: List<LayoutRect>
@@ -32,6 +38,7 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
         /** The housing is drawn in bands because the bay, first row or second row moved (R18, 槽 34). */
         val usesVerticalBands: Boolean
         val showsBadge: Boolean
+        val badge: LayoutRect
         val secondRowTen: Boolean = secondRowTen
         private val fullHeight: Float
         private val columnPitch: Float
@@ -42,12 +49,19 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             val h = max(0f, size.height)
             val sx = w / 390
             val sy = h / 286
-            val rowGap = 7.1f * sy
-            val portraitPhone = w > 0 && w < 600 && h > w * 0.5f && h < w * 1.05f
+            var rowGap = 7.1f * sy
+            val portraitPhone = w > 0 && w < 600 && h > w * 0.5f && h < w * 1.05f && !compactLandscape
             var bayHeight = 56 * sy
             var first = 76.65f * sy
             var badgeInGap = true
-            if (portraitPhone && 51 * sy < 51) {
+            var scaleX = sx
+            if (compactLandscape) {
+                // Phone landscape: no nameplate gap, capped horizontal scale so keys and rail stay proportionate.
+                badgeInGap = false
+                scaleX = min(sx, 1.85f)
+                bayHeight = max(22f, min(32f, h * 0.2f))
+                first = bayHeight + 4f
+            } else if (portraitPhone && 51 * sy < 51) {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
                 val bottomSpace = (76.65f + 4 * 51) * sy
@@ -66,12 +80,21 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
                     first = bayHeight + minGap
                 }
             }
-            bay = LayoutRect(11 * sx, 0f, 368 * sx, bayHeight)
+            val bayWidth = 368 * scaleX
+            bay = LayoutRect((w - bayWidth) / 2, 0f, bayWidth, bayHeight)
             val bottomSpace = (76.65f + 4 * 51) * sy
-            val pitch = if (first != 76.65f * sy) (bottomSpace - first) / 4 else 51 * sy
+            var pitch = if (first != 76.65f * sy) (bottomSpace - first) / 4 else 51 * sy
+            if (compactLandscape) {
+                pitch = (h - 4f - first) / 4
+                rowGap = min(3.5f, pitch * 0.1f)
+            }
             usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
             showsBadge = badgeInGap
-            val column = 362.7f * sx / 9.88f
+            // Same source patch and centre as SelectricChassis.drawBadgePatch.
+            val badgeY = if (usesVerticalBands) (bayHeight + first - 1.6f * sy) / 2 else 66.25f * sy
+            badge = if (showsBadge) LayoutRect(164.35f * scaleX, badgeY - 5.25f * sy, 61f * scaleX, 10.5f * sy)
+                    else LayoutRect.zero
+            val column = 362.7f * scaleX / 9.88f
             val gap = column * 0.12f
             val left = (w - 10 * column) / 2
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
@@ -120,6 +143,7 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
         }
 
         fun hit(point: LayoutPoint): Int? {
+            if (badge.contains(point)) return null
             val row = (rows.indices).firstOrNull { hitBand(it).contains(point) } ?: return null
             return slotRanges[row].filter { !keys[it].isEmpty }
                 .minByOrNull { abs(keys[it].midX - point.x) - keys[it].width / 2 }
@@ -164,6 +188,12 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             }
 
         companion object {
+            /** Keep the shared artwork geometry for exports. Phone views can use the compact housing. */
+            fun forDisplay(
+                size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false,
+                compactLandscape: Boolean = size.width > size.height * 2.2f && size.height < 195f,
+            ) = Keybed(size, showsSideKey, secondRowTen, compactLandscape)
+
             const val globe = 29
             const val space = 30
             const val comma = 32
@@ -181,11 +211,13 @@ data class SelectricLayout(val casting: LayoutRect, val bar: LayoutRect, val bed
             val h = max(0f, size.height)
             val safe = min(max(0f, clearance), h * 0.32f)
             val usable = h - safe
+            val landscapeCompact = w > usable * 2f && usable < 215f
             val barHeight = usable * 38 / 324
             return SelectricLayout(
                 casting = LayoutRect(0f, 0f, w, usable * 420 / 324),
                 bar = LayoutRect(0f, 0f, w, barHeight),
                 bed = LayoutRect(0f, barHeight, w, usable - barHeight),
+                landscapeCompact = landscapeCompact,
             )
         }
 

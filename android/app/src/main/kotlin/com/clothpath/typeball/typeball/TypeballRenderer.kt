@@ -489,8 +489,7 @@ void main() {
 }
 """
 
-// Based on the Metal surface modifier of SelectricElement.swift. Output is
-// linear; the sRGB render target encodes it, as SceneKit's constant lighting does.
+// The studio maps are decoded to linear light. The sRGB render target encodes the result.
 private const val SCENE_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D satinStudio;
@@ -508,9 +507,21 @@ centroid in vec2 vDie;
 flat in highp int magnified;
 in vec2 lensPoint;
 out vec4 result;
+
 void main() {
     // The cut falls under the opaque inner baffle of the Blender mount.
     if (dot(lensPoint, lensPoint) > 14.12 * 14.12) discard;
+    vec2 glassUV = 0.5 + lensPoint * vec2(1.0, -1.0) / 32.0;
+    if (magnified == 1 && selectedSlot < 0.0) {
+        // A resting lens reflects the studio without leaking the parked glyph.
+        vec3 glass = textureLod(glassStudio, glassUV, 0.0).rgb;
+        vec2 q = lensPoint / 14.12;
+        vec3 steel = textureLod(satinStudio, 0.5 + q * vec2(0.38, -0.38), 0.0).rgb;
+        vec3 reflection = glass * vec3(0.15, 0.25, 0.35) + 0.58 * steel;
+        reflection += 1.2 * max(glass - 0.34, vec3(0.0));
+        result = vec4(reflection, 1.0);
+        return;
+    }
     vec2 die = vDie;
     vec3 n = normalize(vNormal);
 
@@ -525,8 +536,8 @@ void main() {
     vec3 grit = texture(grainField, (local.xy + local.z * vec2(0.73, -0.41)) * 2.66).rgb
               + texture(grainField, (local.yz + local.x * vec2(-0.51, 0.68)) * 2.21).rgb - 1.0;
     vec3 vis = texture(dieVisibility, die + vec2(10.0, 0.0)).rgb;
-    // Each probe was exposed in the same Cycles rig. Keep the surface
-    // texture in object space and its reflection in camera space.
+    // View-normal MatCaps from scripts/bake-typeball-metal.py. Keep the
+    // surface texture in object space and its reflection in camera space.
     vec3 up = normalize(p);
     vec3 key = normalize(vec3(-0.36, 0.55, 0.76));
     float lean = length(n - up);
@@ -543,49 +554,50 @@ void main() {
         float tall = smoothstep(0.03, 0.92, die.y);
         float shoulder = smoothstep(0.72, 0.90, die.y) * (1.0 - smoothstep(0.94, 1.0, die.y));
         float light = max(0.0, dot(n, key));
-        vec3 wall = bevel * (0.19 + 0.84 * tall) + 0.035 * tall * light;
-        wall += shoulder * (0.10 + 0.28 * light);
+        // Dark recessed foot, warm nickel face and a narrow light-facing chamfer.
+        vec3 wall = bevel * (0.05 + 0.68 * tall) + 0.018 * tall * light;
+        wall += shoulder * (0.025 + 0.63 * light * light);
         float face = smoothstep(0.945, 0.998, die.y);
-        color = mix(wall, frost * (0.87 + 0.16 * light), face);
+        vec3 nickel = frost * (0.92 + 0.15 * light);
+        color = mix(wall, nickel, face);
         // Carbon ink still has a grazing highlight and a raised, bevelled edge.
         float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
-        vec3 carbon = vec3(0.007, 0.006, 0.005) + 0.024 * bevel + shoulder * 0.036 * light;
+        vec3 carbon = vec3(0.006, 0.005, 0.004) + 0.017 * bevel + shoulder * 0.085 * light;
         color = mix(color, carbon, ink);
     } else if (die.x < -3.5 && die.x > -6.0) {
-        color = die.x < -4.5 ? texture(satinStudio, uv).rgb * 0.51 : vec3(0.005);
+        color = die.x < -4.5 ? texture(bevelStudio, uv).rgb * 0.68 : vec3(0.005);
     } else if (die.x < -2.5 && die.x > -6.0) {
         float r = length(local.xz);
         vec3 steel = texture(bevelStudio, uv).rgb;
         // Turned finish: the streak faces the viewer whatever the ball's spin.
-        float front = z / max(0.001, length(vec2(p.x, z)));
-        float streak = pow(max(0.0, front), 5.0) + 0.35 * pow(max(0.0, -front), 4.0);
-        steel = (0.16 + 0.34 * steel + 0.85 * streak * smoothstep(0.22, 0.46, r)) * vec3(0.66, 0.61, 0.545);
+        float front = dot(vec2(p.x, z), vec2(-0.33, 0.944)) / max(0.001, r);
+        float streak = pow(max(0.0, front), 3.0) + 0.35 * pow(max(0.0, -front), 4.0);
+        steel = (0.22 + 0.25 * steel + 0.79 * streak * smoothstep(0.23, 0.36, r)) * vec3(0.79, 0.74, 0.65);
+        steel *= 1.0 - 0.84 * smoothstep(0.488, 0.508, r);
         float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
-        color = mix(texture(satinStudio, uv).rgb * vec3(0.16, 0.22, 0.32), steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
+        color = mix(texture(satinStudio, uv).rgb * 0.48 + 0.008, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
     } else if (die.x < -1.5 && die.x > -6.0) {
-        color = texture(satinStudio, uv).rgb * vec3(0.56, 0.74, 1.0)
+        color = texture(satinStudio, uv).rgb
               * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
     } else {
         color = texture(satinStudio, uv).rgb;
-        // The asphere redirects the studio reflections on a smooth nickel
-        // sphere. Blend back to the normal probe wherever the panel rolls
-        // into a seam. Occlusion and grain still travel with the real mesh.
+        // Keep the impression legible against a light reflected field. The
+        // edges of the panels still roll into blue steel under the lens.
         if (magnified == 1) {
-            vec2 glassUV = 0.5 + lensPoint * vec2(1.0, -1.0) / 32.0;
             vec3 reflected = textureLod(glassStudio, glassUV, 0.0).rgb;
             float smoothPanel = 1.0 - smoothstep(0.035, 0.26, lean);
-            color = mix(color, reflected, smoothPanel * 0.88);
+            color = mix(color, reflected * vec3(1.05, 1.16, 1.24), smoothPanel * 0.86);
         }
         // A shallow rolled lip catches the upper-left softbox. Deep grooves
         // stay dark, without a bright outline on both sides of every seam.
         float roll = dot(n - up, key);
-        color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.028);
-        color *= 1.0 - 0.46 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
+        color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.16);
+        color *= 1.0 - 0.76 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
         if (die.x < -6.0) {
             vec3 east = normalize(cross(north, n));
             vec2 light = vec2(dot(key, east), dot(key, cross(n, east)));
             float blocked = clamp(vis.r + 1.1 * dot(vis.gb - 0.5, light), 0.0, 1.0);
-            color *= 0.28 + 0.72 * pow(1.0 - blocked, 1.55);
+            color *= 0.16 + 0.84 * pow(1.0 - blocked, 2.1);
         }
     }
     // The lower seat and fork hide part of the light. Stay in carriage
@@ -593,7 +605,7 @@ void main() {
     vec2 seat = vPosition.xy;
     float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
     float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
-    result = vec4(color * (1.0 - 0.15 * rim - 0.12 * base) * (1.0 + grain * 2.3 * grit.z), 1.0);
+    result = vec4(color * (1.0 - 0.32 * rim - 0.40 * base) * (1.0 + grain * 2.3 * grit.z), 1.0);
 }
 """
 
@@ -631,7 +643,7 @@ void main() {
     // Keep the two screws seated on the carriage as the bridge tilts upward.
     p.y += max(loupe.y, 0.0) / loupe.x * smoothstep(16.5, 25.0, abs(p.x));
     vec2 uv = vec2(0.5) + p / vec2(64.0, -40.0);
-    if (abs(p.y) > 17.3 || abs(p.x) > 30.5) return;
+    if (abs(p.y) > 19.3 || abs(p.x) > 30.5) return;
     // The retaining ring is less than two pixels wide at phone scale.
     // Sample its 8 px/pt artwork over each quarter-pixel footprint.
     float lod = max(0.0, log2(4.0 / loupe.x));
@@ -639,6 +651,13 @@ void main() {
     vec4 frame = 0.25 * (textureLod(mount, uv + delta, lod) + textureLod(mount, uv - delta, lod)
                        + textureLod(mount, uv + vec2(delta.x, -delta.y), lod)
                        + textureLod(mount, uv + vec2(-delta.x, delta.y), lod));
+    // Seat the retaining ring on the sphere. Keep all shadows inside the
+    // premultiplied silhouette, including during a wheel exchange.
+    float radius = length(p);
+    float shadow = 1.0 - smoothstep(16.4, 18.4, length(p - vec2(0.45, -0.8)));
+    result.rgb *= 1.0 - 0.37 * shadow * smoothstep(14.4, 16.0, radius);
+    float sheen = dot(p, vec2(-0.042, 0.045));
+    frame.rgb = min(vec3(frame.a), frame.rgb * (0.87 + 0.28 * clamp(sheen, -1.0, 1.0)));
     result = frame + (1.0 - frame.a) * result;
 }
 """

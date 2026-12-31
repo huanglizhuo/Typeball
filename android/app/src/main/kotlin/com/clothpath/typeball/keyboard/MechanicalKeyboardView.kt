@@ -98,6 +98,13 @@ class MechanicalKeyboardView(context: Context) :
             accessibility.invalidateRoot()
         }
 
+    var numberHintsOnly = false
+        set(value) {
+            if (field == value) return
+            field = value
+            configureKeys()
+        }
+
     // MARK: - Key preview (R20)
 
     /** [previews] may have changed. */
@@ -115,6 +122,7 @@ class MechanicalKeyboardView(context: Context) :
         set(value) {
             field = value
             selectricElement.secure = value
+            accessibility.invalidateRoot()
             onPreviewsChanged?.invoke()
         }
 
@@ -130,7 +138,11 @@ class MechanicalKeyboardView(context: Context) :
             }
         }
 
-    /** Resting lens bounds in keybed coordinates, including clearance for rebound. */
+    internal var showsLoupe: Boolean
+        get() = selectricElement.showsLoupe
+        set(value) { selectricElement.showsLoupe = value }
+
+    /** Also anchors the ball's drag target when the lens is hidden. */
     internal val loupeBounds: LayoutRect
         get() {
             val e = selectricElement
@@ -179,8 +191,11 @@ class MechanicalKeyboardView(context: Context) :
         var keys = rows.flatten()
         if (sideKey == SelectricSideKey.LANGUAGE) {
             keys = keys.map {
-                // It wears the globe; the space bar says which language is in use.
-                if (it.id != FunctionKeyID.nextKeyboard) it else Key(FunctionKeyID.language, "")
+                // Label the destination. The space bar names the current mode.
+                if (it.id != FunctionKeyID.nextKeyboard) it
+                else Key(FunctionKeyID.language, context.getString(
+                    if (language == InputLanguage.CHINESE) R.string.language_key_en else R.string.language_key_zh,
+                ))
             }
         }
         val chinese = language == InputLanguage.CHINESE
@@ -189,7 +204,11 @@ class MechanicalKeyboardView(context: Context) :
         }
         keys = keys.map { if (it.id == FunctionKeyID.`return`) Key(it.id, returnFace) else it }
         flatKeys = keys
-        selectric.hints = if (holdsForSymbols) KeyboardLayout.holdSymbols(language) else emptyMap()
+        selectric.hints = when {
+            !holdsForSymbols -> emptyMap()
+            numberHintsOnly -> KeyboardLayout.holdSymbols(language).filterValues { it.singleOrNull()?.isDigit() == true }
+            else -> KeyboardLayout.holdSymbols(language)
+        }
         selectric.configure(keys, secondRowTen = secondRowTen)
         accessibility.invalidateRoot()
         onPreviewsChanged?.invoke()
@@ -206,6 +225,9 @@ class MechanicalKeyboardView(context: Context) :
     private var flatKeys: List<Key> = emptyList()
 
     private val selectric = SelectricKeybedView(context)
+    internal var compactLandscape: Boolean?
+        get() = selectric.compactLandscape
+        set(value) { selectric.compactLandscape = value }
     private val selectricElement get() = selectric.element
     internal var colors by selectric::colors
     private var caretFraction = 0f
@@ -246,6 +268,7 @@ class MechanicalKeyboardView(context: Context) :
         var previews = false
         /** R28: held long enough; this goes in instead of the letter. */
         var symbol: String? = null
+        var holdSymbol: String? = null
         /** 按下事件的时间（uptimeMillis），长按按它算。 */
         var pressedAt = 0L
         /** R29: the finger came down on this key, not slid onto it. */
@@ -258,6 +281,10 @@ class MechanicalKeyboardView(context: Context) :
         var dragsTypeball = false
         var dragStartX = 0f
         var dragStartFraction = 0f
+        /** 手指当前位置投影到滑轨内的比例；松手只收回越界余量，落在这里。 */
+        var dragReleaseFraction = 0f
+        /** 越出滑轨端点的方向：-1 左、+1 右、0 在滑轨内；非 0 时按这里复用 holdTimer 做光标连步。 */
+        var overdragDirection = 0
     }
 
     private val activeStrokes = ArrayList<KeyStroke>()
@@ -338,12 +365,17 @@ class MechanicalKeyboardView(context: Context) :
 
     override fun followCaret(fraction: Float, animated: Boolean) {
         caretFraction = min(1f, max(0f, fraction))
-        // 手指拖着球头时 carriage 跟手走，只记录控制器回报的目标比例，松手再归位。
+        // 手指拖着球头时 carriage 跟手走，只记录控制器回报的目标比例，不抢走球头。
         if (touchStrokes.values.any { it.dragsTypeball }) return
         displayedCaretFraction = caretFraction
         selectric.followCaret(caretFraction, animated)
         if (activeStrokes.isNotEmpty()) onPreviewsChanged?.invoke()
         if (selectric.isAnimating) startDisplayLink()
+    }
+
+    override fun clearPrintedDie() {
+        selectricElement.clearPrintedDie(mediaTime())
+        startDisplayLink()
     }
 
     override fun backspace(context: String?) {
@@ -405,7 +437,11 @@ class MechanicalKeyboardView(context: Context) :
         activeStrokes.add(stroke)
         onStrokeBegan?.invoke(stroke.keyID)
         val spin = if (reduceMotion) 0.0 else SPIN_DURATION / stroke.speed
-        selectricElement.select(stroke.keyID, at = mediaTime(), duration = spin)
+        if (stroke.isProgrammatic) {
+            selectricElement.select(stroke.keyID, at = mediaTime(), duration = spin)
+        } else if (stroke.keyID.length == 1) {
+            selectricElement.preview(stroke.keyID, mediaTime(), spin)
+        }
         if (!stroke.isProgrammatic) {
             if (stroke.keyID == FunctionKeyID.delete) scheduleDeleteRepeat(stroke)
             if (stroke.keyID == FunctionKeyID.space) scheduleCursorMode(stroke)
@@ -471,7 +507,7 @@ class MechanicalKeyboardView(context: Context) :
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 touchMoved(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density, event.eventTime)
-                touchStrokes[event.getPointerId(index)]?.let { dropEarlySymbol(it, event.eventTime) }
+                touchStrokes[event.getPointerId(index)]?.let { resolveHeldSymbol(it, event.eventTime) }
                 touchEnded(event.getPointerId(index), cancelled = false)
             }
             MotionEvent.ACTION_CANCEL -> for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
@@ -502,8 +538,10 @@ class MechanicalKeyboardView(context: Context) :
             stroke.dragsTypeball = true
             stroke.dragStartX = x
             stroke.dragStartFraction = displayedCaretFraction
+            stroke.dragReleaseFraction = displayedCaretFraction
             stroke.lastCursorX = x
             touchStrokes[pointer] = stroke
+            selectric.followDragFraction(displayedCaretFraction)
             onCursorMode?.invoke(true)
             return
         }
@@ -544,8 +582,22 @@ class MechanicalKeyboardView(context: Context) :
             if (stroke.dragsTypeball) {
                 val keybed = selectric.keybed
                 val track = (keybed.carriage(1f).midX - keybed.carriage(0f).midX).coerceAtLeast(1f)
-                displayedCaretFraction = (stroke.dragStartFraction + (x - stroke.dragStartX) / track).coerceIn(0f, 1f)
-                selectric.followCaret(displayedCaretFraction, animated = false)
+                val raw = stroke.dragStartFraction + (x - stroke.dragStartX) / track
+                stroke.dragReleaseFraction = raw.coerceIn(0f, 1f)
+                // 端点外阻尼越界：全程单调无死区，反向拉动立即跟回；64dp 上限仅作离屏保护。
+                val maxOver = RAIL_OVERSHOOT / track
+                val over = when {
+                    raw > 1f -> ((raw - 1f) * RAIL_OVERDRAG_RATIO).coerceAtMost(maxOver)
+                    raw < 0f -> -((-raw) * RAIL_OVERDRAG_RATIO).coerceAtMost(maxOver)
+                    else -> 0f
+                }
+                displayedCaretFraction = raw.coerceIn(0f, 1f) + over
+                selectric.followDragFraction(displayedCaretFraction)
+                updateOverdragRepeat(stroke, when {
+                    raw > 1f -> 1
+                    raw < 0f -> -1
+                    else -> 0
+                })
             }
             return
         }
@@ -593,8 +645,10 @@ class MechanicalKeyboardView(context: Context) :
         if (stroke.dragsTypeball) {
             stroke.dragsTypeball = false
             if (touchStrokes.values.none { it.dragsTypeball }) {
-                displayedCaretFraction = caretFraction
-                selectric.followCaret(caretFraction, animated = true)
+                // 正常松手停在手指对应的滑轨位置（只收越界余量），取消才回控制器光标位置。
+                val target = if (cancelled) caretFraction else stroke.dragReleaseFraction
+                displayedCaretFraction = target
+                selectric.followCaret(target, animated = true)
                 if (selectric.isAnimating) startDisplayLink()
             }
         }
@@ -634,19 +688,22 @@ class MechanicalKeyboardView(context: Context) :
     }
 
     private fun scheduleSymbol(stroke: KeyStroke, symbol: String) {
+        stroke.holdSymbol = symbol
         val timer = Runnable {
             if (stroke.released) return@Runnable
             stroke.symbol = symbol
             onLongPress?.invoke()
             onPreviewsChanged?.invoke()
-            // The trial page has the letter already.
-            if (confirmsAtImpact && stroke.keyCommitted) {
+            if (!stroke.keyCommitted) {
+                selectricElement.preview(symbol, mediaTime(), if (reduceMotion) 0.0 else SPIN_DURATION)
+                startDisplayLink()
+            } else if (confirmsAtImpact) {
                 strikeSymbol(symbol)
                 onHoldReplace?.invoke(symbol)
             }
         }
         stroke.holdTimer = timer
-        timers.postDelayed(timer, ViewConfiguration.getLongPressTimeout().toLong())
+        timers.postAtTime(timer, stroke.pressedAt + ViewConfiguration.getLongPressTimeout())
     }
 
     private fun fireStrike(stroke: KeyStroke, now: Double) {
@@ -662,8 +719,14 @@ class MechanicalKeyboardView(context: Context) :
 
     private fun commitKey(stroke: KeyStroke) {
         stroke.keyCommitted = true
+        if (stroke.keyID.length == 1) selectricElement.finishPreview(true, mediaTime())
+        if (stroke.keyID == FunctionKeyID.`return`) {
+            selectricElement.select(stroke.keyID, mediaTime(), if (reduceMotion) 0.0 else SPIN_DURATION)
+        }
         stroke.symbol?.let {
-            strikeSymbol(it)
+            // The hold preview already targeted this symbol. Do not spin a second time.
+            selectric.prepareFeed(it)
+            selectricElement.strike(mediaTime())
             onKey?.invoke(it)
             return
         }
@@ -698,19 +761,21 @@ class MechanicalKeyboardView(context: Context) :
             cancelTimers(stroke)
             if (stroke.keyCommitted) continue
             if (!stroke.strikeFired) fireStrike(stroke, mediaTime())
-            dropEarlySymbol(stroke, time)
+            resolveHeldSymbol(stroke, time)
             if (stroke.keyID == FunctionKeyID.shift) pressShift(stroke) else commitKey(stroke)
         }
     }
 
-    /**
-     * R28: 主线程晚到时，长按定时器可能抢在已经发生的抬起或下一次按下之前。
-     * 事件时间还不到长按时限的，仍打字母。
-     */
-    private fun dropEarlySymbol(stroke: KeyStroke, time: Long) {
-        if (stroke.symbol == null || time - stroke.pressedAt >= ViewConfiguration.getLongPressTimeout()) return
-        stroke.symbol = null
-        // 预览里已经换成符号；第二指可能没按中任何键，这里要自己刷新。
+    // UI stalls can deliver the timer before or after the actual lift. Use the
+    // event timestamp in both directions, including a second finger committing us.
+    private fun resolveHeldSymbol(stroke: KeyStroke, time: Long) {
+        if (stroke.keyCommitted) return
+        val held = stroke.holdSymbol ?: return
+        val symbol = held.takeIf { time - stroke.pressedAt >= ViewConfiguration.getLongPressTimeout() }
+        if (symbol == stroke.symbol) return
+        stroke.symbol = symbol
+        if (symbol != null) onLongPress?.invoke()
+        selectricElement.preview(symbol ?: stroke.keyID, mediaTime(), 0.0)
         onPreviewsChanged?.invoke()
     }
 
@@ -727,6 +792,9 @@ class MechanicalKeyboardView(context: Context) :
         stroke.target = 0f
         onPreviewsChanged?.invoke()
 
+        if (!commit && !stroke.keyCommitted && stroke.keyID.length == 1) {
+            selectricElement.finishPreview(false, mediaTime())
+        }
         if (commit) {
             // A tap shorter than one display interval still depresses the face.
             if (!stroke.strikeFired) {
@@ -755,6 +823,24 @@ class MechanicalKeyboardView(context: Context) :
         }
         stroke.repeatTimer = repeat
         timers.postDelayed(repeat, DELETE_REPEAT_DELAY)
+    }
+
+    /** 手指越出滑轨端点并保持不动时，光标继续连步；方向切换重新计首次延迟，回到滑轨内即停。 */
+    private fun updateOverdragRepeat(stroke: KeyStroke, direction: Int) {
+        if (direction == stroke.overdragDirection) return
+        stroke.holdTimer?.let(timers::removeCallbacks)
+        stroke.holdTimer = null
+        stroke.overdragDirection = direction
+        if (direction == 0) return
+        val repeat = object : Runnable {
+            override fun run() {
+                if (stroke.released || !stroke.inCursorMode || stroke.overdragDirection == 0) return
+                onCursorStep?.invoke(stroke.overdragDirection)
+                timers.postDelayed(this, OVERDRAG_REPEAT_INTERVAL)
+            }
+        }
+        stroke.holdTimer = repeat
+        timers.postDelayed(repeat, OVERDRAG_REPEAT_DELAY)
     }
 
     private fun scheduleCursorMode(stroke: KeyStroke) {
@@ -949,6 +1035,16 @@ class MechanicalKeyboardView(context: Context) :
                 ))
                 node.isLongClickable = true
             }
+            if (key.id == FunctionKeyID.space) {
+                node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    R.id.cursor_left, context.getString(R.string.cursor_left)))
+                node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    R.id.cursor_right, context.getString(R.string.cursor_right)))
+            }
+            if (key.id == FunctionKeyID.delete && !isSecureField) {
+                node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    R.id.delete_word, context.getString(R.string.delete_word)))
+            }
             if (key.id == FunctionKeyID.language && onSwitchInputMethod != null) {
                 node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(
                     AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, context.getString(R.string.switch_input_method)
@@ -971,6 +1067,19 @@ class MechanicalKeyboardView(context: Context) :
         override fun onPerformActionForVirtualView(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
             val key = flatKeys.getOrNull(virtualViewId) ?: return false
             if (!isUserInteractionEnabled) return false
+            if (key.id == FunctionKeyID.space && (action == R.id.cursor_left || action == R.id.cursor_right)) {
+                onManualTouch?.invoke()
+                onCursorMode?.invoke(true)
+                onCursorStep?.invoke(if (action == R.id.cursor_left) -1 else 1)
+                onCursorMode?.invoke(false)
+                return true
+            }
+            if (key.id == FunctionKeyID.delete && action == R.id.delete_word && !isSecureField) {
+                onManualTouch?.invoke()
+                onDeleteSlide?.invoke(1)
+                onDeleteSlideEnd?.invoke(true)
+                return true
+            }
             if (action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK && key.id == FunctionKeyID.language) {
                 val switch = onSwitchInputMethod ?: return false
                 switch()
@@ -980,8 +1089,10 @@ class MechanicalKeyboardView(context: Context) :
             if (action != AccessibilityNodeInfoCompat.ACTION_CLICK && symbol == null) return false
             onManualTouch?.invoke()
             val stroke = KeyStroke(virtualViewId, key.id)
+            stroke.pressedAt = android.os.SystemClock.uptimeMillis()
             beginStroke(stroke)
             stroke.symbol = symbol
+            if (symbol != null) selectricElement.preview(symbol, mediaTime(), 0.0)
             releaseStroke(stroke, commit = true)
             return true
         }
@@ -996,6 +1107,10 @@ class MechanicalKeyboardView(context: Context) :
         const val DELETE_REPEAT_INTERVAL = 85L
         const val CURSOR_HOLD_DELAY = 340L
         const val CURSOR_STEP = 12f
+        const val RAIL_OVERDRAG_RATIO = 0.25f
+        const val RAIL_OVERSHOOT = 64f
+        const val OVERDRAG_REPEAT_DELAY = 260L
+        const val OVERDRAG_REPEAT_INTERVAL = 50L
 
         fun pageName(rows: List<KeyRow>) = when (rows.firstOrNull()?.firstOrNull()?.id) {
             null, "q" -> KeyboardPage.LETTERS

@@ -179,12 +179,14 @@ class FakeContainer : TypingContainer {
     override val actions = SettingsActions()
     override var onSettingsTap: (() -> Unit)? = null
     var selection: String? = null
+    var selectionSteps = 0
     override fun showPaste(preview: String?, perform: () -> Unit) {
         undoTitle = "paste:$preview"
         undo = perform
     }
-    override fun showDeleteSelection(text: String?) {
+    override fun showDeleteSelection(text: String?, steps: Int) {
         selection = text
+        selectionSteps = steps
     }
 
     override var onRetryDictionary: (() -> Unit)? = null
@@ -275,7 +277,10 @@ class FakeSettings : TypingSettings {
     override var soundEnabled = true
     override var hapticsEnabled = true
     override var keyPreviewEnabled = true
+    override var loupeEnabled = true
     override var holdForSymbols = true
+    override var numberHintsOnly = false
+    override var ballHintSeen = false
     override fun reload() {}
 }
 

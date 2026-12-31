@@ -29,6 +29,8 @@ class SettingsActivity : WorkbenchActivity() {
         controls.actions.onSound = { settings.soundEnabled = it }
         controls.actions.onHaptics = { settings.hapticsEnabled = it }
         controls.actions.onKeyPreview = { settings.keyPreviewEnabled = it }
+        controls.actions.onLoupe = { settings.loupeEnabled = it }
+        controls.actions.onNumberHintsOnly = { settings.numberHintsOnly = it }
         controls.actions.onHoldForSymbols = { settings.holdForSymbols = it }
         controls.actions.onLearnsWords = { settings.learnsWords = it }
         controls.actions.onFuzzyPinyin = { settings.fuzzyPinyin = it }
@@ -40,17 +42,11 @@ class SettingsActivity : WorkbenchActivity() {
         }
         controls.setHint(getString(R.string.settings_footer))
 
+        controls.alignCenteredMargins(560 + 48)
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(backBar(getString(R.string.settings)))
-            addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                // Content at most 560 wide.
-                val extra = resources.displayMetrics.widthPixels - dp(560 + 48)
-                if (extra > 0) {
-                    marginStart = extra / 2
-                    marginEnd = extra / 2
-                }
-            })
+            addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             WorkbenchStyle.fitSafeArea(this)
         })
         savedInstanceState?.getInt(SCROLL)?.let { y -> controls.scroll.run { post { scrollTo(0, y) } } }

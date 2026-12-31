@@ -15,6 +15,39 @@ class CandidateGridStartTest {
     }
 
     @Test
+    fun lastCandidateClearsNavigationControlsWithSmallOrFullInsets() = KeyboardHost().use { host ->
+        val container = host.container()
+        val grid = findGrid(container)!!
+        val words = List(90) { "字$it" }
+        var picked = -1
+        host.run {
+            container.systemDock = true
+            container.onPinyinCandidate = { picked = it }
+            container.setPinyin("zi", words, false)
+            container.setCandidateGrid(true)
+        }
+        for (inset in listOf(24f, 48f)) {
+            host.run { container.bottomClearance = inset }
+            host.idle()
+            host.run {
+                // Scroll the list as a finger does. ListView selection can stay on a
+                // focusable row instead of scrolling to the requested adapter index.
+                repeat(grid.count) {
+                    if (grid.canScrollVertically(1)) grid.scrollListBy(grid.height / 2)
+                }
+                assertEquals("last row with inset $inset", grid.count - 1, grid.lastVisiblePosition)
+                val last = labels(grid).first { it.resourceId == "pinyin.grid.${words.lastIndex}" }
+                val bottom = grid.y + (last.parent as View).y + last.bottom
+                val clearance = (container.height - bottom) / container.resources.displayMetrics.density
+                assertEquals("inset $inset", 48f, clearance, 1f)
+                picked = -1
+                last.performClick()
+                assertEquals(words.lastIndex, picked)
+            }
+        }
+    }
+
+    @Test
     fun gridStartsAtFirstUnshownBarCandidateAndKeepsOriginalIndices() = KeyboardHost().use { host ->
         val words = (0 until 30).map { "candidate word $it" }
         lateinit var container: TypistKeyboardContainerView

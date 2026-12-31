@@ -90,6 +90,11 @@ object WorkbenchStyle {
             window.statusBarColor = 0
             window.navigationBarColor = 0
         }
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, window.decorView).run {
             isAppearanceLightStatusBars = !isDark(activity)
@@ -212,8 +217,37 @@ fun Toolbar.titleIsHeading() {
     for (i in 0 until childCount) (getChildAt(i) as? TextView)?.takeIf { it.text == title }?.heading()
 }
 
+/** A toolbar whose content aligns with the centered 560 dp page column on wide (landscape) screens. */
+fun Activity.alignedToolbar() = object : Toolbar(this) {
+    private var appliedSide = -1
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val side = max(dp(24), (w - dp(560)) / 2)
+        if (side != appliedSide) {
+            appliedSide = side
+            setContentInsetsRelative(side, side)
+        }
+    }
+}
+
+/** Keeps [maxWidthDp] content centered in its parent as width or safe-area padding changes. */
+fun View.alignCenteredMargins(maxWidthDp: Int) {
+    addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+        val parent = v.parent as? View ?: return@addOnLayoutChangeListener
+        val inner = (parent.width - parent.paddingLeft - parent.paddingRight).coerceAtLeast(0)
+        val extra = (inner - context.dp(maxWidthDp)).coerceAtLeast(0)
+        val lp = v.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return@addOnLayoutChangeListener
+        if (lp.marginStart != extra / 2 || lp.marginEnd != extra - extra / 2) {
+            lp.marginStart = extra / 2
+            lp.marginEnd = extra - extra / 2
+            v.layoutParams = lp
+        }
+    }
+}
+
 /** A page bar with the system's back button. */
-fun Activity.backBar(title: String) = Toolbar(this).apply {
+fun Activity.backBar(title: String) = alignedToolbar().apply {
     this.title = title
     titleIsHeading()
     setTitleTextColor(getColor(R.color.workbench_ink))

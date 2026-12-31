@@ -86,6 +86,23 @@ class TypingSessionTest {
     }
 
     @Test
+    fun touchingCursorOrHittingEndDoesNotDiscardUndo() {
+        settings.animatesCompletions = false
+        start("my poc")
+        select()
+        val keyboard = container.keyboardView
+        keyboard.onCursorMode!!(true)
+        keyboard.onCursorMode!!(false)
+        assertEquals("poc", container.undoTitle)
+        keyboard.onCursorMode!!(true)
+        keyboard.onCursorStep!!(1)
+        assertEquals("poc", container.undoTitle)
+        keyboard.onCursorStep!!(-1)
+        assertNull(container.undoTitle)
+        keyboard.onCursorMode!!(false)
+    }
+
+    @Test
     fun undoRestoresTheTypedWordForSixSeconds() {
         settings.animatesCompletions = false
         start("my poc")
@@ -328,13 +345,13 @@ class TypingSessionTest {
     }
 
     @Test
-    fun demoDeleteHoldKeepsContactTimeAcrossImpactCommit() {
+    fun demoCommitsOnLiftAndTimesDeleteFromContact() {
         val demoSettings = FakeSettings()
         val demoContainer = FakeContainer()
         val demoProxy = FakeProxy("hello world")
         val demo = TypingSession(TypingSession.Host.IN_APP_DEMO, demoSettings, sounds, scheduler)
         demo.attach(demoContainer, demoProxy)
-        assertTrue(demoContainer.keyboardView.confirmsAtImpact)
+        assertFalse(demoContainer.keyboardView.confirmsAtImpact)
 
         demoContainer.keyboardView.onKeyContact!!(FunctionKeyID.delete)
         scheduler.advance(0.05)
@@ -644,6 +661,16 @@ class TypingSessionTest {
         assertTrue(settings.keyPreviewEnabled)
         container.actions.onKeyPreview!!(false)
         assertFalse(settings.keyPreviewEnabled)
+    }
+
+    @Test
+    fun loupeSwitchIsIndependentOfKeyPreview() {
+        start()
+        container.actions.onLoupe!!(false)
+        assertFalse(settings.loupeEnabled)
+        assertTrue(settings.keyPreviewEnabled)
+        container.actions.onLoupe!!(true)
+        assertTrue(settings.loupeEnabled)
     }
 
     @Test

@@ -1,0 +1,5 @@
+<resources>
+    <item type="id" name="cursor_left" />
+    <item type="id" name="cursor_right" />
+    <item type="id" name="delete_word" />
+</resources>

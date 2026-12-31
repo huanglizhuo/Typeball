@@ -179,9 +179,11 @@ class TrialActivity : WorkbenchActivity() {
         super.onConfigurationChanged(newConfig)
         WorkbenchStyle.style(this)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !WorkbenchStyle.isDark(this)
+        toolbar.compactLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         toolbar.restyle()
         paper.restyle()
         stage.restyle()
+        stage.requestLayout()
     }
 
     private fun loadEngines() {
@@ -310,11 +312,11 @@ class TrialActivity : WorkbenchActivity() {
 
     private fun showOptions() {
         menuClosing = true
-        menu = toolbar.showMenu(options(), focusable = stage.imeHeight == 0)
+        menu = toolbar.showMenu(options(), focusable = !stage.systemImeCovered)
     }
 
     internal fun options(): List<TrialToolbar.Item> {
-        val visible = if (wantsMechanical) keyboardShown else stage.imeHeight > 0
+        val visible = if (wantsMechanical) keyboardShown else stage.systemImeCovered
         val idle = playback == null
         return listOf(
             TrialToolbar.Item(
@@ -570,6 +572,8 @@ class TrialActivity : WorkbenchActivity() {
         private var safe = androidx.core.graphics.Insets.NONE
         var imeHeight = 0
             private set
+        var systemImeCovered = false
+            private set
 
         fun restyle() {
             setBackgroundColor(context.getColor(R.color.workbench_page))
@@ -596,16 +600,26 @@ class TrialActivity : WorkbenchActivity() {
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
-            setMeasuredDimension(width, MeasureSpec.getSize(heightMeasureSpec))
+            val height = MeasureSpec.getSize(heightMeasureSpec)
+            setMeasuredDimension(width, height)
             val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            keyboard.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), any)
-            undoClearButton.measure(any, MeasureSpec.makeMeasureSpec(dp(44), MeasureSpec.EXACTLY))
+            val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val barH = safe.top + dp(if (landscape) 44 else 56)
+            val topH = barH + dp(if (landscape) 5 else 7)
+            // 横屏给稿纸留出最低两行空间，键盘高度不得超过剩余预算。
+            val keySpecH = if (landscape) {
+                val maxKeys = (height - topH - dp(88)).coerceAtLeast(dp(120))
+                MeasureSpec.makeMeasureSpec(maxKeys, MeasureSpec.AT_MOST)
+            } else any
+            keyboard.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), keySpecH)
+            undoClearButton.measure(any, MeasureSpec.makeMeasureSpec(dp(if (landscape) 34 else 44), MeasureSpec.EXACTLY))
         }
 
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val width = r - l
             val height = b - t
-            val bar = safe.top + dp(56)
+            val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val bar = safe.top + dp(if (landscape) 44 else 56)
             toolbar.setPadding(safe.left, safe.top, safe.right, 0)
             toolbar.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bar, MeasureSpec.EXACTLY),
@@ -613,10 +627,17 @@ class TrialActivity : WorkbenchActivity() {
             toolbar.layout(0, 0, width, bar)
             val keys = keyboard.measuredHeight
             keyboard.layout(0, height - keys, width, height)
-            val top = bar + dp(7)
+            val top = bar + dp(if (landscape) 5 else 7)
+            // 用窗口可见区域底边判断系统键盘遮挡：无论 adjustResize 是否已缩窗口都不会双扣 IME 高度。
+            val visible = android.graphics.Rect()
+            getWindowVisibleDisplayFrame(visible)
+            val loc = IntArray(2)
+            getLocationOnScreen(loc)
+            val visibleBottom = (visible.bottom - loc[1]).coerceIn(0, height)
+            systemImeCovered = !wantsMechanical && (imeHeight > 0 || height - visibleBottom > dp(120))
             val bottom = when {
                 wantsMechanical && keyboardShown -> height - keys
-                imeHeight > 0 -> height - max(imeHeight, safe.bottom)
+                systemImeCovered -> minOf(visibleBottom, height - safe.bottom).coerceAtLeast(0)
                 else -> height - safe.bottom
             }
             val right = width - safe.right
@@ -626,8 +647,9 @@ class TrialActivity : WorkbenchActivity() {
             )
             paper.layout(safe.left, top, right, max(top, bottom))
             val undoRight = right - dp(24)
-            val undoTop = top + dp(10)
-            undoClearButton.layout(undoRight - undoClearButton.measuredWidth, undoTop, undoRight, undoTop + dp(44))
+            val undoH = dp(if (landscape) 34 else 44)
+            val undoTop = top + dp(if (landscape) 4 else 10)
+            undoClearButton.layout(undoRight - undoClearButton.measuredWidth, undoTop, undoRight, undoTop + undoH)
         }
     }
 

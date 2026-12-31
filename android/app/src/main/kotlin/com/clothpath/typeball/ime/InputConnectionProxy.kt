@@ -52,12 +52,12 @@ class InputConnectionProxy(private val context: Context, private val connection:
     override val contextBefore: String? get() = if (selected) null else before?.toString()
     override val contextAfter: String? get() = after
 
-    fun start(info: EditorInfo, restarting: Boolean) {
+    fun start(info: EditorInfo, restarting: Boolean, labels: Context = context) {
         if (!restarting || documentID == null) documentID = UUID.randomUUID()
         traits = traits(info)
         raw = info.inputType == InputType.TYPE_NULL
         enterAction = enterAction(info)
-        returnFace = enterFace(context, info)
+        returnFace = enterFace(labels, info)
         fieldIdentity = FieldIdentity(info.packageName, info.fieldId, info.inputType)
         echoes.clear()
         before = null

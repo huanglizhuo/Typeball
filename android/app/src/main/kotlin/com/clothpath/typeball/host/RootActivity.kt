@@ -89,9 +89,7 @@ class RootActivity : WorkbenchActivity() {
         routes = column(rule(), rule())
         stack = column(header, machine, routes, gap = 18)
 
-        val side = maxOf(dp(24), (resources.displayMetrics.widthPixels - dp(560)) / 2)
-        val bar = Toolbar(this).apply {
-            setContentInsetsAbsolute(side, dp(12))
+        val bar = alignedToolbar().apply {
             val brand = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(appLogo(), LinearLayout.LayoutParams(dp(39), dp(39)))
