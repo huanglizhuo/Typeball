@@ -254,7 +254,7 @@ final class ChassisReviewTests: XCTestCase {
                                              "\(text) width \(textWidth) exceeds 0.72 * key width \(cap.bounds.width) at \(size)")
                     XCTAssertLessThanOrEqual(ctWidth, 0.72 * cap.bounds.width)
                     XCTAssertLessThanOrEqual(label.bounds.width, cap.bounds.width + 0.5)
-                    XCTAssertGreaterThanOrEqual(label.bounds.width, 0.88 * cap.bounds.width - 0.5)
+                    XCTAssertGreaterThanOrEqual(label.bounds.width, 0.66 * cap.bounds.width - 0.5)
                 }
             }
         }

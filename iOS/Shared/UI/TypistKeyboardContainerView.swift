@@ -6,8 +6,10 @@ final class CandidateBarView: UIView {
     let words = (0..<3).map { _ in UIButton(type: .custom) }
     var onWord: ((Int) -> Void)?
     private let undo = UIButton(type: .system)
+    private let undoChip = UIView()
     private let cursorLabel = UILabel()
     private let deletionLabel = UILabel()
+    private let deletionCountLabel = UILabel()
     let pinyinRow = CandidateList(grid: false)
     let expand = PinyinButton(type: .system)
     let retry = PinyinButton(type: .system)
@@ -18,6 +20,18 @@ final class CandidateBarView: UIView {
     var onExpand: (() -> Void)?
     var onRetry: (() -> Void)?
     var isExpanded = false { didSet { updateExpand() } }
+    var landscapeCompact = false {
+        didSet {
+            guard oldValue != landscapeCompact else { return }
+            setNeedsLayout()
+        }
+    }
+    var stripHeight: CGFloat = 0 {
+        didSet {
+            guard oldValue != stripHeight else { return }
+            setNeedsLayout()
+        }
+    }
     private func updateExpand() {
         expand.setImage(UIImage(systemName: isExpanded ? "chevron.up" : "chevron.down"), for: .normal)
         expand.accessibilityLabel = isExpanded ? String(localized: "收起候选") : String(localized: "展开候选")
@@ -61,16 +75,18 @@ final class CandidateBarView: UIView {
     }
     override func paste(itemProviders: [NSItemProvider]) { onPasteProviders?(itemProviders) }
 
-    /// R39 借光标提示的那一行。只在栏里没有别的内容时出现（返回 true）；之后任何内容都把它撤掉。
-    func showSwitchHint() -> Bool {
+    /// R39 / 首次提示借光标提示的那一行。只在栏里没有别的内容时出现（返回 true）；之后任何内容都把它撤掉。
+    func showHint(_ text: String) -> Bool {
         guard preedit.isEmpty, !isUnavailable, undoTitle == nil, !pasteOffered, items.isEmpty, currentWord == nil,
               cursorLabel.isHidden, deletionLabel.isHidden else { return false }
         hinting = true
-        cursorLabel.text = String(localized: "长按地球键换输入法")
+        cursorLabel.text = text
         cursorLabel.isHidden = false
         updateVisibility()
         return true
     }
+    func showSwitchHint() -> Bool { showHint(String(localized: "长按地球键换输入法")) }
+    func showBallHint() -> Bool { showHint(String(localized: "左右拖动字球，也能移动光标")) }
     func hideSwitchHint() {
         guard hinting else { return }
         hinting = false
@@ -83,11 +99,22 @@ final class CandidateBarView: UIView {
 
     func showCursorMode(_ active: Bool) {
         hideSwitchHint()
+        cursorLabel.text = String(localized: "左右滑动移动光标")
         cursorLabel.isHidden = !active
         updateVisibility()
     }
-    /// R29 将要删掉的文字：划掉显示，末尾总看得见。
-    func showDeletion(_ text: String?) {
+    func showCursorOffset(_ offset: Int) {
+        guard !cursorLabel.isHidden else { return }
+        if offset < 0 { cursorLabel.text = "←  \(-offset)" }
+        else if offset > 0 { cursorLabel.text = "\(offset)  →" }
+        else { cursorLabel.text = String(localized: "左右滑动移动光标") }
+    }
+    /// R29 将要删掉的文字：划掉显示，末尾总看得见；steps > 0 时左侧显示计数与取消提示。
+    func showDeletion(_ text: String?, steps: Int = 0) {
+        let countText = steps > 0 ? String(localized: "×\(steps)  → 取消") : ""
+        let countChanged = (deletionCountLabel.text ?? "") != countText
+        deletionCountLabel.text = countText
+        deletionCountLabel.isHidden = countText.isEmpty || text == nil
         if text != nil { hideSwitchHint() }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingHead
@@ -98,6 +125,7 @@ final class CandidateBarView: UIView {
                 .foregroundColor: KeyboardColor.ink, .font: UIFont.preferredFont(forTextStyle: .body)])
         }
         deletionLabel.isHidden = text == nil
+        if countChanged { setNeedsLayout() }
         updateVisibility()
     }
     private func updateVisibility() {
@@ -105,9 +133,15 @@ final class CandidateBarView: UIView {
         let cursor = !cursorLabel.isHidden || deleting, composing = !preedit.isEmpty
         let taken = cursor || composing || isUnavailable
         let pasting = pasteOffered && !taken && undoTitle == nil
-        for word in words { word.isHidden = taken || pasting }
+        let hasUndo = !taken && undoTitle != nil
+        words[0].isHidden = taken
+        words[1].isHidden = taken
+        // R51: 撤销与粘贴占第三格，前两个词不再移动。
+        words[2].isHidden = taken || hasUndo || pasting
         pasteControl?.isHidden = !pasting
-        undo.isHidden = taken || undoTitle == nil
+        undo.isHidden = !hasUndo
+        undoChip.isHidden = !hasUndo
+        deletionCountLabel.isHidden = !deleting || (deletionCountLabel.text ?? "").isEmpty
         pinyinRow.isHidden = cursor || !composing
         preeditLabel.isHidden = pinyinRow.isHidden
         expand.isHidden = pinyinRow.isHidden || pinyin.isEmpty
@@ -128,15 +162,57 @@ final class CandidateBarView: UIView {
     }
     private func layoutPaste() {
         guard let pasteControl else { return }
+        let slot = words[2].frame
+        let h = stripHeight > 0 ? stripHeight : bounds.height
         let size = pasteControl.intrinsicContentSize
-        let height = min(max(bounds.height - 4, 28), size.height)
-        pasteControl.frame = CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - height) / 2,
-                                    width: size.width, height: height)
+        let width = min(max(slot.width - 4, 44), size.width)
+        let height = min(max(h - 4, 28), size.height)
+        pasteControl.frame = CGRect(x: slot.midX - width / 2, y: (h - height) / 2,
+                                    width: width, height: height)
+    }
+    private func layoutUndo() {
+        let slot = words[2].frame
+        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let baseFont = wordFont(strong: false, height: h)
+        let textSize = baseFont.pointSize * 0.85
+        let pad: CGFloat = 7
+        let inset: CGFloat = 4
+        let iconGap: CGFloat = undoArrowShown ? 3 : 0
+        let iconSize: CGFloat = undoArrowShown ? textSize * 1.15 : 0
+        let textWidth = ((undo.currentTitle ?? "") as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: textSize)]).width
+        let maxContent = max(1, slot.width - 2 * (inset + pad))
+        let content = min(maxContent, iconSize + iconGap + textWidth)
+        let chipW = content + 2 * pad
+        let chipH = min(textSize * 1.9, h * 0.66)
+        undoChip.frame = CGRect(x: slot.midX - chipW / 2, y: (h - chipH) / 2, width: chipW, height: chipH)
+        undo.frame = CGRect(x: slot.minX, y: 0, width: slot.width, height: h)
+        var config = undo.configuration ?? UIButton.Configuration.plain()
+        config.baseForegroundColor = KeyboardColor.undoInk
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: inset + pad, bottom: 0, trailing: inset + pad)
+        if undoArrowShown {
+            let symbol = UIImage.SymbolConfiguration(pointSize: textSize * 0.9, weight: .medium)
+            config.image = UIImage(systemName: "arrow.uturn.backward", withConfiguration: symbol)
+            config.imagePadding = 3
+        } else {
+            config.image = nil
+            config.imagePadding = 0
+        }
+        let titleText = undoShownText
+        if let titleText, !titleText.isEmpty {
+            var attrs = AttributeContainer()
+            attrs.font = UIFont.systemFont(ofSize: textSize, weight: .regular)
+            config.attributedTitle = AttributedString(titleText, attributes: attrs)
+        } else {
+            config.attributedTitle = nil
+        }
+        undo.configuration = config
     }
     private func layoutPinyin() {
-        let unit = bounds.width / 390, line = bounds.height / 38
+        if landscapeCompact { layoutLandscapePinyin(); return }
+        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let unit = bounds.width / 390, line = h / 38
         // A phone's landscape bar is too short for two lines; the preedit leads the row.
-        let stacked = bounds.height >= 30
+        let stacked = h >= 30
         var rowStart = 54 * unit
         var textY = 15 * line, textHeight = 16 * line, underlineY = 31 * line
         if stacked {
@@ -144,31 +220,49 @@ final class CandidateBarView: UIView {
             preeditLabel.frame = CGRect(x: 62 * unit, y: 4.5 * line, width: 274 * unit, height: 10.5 * line)
         } else {
             // 矮栏单行：拼音与候选字基线对齐；短线在字下方，离纸条下边线至少 1 pt。
-            let height = bounds.height
             let preFont = UIFont.systemFont(ofSize: 10), candFont = UIFont.systemFont(ofSize: 12)
             preeditLabel.font = preFont
             underlineY = 33.5 * line - 1 - 2 * line
             let targetBaseline = underlineY - max(2, 3.5 * line)
-            let candOffset = (height - candFont.lineHeight) / 2 + candFont.ascender
-            let preOffset = (height - preFont.lineHeight) / 2 + preFont.ascender
+            let candOffset = (h - candFont.lineHeight) / 2 + candFont.ascender
+            let preOffset = (h - preFont.lineHeight) / 2 + preFont.ascender
             textY = targetBaseline - candOffset
-            textHeight = height
+            textHeight = h
             let width = min(120 * unit, ceil(preeditLabel.intrinsicContentSize.width))
-            preeditLabel.frame = CGRect(x: 58 * unit, y: targetBaseline - preOffset, width: width, height: height)
+            preeditLabel.frame = CGRect(x: 58 * unit, y: targetBaseline - preOffset, width: width, height: h)
             rowStart = preeditLabel.frame.maxX + 8
         }
         pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, 338 * unit - rowStart), height: touchHeight)
         expand.frame = CGRect(x: 338 * unit, y: 0, width: 38 * unit, height: touchHeight)
         retry.frame = CGRect(x: 54 * unit, y: 0, width: 320 * unit, height: touchHeight)
-        retry.titleLabel?.font = .systemFont(ofSize: min(17, max(12, bounds.height * 0.42)))
+        retry.titleLabel?.font = .systemFont(ofSize: min(17, max(12, h * 0.42)))
         // 点击区比纸条高，图标和文字仍印在纸条中间。
-        expand.textArea = (0, bounds.height)
-        retry.textArea = (0, bounds.height)
+        expand.textArea = (0, h)
+        retry.textArea = (0, h)
         pinyinRow.style = CandidateList.Style(
             size: stacked ? min(21, 16.5 * line) : 12,
             textY: textY, textHeight: textHeight,
             highlightY: underlineY, highlightHeight: 2 * line,
             corner: line, minWidth: 40, padding: 16)
+    }
+    private func layoutLandscapePinyin() {
+        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let rightLimit = max(0, bounds.width - 44)
+        preeditLabel.font = .systemFont(ofSize: 13)
+        let startX: CGFloat = 46
+        let labelWidth = min(180, ceil(preeditLabel.intrinsicContentSize.width) + 8)
+        preeditLabel.frame = CGRect(x: startX, y: 0, width: labelWidth, height: h)
+        let rowStart = startX + labelWidth + 6
+        pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, rightLimit - rowStart), height: bounds.height)
+        expand.frame = CGRect(x: rightLimit, y: 0, width: max(0, bounds.width - rightLimit), height: bounds.height)
+        retry.frame = CGRect(x: startX, y: 0, width: max(0, rightLimit - startX), height: bounds.height)
+        retry.titleLabel?.font = .systemFont(ofSize: 17)
+        expand.textArea = (0, h)
+        retry.textArea = (0, h)
+        pinyinRow.style = CandidateList.Style(
+            size: 17, textY: 0, textHeight: h,
+            highlightY: h - 5.5, highlightHeight: 1.5,
+            corner: 1, minWidth: 44, padding: 20)
     }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let height = pinyinRow.isHidden && retry.isHidden ? bounds.height : touchHeight
@@ -190,8 +284,18 @@ final class CandidateBarView: UIView {
         addSubview(settings)
         addSubview(settingsIcon)
 
-        undo.setTitleColor(ink, for: .normal)
+        undoChip.backgroundColor = KeyboardColor.undoChip
+        undoChip.layer.cornerRadius = 6
+        undoChip.isUserInteractionEnabled = false
+        undoChip.isHidden = true
+        addSubview(undoChip)
+
+        var undoConfig = UIButton.Configuration.plain()
+        undoConfig.baseForegroundColor = KeyboardColor.undoInk
+        undoConfig.titleLineBreakMode = .byTruncatingTail
+        undo.configuration = undoConfig
         undo.titleLabel?.adjustsFontSizeToFitWidth = true
+        undo.titleLabel?.minimumScaleFactor = 0.75
         undo.isHidden = true
         undo.addAction(UIAction { [weak self] _ in self?.onUndo?() }, for: .touchUpInside)
 
@@ -212,6 +316,12 @@ final class CandidateBarView: UIView {
         }
         addSubview(undo)
         addSubview(cursorLabel)
+        deletionCountLabel.textColor = ink
+        deletionCountLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        deletionCountLabel.adjustsFontSizeToFitWidth = true
+        deletionCountLabel.minimumScaleFactor = 0.8
+        deletionCountLabel.isHidden = true
+        addSubview(deletionCountLabel)
         deletionLabel.isHidden = true
         deletionLabel.accessibilityIdentifier = "delete.selection"
         addSubview(deletionLabel)
@@ -239,27 +349,55 @@ final class CandidateBarView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let unit = bounds.width / 390, line = bounds.height / 38
+        if landscapeCompact { layoutLandscapeBar(); return }
+        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let unit = bounds.width / 390, line = h / 38
         // 图标中心对准原四个方格的中心（x 31）；矮栏图标不超过纸条内高的 0.75。
-        settings.frame = CGRect(x: 0, y: 0, width: 51 * unit, height: bounds.height)
+        settings.frame = CGRect(x: 0, y: 0, width: 51 * unit, height: h)
         let side = min(18, 29 * line * 0.75)
-        settingsIcon.frame = CGRect(x: 31 * unit - side / 2, y: (bounds.height - side) / 2, width: side, height: side)
-        let font = wordFont(strong: false)
+        settingsIcon.frame = CGRect(x: 31 * unit - side / 2, y: (h - side) / 2, width: side, height: side)
         for (i, button) in words.enumerated() {
             let x = 51 + 103 * CGFloat(i)
-            button.frame = CGRect(x: x * unit, y: 0, width: 103 * unit, height: bounds.height)
-            button.titleLabel?.font = wordFont(strong: button.tag == strong)
+            button.frame = CGRect(x: x * unit, y: 0, width: 103 * unit, height: h)
+            button.titleLabel?.font = wordFont(strong: button.tag == strong, height: h)
         }
-        undo.frame = words[0].frame
-        undo.titleLabel?.font = font
+        layoutUndo()
         cursorLabel.frame = words[0].frame.union(words[2].frame)
-        deletionLabel.frame = cursorLabel.frame.insetBy(dx: 4, dy: 0)
+        let countW: CGFloat = deletionCountLabel.isHidden ? 0 : min(92, 99 * unit)
+        deletionCountLabel.font = .systemFont(ofSize: min(13, wordFont(strong: false, height: h).pointSize), weight: .semibold)
+        deletionCountLabel.frame = CGRect(x: 54 * unit, y: 0, width: countW, height: h)
+        deletionLabel.frame = CGRect(x: 56 * unit + countW, y: 0, width: max(0, 299 * unit - countW), height: h)
         layoutPaste()
         layoutPinyin()
     }
-    private func wordFont(strong: Bool) -> UIFont {
-        .systemFont(ofSize: min(19, max(11, bounds.height * 0.392)), weight: strong ? .semibold : .regular)
+    private func layoutLandscapeBar() {
+        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let rightLimit = max(0, bounds.width - 44)
+        settings.frame = CGRect(x: 0, y: 0, width: 44, height: h)
+        let side = min(18, h * 0.68)
+        settingsIcon.frame = CGRect(x: 22 - side / 2, y: (h - side) / 2, width: side, height: side)
+        let slotStart: CGFloat = 46
+        let slotW = min(160, max(0, (rightLimit - slotStart) / 3))
+        for (i, button) in words.enumerated() {
+            button.frame = CGRect(x: slotStart + CGFloat(i) * slotW, y: 0, width: slotW, height: h)
+            button.titleLabel?.font = .systemFont(ofSize: 17, weight: button.tag == strong ? .semibold : .regular)
+        }
+        layoutUndo()
+        cursorLabel.frame = CGRect(x: slotStart, y: 0, width: max(0, rightLimit - slotStart), height: h)
+        let countW: CGFloat = deletionCountLabel.isHidden ? 0 : min(84, slotW * 0.5)
+        deletionCountLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        deletionCountLabel.frame = CGRect(x: slotStart, y: 0, width: countW, height: h)
+        deletionLabel.frame = CGRect(x: slotStart + countW, y: 0, width: max(0, rightLimit - slotStart - countW), height: h)
+        layoutPaste()
+        layoutLandscapePinyin()
     }
+    private func wordFont(strong: Bool, height: CGFloat? = nil) -> UIFont {
+        if landscapeCompact { return .systemFont(ofSize: 17, weight: strong ? .semibold : .regular) }
+        let h = height ?? (stripHeight > 0 ? stripHeight : bounds.height)
+        return .systemFont(ofSize: min(19, max(11, h * 0.392)), weight: strong ? .semibold : .regular)
+    }
+    private var undoShownText: String?
+    private var undoArrowShown = false
     private var items: [CandidateItem] = []
     private var currentWord: String?
     /// R30.5 按空格会用的候选，半粗体。
@@ -274,9 +412,8 @@ final class CandidateBarView: UIView {
     }
     private func displayWords() {
         setNeedsLayout()
-        let reserved = undoTitle == nil ? 0 : 1
         for (i, button) in words.enumerated() {
-            let index = i - reserved - (currentWord == nil ? 0 : 1)
+            let index = i - (currentWord == nil ? 0 : 1)
             let item = items.indices.contains(index) ? items[index] : nil
             button.setTitle(index < 0 ? currentWord : item?.word, for: .normal)
             button.tag = index
@@ -284,14 +421,17 @@ final class CandidateBarView: UIView {
             button.isEnabled = index < 0 || item != nil
         }
     }
-    func updateUndo(_ title: String?) {
+    /// `title` 是读屏名称，`shown` 是按钮上显示的短文字（`arrow` 为真时前面带撤销图标）。
+    func updateUndo(_ title: String?, shown: String? = nil, arrow: Bool = false) {
         if title != nil { hideSwitchHint() }
         undoTitle = title
-        undo.setTitle(title, for: .normal)
+        undoShownText = shown ?? title
+        undoArrowShown = arrow
+        undo.setTitle(undoShownText, for: .normal)
         undo.accessibilityLabel = title
         updateVisibility()
-        words[0].alpha = title == nil ? 1 : 0
         displayWords()
+        setNeedsLayout()
     }
     @objc private func choose(_ button: UIButton) { onWord?(button.tag) }
 }
@@ -711,9 +851,17 @@ public final class TypistKeyboardContainerView: UIView {
     required init?(coder: NSCoder) { fatalError() }
     public override func layoutSubviews() {
         super.layoutSubviews()
-        let metrics = SelectricLayout(size: bounds.size, clearance: bottomClearance)
+        let raw = SelectricLayout(size: bounds.size, clearance: bottomClearance)
+        let metrics = raw.displayed()
+        keyboardView.compactLandscape = metrics.landscapeCompact
+        let kb = SelectricLayout.Keybed.forDisplay(
+            size: metrics.bed.size,
+            sideKey: sideKey,
+            secondRowCount: SelectricLayout.Keybed.secondRowCount(for: keyboardView.rows),
+            compactLandscape: metrics.landscapeCompact
+        )
         chassis.frame = metrics.casting
-        chassis.setGeometry(metrics, keybed: SelectricLayout.Keybed(size: metrics.bed.size, sideKey: sideKey, secondRowCount: SelectricLayout.Keybed.secondRowCount(for: keyboardView.rows)))
+        chassis.setGeometry(metrics, keybed: kb)
         let radius = min(13, metrics.bar.height * 0.4)
         layer.cornerRadius = radius
         if systemDock {
@@ -738,14 +886,25 @@ public final class TypistKeyboardContainerView: UIView {
             layer.cornerCurve = .circular
         }
         chassis.finishEdges(at: metrics.bed.maxY, extendsBelowKeys: bottomClearance > 0)
-        candidateBar.frame = metrics.bar
+        candidateBar.landscapeCompact = metrics.landscapeCompact
+        if metrics.landscapeCompact {
+            let slot = kb.candidateSlot
+            candidateBar.stripHeight = slot.height
+            candidateBar.frame = CGRect(x: metrics.bed.minX + slot.minX, y: metrics.bed.minY,
+                                        width: slot.width, height: metrics.bar.height)
+        } else {
+            candidateBar.stripHeight = metrics.bar.height
+            candidateBar.frame = metrics.bar
+        }
         keyboardView.frame = metrics.bed
         keyboardView.layoutIfNeeded()
-        let top = metrics.bar.minY + candidateBar.touchHeight
+        let top = metrics.landscapeCompact ? metrics.bar.maxY : metrics.bar.minY + candidateBar.touchHeight
         grid.frame = CGRect(x: 8, y: top, width: max(0, bounds.width - 16), height: max(0, metrics.bed.maxY - top - 4))
-        gridPaper.frame = CGRect(x: 8, y: metrics.bar.maxY + 1, width: grid.frame.width,
-                                 height: max(0, grid.frame.maxY - metrics.bar.maxY - 1))
-        let compact = metrics.bar.height < 30
+        gridPaper.frame = metrics.landscapeCompact
+            ? grid.frame
+            : CGRect(x: 8, y: metrics.bar.maxY + 1, width: grid.frame.width,
+                     height: max(0, grid.frame.maxY - metrics.bar.maxY - 1))
+        let compact = metrics.landscapeCompact || metrics.bar.height < 30
         let cell: CGFloat = compact ? 34 : 44
         grid.style = CandidateList.Style(size: compact ? 17 : 20, textY: 0, textHeight: cell,
                                          highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 12)
@@ -758,7 +917,9 @@ public final class TypistKeyboardContainerView: UIView {
         keyboardView.overrideUserInterfaceStyle = settings.theme.style
         panel?.overrideUserInterfaceStyle = settings.theme.style
         preferences = settings
+        keyboardView.showsLoupe = settings.loupeEnabled
         keyboardView.holdForSymbols = settings.holdForSymbols
+        keyboardView.numberHintsOnly = settings.numberHintsOnly
         if isSettingsPanelVisible { panel?.display(settings) }
         setNeedsLayout()
     }
@@ -770,8 +931,8 @@ public final class TypistKeyboardContainerView: UIView {
             accessibilityElementsHidden = replaying
         }
     }
-    func showCandidateUndo(_ title: String?, perform: @escaping () -> Void) {
-        candidateBar.updateUndo(title)
+    func showCandidateUndo(_ title: String?, shown: String? = nil, arrow: Bool = false, perform: @escaping () -> Void) {
+        candidateBar.updateUndo(title, shown: shown, arrow: arrow)
         candidateBar.onUndo = perform
     }
     func setSettingsPanel(visible: Bool, isShared: Bool = false, fullAccess: Bool? = nil) {

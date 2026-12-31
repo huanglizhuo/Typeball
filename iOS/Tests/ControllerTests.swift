@@ -535,7 +535,7 @@ final class ControllerTests: XCTestCase {
 
     func testImpactDeleteUsingUpPinyinStopsRepeatUntilNextContact() {
         start("正文", language: .chinese)
-        XCTAssertTrue(container.keyboardView.confirmsAtImpact)
+        XCTAssertFalse(container.keyboardView.confirmsAtImpact)
         press("n")
         XCTAssertEqual(container.candidateBar.preedit, "n")
         container.keyboardView.onKeyContact?("delete")
@@ -544,7 +544,7 @@ final class ControllerTests: XCTestCase {
         controller.handleDeleteRepeat(heldFor: 0.45)
         controller.handleDeleteRepeat(heldFor: 0.55)
         controller.handleDeleteRepeat(heldFor: 1.2)
-        XCTAssertEqual(buffer.text, "正文", "触底删掉最后一个拼音字母后，同一次长按不能再删正文")
+        XCTAssertEqual(buffer.text, "正文", "删掉最后一个拼音字母后，同一次长按不能再删正文")
         container.keyboardView.onKeyContact?("delete")
         controller.handleDeleteRepeat(heldFor: 0.45)
         XCTAssertEqual(buffer.text, "正", "新一次接触清除停止标记，恢复删除正文")

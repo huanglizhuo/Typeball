@@ -171,6 +171,92 @@ final class KeyboardTouchTests: XCTestCase {
         XCTAssertFalse(events.contains(where: { $0.hasPrefix("strike ") }), "拖球头不应击打球 \(events)")
     }
 
+    func testTypeballDragHardStopsAtWindowEndsAndReversesImmediately() {
+        let pane = view.paneBounds
+        let lens = view.loupeBounds
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let track = view.railTrack
+        let railEndMidX = lens.midX + track
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+
+        finger.withPoint(CGPoint(x: start.x + track + 160, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        XCTAssertEqual(view.loupeBounds.midX, railEndMidX, accuracy: 1.5, "R48 到尽头硬停，不再阻尼越界")
+        XCTAssertEqual(view.paneBounds.width, pane.width, accuracy: 1.5)
+        view.followCaret(0.05, animated: true)
+        XCTAssertEqual(view.loupeBounds.midX, railEndMidX, accuracy: 1.5, "拖动中不被控制器比例抢走")
+
+        // 反向拉回滑轨内立即跟手
+        finger.withPoint(CGPoint(x: start.x + track - 24, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        XCTAssertEqual(view.loupeBounds.midX, railEndMidX - 24, accuracy: 1.5, "反向拉动立即跟手")
+
+        finger.withPoint(CGPoint(x: start.x + track + 600, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        up(finger)
+        XCTAssertEqual(view.loupeBounds.midX, railEndMidX, accuracy: 2, "松手停在滑轨端点，不飞回 column 比例")
+        XCTAssertTrue(keys.isEmpty)
+    }
+
+    func testTypeballDragCancelReturnsToControllerCaret() {
+        let lens = view.loupeBounds
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+        finger.withPoint(CGPoint(x: start.x + 60, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        view.followCaret(0.0, animated: false)
+        view.touchesCancelled([finger], with: nil)
+        stall(0.5)
+        XCTAssertEqual(view.loupeBounds.midX, lens.midX, accuracy: 2, "取消才回控制器光标位置")
+    }
+
+    func testTypeballDragInsideRailStaysWhereReleasedWhenControllerFractionDiffers() {
+        let lens = view.loupeBounds
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+        finger.withPoint(CGPoint(x: start.x + 48, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        view.followCaret(0.85, animated: true)
+        up(finger)
+        XCTAssertEqual(view.loupeBounds.midX, lens.midX + 48, accuracy: 2, "滑轨内松手停在原地，不回弹到列号比例")
+    }
+
+    func testHoldingTypeballPastRailEndAutoRepeatsCursorUntilMovedBackOrReleased() {
+        var cursorSteps: [Int] = []
+        view.onCursorStep = { cursorSteps.append($0) }
+        let lens = view.loupeBounds
+        let track = view.railTrack
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+
+        finger.withPoint(CGPoint(x: start.x + track + 40, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        let beforeHold = cursorSteps.reduce(0, +)
+        stall(0.7)
+        XCTAssertGreaterThanOrEqual(cursorSteps.reduce(0, +) - beforeHold, 5, "停在右端外不动应连续右移光标")
+
+        finger.withPoint(CGPoint(x: start.x + 24, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        let afterReturn = cursorSteps.reduce(0, +)
+        stall(0.4)
+        XCTAssertEqual(cursorSteps.reduce(0, +), afterReturn, "拉回滑轨内立即停止自动步进")
+
+        finger.withPoint(CGPoint(x: start.x - 80, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        let beforeLeft = cursorSteps.reduce(0, +)
+        stall(0.7)
+        XCTAssertLessThanOrEqual(cursorSteps.reduce(0, +) - beforeLeft, -5, "停在左端外不动应连续左移光标")
+
+        up(finger)
+        let afterUp = cursorSteps.reduce(0, +)
+        stall(0.4)
+        XCTAssertEqual(cursorSteps.reduce(0, +), afterUp, "松手后定时器必须取消")
+    }
+
     func testSlidingRowOneKeyUpIntoTypeballStillCancelsInsteadOfDraggingCursor() {
         var steps = 0
         view.onCursorStep = { steps += $0 }
@@ -776,7 +862,7 @@ final class KeyboardTouchTests: XCTestCase {
     }
 
     func testEdgeTapsTypeAndSlideOffLeftRightDownKeepsWhileUpCancels() {
-        let bed = SelectricLayout.Keybed(size: view.bounds.size)
+        let bed = SelectricLayout.Keybed.forDisplay(size: view.bounds.size)
         // 首行正上方（球头区下沿与旧行带之间）与底行最下沿。
         let above = CGPoint(x: bed.keys[0].midX, y: bed.bay.maxY + 2)
         let bottom = CGPoint(x: bed.keys[30].midX, y: view.bounds.height - 1)
@@ -1232,7 +1318,7 @@ final class HoldAndWordDeleteTests: XCTestCase {
 
     func testTrialPageReplacesTheLetterAlreadyEntered() {
         start("Hi", host: .inAppDemo)
-        XCTAssertTrue(view.confirmsAtImpact)
+        XCTAssertFalse(view.confirmsAtImpact)
         press("shift")
         hold("q")
         XCTAssertEqual(buffer.text, "Hi1")

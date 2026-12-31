@@ -26,6 +26,7 @@ public struct KeyboardSettings {
     public static let soundEnabledKey = "clothtype.soundEnabled"
     public static let hapticsEnabledKey = "clothtype.hapticsEnabled"
     public static let keyPreviewEnabledKey = "clothtype.keyPreviewEnabled"
+    public static let loupeEnabledKey = "clothtype.loupeEnabled"
     public static let holdForSymbolsKey = "clothtype.holdForSymbols"
     static let hadFullAccessKey = "clothtype.keyboardHadFullAccess"
 
@@ -80,6 +81,24 @@ public struct KeyboardSettings {
     public var keyPreviewEnabled: Bool {
         get { flag(Self.keyPreviewEnabledKey) ?? true }
         nonmutating set { write(newValue, Self.keyPreviewEnabledKey) }
+    }
+
+    /// 滑动玻璃窗与放大镜开关（R48.6），默认开启；同时控制玻璃窗和透镜。
+    public var loupeEnabled: Bool {
+        get { flag(Self.loupeEnabledKey) ?? true }
+        nonmutating set { write(newValue, Self.loupeEnabledKey) }
+    }
+
+    /// 只显示数字角标，依赖 `holdForSymbols`，默认关闭。
+    public var numberHintsOnly: Bool {
+        get { flag("clothtype.numberHintsOnly") ?? false }
+        nonmutating set { write(newValue, "clothtype.numberHintsOnly") }
+    }
+
+    /// 试打页首次输入后提示一次“左右拖动字球，也能移动光标”。
+    public var ballHintSeen: Bool {
+        get { flag("clothtype.ballHintSeen") ?? false }
+        nonmutating set { write(newValue, "clothtype.ballHintSeen") }
     }
 
     var fuzzyPinyin: Set<FuzzyPinyin> {

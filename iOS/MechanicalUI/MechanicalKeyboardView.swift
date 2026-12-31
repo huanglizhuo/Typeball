@@ -45,6 +45,15 @@ public final class MechanicalKeyboardView: UIView {
     public var onCursorStep: ((Int) -> Void)?
     /// R28 长按字母输入符号（设置开关）：开着时字母键面带小提示。
     var holdForSymbols = false { didSet { if holdForSymbols != oldValue { configureKeys() } } }
+    var numberHintsOnly = false { didSet { if numberHintsOnly != oldValue { configureKeys() } } }
+    var showsLoupe: Bool {
+        get { selectric.showsLoupe }
+        set { selectric.showsLoupe = newValue }
+    }
+    var compactLandscape: Bool? {
+        get { selectric.compactLandscape }
+        set { selectric.compactLandscape = newValue }
+    }
     var onSymbolHold: (() -> Void)?
     /// 试打页的字母触底时就已上屏，长按到时间要把它换成符号。
     var onSymbolReplace: ((String) -> Void)?
@@ -58,6 +67,7 @@ public final class MechanicalKeyboardView: UIView {
         didSet {
             guard oldValue != isSecureField else { return }
             selectricElement.secure = isSecureField
+            rebuildAccessibilityElements()
             if isSecureField { hideKeyPreviews() } else { updateVisibleKeyPreviews() }
         }
     }
@@ -110,7 +120,16 @@ public final class MechanicalKeyboardView: UIView {
         // 空格键面写当前语言（R26.2）；其余键面由 rows 给出，与 id 一致。
         next = next.map { $0.id == FunctionKeyID.space ? ($0.id, language == .chinese ? String(localized: "中文") : String(localized: "英文")) : $0 }
         next = next.map { $0.id == FunctionKeyID.return ? ($0.id, returnLegend) : $0 }
-        let nextHints = holdForSymbols ? KeyboardLayout.holdSymbols(language: language) : [:]
+        let nextHints: [String: String]
+        if !holdForSymbols {
+            nextHints = [:]
+        } else if numberHintsOnly {
+            nextHints = KeyboardLayout.holdSymbols(language: language).filter {
+                $0.value.count == 1 && $0.value.first?.isNumber == true
+            }
+        } else {
+            nextHints = KeyboardLayout.holdSymbols(language: language)
+        }
         let secondRowCount = SelectricLayout.Keybed.secondRowCount(for: rows)
         let unchanged = next.count == flatKeys.count
             && secondRowCount == selectric.secondRowCount
@@ -189,6 +208,8 @@ public final class MechanicalKeyboardView: UIView {
         var dragsTypeball = false
         var dragStartX: CGFloat = 0
         var dragStartFraction: CGFloat = 0
+        /// 越出滑轨端点的方向：-1 左、+1 右、0 在滑轨内；非 0 时按这里复用 holdTimer 做光标连步。
+        var overdragDirection = 0
 
         init(slot: Int, keyID: String, ballKey: String? = nil) {
             self.slot = slot
@@ -213,6 +234,8 @@ public final class MechanicalKeyboardView: UIView {
     private static let cursorHoldDelay: TimeInterval = 0.34
     private static let languageHoldDelay: TimeInterval = 0.5
     private static let cursorStepPoints: CGFloat = 12
+    private static let overdragRepeatDelay: TimeInterval = 0.26
+    private static let overdragRepeatInterval: TimeInterval = 0.05
     private static let symbolHoldDelay: TimeInterval = 0.4
     private static let wordDeleteSlop: CGFloat = 8
 
@@ -276,7 +299,7 @@ public final class MechanicalKeyboardView: UIView {
     func followCaret(_ fraction: CGFloat, animated: Bool) {
         onFollowCaret?(fraction)
         caretFraction = min(1, max(0, fraction))
-        // 手指拖着球头时 carriage 跟手走，只记录控制器回报的目标比例，松手再归位。
+        // 手指拖着球头时 carriage 跟手走，只记录控制器回报的目标比例，不抢走球头。
         guard !touchStrokes.values.contains(where: { $0.dragsTypeball }) else { return }
         displayedCaretFraction = caretFraction
         selectric.followCaret(caretFraction, animated: animated)
@@ -286,12 +309,22 @@ public final class MechanicalKeyboardView: UIView {
 
     private func moveCarriageWithFinger(_ fraction: CGFloat) {
         displayedCaretFraction = min(1, max(0, fraction))
-        selectric.followCaret(displayedCaretFraction, animated: false)
+        selectric.followDragFraction(displayedCaretFraction)
     }
 
-
-
+    var paneBounds: CGRect { selectric.paneBounds }
     var loupeBounds: CGRect { selectric.loupeBounds }
+    var railTrack: CGFloat { selectric.layout.carriage(at: 1).midX - selectric.layout.carriage(at: 0).midX }
+
+    func clearPrintedDie() {
+        selectricElement.clearPrintedDie(at: CACurrentMediaTime())
+        startDisplayLink()
+    }
+
+    func showCursorCharacter(context: String?) {
+        selectricElement.showCursorCharacter(context: context, at: CACurrentMediaTime())
+        startDisplayLink()
+    }
 
     /// 球头可抓取热区：球体外沿略外扩并限制在球头槽内，不抢占首行键位。
     private var typeballGrabRect: CGRect {
@@ -369,7 +402,14 @@ public final class MechanicalKeyboardView: UIView {
         activeStrokes.append(stroke)
         onStrokeBegan?(stroke.keyID)
         let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration / stroke.speed
-        stroke.selectsDie = selectricElement.select(stroke.ballKey, at: CACurrentMediaTime(), duration: spin)
+        if stroke.isProgrammatic {
+            stroke.selectsDie = selectricElement.select(stroke.ballKey, at: CACurrentMediaTime(), duration: spin)
+        } else if stroke.ballKey.count == 1 {
+            selectricElement.preview(stroke.ballKey, at: CACurrentMediaTime(), duration: spin)
+            stroke.selectsDie = true
+        } else {
+            stroke.selectsDie = false
+        }
         if !stroke.isProgrammatic {
             showKeyPreview(stroke)
             if stroke.keyID == FunctionKeyID.delete { scheduleDeleteRepeat(for: stroke) }
@@ -409,8 +449,8 @@ public final class MechanicalKeyboardView: UIView {
         }
         // 键区与容器同宽，顶边就是候选栏下沿。
         let plate = SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0)
-        preview.show(flatKeys[stroke.slot].label,
-                     in: SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width))
+        let target = showsLoupe ? SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width) : plate
+        preview.show(flatKeys[stroke.slot].label, in: target)
         stroke.preview = preview
     }
 
@@ -420,7 +460,7 @@ public final class MechanicalKeyboardView: UIView {
             guard let preview = stroke.preview, !preview.isHidden, stroke.keyID.count == 1,
                   flatKeys.indices.contains(stroke.slot), let face = slotRect(at: stroke.slot) else { continue }
             let plate = SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0)
-            let rect = SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width)
+            let rect = showsLoupe ? SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width) : plate
             if preview.frame != rect { preview.show(preview.label.text ?? flatKeys[stroke.slot].label, in: rect) }
         }
     }
@@ -454,8 +494,10 @@ public final class MechanicalKeyboardView: UIView {
         let otherBallDrags = touchStrokes.values.contains { $0 !== stroke && $0.dragsTypeball }
         if stroke.dragsTypeball, !otherBallDrags {
             stroke.dragsTypeball = false
-            displayedCaretFraction = caretFraction
-            selectric.followCaret(caretFraction, animated: true)
+            // 正常松手停在手指对应的滑轨位置，取消才回控制器光标位置。
+            let target = commit ? displayedCaretFraction : caretFraction
+            displayedCaretFraction = target
+            selectric.followCaret(target, animated: true)
             if selectric.isAnimating { startDisplayLink() }
         }
         let cursor = stroke.inCursorMode
@@ -510,6 +552,7 @@ public final class MechanicalKeyboardView: UIView {
                 stroke.dragStartFraction = displayedCaretFraction
                 stroke.lastCursorX = pt.x
                 touchStrokes[ObjectIdentifier(touch)] = stroke
+                selectric.followDragFraction(displayedCaretFraction)
                 onCursorMode?(true)
                 continue
             }
@@ -553,7 +596,10 @@ public final class MechanicalKeyboardView: UIView {
                 }
                 if stroke.dragsTypeball {
                     let track = max(1, selectric.layout.carriage(at: 1).midX - selectric.layout.carriage(at: 0).midX)
-                    moveCarriageWithFinger(stroke.dragStartFraction + (pt.x - stroke.dragStartX) / track)
+                    let raw = stroke.dragStartFraction + (pt.x - stroke.dragStartX) / track
+                    // R48 行程由滑动玻璃窗定：端点硬停；越过端点按住仍继续移动光标。
+                    moveCarriageWithFinger(raw)
+                    updateOverdragRepeat(stroke, direction: raw > 1 ? 1 : (raw < 0 ? -1 : 0))
                 }
                 continue
             }
@@ -643,8 +689,16 @@ public final class MechanicalKeyboardView: UIView {
 
     private func commitKey(_ stroke: KeyStroke) {
         stroke.keyCommitted = true
+        if stroke.ballKey.count == 1 {
+            selectricElement.finishPreview(commit: true, at: CACurrentMediaTime())
+        }
+        if stroke.keyID == FunctionKeyID.return {
+            let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration
+            selectricElement.select(stroke.keyID, at: CACurrentMediaTime(), duration: spin)
+        }
         if let symbol = stroke.symbol {
-            strikeSymbol(symbol)
+            selectric.prepareFeed(for: symbol)
+            selectricElement.strike(at: CACurrentMediaTime())
             onKey?(symbol)
             return
         }
@@ -691,11 +745,14 @@ public final class MechanicalKeyboardView: UIView {
             guard let self, let stroke, !stroke.released else { return }
             if let preview = stroke.preview { preview.show(symbol, in: preview.frame) }
             onSymbolHold?()
-            if stroke.keyCommitted {
+            if !stroke.keyCommitted {
+                let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration
+                selectricElement.preview(symbol, at: CACurrentMediaTime(), duration: spin)
+                stroke.symbol = symbol
+                startDisplayLink()
+            } else if confirmsAtImpact {
                 strikeSymbol(symbol)
                 onSymbolReplace?(symbol)
-            } else {
-                stroke.symbol = symbol
             }
         }
     }
@@ -704,6 +761,7 @@ public final class MechanicalKeyboardView: UIView {
     private func dropEarlySymbol(_ stroke: KeyStroke, at time: TimeInterval) {
         guard stroke.symbol != nil, time - stroke.pressedAt < Self.symbolHoldDelay else { return }
         stroke.symbol = nil
+        selectricElement.preview(stroke.keyID, at: CACurrentMediaTime(), duration: 0)
         // 预览里已经换成符号；第二指可能没按中任何键，这里要自己换回。
         if let preview = stroke.preview { preview.show(flatKeys[stroke.slot].label, in: preview.frame) }
     }
@@ -730,6 +788,9 @@ public final class MechanicalKeyboardView: UIView {
         stroke.released = true
         stroke.target = 0
 
+        if !commit, !stroke.keyCommitted, stroke.ballKey.count == 1 {
+            selectricElement.finishPreview(commit: false, at: CACurrentMediaTime())
+        }
         if commit {
             // A tap shorter than one display interval still depresses the face.
             if !stroke.strikeFired {
@@ -765,6 +826,29 @@ public final class MechanicalKeyboardView: UIView {
             stroke.repeatTimer = Self.commonTimer(Self.deleteRepeatInterval, repeats: true) { [weak self, weak stroke] t in
                 guard let self, let stroke, !stroke.released else { t.invalidate(); return }
                 self.onDeleteRepeat?(CACurrentMediaTime() - stroke.beganAt)
+            }
+        }
+    }
+
+    /// 手指越出滑轨端点并保持不动时，光标继续连步；方向切换重新计首次延迟，回到滑轨内即停。
+    private func updateOverdragRepeat(_ stroke: KeyStroke, direction: Int) {
+        guard direction != stroke.overdragDirection else { return }
+        stroke.holdTimer?.invalidate()
+        stroke.holdTimer = nil
+        stroke.overdragDirection = direction
+        guard direction != 0 else { return }
+        stroke.holdTimer = Self.commonTimer(Self.overdragRepeatDelay) { [weak self, weak stroke] timer in
+            guard let self, let stroke, !stroke.released, stroke.inCursorMode, stroke.overdragDirection != 0 else {
+                timer.invalidate()
+                return
+            }
+            self.onCursorStep?(stroke.overdragDirection)
+            stroke.holdTimer = Self.commonTimer(Self.overdragRepeatInterval, repeats: true) { [weak self, weak stroke] t in
+                guard let self, let stroke, !stroke.released, stroke.inCursorMode, stroke.overdragDirection != 0 else {
+                    t.invalidate()
+                    return
+                }
+                self.onCursorStep?(stroke.overdragDirection)
             }
         }
     }
@@ -898,9 +982,38 @@ public final class MechanicalKeyboardView: UIView {
             elem.accessibilityTraits = .button
             switch key.id {
             case FunctionKeyID.shift: elem.accessibilityLabel = String(localized: "大写")
-            case FunctionKeyID.delete: elem.accessibilityLabel = String(localized: "删除")
+            case FunctionKeyID.delete:
+                elem.accessibilityLabel = String(localized: "删除")
+                if !isSecureField {
+                    elem.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "删除前一个词")) { [weak self] _ in
+                        guard let self else { return false }
+                        self.onManualTouch?()
+                        self.onWordDelete?(1)
+                        self.onWordDeleteEnd?(true)
+                        return true
+                    }]
+                }
             case FunctionKeyID.return: elem.accessibilityLabel = key.label == "⏎" ? String(localized: "换行") : key.label
-            case FunctionKeyID.space: elem.accessibilityLabel = String(localized: "空格")
+            case FunctionKeyID.space:
+                elem.accessibilityLabel = String(localized: "空格")
+                elem.accessibilityCustomActions = [
+                    UIAccessibilityCustomAction(name: String(localized: "光标左移一字")) { [weak self] _ in
+                        guard let self else { return false }
+                        self.onManualTouch?()
+                        self.onCursorMode?(true)
+                        self.onCursorStep?(-1)
+                        self.onCursorMode?(false)
+                        return true
+                    },
+                    UIAccessibilityCustomAction(name: String(localized: "光标右移一字")) { [weak self] _ in
+                        guard let self else { return false }
+                        self.onManualTouch?()
+                        self.onCursorMode?(true)
+                        self.onCursorStep?(1)
+                        self.onCursorMode?(false)
+                        return true
+                    }
+                ]
             case FunctionKeyID.numbers: elem.accessibilityLabel = String(localized: "数字")
             case FunctionKeyID.letters: elem.accessibilityLabel = String(localized: "字母")
             case FunctionKeyID.symbols: elem.accessibilityLabel = String(localized: "符号")

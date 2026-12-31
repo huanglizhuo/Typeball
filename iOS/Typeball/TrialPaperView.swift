@@ -88,8 +88,9 @@ final class TrialPaperView: UIView {
         previousSize = bounds.size
         surface.frame = bounds.insetBy(dx: Self.sideInset, dy: 0)
         let margin = Self.textMargin(surface.bounds.width)
-        let textInset = UIEdgeInsets(top: max(0, surface.bounds.height - Self.lineHeight - 16),
-                                     left: margin, bottom: 16, right: margin)
+        let bottomInset: CGFloat = surface.bounds.height < 120 ? 8 : 16
+        let textInset = UIEdgeInsets(top: max(0, surface.bounds.height - Self.lineHeight - bottomInset),
+                                     left: margin, bottom: bottomInset, right: margin)
         for sheet in [editor, copy] {
             sheet.frame = surface.bounds
             sheet.textContainerInset = textInset

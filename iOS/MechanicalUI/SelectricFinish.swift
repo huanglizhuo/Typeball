@@ -9,8 +9,10 @@ enum KeyboardColor {
     /// 候选栏纸条与候选网格。
     static let paper = pair(UIColor(rgb: 0xe1dcd2), UIColor(rgb: 0x14171a))
     static let ink = inkAt(1)
-    static let preeditInk = inkAt(0.75)
+    static let preeditInk = inkAt(222.0 / 255.0)
     static let disabledInk = inkAt(0.65)
+    static let undoInk = inkAt(204.0 / 255.0)
+    static let undoChip = inkAt(23.0 / 255.0)
     static let highlight = pair(UIColor(rgb: 0x192932).withAlphaComponent(0.11), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.14))
     static let lip = pair(UIColor(red: 1, green: 0.98, blue: 0.91, alpha: 0.62), UIColor(rgb: 0x6b7175).withAlphaComponent(0.35))
     static let shade = pair(UIColor(red: 0.23, green: 0.16, blue: 0.09, alpha: 1), .black)
@@ -18,8 +20,8 @@ enum KeyboardColor {
     static let functionLegend = pair(UIColor(rgb: 0xf7f3eb), UIColor(rgb: 0xf3ebdc))
     /// 空格键上的语言名：比字母铭文淡，键面上仍 ≥ 4.5:1。
     static let spaceLegend = pair(UIColor(rgb: 0x3a464b), UIColor(rgb: 0xbfbab0))
-    /// 字母键右上角的长按提示：比字母淡，键面上仍 ≥ 3:1。
-    static let hintLegend = pair(UIColor(rgb: 0x55646b), UIColor(rgb: 0xa9a59c))
+    /// 字母键右上角的长按提示：比字母淡，键面上仍 ≥ 4.5:1。
+    static let hintLegend = pair(UIColor(rgb: 0x4c5a61), UIColor(rgb: 0xbab6ad))
     static let latchOn = UIColor(rgb: 0xff833d)
     static let latchOff = pair(UIColor(rgb: 0x172832), UIColor(rgb: 0x0e161c))
     static let previewPlate = pair(UIColor(rgb: 0xefe9dc), UIColor(rgb: 0x5a6166))
@@ -32,6 +34,16 @@ enum KeyboardColor {
     private static func pair(_ light: UIColor, _ dark: UIColor) -> UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
+}
+
+/// Corner radii in pt of the bay opening, shared by the housing and the glass pane.
+func openingCornerX(_ bay: CGRect) -> CGFloat { 9.3 * bay.width / 368 }
+
+/// Source corner radius 9.3: its first 6 points scale with the bar, the rest with the bore wall.
+/// R49 横屏开口等比画，圆角横竖同一个比例。
+func openingCornerY(_ bay: CGRect, barHeight: CGFloat, compactLandscape: Bool) -> CGFloat {
+    let sy = barHeight / 38
+    return compactLandscape ? 9.3 * bay.height / 56 : 6 * sy + 3.3 * (bay.height - 12 * sy) / 44
 }
 
 /// The fixed sockets, cast shadows and formed badge share one Cycles pass.
@@ -48,7 +60,9 @@ final class SelectricChassisView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         rim.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
-        well.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height * 38 / 324)
+        let compact = keybedLayout?.compactLandscape == true
+        well.isHidden = compact
+        well.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barHeight > 0 ? barHeight : height * 38 / 324)
         rim.colors = [edge.cgColor, edge.withAlphaComponent(0).cgColor,
                       edge.withAlphaComponent(0).cgColor, bottom.cgColor]
         rim.locations = [0, NSNumber(value: 4.5 / 324),
@@ -62,6 +76,7 @@ final class SelectricChassisView: UIView {
     private var keybedLayout: SelectricLayout.Keybed?
     private var barHeight: CGFloat = 0
     private var castingHeight: CGFloat = 0
+    private var bedTop: CGFloat = 0
     var coversDividers: Bool {
         get { well.coversDividers }
         set { well.coversDividers = newValue }
@@ -74,13 +89,18 @@ final class SelectricChassisView: UIView {
 
     func setGeometry(_ metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
         let geometryChanged = barHeight != metrics.bar.height || castingHeight != metrics.casting.height
-            || bedSize != metrics.bed.size || keybedLayout?.usesVerticalBands != keybed.usesVerticalBands
+            || bedSize != metrics.bed.size || bedTop != metrics.bed.minY
+            || keybedLayout?.bay != keybed.bay
+            || keybedLayout?.keys.first?.minY != keybed.keys.first?.minY
             || keybedLayout?.showsBadge != keybed.showsBadge
+            || keybedLayout?.compactLandscape != keybed.compactLandscape
+            || keybedLayout?.trimmed != keybed.trimmed
         let secondChanged = keybedLayout?.secondRowCount != keybed.secondRowCount
         keybedLayout = keybed
         barHeight = metrics.bar.height
         castingHeight = metrics.casting.height
         bedSize = metrics.bed.size
+        bedTop = metrics.bed.minY
         if geometryChanged { contentsCache.removeAll(); setNeedsLayout() }
         if geometryChanged || secondChanged || layer.contents == nil { updateHousingContents(force: true) }
     }
@@ -110,15 +130,96 @@ final class SelectricChassisView: UIView {
     }
 
     private func housingBitmap(secondRowCount: Int, image: UIImage) -> UIImage? {
-        let bed = SelectricLayout.Keybed(size: bedSize, sideKey: sideKey, secondRowCount: secondRowCount)
-        guard secondRowCount == 10 || bed.usesVerticalBands else { return nil }
+        guard let current = keybedLayout else { return nil }
+        let bed = SelectricLayout.Keybed(
+            size: bedSize, sideKey: sideKey, secondRowCount: secondRowCount,
+            compactLandscape: current.compactLandscape, trimPortraitBay: current.trimmed
+        )
+        guard bed.compactLandscape || bed.trimmed || secondRowCount == 10 || bed.usesVerticalBands else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = window?.screen.scale ?? UIScreen.main.scale
         format.opaque = true
         format.preferredRange = .standard
         return UIGraphicsImageRenderer(size: bounds.size, format: format).image { [self] ctx in
-            drawHousingBands(image, bed, into: ctx.cgContext)
+            let context = ctx.cgContext
+            context.interpolationQuality = .high
+            if bed.compactLandscape, let cg = image.cgImage {
+                // R49 素机壳面：只取图底部没有插座的一段铺满。
+                let sy0 = Int(Double(cg.height) * 337.0 / 420.0)
+                let sy1 = Int(Double(cg.height) * 413.0 / 420.0)
+                if let plain = cg.cropping(to: CGRect(x: 0, y: sy0, width: cg.width, height: max(1, sy1 - sy0))) {
+                    context.draw(plain, in: bounds)
+                }
+                drawLandscapeRow(image, bed, into: context)
+            } else {
+                drawHousingBands(image, bed, into: context)
+                if bed.trimmed { drawTrimmedBay(image, bed, into: context) }
+            }
         }
+    }
+
+    /// R50: repaint the recess inside the shorter opening centred on the ball (38 + 29.94).
+    private func drawTrimmedBay(_ image: UIImage, _ kb: SelectricLayout.Keybed, into context: CGContext) {
+        guard let cg = image.cgImage else { return }
+        let recess = kb.bay.offsetBy(dx: 0, dy: bedTop)
+        let rx = openingCornerX(kb.bay)
+        let ry = openingCornerY(kb.bay, barHeight: barHeight, compactLandscape: false)
+        let path = CGPath(roundedRect: recess, cornerWidth: min(rx, recess.width / 2),
+                          cornerHeight: min(ry, recess.height / 2), transform: nil)
+        let half = 56 * SelectricLayout.Keybed.trimmedBay / 2
+        let unit = CGFloat(cg.height) / 420
+        let sx = Int(CGFloat(cg.width) * 11 / 390)
+        let sw = max(1, Int(CGFloat(cg.width) * 368 / 390))
+        let sy = Int((38 + 29.94 - half) * unit)
+        let sh = max(1, Int(2 * half * unit))
+        context.saveGState()
+        context.addPath(path)
+        context.clip()
+        if let crop = cg.cropping(to: CGRect(x: sx, y: sy, width: sw, height: sh)) {
+            UIImage(cgImage: crop).draw(in: recess)
+        }
+        let colors = [UIColor.black.withAlphaComponent(0xB0 / 255.0).cgColor, UIColor.clear.cgColor] as CFArray
+        if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+            context.drawLinearGradient(grad, start: CGPoint(x: 0, y: recess.minY),
+                                       end: CGPoint(x: 0, y: recess.minY + 7), options: [])
+        }
+        context.restoreGState()
+    }
+
+    /// R49 横屏并排的一行：左边候选条凹槽，右边机芯开口（源图 368×56 的开口等比画入）。
+    private func drawLandscapeRow(_ image: UIImage, _ kb: SelectricLayout.Keybed, into context: CGContext) {
+        let top = bedTop
+        let shade = KeyboardColor.shade.resolvedColor(with: traitCollection)
+        let lip = KeyboardColor.lip.resolvedColor(with: traitCollection)
+        let paperColor = KeyboardColor.paper.resolvedColor(with: traitCollection)
+        func recess(_ rect: CGRect, radius: CGFloat) -> CGRect {
+            let r = rect.offsetBy(dx: 0, dy: top)
+            let outer = CGRect(x: r.minX - 0.7, y: r.minY - 1, width: r.width + 1.4, height: r.height + 2)
+            shade.withAlphaComponent(0.36).setFill()
+            UIBezierPath(roundedRect: outer, cornerRadius: radius + 1).fill()
+            let lower = CGRect(x: r.minX, y: r.minY + 1, width: r.width + 0.3, height: r.height + 0.4)
+            lip.setFill()
+            UIBezierPath(roundedRect: lower, cornerRadius: radius).fill()
+            return r
+        }
+        let paperRect = recess(kb.candidateSlot, radius: 6.7)
+        paperColor.setFill()
+        UIBezierPath(roundedRect: paperRect, cornerRadius: 6.7).fill()
+        let corner = openingCornerY(kb.bay, barHeight: barHeight, compactLandscape: true)
+        let opening = recess(kb.bay, radius: corner)
+        context.saveGState()
+        context.addPath(UIBezierPath(roundedRect: opening, cornerRadius: corner).cgPath)
+        context.clip()
+        if let cg = image.cgImage {
+            let sx = Int(CGFloat(cg.width) * 11 / 390)
+            let sw = max(1, Int(CGFloat(cg.width) * 368 / 390))
+            let sy = Int(CGFloat(cg.height) * 38 / 420)
+            let sh = max(1, Int(CGFloat(cg.height) * 56 / 420))
+            if let crop = cg.cropping(to: CGRect(x: sx, y: sy, width: sw, height: sh)) {
+                UIImage(cgImage: crop).draw(in: opening)
+            }
+        }
+        context.restoreGState()
     }
 
     private func drawHousingBands(_ image: UIImage, _ kb: SelectricLayout.Keybed, into context: CGContext) {
@@ -420,6 +521,7 @@ final class SelectricKeycapView: UIView {
 
     func setLatch(_ active: Bool) {
         latched = active
+        updateShiftIcon()
         colorLatch()
         updateTravel()
     }
@@ -466,17 +568,33 @@ final class SelectricKeycapView: UIView {
         latch.isHidden = id != FunctionKeyID.shift
         let symbol: String?
         switch id {
-        case FunctionKeyID.shift: symbol = legend == "⇪" ? "capslock.fill" : "shift"
+        case FunctionKeyID.shift:
+            symbol = legend == "⇪" ? "capslock.fill" : (latched ? "shift.fill" : "shift")
         case FunctionKeyID.delete: symbol = "delete.left"
         case FunctionKeyID.nextKeyboard, FunctionKeyID.language: symbol = "globe"
         case FunctionKeyID.return: symbol = legend == "⏎" ? "return" : nil
         default: symbol = nil
         }
+        currentSymbol = symbol
+        currentKeyID = id
+        currentLegend = legend
         icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(weight: .medium)) }
         label.text = symbol == nil ? legend : nil
         if id == FunctionKeyID.space { label.textColor = KeyboardColor.spaceLegend }
         opticalKey = nil
         setNeedsLayout()
+    }
+
+    private var currentSymbol: String?
+    private var currentKeyID = ""
+    private var currentLegend = ""
+
+    private func updateShiftIcon() {
+        guard currentKeyID == FunctionKeyID.shift, currentLegend != "⇪" else { return }
+        let name = latched ? "shift.fill" : "shift"
+        guard name != currentSymbol else { return }
+        currentSymbol = name
+        icon.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(weight: .medium))
     }
 
     override func layoutSubviews() {
@@ -487,20 +605,27 @@ final class SelectricKeycapView: UIView {
         lower.frame = bounds.insetBy(dx: -bounds.width / gutter, dy: -2.05 * bounds.height / 43.9)
         upper.frame = lower.frame
         let multi = (label.text?.count ?? 0) > 1
-        let size = min(23, side * 0.46, bounds.height * 0.34)
-        if shape == .space || shape == .wideSpace {
+        let compact = bounds.height < 34 && bounds.width > bounds.height
+        let lowerLetter = !multi && (label.text?.first.map { ("a"..."z").contains($0) } ?? false)
+        let size = compact ? min(15, bounds.height * 0.54)
+            : min(23, side * 0.46, bounds.height * 0.34) * (lowerLetter ? 0.92 : 1)
+        let quiet = shape == .space || shape == .wideSpace
+        if quiet {
             // 语言名比字母小、淡，和其他多字铭文同一字族（R26.2）。
             label.font = .systemFont(ofSize: min(14, size * 0.8), weight: .medium)
         } else if multi, let text = label.text {
-            let candidate = min(16, size * 1.1)
+            // R51 功能键多字符文字约 14pt、与字母同字重，最宽占键宽 0.66。
+            let candidate = min(15, size * 0.86)
             let baseFont = UIFont.systemFont(ofSize: candidate, weight: .medium)
             let measured = NSAttributedString(string: text, attributes: [.font: baseFont]).size().width
-            let fitted = measured > 0 ? candidate * (0.68 * bounds.width) / measured : candidate
-            label.font = .systemFont(ofSize: max(7, min(candidate, fitted)), weight: .medium)
+            let room = max(1, bounds.width * 0.66)
+            let fitted = measured > room ? candidate * max(0.6, room / measured) : candidate
+            label.font = .systemFont(ofSize: fitted, weight: .medium)
         } else {
             label.font = .systemFont(ofSize: size, weight: .medium)
         }
-        label.bounds.size = CGSize(width: max(1, bounds.width * (multi ? 0.88 : 0.8)), height: bounds.height)
+        label.minimumScaleFactor = multi && !quiet ? 0.6 : 0.5
+        label.bounds.size = CGSize(width: max(1, bounds.width * (!multi ? 0.8 : (quiet ? 0.88 : 0.66))), height: bounds.height)
         // 全角及半角标点的字墨在字宽里偏左/偏右：按 CTLine 实测字墨与 textRect 把视觉中心移回键心。
         if let text = label.text, text.count == 1, let ch = text.first,
            !ch.isLetter, !ch.isNumber {
@@ -516,9 +641,13 @@ final class SelectricKeycapView: UIView {
         } else {
             label.transform = .identity
         }
-        hint.font = .systemFont(ofSize: min(12, side * 0.27), weight: .medium)
-        hint.bounds.size = CGSize(width: bounds.width * 0.4, height: hint.font.lineHeight)
-        let iconSize = min(26, side * 0.49)
+        // R51 角标位置与横屏隐藏。
+        let hintSize = min(11, bounds.height * 0.24, bounds.width * 0.32)
+        hint.font = .systemFont(ofSize: hintSize, weight: .medium)
+        hint.isHidden = bounds.height < 34 || hint.text == nil
+        hint.bounds.size = CGSize(width: bounds.width * 0.45, height: hint.font.lineHeight)
+        let isReturn = currentSymbol == "return"
+        let iconSize = min(26, compact ? bounds.height * 0.5 : side * (isReturn ? 0.42 : 0.38))
         icon.bounds.size = CGSize(width: min(bounds.width - 9, iconSize * 1.32), height: iconSize)
         updateTravel()
     }
@@ -543,7 +672,13 @@ final class SelectricKeycapView: UIView {
         // Project the pitched stem and the height of the inlay into camera space.
         let travel = (0.55 + 1.36 * depth) * bounds.height / 43.9
         label.center = CGPoint(x: bounds.midX, y: bounds.midY + travel)
-        hint.center = CGPoint(x: bounds.width * 0.69, y: bounds.height * 0.20 + travel)
+        let hintRight = bounds.width - bounds.width * 0.17
+        hint.frame = CGRect(
+            x: hintRight - hint.bounds.width,
+            y: bounds.height * 0.12 + travel,
+            width: hint.bounds.width,
+            height: hint.bounds.height
+        )
         icon.center = label.center
         if !latch.isHidden {
             CATransaction.begin()

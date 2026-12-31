@@ -20,7 +20,9 @@ final class SettingsActions {
     var onSound: ((Bool) -> Void)?
     var onHaptics: ((Bool) -> Void)?
     var onHoldForSymbols: ((Bool) -> Void)?
+    var onNumberHintsOnly: ((Bool) -> Void)?
     var onKeyPreview: ((Bool) -> Void)?
+    var onLoupe: ((Bool) -> Void)?
     var onLearnsWords: ((Bool) -> Void)?
     var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
     /// 清除已学词语；引擎可能还在加载，是否成功经回调给出。
@@ -90,7 +92,9 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let sound = UISwitch()
     private let haptics = UISwitch()
     private let keyPreview = UISwitch()
+    private let loupe = UISwitch()
     private let holdForSymbols = UISwitch()
+    private let numberHintsOnly = UISwitch()
     private let soundNote = UILabel()
     private let autoSpaceNote = UILabel()
     private lazy var privacyRow = linkRow(String(localized: "隐私"), identifier: "settings.privacy")
@@ -174,7 +178,13 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         on(sound) { $0.actions.onSound?($0.sound.isOn) }
         on(haptics) { $0.actions.onHaptics?($0.haptics.isOn) }
         on(keyPreview) { $0.actions.onKeyPreview?($0.keyPreview.isOn) }
-        on(holdForSymbols) { $0.actions.onHoldForSymbols?($0.holdForSymbols.isOn) }
+        on(loupe) { $0.actions.onLoupe?($0.loupe.isOn) }
+        on(holdForSymbols) {
+            let enabled = $0.holdForSymbols.isOn
+            $0.actions.onHoldForSymbols?(enabled)
+            $0.enableNumberHints(enabled)
+        }
+        on(numberHintsOnly) { $0.actions.onNumberHintsOnly?($0.numberHintsOnly.isOn) }
         on(learnsWords) { $0.actions.onLearnsWords?($0.learnsWords.isOn) }
         for toggle in fuzzy {
             on(toggle) { $0.actions.onFuzzy?(Set(zip(FuzzyPinyin.allCases, $0.fuzzy).filter { $0.1.isOn }.map(\.0))) }
@@ -203,7 +213,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     required init?(coder: NSCoder) { fatalError() }
 
     private var allToggles: [UISwitch] {
-        [autoSpace, autoCorrect, sound, haptics, keyPreview, holdForSymbols, learnsWords, candidateAnimation, clipboardHistory] + fuzzy
+        [autoSpace, autoCorrect, sound, haptics, keyPreview, loupe, holdForSymbols, numberHintsOnly, learnsWords, candidateAnimation, clipboardHistory] + fuzzy
     }
 
     /// 分段控件字体随字号放大并设上限；大字号下放到标题下面。
@@ -354,9 +364,13 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         if !inApp { clipboardRows.insert(row(nil, openClipboard), at: 0) }
         var feedback = [row(String(localized: "按键音"), sound, note: soundNote)]
         if UIDevice.current.userInterfaceIdiom != .pad { feedback.append(row(String(localized: "按键震动"), haptics)) }
-        feedback.append(contentsOf: [row(String(localized: "按键预览"), keyPreview), row(String(localized: "候选动画"), candidateAnimation)])
+        feedback.append(contentsOf: [row(String(localized: "按键预览"), keyPreview),
+                                     row(String(localized: "显示放大镜"), loupe),
+                                     row(String(localized: "候选动画"), candidateAnimation)])
         let input = [row(String(localized: "输入语言"), language), row(String(localized: "确认单词后加空格"), autoSpace, note: autoSpaceNote),
-                     row(String(localized: "自动纠错"), autoCorrect), row(String(localized: "长按输入符号"), holdForSymbols)]
+                     row(String(localized: "自动纠错"), autoCorrect),
+                     row(String(localized: "长按输入符号"), holdForSymbols),
+                     row(String(localized: "只显示数字角标"), numberHintsOnly)]
         let looks = [row(String(localized: "外观"), themes)]
         let chinese = [row(String(localized: "记住选过的词"), learnsWords), row(nil, clearWords)]
         let fuzzyRows = zip(FuzzyPinyin.allCases, fuzzy).map { row($0.title, $1) }
@@ -443,6 +457,11 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         footer.contentConfiguration = content
     }
 
+    private func enableNumberHints(_ enabled: Bool) {
+        numberHintsOnly.isEnabled = enabled
+        numberHintsOnly.superview?.alpha = enabled ? 1 : 0.5
+    }
+
     func display(_ settings: KeyboardSettings) {
         backgroundColor = appearance.page
         language.selectedSegmentIndex = settings.language == .chinese ? 0 : 1
@@ -453,7 +472,10 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         sound.isOn = settings.soundEnabled
         haptics.isOn = settings.hapticsEnabled
         keyPreview.isOn = settings.keyPreviewEnabled
+        loupe.isOn = settings.loupeEnabled
         holdForSymbols.isOn = settings.holdForSymbols
+        numberHintsOnly.isOn = settings.numberHintsOnly
+        enableNumberHints(settings.holdForSymbols)
         learnsWords.isOn = settings.learnsWords
         cancelClipboardOff()
         clipboardHistory.isOn = settings.clipboardHistory

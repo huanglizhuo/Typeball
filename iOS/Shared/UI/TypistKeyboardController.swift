@@ -155,7 +155,8 @@ public final class TypistKeyboardController: NSObject {
         self.container = container
         self.proxy = proxy
 
-        container.keyboardView.confirmsAtImpact = host == .inAppDemo
+        // 手动输入在两处宿主上都到抬起才上屏；重放仍走触底。
+        container.keyboardView.confirmsAtImpact = false
         container.keyboardView.onLanguageLongPress = switchKeyboard.map { action in
             { [weak self] in
                 self?.vibrateKey()
@@ -180,18 +181,27 @@ public final class TypistKeyboardController: NSObject {
         container.keyboardView.isSecureField = proxy.isSecureTextEntry == true
         clearUndo()
         container.keyboardView.onLetterContact = { [weak self] in self?.contact = ($0, $1) }
+        var cursorOffset = 0
+        var movedCursor = false
         container.keyboardView.onCursorMode = { [weak self] active in
-            guard let self else { return }
-            if active {
-                clearUndo()
-                automaticBoundary = nil
-                spaceShortcut.reset()
-                contactContext = nil
-            }
-            self.container?.candidateBar.showCursorMode(active)
+            cursorOffset = 0
+            movedCursor = false
+            self?.container?.candidateBar.showCursorMode(active)
         }
         container.keyboardView.onCursorStep = { [weak self] steps in
-            self?.moveCursor(by: steps)
+            guard let self else { return }
+            let moved = self.moveCursor(by: steps)
+            guard moved != 0 else { return }
+            if !movedCursor {
+                if !self.settings.ballHintSeen { self.settings.ballHintSeen = true }
+                movedCursor = true
+            }
+            cursorOffset += moved
+            self.textDidChange()
+            // R49 在 textDidChange 之后：自动大写可能刚换了球。
+            let context = self.proxy?.isSecureTextEntry == true ? nil : self.proxy?.contextBefore
+            self.container?.keyboardView.showCursorCharacter(context: context)
+            self.container?.candidateBar.showCursorOffset(cursorOffset)
         }
         container.keyboardView.onKey = { [weak self] keyID in self?.handleKey(keyID) }
         container.keyboardView.onShiftHold = { [weak self] in self?.holdShift($0, slidToLetter: $1) }
@@ -260,9 +270,17 @@ public final class TypistKeyboardController: NSObject {
         }
         container.actions.onHaptics = { [weak self] in self?.settings.hapticsEnabled = $0 }
         container.actions.onKeyPreview = { [weak self] in self?.settings.keyPreviewEnabled = $0 }
+        container.actions.onLoupe = { [weak self] in
+            self?.settings.loupeEnabled = $0
+            self?.container?.keyboardView.showsLoupe = $0
+        }
         container.actions.onHoldForSymbols = { [weak self] in
             self?.settings.holdForSymbols = $0
             self?.container?.keyboardView.holdForSymbols = $0
+        }
+        container.actions.onNumberHintsOnly = { [weak self] in
+            self?.settings.numberHintsOnly = $0
+            self?.container?.keyboardView.numberHintsOnly = $0
         }
         container.keyboardView.onSymbolHold = { [weak self] in self?.vibrateKey() }
         container.keyboardView.onSymbolReplace = { [weak self] in self?.replaceLetter(with: $0) }
@@ -519,8 +537,10 @@ public final class TypistKeyboardController: NSObject {
         wordDeletion = deletion
         vibrateKey()
         let text = deletion.text(count)
+        let isPassword = proxy?.isSecureTextEntry == true
+        let steps = isPassword || deletion.composing ? 0 : count
         container?.candidateBar.showDeletion(count == 0 ? nil
-            : proxy?.isSecureTextEntry == true ? String(repeating: "•", count: text.count) : text)
+            : isPassword ? String(repeating: "•", count: text.count) : text, steps: steps)
     }
 
     private func endWordDelete(commit: Bool) {
@@ -768,6 +788,7 @@ public final class TypistKeyboardController: NSObject {
     /// 拼音转换上屏，并给出「恢复 <拼音>」（R43）。learned：经 librime 上屏，可能刚记住了词。
     private func commitConverted(_ converted: String, letters: String, mark: String = "", learned: Bool) {
         let kept = neighbors(letters.count)
+        if mark.isEmpty { container?.keyboardView.clearPrintedDie() }
         commitPinyin(converted + mark, typing: mark)
         // R43.4 原样上屏的不给恢复；密码框里不把拼音显示出来。
         guard converted != letters, let proxy, !proxy.isSecureTextEntry else { return }
@@ -1246,22 +1267,37 @@ public final class TypistKeyboardController: NSObject {
         step(pinyin.rawInput.count - old)
     }
 
-    private func moveCursor(by steps: Int) {
-        digitMark = nil
+    @discardableResult
+    private func moveCursor(by steps: Int) -> Int {
         // 文末的 UIKit 通常给 nil 而不是 ""：光标前已知时，后面的 nil 就是没有字。
         let before = proxy?.contextBefore
         let known = steps < 0 ? before : proxy?.contextAfter ?? before.map { _ in "" }
         let count = min(abs(steps), known?.count ?? abs(steps))
+        // 按住字球或顶着边界拖动不算编辑，不清空撤销。
+        guard count > 0 else { return 0 }
+        clearUndo()
+        automaticBoundary = nil
+        spaceShortcut.reset()
+        contactContext = nil
+        digitMark = nil
+        let moved = steps < 0 ? -count : count
         proxy?.moveCursor(by: steps)
-        step(steps < 0 ? -count : count)
+        step(moved)
         if steps < 0, proxy?.contextBefore == "" { column = 0 }
-        textDidChange()
+        return moved
     }
 
     // MARK: - 候选
 
     private func refreshCandidates() {
         KeyboardPerfTrace.shared.measure(.candidatesRefresh) { refreshCandidatesBody() }
+        if host == .inAppDemo, !isReplaying, proxy?.isSecureTextEntry != true, !settings.ballHintSeen,
+           !(proxy?.contextBefore?.isEmpty ?? true), container?.candidateBar.showBallHint() == true {
+            settings.ballHintSeen = true
+            switchHintExpiry = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
+                self?.hideSwitchHint()
+            }
+        }
     }
 
     private func refreshCandidatesBody() {
@@ -1339,7 +1375,10 @@ public final class TypistKeyboardController: NSObject {
             commitPinyin(text, typing: text)
         }
         clearUndo()
-        if text.count == 2 { moveCursor(by: -1) }
+        if text.count == 2 {
+            moveCursor(by: -1)
+            textDidChange()
+        }
     }
 
     /// 不经查询直接给出的一组。
@@ -1526,7 +1565,8 @@ public final class TypistKeyboardController: NSObject {
         guard undoMatches else { clearUndo(); return }
         let shown = change.original.replacingOccurrences(of: "\n", with: "⏎")
         let title = change.original.isEmpty ? String(localized: "撤销插入") : String(localized: "恢复 \(shown)")
-        container?.showCandidateUndo(title) { [weak self] in self?.restoreCandidate() }
+        let short = change.original.isEmpty ? title : shown
+        container?.showCandidateUndo(title, shown: short, arrow: true) { [weak self] in self?.restoreCandidate() }
         undoExpiry?.invalidate()
         undoExpiry = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
             let kept = self?.pendingCorrection

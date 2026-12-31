@@ -1130,10 +1130,11 @@ final class PinyinLoadingTests: XCTestCase {
         press("n i h a o space")
         XCTAssertFalse(next.isEmpty)
         XCTAssertEqual(next, table("你好"))
-        // 恢复按钮占第一格，后续词排在后面。
+        // R51 恢复按钮占第三格，前两个后续词位置不变。
         XCTAssertEqual(bar.undoTitle, "恢复 nihao")
-        XCTAssertEqual(bar.words[1].currentTitle, next[0])
-        XCTAssertEqual(bar.words[2].currentTitle, next[1])
+        XCTAssertEqual(bar.words[0].currentTitle, next[0])
+        XCTAssertEqual(bar.words[1].currentTitle, next[1])
+        XCTAssertTrue(bar.words[2].isHidden)
 
         var text = "你好"
         for _ in 0..<2 {

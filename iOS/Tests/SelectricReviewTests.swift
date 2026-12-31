@@ -76,7 +76,7 @@ final class SelectricReviewTests: XCTestCase {
         element.setWheel(.numbers, animated: true)
         let now = CACurrentMediaTime()
         XCTAssertTrue(element.select("5", at: now, duration: 0.108))
-        XCTAssertGreaterThanOrEqual(element.renderedInk.slot, 0)
+        XCTAssertEqual(element.renderedInk.slot, -1, "换球装上前不在旧球上提前高亮新槽位")
 
         var time = now
         var installed = false
@@ -89,6 +89,7 @@ final class SelectricReviewTests: XCTestCase {
             time += 0.001
         }
         XCTAssertTrue(installed, "numbers wheel should install while selection is still awaiting strike")
+        XCTAssertGreaterThanOrEqual(element.renderedInk.slot, 0)
         XCTAssertEqual(element.renderedInk.amount, 0)
         XCTAssertFalse(window.isHidden)
     }

@@ -19,6 +19,28 @@ struct SelectricLayout: Equatable {
     let casting: CGRect
     let bar: CGRect
     let bed: CGRect
+    let landscapeCompact: Bool
+
+    init(casting: CGRect, bar: CGRect, bed: CGRect, landscapeCompact: Bool = false) {
+        self.casting = casting
+        self.bar = bar
+        self.bed = bed
+        self.landscapeCompact = landscapeCompact
+    }
+
+    /// R49 上屏用的版式。横屏时顶缝下面一排左候选右机芯：bar 到那一排的下沿，bed 从顶缝起。
+    /// 其他版式原样（与共享向量一致的仍是 init(size:clearance:) 的结果）。
+    func displayed() -> SelectricLayout {
+        guard landscapeCompact else { return self }
+        let usable = bed.maxY
+        let gap = Keybed.landscapeGap
+        return SelectricLayout(
+            casting: casting,
+            bar: CGRect(x: bar.minX, y: bar.minY, width: bar.width, height: gap + Keybed.landscapeRow(usable)),
+            bed: CGRect(x: bed.minX, y: gap, width: bed.width, height: usable - gap),
+            landscapeCompact: true
+        )
+    }
     // Coordinates are measured from the 390 × 324 pt Low cradle camera.
     static func phoneHeight(width: CGFloat, screenHeight: CGFloat) -> CGFloat {
         min(width * 324 / 390, screenHeight * 0.42)
@@ -59,6 +81,7 @@ struct SelectricLayout: Equatable {
         let w = max(0, size.width), h = max(0, size.height)
         let safe = min(max(0, clearance), h * 0.32)
         let usable = h - safe
+        landscapeCompact = w > usable * 2 && usable < 215
         casting = CGRect(x: 0, y: 0, width: w, height: usable * 420 / 324)
         let barHeight = usable * 38 / 324
         bar = CGRect(x: 0, y: 0, width: w, height: barHeight)
@@ -67,6 +90,8 @@ struct SelectricLayout: Equatable {
 
     struct Keybed: Equatable {
         let bay: CGRect
+        /// R49 横屏与机芯同排的候选条凹槽；其他版式为空。
+        let candidateSlot: CGRect
         let keys: [CGRect]
         let rows: [CGRect]
 
@@ -76,14 +101,35 @@ struct SelectricLayout: Equatable {
         static let period = 33
         static let extraRow1Key = 34
         static let slotCount = 35
+        /// R49 横屏：顶缝、候选条与机芯那一排到首行键帽的缝（pt）。
+        static let landscapeGap: CGFloat = 4
+        /// R49 横屏那一排的高：可用高 190 pt 时 40，更矮时按比例缩。
+        static func landscapeRow(_ usable: CGFloat) -> CGFloat { 40 * min(1, usable / 190) }
+        /// R50 竖屏手机开口高占原高的比例。
+        static let trimmedBay: CGFloat = 40.0 / 56.0
+        /// In carrier units (a 56th of the carriage height).
+        static let paneHalfWidth: CGFloat = 41
 
         let slotRanges: [[Int]]
         let secondRowCount: Int
+        let compactLandscape: Bool
+        /// R50 竖屏手机：机芯开口裁矮，球不缩小，上下缘被外壳挡住。
+        let trimmed: Bool
+        private let carrierScale: CGFloat
         private let fullHeight: CGFloat
         private let columnPitch: CGFloat
         private let rowGap: CGFloat
         let usesVerticalBands: Bool
         let showsBadge: Bool
+        let badge: CGRect
+
+        /// Keep the shared artwork geometry for exports. Phone views can use the compact housing.
+        static func forDisplay(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9,
+                               compactLandscape: Bool? = nil) -> Keybed {
+            let compact = compactLandscape ?? (size.width > size.height * 2.2 && size.height < 195)
+            return Keybed(size: size, sideKey: sideKey, secondRowCount: secondRowCount,
+                          compactLandscape: compact, trimPortraitBay: true)
+        }
 
         /// 四排各自的槽号，按视觉从左到右排（槽 34 在第二排最右；底行视觉顺序为换页、逗号、地球、空格、句号、回车）。
         static func slotRanges(secondRowCount: Int = 9) -> [[Int]] {
@@ -97,18 +143,27 @@ struct SelectricLayout: Equatable {
 
         static func secondRowCount(for rows: [KeyRow]) -> Int { rows.last?.count == 7 ? 10 : 9 }
 
-        init(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9) {
+        init(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9,
+             compactLandscape: Bool = false, trimPortraitBay: Bool = false) {
             let tenSecondRow = secondRowCount == 10
             self.secondRowCount = tenSecondRow ? 10 : 9
+            self.compactLandscape = compactLandscape
             slotRanges = Self.slotRanges(secondRowCount: self.secondRowCount)
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
-            let rowGap = 7.1 * sy
-            let portraitPhone = w > 0 && w < 600 && h > w * 0.5 && h < w * 1.05
+            var rowGap = 7.1 * sy
+            let portraitPhone = w > 0 && w < 600 && h > w * 0.5 && h < w * 1.05 && !compactLandscape
             var bayHeight = 56 * sy
             var first = 76.65 * sy
             var badgeInGap = true
-            if portraitPhone && 51 * sy < 51 {
+            var scaleX = sx
+            if compactLandscape {
+                // Phone landscape: no nameplate gap, capped horizontal scale so keys and rail stay proportionate.
+                badgeInGap = false
+                scaleX = min(sx, 1.85)
+                bayHeight = Self.landscapeRow(h + Self.landscapeGap)
+                first = bayHeight + Self.landscapeGap
+            } else if portraitPhone && 51 * sy < 51 {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
                 let bottomSpace = (76.65 + 4 * 51) * sy
@@ -127,14 +182,34 @@ struct SelectricLayout: Equatable {
                     first = bayHeight + minGap
                 }
             }
-            bay = CGRect(x: 11 * sx, y: 0, width: 368 * sx, height: bayHeight)
-            let bottomSpace = (76.65 + 4 * 51) * sy
-            let pitch = first != 76.65 * sy ? (bottomSpace - first) / 4 : 51 * sy
-            usesVerticalBands = abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 76.65 * sy) > 0.0001
-            showsBadge = badgeInGap
-            let column = 362.7 * sx / 9.88
+            // The carrier keeps the untrimmed scale; the height saved goes to the four key rows.
+            trimmed = trimPortraitBay && portraitPhone
+            let carrierBayHeight = bayHeight
+            if trimmed {
+                bayHeight *= Self.trimmedBay
+                first -= carrierBayHeight - bayHeight
+            }
+            let column = 362.7 * scaleX / 9.88
             let gap = column * 0.12
             let left = (w - 10 * column) / 2
+            // R49 横屏：机芯不横向拉伸（368:56 等比），右缘对齐 P 键，左边让给候选条。
+            let bayWidth = compactLandscape ? 368 * bayHeight / 56 : 368 * scaleX
+            let bayX = compactLandscape ? left + 10 * column - gap / 2 - bayWidth : (w - bayWidth) / 2
+            bay = CGRect(x: bayX, y: 0, width: bayWidth, height: bayHeight)
+            // Keep the saddle seated on the lower rail without stretching the sphere.
+            carrierScale = min(carrierBayHeight / 56, bayWidth / 368)
+            candidateSlot = !compactLandscape ? .zero :
+                CGRect(x: left + gap / 2, y: 0, width: max(0, bayX - 6 - left - gap / 2), height: bayHeight)
+            let bottomSpace = (76.65 + 4 * 51) * sy
+            var pitch = first != 76.65 * sy ? (bottomSpace - first) / 4 : 51 * sy
+            if compactLandscape {
+                pitch = (h - first) / 4
+                rowGap = min(3.5, pitch * 0.1)
+            }
+            usesVerticalBands = tenSecondRow || abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 76.65 * sy) > 0.0001
+            showsBadge = badgeInGap
+            let badgeY = usesVerticalBands ? (bayHeight + first - 1.6 * sy) / 2 : 66.25 * sy
+            badge = showsBadge ? CGRect(x: 164.35 * scaleX, y: badgeY - 5.25 * sy, width: 61 * scaleX, height: 10.5 * sy) : .zero
             // 底行槽 29 地球在视觉第 3 位，逗号在视觉第 2 位；宽度给插座位置，插座图不变。
             let weights: [[CGFloat]] = [
                 Array(repeating: 1, count: 10),
@@ -174,6 +249,7 @@ struct SelectricLayout: Equatable {
         }
 
         func hit(_ point: CGPoint) -> Int? {
+            if badge.contains(point) { return nil }
             guard let row = rows.indices.first(where: { hitBand($0).contains(point) }) else { return nil }
             let slots = slotRanges[row].filter { !keys[$0].isEmpty }
             return slots.min { abs(keys[$0].midX - point.x) - keys[$0].width / 2 <
@@ -193,17 +269,23 @@ struct SelectricLayout: Equatable {
             return cell.insetBy(dx: -8, dy: -8).contains(point)
         }
 
-        /// Local position in the rail housing. Both end bearings and both
-        /// sliding brackets must clear the sphere even on a narrow split view.
+        /// Local position in the rail housing. The travel ends where the glass pane meets
+        /// the bay; the carriage art beyond it is transparent.
         func carriage(at fraction: CGFloat) -> CGRect {
             let d = 56 * carrierScale
-            let margin = 58 * carrierScale
+            let margin = Self.paneHalfWidth * carrierScale
             let x = margin + (bay.width - 2 * margin) * min(1, max(0, fraction))
-            return CGRect(x: x - d, y: bay.height - d, width: 2 * d, height: d)
+            // Trimmed, the ball centre (29.94 units down the carriage) sits mid-opening.
+            let y = trimmed ? bay.height / 2 - 29.94 * carrierScale : bay.height - d
+            return CGRect(x: x - d, y: y, width: 2 * d, height: d)
         }
 
-        // Keep the saddle seated on the lower rail without stretching the sphere.
-        private var carrierScale: CGFloat { min(bay.height / 56, bay.width / 368) }
+        /// The glass pane that rides the carriage, in the same coordinates.
+        func pane(at fraction: CGFloat) -> CGRect {
+            let half = Self.paneHalfWidth * carrierScale
+            return CGRect(x: carriage(at: fraction).midX - half, y: 0, width: 2 * half, height: bay.height)
+        }
+
         static let cameraSpan: CGFloat = 2.24
         static let elementRadius: CGFloat = 22.93 * 1.095 * 0.92
         var elementFrame: CGRect {
@@ -293,6 +375,22 @@ struct SelectricInk {
         last = nil
         guard let character = context?.last,
               let cell = SelectricCharacterMap(String(character), on: wheel) else { return nil }
+        last = (wheel, cell)
+        return cell
+    }
+
+    /// R49 光标前最后一个字符在当前球上的字模；没有就换大小写再找，汉字按 `initial` 给的
+    /// 拼音首字母找。都没有则清墨（球停归位），不为它换球。
+    mutating func point(before: String?, on wheel: TypeWheel, initial: (Unicode.Scalar) -> Character?) -> SelectricCharacterMap? {
+        last = nil
+        guard let before, let scalar = before.unicodeScalars.last else { return nil }
+        func find(_ text: String) -> SelectricCharacterMap? {
+            if let cell = SelectricCharacterMap(text, on: wheel) { return cell }
+            let upper = text.uppercased()
+            let alt = text == upper ? text.lowercased() : upper
+            return SelectricCharacterMap(alt, on: wheel)
+        }
+        guard let cell = find(String(scalar)) ?? initial(scalar).flatMap({ find(String($0)) }) else { return nil }
         last = (wheel, cell)
         return cell
     }

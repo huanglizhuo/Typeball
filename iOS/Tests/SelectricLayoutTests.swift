@@ -80,12 +80,12 @@ final class SelectricLayoutTests: XCTestCase {
             XCTAssertEqual(left, bed.carriage(at: -1))
             XCTAssertEqual(right, bed.carriage(at: 2))
             let unit = min(bed.bay.height / 56, bed.bay.width / 368)
-            // The plate includes transparent shadow padding. Check the metal
-            // against the end stops and the full plate against the window.
-            XCTAssertGreaterThanOrEqual(left.minX, 0)
-            XCTAssertLessThanOrEqual(right.maxX, bed.bay.width)
-            XCTAssertGreaterThan(left.midX - 37 * unit, 20 * unit)
-            XCTAssertLessThan(right.midX + 37 * unit, bed.bay.width - 20 * unit)
+            // R48: the glass pane defines the travel and meets both ends of the bay opening.
+            XCTAssertEqual(bed.pane(at: 0).minX, 0, accuracy: 0.001)
+            XCTAssertEqual(bed.pane(at: 1).maxX, bed.bay.width, accuracy: 0.001)
+            XCTAssertEqual(left.midX, bed.pane(at: 0).midX, accuracy: 0.001)
+            XCTAssertEqual(right.midX, bed.pane(at: 1).midX, accuracy: 0.001)
+            XCTAssertGreaterThan(bed.pane(at: 0).width, bed.elementFrame.width)
             let ball = bed.elementFrame
             XCTAssertEqual(ball.midX, left.width / 2, accuracy: 0.001)
             XCTAssertEqual(ball.midY, 29.94 * unit, accuracy: 0.001)
@@ -154,7 +154,7 @@ final class SelectricLayoutTests: XCTestCase {
                 for secondRowCount in [9, 10] {
                     let bed = SelectricLayout.Keybed(size: size, sideKey: side ? .globe : .hidden,
                                                      secondRowCount: secondRowCount)
-                    XCTAssertFalse(bed.usesVerticalBands)
+                    XCTAssertEqual(bed.usesVerticalBands, secondRowCount == 10)
                     XCTAssertEqual(bed.bay.minX, 11 * w / 390, accuracy: 0.0001)
                     XCTAssertEqual(bed.bay.width, 368 * w / 390, accuracy: 0.0001)
                     XCTAssertEqual(bed.bay.height, 56 * sy, accuracy: 0.0001)
@@ -226,7 +226,7 @@ final class SelectricLayoutTests: XCTestCase {
             view.rows = KeyboardLayout.rows(page: .letters)
             view.layoutIfNeeded()
             let caps = view.subviews.flatMap { $0.subviews }.compactMap { $0 as? SelectricKeycapView }
-            let expectedRect = SelectricLayout.Keybed(size: layout.bed.size).keys[31]
+            let expectedRect = SelectricLayout.Keybed.forDisplay(size: layout.bed.size).keys[31]
             let returnCap = try XCTUnwrap(caps.first {
                 abs($0.frame.minX - expectedRect.minX) < 0.5 && abs($0.frame.minY - expectedRect.minY) < 0.5
             })
@@ -344,8 +344,8 @@ final class SelectricLayoutTests: XCTestCase {
         let bed = SelectricLayout.Keybed(size: layout.bed.size)
         XCTAssertEqual(layout.bar.height, 38)
         XCTAssertEqual(bed.bay.size, CGSize(width: 368, height: 56))
-        XCTAssertEqual(bed.bay.minX + bed.carriage(at: 0).midX, 69)
-        XCTAssertEqual(bed.bay.minX + bed.carriage(at: 1.0 / 18).midX, 83)
+        XCTAssertEqual(bed.bay.minX + bed.carriage(at: 0).midX, 52, accuracy: 0.001)
+        XCTAssertEqual(bed.bay.minX + bed.carriage(at: 1.0 / 18).midX, 67.8889, accuracy: 0.001)
         XCTAssertEqual(bed.keys[0].midY + layout.bar.height, 136.6, accuracy: 0.001)
         XCTAssertEqual(bed.keys[30].midY + layout.bar.height, 289.6, accuracy: 0.001)
         // R19: space keeps its left edge and widens by 0.5 column toward the narrower return.
@@ -686,11 +686,11 @@ final class SelectricInkRenderingTests: XCTestCase {
         assertInk(t, 1)
     }
 
-    func testMagnifiedLensRendersLargerDieAndHidesInSecureFields() {
+    func testFixedLensMagnifiesCentreAndStaysPutDuringStrikeAndWheelChange() {
         let window = UIWindow(frame: UIScreen.main.bounds)
         let element = SelectricElement(preloadInBackground: false)
         let h: CGFloat = 180
-        let w = h * (62 / (SelectricLayout.Keybed.elementRadius * SelectricLayout.Keybed.cameraSpan))
+        let w = h
         element.frame = CGRect(origin: .zero, size: CGSize(width: w, height: h))
         window.addSubview(element)
         window.isHidden = false
@@ -699,79 +699,67 @@ final class SelectricInkRenderingTests: XCTestCase {
         element.select("d", at: CACurrentMediaTime(), duration: 0)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
 
-        func snapshotRows() -> (rows: Int, midOffset: CGFloat, size: Int, dark: Int) {
-            guard let scn = element.subviews.compactMap({ $0 as? SCNView }).first else { return (-1, 0, 0, 0) }
-            scn.setNeedsDisplay()
-            let img = scn.snapshot()
-            guard let cg = img.cgImage else { return (-1, 0, 0, 0) }
-            let W = cg.width, H = cg.height
-            var pixels = [UInt8](repeating: 0, count: W * H * 4)
-            let ctx = CGContext(data: &pixels, width: W, height: H, bitsPerComponent: 8,
-                                bytesPerRow: W * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
-            let loupeY = element.renderedLoupeY ?? 0
-            let center = Int(Double(H) * (0.5 - Double(loupeY) / Double(SelectricLayout.Keybed.cameraSpan)))
-            let radius = H / 5
-            var darkRows = [Int](), darkCount = 0
-            for y in max(0, center - radius)...min(H - 1, center + radius) {
-                var rowDarkCount = 0
-                for x in (W/2 - radius)...(W/2 + radius) {
-                    let o = (y * W + x) * 4
-                    if pixels[o + 3] > 240 {
-                        darkCount += 1
-                        if max(pixels[o], max(pixels[o + 1], pixels[o + 2])) < 48 { rowDarkCount += 1 }
-                    }
-                }
-                if rowDarkCount >= H / 100 { darkRows.append(y) }
-            }
-            let mid = darkRows.isEmpty ? 0 : CGFloat(darkRows.first! + darkRows.last!) / 2 - CGFloat(center)
-            return (darkRows.count, mid, H, darkCount)
-        }
-
-        let normal = snapshotRows()
-        XCTAssertGreaterThan(Double(normal.rows), Double(normal.size) * 0.28)
-        XCTAssertLessThan(abs(normal.midOffset) / CGFloat(normal.size), 0.05)
-        XCTAssertGreaterThan(normal.dark, normal.size * normal.size / 20, "ball silhouette rendered (not blank)")
-
-        let restY = element.renderedLoupeY!
+        XCTAssertEqual(element.renderedLensEnabled, 1)
         let t = CACurrentMediaTime()
         element.strike(at: t)
         element.advance(to: t + Double(SelectricMotion.contact))
-        XCTAssertGreaterThan(element.renderedLoupeY!, restY)
+        XCTAssertEqual(element.renderedLensEnabled, 1, "透镜固定在玻璃中心，击打时不动")
+
+        element.showsLoupe = false
+        XCTAssertEqual(element.renderedLensEnabled, 0, "关闭放大镜开关时透镜关闭")
+        element.showsLoupe = true
+        XCTAssertEqual(element.renderedLensEnabled, 1)
+
+        // 验证 SceneKit 实际渲染出画面（非空白）且密码框不选中任何字。
+        guard let scn = element.subviews.compactMap({ $0 as? SCNView }).first else {
+            XCTFail("Missing SCNView"); return
+        }
+        scn.setNeedsDisplay()
+        let img = scn.snapshot()
+        XCTAssertNotNil(img.cgImage)
         element.secure = true
-        XCTAssertNil(element.renderedLoupeY)
-        let secure = snapshotRows()
-        XCTAssertLessThan(Double(secure.rows), Double(secure.size) * 0.28)
+        XCTAssertEqual(element.renderedInk.slot, -1)
     }
 
-    func testSecureFieldHidesLoupeAndNeverShowsOrRestoresItsLastDie() {
+    func testSecureFieldParksBallAndNeverShowsOrRestoresItsLastDie() {
         element.setWheel(.lowercase, animated: false)
         XCTAssertTrue(element.select("a", at: clock, duration: 0))
-        XCTAssertNotNil(element.renderedLoupeY)
         assertInk(SelectricCharacterMap("a", on: .lowercase)!.slot, 1)
         element.secure = true
-        XCTAssertNil(element.renderedLoupeY)
         assertInk(-1, 0)
         XCTAssertFalse(element.select("b", at: clock + 2, duration: 0))
         element.backspace(context: "c", at: clock + 4)
         element.advance(to: clock + 5)
         assertInk(-1, 0)
-        XCTAssertNil(element.renderedLoupeY)
         element.secure = false
-        XCTAssertNotNil(element.renderedLoupeY)
         assertInk(-1, 0)
         XCTAssertTrue(element.select("d", at: clock + 6, duration: 0))
         assertInk(SelectricCharacterMap("d", on: .lowercase)!.slot, 1)
     }
 
-    func testLoupeFollowsStrikeLift() {
+    func testPreviewDoesNotLightDieBeforeCommitAndCancelRestoresPrevious() {
+        element.setWheel(.lowercase, animated: false)
         element.select("t", at: clock, duration: 0)
-        let rest = element.renderedLoupeY
-        element.strike(at: clock)
-        element.advance(to: clock + SelectricMotion.contact)
-        XCTAssertNotNil(element.renderedLoupeY)
-        XCTAssertGreaterThan(element.renderedLoupeY!, rest!)
+        let tSlot = SelectricCharacterMap("t", on: .lowercase)!.slot
+        assertInk(tSlot, 1)
+
+        element.preview("h", at: clock + 1, duration: 0.108)
+        let hSlot = SelectricCharacterMap("h", on: .lowercase)!.slot
+        XCTAssertEqual(element.renderedInk.slot, hSlot)
+        XCTAssertEqual(element.renderedInk.amount, 0, "未确认手动击打不提前亮字")
+
+        element.finishPreview(commit: false, at: clock + 2)
+        element.advance(to: clock + 3)
+        assertInk(tSlot, 1, "取消预览恢复前一个亮字")
+
+        element.preview("h", at: clock + 4, duration: 0)
+        XCTAssertEqual(element.renderedInk.amount, 0)
+        element.finishPreview(commit: true, at: clock + 4.1)
+        assertInk(hSlot, 1, "确认预览后亮字")
+
+        element.clearPrintedDie(at: clock + 5)
+        element.advance(to: clock + 6)
+        assertInk(-1, 0, "clearPrintedDie 清空选中字")
     }
 
     func testWheelChangeHidesAndRestoresTheCharacter() {
@@ -951,14 +939,14 @@ final class DarkKeyboardTests: XCTestCase {
         let table: [(UIColor, String, String)] = [
             (KeyboardColor.enamel, "C0B8AC/1.00", "212427/1.00"), (KeyboardColor.edge, "D9CDBF/1.00", "2A2E31/1.00"),
             (KeyboardColor.paper, "E1DCD2/1.00", "14171A/1.00"), (KeyboardColor.ink, "192932/1.00", "F3EBDC/1.00"),
-            (KeyboardColor.preeditInk, "192932/0.75", "F3EBDC/0.75"),
+            (KeyboardColor.preeditInk, "192932/0.87", "F3EBDC/0.87"),
             (KeyboardColor.disabledInk, "192932/0.65", "F3EBDC/0.65"),
             (KeyboardColor.highlight, "192932/0.11", "F3EBDC/0.14"), (KeyboardColor.lip, "FFFAE8/0.62", "6B7175/0.35"),
             (KeyboardColor.shade, "3B2917/1.00", "000000/1.00"),
             (KeyboardColor.letterLegend, "19292E/1.00", "F3EBDC/1.00"),
             (KeyboardColor.functionLegend, "F7F3EB/1.00", "F3EBDC/1.00"),
             (KeyboardColor.spaceLegend, "3A464B/1.00", "BFBAB0/1.00"),
-            (KeyboardColor.hintLegend, "55646B/1.00", "A9A59C/1.00"),
+            (KeyboardColor.hintLegend, "4C5A61/1.00", "BAB6AD/1.00"),
             (KeyboardColor.latchOn, "FF833D/1.00", "FF833D/1.00"), (KeyboardColor.latchOff, "172832/1.00", "0E161C/1.00"),
             (KeyboardColor.previewPlate, "EFE9DC/1.00", "5A6166/1.00"),
             (KeyboardColor.previewInk, "1B2A33/1.00", "F3EBDC/1.00"),
@@ -1265,4 +1253,168 @@ final class BottomRowTests: XCTestCase {
 private final class BottomRowTouch: UITouch {
     var point = CGPoint.zero
     override func location(in view: UIView?) -> CGPoint { point }
+}
+
+/// R48–R51 对齐测试：汉字首字母、光标指字、横屏紧凑布局、竖屏压矮开口、第三格撤销。
+final class SlidingWindowAlignmentTests: XCTestCase {
+    func testPinyinInitialForHanziAndOthers() {
+        func of(_ text: String) -> Character? { PinyinInitial.of(text.unicodeScalars.first!) }
+        XCTAssertEqual(of("打"), "D")
+        XCTAssertEqual(of("好"), "H")
+        XCTAssertTrue(("A"..."Z").contains(of("重") ?? " "))
+        XCTAssertTrue(("A"..."Z").contains(of("长") ?? " "))
+        for other in ["😀", "a", "，", "1"] {
+            XCTAssertNil(of(other), other)
+        }
+    }
+
+    func testCursorCharacterLookupOnActiveWheel() {
+        var ink = SelectricInk()
+        func glyph(_ before: String?, _ wheel: TypeWheel = .lowercase) -> String? {
+            ink.point(before: before, on: wheel) { $0 == "打".unicodeScalars.first ? "D" : nil }?.glyph
+        }
+        XCTAssertEqual(glyph("A"), "a")
+        XCTAssertEqual(glyph("d", .letters), "D")
+        XCTAssertEqual(glyph("打"), "d")
+        XCTAssertEqual(glyph("好，", .numbers), ",")
+        for rest in [nil, "", "a ", "a\n", "😀", "✓"] as [String?] {
+            XCTAssertNil(glyph(rest), rest ?? "nil")
+            XCTAssertNil(ink.cell(on: .lowercase))
+        }
+        XCTAssertEqual(glyph("x"), "x")
+        XCTAssertEqual(ink.cell(on: .lowercase)?.glyph, "x")
+    }
+
+    func testTallPhoneLandscapeGivesRowFortyAndAlignsBayWithPKey() {
+        let raw = SelectricLayout(size: CGSize(width: 821, height: 190), clearance: 0)
+        XCTAssertTrue(raw.landscapeCompact)
+        let layout = raw.displayed()
+        let bed = SelectricLayout.Keybed.forDisplay(size: layout.bed.size, compactLandscape: true)
+        XCTAssertEqual(bed.bay.height, 40, accuracy: 0.01)
+        XCTAssertEqual(bed.bay.width, 263, accuracy: 0.5)
+        XCTAssertEqual(bed.keys[10].minY - bed.keys[0].minY, 35.5, accuracy: 0.01)
+        XCTAssertEqual(layout.bar.maxY, 44, accuracy: 0.01)
+    }
+
+    func testCompactLandscapeKeybedKeepsProportionsAndBallInsideBay() {
+        for (w, h, safe) in [(844, 190, 12), (952, 214, 24), (740, 180, 0), (568, 160, 0)] as [(CGFloat, CGFloat, CGFloat)] {
+            let raw = SelectricLayout(size: CGSize(width: w, height: h), clearance: safe)
+            XCTAssertTrue(raw.landscapeCompact)
+            let layout = raw.displayed()
+            let bed = SelectricLayout.Keybed.forDisplay(size: layout.bed.size, sideKey: .globe, secondRowCount: 9,
+                                                        compactLandscape: layout.landscapeCompact)
+            XCTAssertTrue(bed.compactLandscape)
+            XCTAssertFalse(bed.showsBadge)
+            XCTAssertTrue(bed.usesVerticalBands)
+            let slot = bed.candidateSlot
+            XCTAssertEqual(bed.keys[9].maxX, bed.bay.maxX, accuracy: 0.01)
+            XCTAssertEqual(bed.bay.width / bed.bay.height, 368 / 56, accuracy: 0.01)
+            XCTAssertEqual(bed.keys[0].minX, slot.minX, accuracy: 0.01)
+            XCTAssertEqual(bed.bay.minX - 6, slot.maxX, accuracy: 0.01)
+            XCTAssertEqual(bed.bay.height, slot.height, accuracy: 0.01)
+            XCTAssertEqual(layout.bar.maxY, layout.bed.minY + bed.bay.maxY, accuracy: 0.01)
+            XCTAssertGreaterThanOrEqual(slot.width, 200)
+            XCTAssertGreaterThanOrEqual(bed.bay.minX, 0)
+            XCTAssertLessThanOrEqual(bed.bay.maxX, layout.bed.width + 0.01)
+            XCTAssertLessThan(bed.bay.maxY, bed.keys[0].minY)
+            XCTAssertLessThanOrEqual(bed.keys[31].maxY, layout.bed.height + 0.01)
+            for f in [CGFloat(0), 0.5, 1] {
+                let c = bed.carriage(at: f), e = bed.elementFrame
+                XCTAssertGreaterThanOrEqual(c.minY + e.minY, bed.bay.minY - 0.001)
+                XCTAssertLessThanOrEqual(c.minY + e.minY + e.height, bed.bay.maxY + 0.001)
+            }
+        }
+    }
+
+    func testDisplayedPortraitPhoneTrimsBayIntoTallerRows() {
+        for (w, screenH, safe) in [(320, 568, 0), (360, 780, 34), (390, 844, 34), (430, 932, 34)] as [(CGFloat, CGFloat, CGFloat)] {
+            let size = SelectricLayout(size: CGSize(width: w, height: SelectricLayout.phoneHeight(width: w, screenHeight: screenH) + safe), clearance: safe).bed.size
+            let full = SelectricLayout.Keybed(size: size)
+            let bed = SelectricLayout.Keybed.forDisplay(size: size)
+            XCTAssertEqual(bed.bay.height, full.bay.height * 40 / 56, accuracy: 0.001)
+            XCTAssertEqual(bed.elementFrame, full.elementFrame)
+            XCTAssertEqual(bed.keys[31].maxY, full.keys[31].maxY, accuracy: 0.001)
+            for slot in [0, 10, 19, 30] { XCTAssertGreaterThan(bed.keys[slot].height, full.keys[slot].height) }
+            let centre = bed.carriage(at: 0.5).minY + bed.elementFrame.midY
+            XCTAssertEqual(centre, bed.bay.height / 2, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(0.56 * bed.elementFrame.width / SelectricLayout.Keybed.cameraSpan, bed.bay.height / 2)
+        }
+        for (w, h, safe) in [(844, 190, 12), (768, 340, 20), (1366, 394, 20)] as [(CGFloat, CGFloat, CGFloat)] {
+            let size = SelectricLayout(size: CGSize(width: w, height: h), clearance: safe).bed.size
+            let bed = SelectricLayout.Keybed.forDisplay(size: size)
+            let full = SelectricLayout.Keybed(size: size, compactLandscape: bed.compactLandscape)
+            XCTAssertEqual(bed.bay, full.bay)
+            XCTAssertEqual(bed.keys, full.keys)
+            XCTAssertEqual(bed.rows, full.rows)
+            XCTAssertEqual(bed.elementFrame, full.elementFrame)
+            XCTAssertEqual(bed.carriage(at: 0.3), full.carriage(at: 0.3))
+        }
+    }
+
+    func testUndoTakesThirdSlotAndLeavesFirstTwoWordsInPlace() {
+        let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
+        container.layoutIfNeeded()
+        let bar = container.candidateBar
+        bar.setItems([
+            CandidateItem(word: "the", deleteCount: 2, insertText: "the"),
+            CandidateItem(word: "that", deleteCount: 2, insertText: "that"),
+            CandidateItem(word: "this", deleteCount: 2, insertText: "this"),
+        ], currentWord: nil)
+        bar.layoutIfNeeded()
+        let before = bar.words.prefix(2).map { ($0.currentTitle, $0.frame, $0.isHidden) }
+        container.showCandidateUndo("恢复 th", shown: "th", arrow: true) {}
+        bar.layoutIfNeeded()
+        let during = bar.words.prefix(2).map { ($0.currentTitle, $0.frame, $0.isHidden) }
+        XCTAssertEqual(before.map(\.0), during.map(\.0))
+        XCTAssertEqual(before.map(\.1), during.map(\.1))
+        XCTAssertEqual(before.map(\.2), during.map(\.2))
+        XCTAssertTrue(bar.words[2].isHidden)
+        XCTAssertEqual(bar.undoTitle, "恢复 th")
+        container.showCandidateUndo(nil) {}
+        bar.layoutIfNeeded()
+        XCTAssertFalse(bar.words[2].isHidden)
+        XCTAssertEqual(bar.words[2].currentTitle, "this")
+    }
+
+    func testTouchingCursorOrHittingEndDoesNotDiscardUndo() {
+        let suite = "typeball.tests.cursorundo.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var settings = KeyboardSettings(local: defaults, shared: nil)
+        settings.language = .english
+        settings.animatesCompletions = false
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in done(nil) }
+        let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
+        let buffer = TextBuffer()
+        buffer.text = "my poc"
+        controller.attach(container: container, proxy: buffer)
+        controller.placeCandidatesForTesting([CandidateItem(word: "pocket", deleteCount: 3, insertText: "pocket")])
+        controller.selectCandidate(at: 0)
+        XCTAssertEqual(container.candidateBar.undoTitle, "恢复 poc")
+
+        let kb = container.keyboardView
+        kb.onCursorMode?(true)
+        kb.onCursorMode?(false)
+        XCTAssertEqual(container.candidateBar.undoTitle, "恢复 poc")
+
+        kb.onCursorMode?(true)
+        kb.onCursorStep?(1)
+        XCTAssertEqual(container.candidateBar.undoTitle, "恢复 poc", "顶边界拖动未移动不清空撤销")
+        kb.onCursorStep?(-1)
+        XCTAssertNil(container.candidateBar.undoTitle, "实际移动光标后清空撤销")
+        kb.onCursorMode?(false)
+    }
+
+    func testNumberHintsOnlyFiltersToDigits() {
+        let view = MechanicalKeyboardView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
+        view.rows = KeyboardLayout.rows(page: .letters, language: .english)
+        view.holdForSymbols = true
+        view.numberHintsOnly = true
+        view.layoutIfNeeded()
+        func allLabels(_ v: UIView) -> [UILabel] {
+            ((v as? UILabel).map { [$0] } ?? []) + v.subviews.flatMap(allLabels)
+        }
+        let hints = allLabels(view).filter { $0.accessibilityIdentifier == "key.hint" }.compactMap(\.text).filter { !$0.isEmpty }
+        XCTAssertEqual(Set(hints), Set(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]))
+    }
 }

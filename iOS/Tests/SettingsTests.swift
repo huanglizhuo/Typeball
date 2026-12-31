@@ -417,4 +417,22 @@ final class FullAccessPromptTests: XCTestCase {
         XCTAssertFalse(KeyboardSettings(local: local, shared: shared).suggestsFullAccess)
         XCTAssertFalse(KeyboardSettings(local: local, shared: nil).suggestsFullAccess, "没有共享存储时不提示")
     }
+
+    func testLoupeNumberHintsAndBallHintDefaultsAndPersistence() {
+        let names = (0..<2).map { _ in "typeball.tests.\(UUID().uuidString)" }
+        let local = UserDefaults(suiteName: names[0])!
+        let shared = UserDefaults(suiteName: names[1])!
+        defer { names.forEach { UserDefaults().removePersistentDomain(forName: $0) } }
+        let settings = KeyboardSettings(local: local, shared: shared)
+        XCTAssertTrue(settings.loupeEnabled)
+        XCTAssertFalse(settings.numberHintsOnly)
+        XCTAssertFalse(settings.ballHintSeen)
+        settings.loupeEnabled = false
+        settings.numberHintsOnly = true
+        settings.ballHintSeen = true
+        let reloaded = KeyboardSettings(local: local, shared: shared)
+        XCTAssertFalse(reloaded.loupeEnabled)
+        XCTAssertTrue(reloaded.numberHintsOnly)
+        XCTAssertTrue(reloaded.ballHintSeen)
+    }
 }

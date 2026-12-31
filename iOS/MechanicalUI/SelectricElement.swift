@@ -79,11 +79,7 @@ final class SelectricElement: UIView {
     private let ballNode = SCNNode()
     private let diesNode = SCNNode()
     private let ballMaterial = SCNMaterial()
-    private let magMaterial = SCNMaterial()
-    private let magPivot = SCNNode()
-    private let magBall = SCNNode()
-    private let magDies = SCNNode()
-    private let loupeMountView = LoupeMountView()
+    private let lensEdgeView = LensEdgeView()
 
     private let fallback = UILabel()
     private(set) var activeWheel: TypeWheel = .letters
@@ -91,6 +87,18 @@ final class SelectricElement: UIView {
     private var waitingForStrike = false
     private var waitingSince: CFTimeInterval = 0
     private var ink = SelectricInk()
+    /// 只有一指手动按键未确认；第二指落下会先提交第一指。
+    private var previousInk: SelectricInk?
+    private var visibleInk: Float { previousInk == nil ? inkAmount : 0 }
+    private var hasSelection = true
+
+    /// R48.6 “显示放大镜”开关同时控制玻璃窗和固定透镜。
+    var showsLoupe = true {
+        didSet {
+            guard oldValue != showsLoupe else { return }
+            applyTransforms()
+        }
+    }
 
     // MARK: - Wheel Assets
 
@@ -124,17 +132,19 @@ final class SelectricElement: UIView {
     private(set) var strikeDepth: CGFloat = 0
     private(set) var ribbonLift: CGFloat = 0
     var onSound: ((SelectricSound) -> Void)?
-    private(set) var renderedLoupeY: Float?
+    private(set) var renderedLensEnabled: Float = 1
 
-    // A persistent magnifier must never disclose a password, even on leaving the field.
+    // The lens is part of the glass and stays. A password is safe because no die is selected:
+    // the ball stays parked, and parks again on leaving the field.
     var secure = false {
         didSet {
             guard oldValue != secure else { return }
+            previousInk = nil
             _ = select(FunctionKeyID.return, at: CACurrentMediaTime(), duration: 0)
             applyTransforms()
         }
     }
-    private var materials: [SCNMaterial] { [ballMaterial, magMaterial] }
+    private var materials: [SCNMaterial] { [ballMaterial] }
     var escapementTime: CFTimeInterval? {
         guard strikeActive, strikeStrength == 1 else { return nil }
         return strikeStart + SelectricMotion.escapement
@@ -171,9 +181,9 @@ final class SelectricElement: UIView {
         scnView.frame = bounds
         scnView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(scnView)
-        loupeMountView.frame = bounds
-        loupeMountView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(loupeMountView)
+        lensEdgeView.frame = bounds
+        lensEdgeView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(lensEdgeView)
 
         installWheel(.letters)
         applyTransforms()
@@ -211,140 +221,124 @@ final class SelectricElement: UIView {
         return true
     }
 
-    private static let magnifyGeometry = """
+    private static let lensRadius: Float = 0.56
+
+    // Fixed plano-convex button ground into the glass: 2x in the middle, squeezed at its rim.
+    // Matches Android TypeballRenderer SCENE_VERTEX.
+    private static let lensGeometry = """
     #pragma arguments
-    float loupeAxisY;
+    float lensEnabled;
     #pragma varyings
-    float2 lensPoint;
-    float3 originalViewPos;
+    float3 origViewPos;
     #pragma body
-    float3 origView = (scn_node.modelViewTransform * _geometry.position).xyz;
-    float2 center = float2(0.0, loupeAxisY);
-    float2 ideal = (origView.xy - center) * 2.2 * \(Float(SelectricLayout.Keybed.elementRadius));
-    float q = min(length(ideal) / 14.55, 1.056);
-    float t = q / (1.0 + 0.056 * q*q*q*q);
-    out.lensPoint = ideal / (1.0 + 0.056 * t*t*t*t);
-    out.originalViewPos = origView;
-    float2 projectedXY = center + out.lensPoint / \(Float(SelectricLayout.Keybed.elementRadius));
-    // Keep the view-space depth shift in front of the whole unmagnified depth range.
-    float4 worldTarget = scn_frame.inverseViewTransform * float4(projectedXY, origView.z + 3.0, 1.0);
-    _geometry.position = scn_node.inverseModelTransform * worldTarget;
+    float3 vPos = (scn_node.modelViewTransform * _geometry.position).xyz;
+    out.origViewPos = vPos;
+    float s = length(vPos.xy) / \(lensRadius);
+    if (lensEnabled > 0.0 && s > 0.0 && s < 1.0 && vPos.z > -\(cameraDistance)) {
+        float t = 2.05 * s;
+        float2 projectedXY = vPos.xy / s * t / pow(1.0 + pow(t, 5.0), 0.2) * pow(1.0 + pow(2.05, 5.0), 0.2) / 2.05;
+        float4 worldTarget = scn_frame.inverseViewTransform * float4(projectedXY, vPos.z, 1.0);
+        _geometry.position = scn_node.inverseModelTransform * worldTarget;
+    }
     """
 
-    // Based on the Android GLES surface shader; output is linear and SceneKit encodes it to sRGB.
-    private static func metalFinish(magnified: Bool) -> String {
-        let varyings = magnified ? """
-        #pragma varyings
-        float2 lensPoint;
-        float3 originalViewPos;
-        """ : ""
-        let locals = magnified
-            ? "float2 lensP = in.lensPoint; float3 vPos = in.originalViewPos;"
-            : "float2 lensP = float2(0.0); float3 vPos = _surface.position;"
-        let cut = magnified
-            ? "if (dot(lensP, lensP) > 14.12 * 14.12) { discard_fragment(); }"
-            : ""
-        let glass = magnified ? """
-                float2 glassUV = 0.5 + lensP * float2(1.0, -1.0) / 32.0;
-                float3 reflected = glassStudio.sample(studio, glassUV, level(0.0)).rgb;
-                float smoothPanel = 1.0 - smoothstep(0.035, 0.26, lean);
-                color = mix(color, reflected, smoothPanel * 0.88);
-        """ : ""
-        return """
-        #pragma arguments
-        texture2d<float> satinStudio;
-        texture2d<float> glassStudio;
-        texture2d<float> frostStudio;
-        texture2d<float> bevelStudio;
-        texture2d<float> dieVisibility;
-        texture2d<float> grainField;
-        float selectedSlot;
-        float inkAmount;
-        float4 pose;
-        \(varyings)
-        #pragma body
-        \(locals)
-        \(cut)
-        constexpr sampler studio(coord::normalized, address::clamp_to_edge, filter::linear);
-        constexpr sampler relief(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
-        constexpr sampler brushed(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
-        float2 die = _surface.diffuseTexcoord;
-        float3 n = normalize(_surface.normal);
+    // Matches Android TypeballRenderer SCENE_FRAGMENT; output is linear and SceneKit encodes it to sRGB.
+    private static let metalFinish = """
+    #pragma arguments
+    texture2d<float> satinStudio;
+    texture2d<float> frostStudio;
+    texture2d<float> bevelStudio;
+    texture2d<float> dieVisibility;
+    texture2d<float> grainField;
+    float selectedSlot;
+    float inkAmount;
+    float4 pose;
+    #pragma varyings
+    float3 origViewPos;
+    #pragma body
+    float3 vPos = in.origViewPos;
+    constexpr sampler studio(coord::normalized, address::clamp_to_edge, filter::linear);
+    constexpr sampler relief(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+    constexpr sampler brushed(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
+    float2 die = _surface.diffuseTexcoord;
+    float3 n = normalize(_surface.normal);
 
-        // Undo the view and carriage transforms so the grain stays on the metal.
-        float3 p = vPos + float3(0, pose.z, pose.w);
-        float3 north = float3(0, cos(pose.y), sin(pose.y));
-        float z = dot(p, float3(0, -north.z, north.y));
-        float3 local = float3(p.x * cos(pose.x) - z * sin(pose.x), dot(p, north),
-                              p.x * sin(pose.x) + z * cos(pose.x));
-        // Two oblique planes avoid a cylindrical seam at the poles. Mip filtering
-        // keeps the fine pits stable as the die moves through the highlight.
-        float3 grit = grainField.sample(brushed, (local.xy + local.z * float2(0.73, -0.41)) * 2.66).rgb
-                    + grainField.sample(brushed, (local.yz + local.x * float2(-0.51, 0.68)) * 2.21).rgb - 1.0;
-        float3 vis = dieVisibility.sample(relief, die + float2(10, 0)).rgb;
-        // Each probe was exposed in the same Cycles rig. Keep the surface
-        // texture in object space and its reflection in camera space.
-        float3 up = normalize(p);
-        float3 key = normalize(float3(-0.36, 0.55, 0.76));
-        float lean = length(n - up);
-        float grain = die.x >= 0.0 ? 0.065 : 0.026;
-        float3 micro = normalize(n + grain * grit);
-        float2 disc = micro.xy;
-        disc *= min(1.0, 0.977 / max(0.001, length(disc)));
-        float2 uv = 0.5 + float2(0.48, -0.48) * disc;
-        float3 color;
-        if (die.x >= 0.0) {
-            // A blasted face, polished bevel and occluded foot on the same raised die.
-            float3 frost = frostStudio.sample(studio, uv).rgb;
-            float3 bevel = bevelStudio.sample(studio, uv).rgb;
-            float tall = smoothstep(0.03, 0.92, die.y);
-            float shoulder = smoothstep(0.72, 0.90, die.y) * (1.0 - smoothstep(0.94, 1.0, die.y));
-            float light = max(0.0, dot(n, key));
-            float3 wall = bevel * (0.19 + 0.84 * tall) + 0.035 * tall * light;
-            wall += shoulder * (0.10 + 0.28 * light);
-            float face = smoothstep(0.945, 0.998, die.y);
-            color = mix(wall, frost * (0.87 + 0.16 * light), face);
-            // Carbon ink still has a grazing highlight and a raised, bevelled edge.
-            float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
-            float3 carbon = float3(0.007, 0.006, 0.005) + 0.024 * bevel + shoulder * 0.036 * light;
-            color = mix(color, carbon, ink);
-        } else if (die.x < -3.5 && die.x > -6.0) {
-            color = die.x < -4.5 ? satinStudio.sample(studio, uv).rgb * 0.51 : float3(0.005);
-        } else if (die.x < -2.5 && die.x > -6.0) {
-            float r = length(local.xz);
-            float3 steel = bevelStudio.sample(studio, uv).rgb;
-            // Turned finish: the streak faces the viewer whatever the ball's spin.
-            float front = z / max(0.001, length(float2(p.x, z)));
-            float streak = pow(max(0.0, front), 5.0) + 0.35 * pow(max(0.0, -front), 4.0);
-            steel = (0.16 + 0.34 * steel + 0.85 * streak * smoothstep(0.22, 0.46, r)) * float3(0.66, 0.61, 0.545);
-            float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
-            color = mix(satinStudio.sample(studio, uv).rgb * float3(0.16, 0.22, 0.32), steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
-        } else if (die.x < -1.5 && die.x > -6.0) {
-            color = satinStudio.sample(studio, uv).rgb * float3(0.56, 0.74, 1.0)
-                  * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
-        } else {
-            color = satinStudio.sample(studio, uv).rgb;
-            \(glass)
-            // A shallow rolled lip catches the upper-left softbox. Deep grooves
-            // stay dark, without a bright outline on both sides of every seam.
-            float roll = dot(n - up, key);
-            color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.028);
-            color *= 1.0 - 0.46 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
-            if (die.x < -6.0) {
-                float3 east = normalize(cross(north, n));
-                float2 light = float2(dot(key, east), dot(key, cross(n, east)));
-                float blocked = clamp(vis.r + 1.1 * dot(vis.gb - 0.5, light), 0.0, 1.0);
-                color *= 0.28 + 0.72 * pow(1.0 - blocked, 1.55);
-            }
+    // Undo the view and carriage transforms so the grain stays on the metal.
+    float3 p = vPos + float3(0, pose.z, pose.w);
+    float3 north = float3(0, cos(pose.y), sin(pose.y));
+    float z = dot(p, float3(0, -north.z, north.y));
+    float3 local = float3(p.x * cos(pose.x) - z * sin(pose.x), dot(p, north),
+                          p.x * sin(pose.x) + z * cos(pose.x));
+    // Two oblique planes avoid a cylindrical seam at the poles. Mip filtering
+    // keeps the fine pits stable as the die moves through the highlight.
+    float3 grit = grainField.sample(brushed, (local.xy + local.z * float2(0.73, -0.41)) * 2.66).rgb
+                + grainField.sample(brushed, (local.yz + local.x * float2(-0.51, 0.68)) * 2.21).rgb - 1.0;
+    float3 vis = dieVisibility.sample(relief, die + float2(10, 0)).rgb;
+    // View-normal MatCaps from scripts/bake-typeball-metal.py. Keep the
+    // surface texture in object space and its reflection in camera space.
+    float3 up = normalize(p);
+    float3 key = normalize(float3(-0.36, 0.55, 0.76));
+    float lean = length(n - up);
+    float grain = die.x >= 0.0 ? 0.065 : 0.026;
+    float3 micro = normalize(n + grain * grit);
+    float2 disc = micro.xy;
+    disc *= min(1.0, 0.977 / max(0.001, length(disc)));
+    float2 uv = 0.5 + float2(0.48, -0.48) * disc;
+    float3 color;
+    if (die.x >= 0.0) {
+        // A blasted face, polished bevel and occluded foot on the same raised die.
+        float3 frost = frostStudio.sample(studio, uv).rgb;
+        float3 bevel = bevelStudio.sample(studio, uv).rgb;
+        float tall = smoothstep(0.03, 0.92, die.y);
+        float shoulder = smoothstep(0.72, 0.90, die.y) * (1.0 - smoothstep(0.94, 1.0, die.y));
+        float light = max(0.0, dot(n, key));
+        // Dark recessed foot, warm nickel face and a narrow light-facing chamfer.
+        float3 wall = bevel * (0.05 + 0.68 * tall) + 0.018 * tall * light;
+        wall += shoulder * (0.025 + 0.63 * light * light);
+        float face = smoothstep(0.945, 0.998, die.y);
+        float3 nickel = frost * (0.92 + 0.15 * light);
+        color = mix(wall, nickel, face);
+        // The chosen die is ivory and its neighbours recede, so it reads through the lens.
+        float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
+        float3 ivory = float3(0.86, 0.76, 0.56) * (0.62 + 0.50 * light) + 0.12 * frost;
+        color = mix(color, mix(wall * float3(0.95, 0.86, 0.68), ivory, smoothstep(0.90, 0.985, die.y)), ink);
+        if (selectedSlot >= 0.0) color *= mix(0.80, 1.0, ink);
+    } else if (die.x < -3.5 && die.x > -6.0) {
+        color = die.x < -4.5 ? bevelStudio.sample(studio, uv).rgb * 0.68 : float3(0.005);
+    } else if (die.x < -2.5 && die.x > -6.0) {
+        float r = length(local.xz);
+        float3 steel = bevelStudio.sample(studio, uv).rgb;
+        // Turned finish: the streak faces the viewer whatever the ball's spin.
+        float front = dot(float2(p.x, z), float2(-0.33, 0.944)) / max(0.001, r);
+        float streak = pow(max(0.0, front), 3.0) + 0.35 * pow(max(0.0, -front), 4.0);
+        steel = (0.22 + 0.25 * steel + 0.79 * streak * smoothstep(0.23, 0.36, r)) * float3(0.79, 0.74, 0.65);
+        steel *= 1.0 - 0.84 * smoothstep(0.488, 0.508, r);
+        float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
+        color = mix(satinStudio.sample(studio, uv).rgb * 0.48 + 0.008, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
+    } else if (die.x < -1.5 && die.x > -6.0) {
+        color = satinStudio.sample(studio, uv).rgb
+              * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
+    } else {
+        color = satinStudio.sample(studio, uv).rgb;
+        // A shallow rolled lip catches the upper-left softbox. Deep grooves
+        // stay dark, without a bright outline on both sides of every seam.
+        float roll = dot(n - up, key);
+        color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.16);
+        color *= 1.0 - 0.76 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
+        if (die.x < -6.0) {
+            float3 east = normalize(cross(north, n));
+            float2 light = float2(dot(key, east), dot(key, cross(n, east)));
+            float blocked = clamp(vis.r + 1.1 * dot(vis.gb - 0.5, light), 0.0, 1.0);
+            color *= 0.16 + 0.84 * pow(1.0 - blocked, 2.1);
         }
-        // The lower seat and fork hide part of the light. Stay in carriage
-        // space while the engraved panels rotate through the contact area.
-        float2 seat = vPos.xy;
-        float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
-        float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
-        _surface.diffuse.rgb = color * (1.0 - 0.15 * rim - 0.12 * base) * (1.0 + grain * 2.3 * grit.z);
-        """
     }
+    // The lower seat and fork hide part of the light. Stay in carriage
+    // space while the engraved panels rotate through the contact area.
+    float2 seat = vPos.xy;
+    float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
+    float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
+    _surface.diffuse.rgb = color * (1.0 - 0.18 * rim - 0.15 * base) * (1.0 + grain * 2.3 * grit.z);
+    """
 
     private func setupScene() {
         scene.background.contents = UIColor.clear
@@ -363,28 +357,16 @@ final class SelectricElement: UIView {
         scene.rootNode.addChildNode(camNode)
 
         ballMaterial.lightingModel = .constant
-        ballMaterial.shaderModifiers = [.surface: Self.metalFinish(magnified: false)]
-        magMaterial.lightingModel = .constant
-        magMaterial.shaderModifiers = [.geometry: Self.magnifyGeometry, .surface: Self.metalFinish(magnified: true)]
+        ballMaterial.shaderModifiers = [.geometry: Self.lensGeometry, .surface: Self.metalFinish]
         guard loadMap("grain", as: "grainField", color: false),
               loadMap("satin", as: "satinStudio", color: true),
               loadMap("face", as: "frostStudio", color: true),
-              loadMap("edge", as: "bevelStudio", color: true),
-              loadMap("optic", as: "glassStudio", color: true) else { return }
+              loadMap("edge", as: "bevelStudio", color: true) else { return }
         ballNode.geometry = TypeWheelAssetCache.mesh("shell")
         ballNode.geometry?.materials = [ballMaterial]
         ballNode.addChildNode(diesNode)
         carriagePivot.addChildNode(ballNode)
         scene.rootNode.addChildNode(carriagePivot)
-
-        // Second pass of the same meshes, projected into the lens aperture.
-        magBall.geometry = TypeWheelAssetCache.mesh("shell")
-        magBall.geometry?.materials = [magMaterial]
-        magBall.renderingOrder = 10
-        magDies.renderingOrder = 10
-        magBall.addChildNode(magDies)
-        magPivot.addChildNode(magBall)
-        scene.rootNode.addChildNode(magPivot)
     }
 
     // MARK: - Wheel Switching & Key Selection
@@ -458,8 +440,6 @@ final class SelectricElement: UIView {
         let assets = cache.wheelAssets(for: wheel, loader: textureLoader)
         if let geometry = assets.mesh {
             geometry.materials = [ballMaterial]
-            magDies.geometry = geometry.copy() as? SCNGeometry
-            magDies.geometry?.materials = [magMaterial]
         }
         if let occlusion = assets.occlusion {
             let property = SCNMaterialProperty(contents: occlusion)
@@ -471,33 +451,80 @@ final class SelectricElement: UIView {
         // 换球途中已有新键在转：保留它的转动与目标字模，不抢回首页字。
         guard travelTime == 0 else {
             if awaitingStrike { inkAmount = 0 }
-            for material in materials { material.setValue(NSNumber(value: inkAmount), forKey: "inkAmount") }
+            for material in materials { material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount") }
             return
         }
         let selected = ink.cell(on: wheel)
         if let cell = selected ?? SelectricCharacterMap(wheel.home, on: wheel) {
             yaw = cell.yaw
             tilt = cell.tilt
-            let printed = selected != nil && !awaitingStrike && !(strikeActive && strikeStrength == 1)
+            let printed = selected != nil && !awaitingStrike && !inkOnArrival && !(strikeActive && strikeStrength == 1)
             inkAmount = printed ? 1 : 0
+            inkOnArrival = false
             highlight(cell, inked: selected != nil, resetInk: false)
         }
         applyTransforms()
     }
 
     private func highlight(_ cell: SelectricCharacterMap, inked: Bool = true, resetInk: Bool = true) {
-        fallback.text = cell.glyph
+        fallback.text = secure ? "" : cell.glyph
+        fallback.alpha = (inked && previousInk == nil) ? 1 : 0.25
         let slot = inked ? cell.slot : -1
-        // 同一个字再打，一直是黑的。
+        // 同一个字再打，一直是亮的。
         if resetInk, slot != inkedSlot { inkAmount = 0 }
         inkedSlot = slot
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
         for material in materials {
-            material.setValue(NSNumber(value: inkAmount), forKey: "inkAmount")
+            material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
             material.setValue(NSNumber(value: Float(slot)), forKey: "selectedSlot")
         }
         SCNTransaction.commit()
+    }
+
+    /// 立即转向目标字符，但在手指确认前不提前亮字。
+    func preview(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval) {
+        if secure { return }
+        if previousInk == nil { previousInk = ink }
+        ink = SelectricInk()
+        if !select(key, at: now, duration: duration) { showRestingDie(at: now) }
+    }
+
+    func finishPreview(commit: Bool, at now: CFTimeInterval) {
+        guard let previous = previousInk else { return }
+        previousInk = nil
+        if commit {
+            fallback.alpha = inkedSlot >= 0 ? 1 : 0.25
+            applyTransforms()
+        } else {
+            ink = previous
+            showRestingDie(at: now)
+        }
+    }
+
+    func clearPrintedDie(at now: CFTimeInterval) {
+        previousInk = nil
+        ink = SelectricInk()
+        showRestingDie(at: now)
+    }
+
+    /// R49 移动光标：不敲击，静默转到光标前字符并点亮。
+    func showCursorCharacter(context: String?, at now: CFTimeInterval) {
+        previousInk = nil
+        ink = SelectricInk()
+        if !secure { _ = ink.point(before: context, on: pendingWheel ?? activeWheel, initial: PinyinInitial.of) }
+        showRestingDie(at: now)
+    }
+
+    private func showRestingDie(at now: CFTimeInterval) {
+        let wheel = pendingWheel ?? activeWheel
+        let restored = ink.cell(on: wheel)
+        guard let target = restored ?? SelectricCharacterMap(wheel.home, on: wheel) else { return }
+        hasSelection = restored != nil
+        awaitingStrike = false
+        let duration: CFTimeInterval = UIAccessibility.isReduceMotionEnabled ? 0 : 0.086
+        let deferred = aim(at: target, inked: restored != nil, now: now, duration: duration)
+        if restored != nil, !deferred, duration > 0 { inkOnArrival = true }
     }
 
     /// 返回字球是否有这个字。
@@ -506,13 +533,22 @@ final class SelectricElement: UIView {
         let wheel = pendingWheel ?? activeWheel
         if key == FunctionKeyID.return {
             ink = SelectricInk()
+            awaitingStrike = false
+            hasSelection = true
             if let home = SelectricCharacterMap(wheel.home, on: wheel) {
                 aim(at: home, inked: false, now: now, duration: duration * 2.6)
             }
             return false
         }
-        if secure { return false }
-        guard let angles = ink.select(key, on: wheel) else { return false }
+        if secure {
+            hasSelection = false
+            return false
+        }
+        guard let angles = ink.select(key, on: wheel) else {
+            hasSelection = false
+            return false
+        }
+        hasSelection = true
         awaitingStrike = duration > 0
         aim(at: angles, inked: true, now: now, duration: duration, audible: true)
         return true
@@ -523,10 +559,18 @@ final class SelectricElement: UIView {
         onSound?(.reverse)
         let restored = ink.restore(before: secure ? nil : context, on: wheel)
         awaitingStrike = false
+        hasSelection = true
         guard let angles = restored ?? SelectricCharacterMap(wheel.home, on: wheel) else { return }
         let reduced = UIAccessibility.isReduceMotionEnabled
-        aim(at: angles, inked: restored != nil, now: now, duration: reduced ? 0 : 0.086)
-        inkOnArrival = restored != nil && !reduced
+        let deferred = aim(at: angles, inked: restored != nil, now: now, duration: reduced ? 0 : 0.086)
+        if deferred {
+            strikeActive = false
+            strikeDepth = 0
+            ribbonLift = 0
+            inkOnArrival = false
+            return
+        }
+        inkOnArrival = restored != nil && !reduced && inkAmount < 1
         if !reduced {
             // A short take-up impulse, with no second print action.
             strikeStart = now
@@ -535,7 +579,8 @@ final class SelectricElement: UIView {
         }
     }
 
-    private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval, audible: Bool = false) {
+    @discardableResult
+    private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval, audible: Bool = false) -> Bool {
         advance(to: now)
         inkOnArrival = false
         if waitingForStrike || exchange != nil {
@@ -556,6 +601,11 @@ final class SelectricElement: UIView {
                 pendingWheel = nil
                 dropDepth = 0
             }
+            if pendingWheel != nil {
+                startTime = now
+                travelTime = 0
+                return true
+            }
         }
         strikeActive = false
         strikeDepth = 0
@@ -575,12 +625,12 @@ final class SelectricElement: UIView {
         travelTime = duration
         startTime = now
         if duration == 0 {
-            // 没有击打动画（减弱动态效果），立即是黑的。
             if inked { inkAmount = 1 }
             yaw = destinationYaw
             tilt = destinationTilt
             applyTransforms()
         }
+        return false
     }
 
     private func settleExchange() {
@@ -592,7 +642,7 @@ final class SelectricElement: UIView {
     }
 
     func strike(at now: CFTimeInterval) {
-        guard !secure, !UIAccessibility.isReduceMotionEnabled else { return }
+        guard !secure, hasSelection, !UIAccessibility.isReduceMotionEnabled else { return }
         // Input stays immediate. The die must be aligned at contact and after the wheel swap.
         let alignment = startTime + travelTime
         strikeStrength = 1
@@ -699,84 +749,110 @@ final class SelectricElement: UIView {
         let pitch = tilt - 0.089 * strike
         let spin = yaw
         let pose = SCNVector4(spin, pitch, -offset.y, Self.cameraDistance - offset.z)
+        let lens: Float = showsLoupe ? 1 : 0
+        renderedLensEnabled = lens
         for material in materials {
-            material.setValue(NSNumber(value: inkAmount), forKey: "inkAmount")
+            material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
             material.setValue(NSValue(scnVector4: pose), forKey: "pose")
+            material.setValue(NSNumber(value: lens), forKey: "lensEnabled")
         }
         carriagePivot.eulerAngles = SCNVector3(pitch, 0, 0)
         // Ball spins cleanly around its local polar axis (Y)
         ballNode.eulerAngles = SCNVector3(0, spin, 0)
-        // The lens follows the face of the die through the strike, but never spins.
-        let loupeY: Float? = secure ? nil : offset.y + sin(0.089 * strike)
-        renderedLoupeY = loupeY
-        magPivot.isHidden = loupeY == nil
-        magPivot.position = offset
-        magPivot.eulerAngles = SCNVector3(pitch, 0, 0)
-        magBall.eulerAngles = SCNVector3(0, spin, 0)
-        magMaterial.setValue(NSNumber(value: loupeY ?? 0), forKey: "loupeAxisY")
-        loupeMountView.isHidden = loupeY == nil || scnView.isHidden
-        loupeMountView.loupeY = loupeY
+        lensEdgeView.isHidden = !showsLoupe || scnView.isHidden
         SCNTransaction.commit()
         scnView.setNeedsDisplay()
     }
 }
 
-/// Premultiplied overlay of the Blender lens mount in display space, matching Android's downsample pass.
-private final class LoupeMountView: UIView {
-    var loupeY: Float? { didSet { setNeedsDisplay() } }
-    private var image: CGImage?
+/// R49 汉字的拼音首字母：用系统 CoreFoundation 拼音转换，不带字典。
+enum PinyinInitial {
+    static func of(_ scalar: Unicode.Scalar) -> Character? {
+        guard scalar.properties.isIdeographic else { return nil }
+        let mutable = NSMutableString(string: String(scalar))
+        CFStringTransform(mutable, nil, kCFStringTransformToLatin, false)
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        guard let first = (mutable as String).uppercased().first,
+              first.isASCII, ("A"..."Z").contains(first) else { return nil }
+        return first
+    }
+}
+
+/// Premultiplied overlay of the fixed lens's ground edge in display sRGB space,
+/// matching Android's DOWNSAMPLE_FRAGMENT pass. Cached per pixel size.
+private final class LensEdgeView: UIView {
+    private let imageView = UIImageView()
+    private var lastSize: (Int, Int)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
         backgroundColor = .clear
         isUserInteractionEnabled = false
-        if let url = TypewriterSkin.artwork("typeball-loupe", extension: "png") {
-            image = UIImage(contentsOfFile: url.path)?.cgImage
-        }
+        imageView.contentMode = .scaleToFill
+        addSubview(imageView)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private static func smoothstep(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView.frame = bounds
+        let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : (window?.screen.scale ?? 2)
+        let w = Int((bounds.width * scale).rounded())
+        let h = Int((bounds.height * scale).rounded())
+        guard w > 0, h > 0 else { return }
+        if lastSize?.0 == w, lastSize?.1 == h { return }
+        lastSize = (w, h)
+        imageView.image = Self.makeImage(width: w, height: h, scale: scale)
+    }
+
+    private static func smoothstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
         let t = min(1, max(0, (x - a) / (b - a)))
         return t * t * (3 - 2 * t)
     }
 
-    override func draw(_ rect: CGRect) {
-        guard let loupeY, let image, bounds.width > 0, bounds.height > 0 else { return }
-        let h = bounds.height
-        let scalePt = h / SelectricLayout.Keybed.cameraSpan
-        let elementRadius = SelectricLayout.Keybed.elementRadius
-        let kPt = scalePt / elementRadius
-        let cx = bounds.width / 2
-        let cy = bounds.height / 2 - CGFloat(loupeY) * scalePt
-        let deltaP = max(CGFloat(loupeY), 0) * elementRadius
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        ctx.interpolationQuality = .high
-
-        func drawSlice(px0: CGFloat, px1: CGFloat) {
-            let clipX0 = max(px0, -30.5), clipX1 = min(px1, 30.5)
-            guard clipX1 > clipX0 else { return }
-            let shift = kPt * deltaP * Self.smoothstep(16.5, 25.0, abs((px0 + px1) / 2))
-            let full = CGRect(x: cx - 32 * kPt, y: cy - 20 * kPt + shift, width: 64 * kPt, height: 40 * kPt)
-            let clip = CGRect(x: cx + clipX0 * kPt, y: cy - 17.3 * kPt + shift,
-                              width: (clipX1 - clipX0) * kPt, height: 34.6 * kPt).intersection(bounds)
-            guard !clip.isNull, !clip.isEmpty else { return }
-            ctx.saveGState()
-            ctx.clip(to: clip)
-            ctx.draw(image, in: full)
-            ctx.restoreGState()
-        }
-
-        if deltaP == 0 {
-            drawSlice(px0: -32, px1: 32)
-        } else {
-            let strips = 64, step = 64.0 / CGFloat(strips)
-            for i in 0..<strips {
-                let x0 = -32 + CGFloat(i) * step
-                drawSlice(px0: x0, px1: x0 + step)
+    static func makeImage(width: Int, height: Int, scale: CGFloat) -> UIImage? {
+        let lensRadius: Float = 0.56
+        let px = Float(SelectricLayout.Keybed.cameraSpan) / Float(height)
+        let ulx: Float = -0.6, uly: Float = 0.8
+        let halfW = Float(width) * 0.5
+        let halfH = Float(height) * 0.5
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            // OpenGL gl_FragCoord.y points up; bitmap row 0 is at the top.
+            let qy = (halfH - (Float(y) + 0.5)) * px
+            for x in 0..<width {
+                let qx = ((Float(x) + 0.5) - halfW) * px
+                let r = sqrt(qx * qx + qy * qy)
+                let invR = 1 / max(r, 0.001)
+                let ul = (qx * ulx + qy * uly) * invR
+                let e = (r - lensRadius) / px
+                let bev = exp(-e * e / 1.1)
+                let inner = exp(-(e + 2.4) * (e + 2.4) / 2.2)
+                let outer = exp(-(e - 2.2) * (e - 2.2) / 3.5)
+                let dark = 0.42 * inner + 0.26 * outer
+                var glow = bev * (0.10 + 0.62 * pow(max(ul, 0), 1.5) + 0.36 * pow(max(-ul, 0), 2.0))
+                let k = r / lensRadius
+                glow += 0.42 * smoothstep(0.80, 0.85, k) * (1 - smoothstep(0.90, 0.94, k)) * smoothstep(0.72, 0.95, ul)
+                glow += 0.16 * smoothstep(0.84, 0.95, k) * (1 - smoothstep(0.95, 1.0, k)) * smoothstep(0.80, 0.97, -ul)
+                glow = min(1, max(0, glow))
+                let alpha = min(1, max(0, glow + dark * (1 - glow)))
+                guard alpha > 0.001 else { continue }
+                let o = (y * width + x) * 4
+                bytes[o] = UInt8((0.88 * glow * 255).rounded())
+                bytes[o + 1] = UInt8((0.94 * glow * 255).rounded())
+                bytes[o + 2] = UInt8((1.00 * glow * 255).rounded())
+                bytes[o + 3] = UInt8((alpha * 255).rounded())
             }
         }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                               bytesPerRow: width * 4, space: space,
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        return UIImage(cgImage: cg, scale: scale, orientation: .up)
     }
 }

@@ -32,7 +32,9 @@ final class SettingsViewController: UIViewController {
         controls.actions.onSound = { [weak self] in self?.settings.setSoundEnabled($0) }
         controls.actions.onHaptics = { [weak self] in self?.settings.hapticsEnabled = $0 }
         controls.actions.onHoldForSymbols = { [weak self] in self?.settings.holdForSymbols = $0 }
+        controls.actions.onNumberHintsOnly = { [weak self] in self?.settings.numberHintsOnly = $0 }
         controls.actions.onKeyPreview = { [weak self] in self?.settings.keyPreviewEnabled = $0 }
+        controls.actions.onLoupe = { [weak self] in self?.settings.loupeEnabled = $0 }
         // 试打页每次出现都重读设置并配置引擎，这里只需写入。
         controls.actions.onLearnsWords = { [weak self] in self?.settings.learnsWords = $0 }
         controls.actions.onFuzzy = { [weak self] in self?.settings.fuzzyPinyin = $0 }
