@@ -42,8 +42,8 @@ final class CandidateBarView: UIView {
     } }
     /// 打中文时候选的点击高度：至少 40 pt，横屏的矮栏至少 32 pt，超出部分伸进键区上方的字球槽。
     var touchHeight: CGFloat { max(bounds.height, bounds.height >= 30 ? 40 : 32) }
-    /// Candidates scroll across the casting's slot dividers; the housing hides them.
-    var onComposing: ((Bool) -> Void)?
+    /// 候选栏内容换了（打中文与否随之改变）。
+    var onComposing: (() -> Void)?
     var onUndo: (() -> Void)?
     private(set) var undoTitle: String?
     /// R32.1 系统的粘贴按钮：点它不弹系统询问，键盘在点之前读不到内容。
@@ -146,7 +146,7 @@ final class CandidateBarView: UIView {
         preeditLabel.isHidden = pinyinRow.isHidden
         expand.isHidden = pinyinRow.isHidden || pinyin.isEmpty
         retry.isHidden = cursor || composing || !isUnavailable
-        onComposing?(!pinyinRow.isHidden || !retry.isHidden || deleting || hinting) // 长提示压过分隔线。
+        onComposing?()
     }
     func setPinyin(preedit: String, candidates: [String]) {
         guard preedit != self.preedit || candidates != pinyin else { return }
@@ -744,7 +744,6 @@ public final class TypistKeyboardContainerView: UIView {
         let next = SelectricSideKey(showsGlobe: showsGlobe, showsLanguageKey: showsLanguageKey)
         guard sideKey != next else { return }
         sideKey = next
-        chassis.setHousing(next)
         keyboardView.setSideKey(next)
         setNeedsLayout()
     }
@@ -843,7 +842,6 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.onWord = { [weak self] in self?.onCandidateSelected?($0) }
         candidateBar.onComposing = { [weak self] in
             guard let self else { return }
-            chassis.coversDividers = $0
             onPinyinChange?(!candidateBar.preedit.isEmpty)
         }
         candidateBar.onPinyinCandidate = { [weak self] in self?.onPinyinCandidate?($0) }

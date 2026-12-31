@@ -35,27 +35,23 @@ internal fun openingCornerY(bay: LayoutRect, barHeight: Float, compactLandscape:
     return if (compactLandscape) 9.3f * bay.height / 56 else 6 * sy + 3.3f * (bay.height - 12 * sy) / 44
 }
 
-/** The fixed sockets, cast shadows and formed badge share one Cycles pass. */
+/** The printed casting: candidate strip, type-ball bay and the plain deck. */
 internal class SelectricChassis(private val context: Context) {
     private val paint = bitmapPaint()
     private val gradient = Paint()
     private val rect = RectF()
-    private var housing = "housing"
     var colors = KeyboardColors.LIGHT
         set(value) {
             field = value
             rimHeight = 0f
             wellKey = ""
-            seamKey = ""
             well = null
-            seam = null
         }
     private var rimHeight = 0f
     private var rimBottom = 0f
     private var well: Bitmap? = null
     private var wellKey = ""
-    var coversDividers = false
-    /** Empty where the housing is drawn whole (landscape, tablets, tall phones). */
+    /** Empty in landscape, which has its own layout. */
     private var bands = emptyList<Band>()
     private var barHeight = 0f
     private var compactLandscape = false
@@ -74,22 +70,12 @@ internal class SelectricChassis(private val context: Context) {
     private val bandTarget = RectF()
     private val srcSlice = Rect()
     private val dstSlice = RectF()
-    private var seam: Bitmap? = null
-    private var seamKey = ""
-
-    fun setHousing(showsSideKey: Boolean) {
-        housing = if (showsSideKey) "housing" else "housing-wide"
-    }
-
-    /** Slot numbers and band edges do not depend on the side key. */
     fun setGeometry(metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
         barHeight = metrics.bar.height
         compactLandscape = keybed.compactLandscape
         spanLeftDp = keybed.bay.minX
         spanRightDp = keybed.bay.maxX
-        bands = if (keybed.usesVerticalBands && !compactLandscape) {
-            housingBands(keybed, barHeight, metrics.casting.height)
-        } else emptyList()
+        bands = if (compactLandscape) emptyList() else housingBands(keybed, barHeight, metrics.casting.height)
         bedTop = metrics.bed.minY
         bay = keybed.bay
         slot = keybed.candidateSlot
@@ -97,94 +83,31 @@ internal class SelectricChassis(private val context: Context) {
         recessBuilt = false
     }
 
-    /** Source [s0]..[s1] drawn at [d0]..[d1]; [cross] is a second source strip blended in from top to bottom. */
-    private class Band(
-        val s0: Float, val s1: Float, val d0: Float, val d1: Float,
-        val cross: Pair<Float, Float>? = null, val badgePatch: Boolean = false
-    )
+    /** Source [s0]..[s1] drawn at [d0]..[d1]. */
+    private class Band(val s0: Float, val s1: Float, val d0: Float, val d1: Float)
 
-    // Source bands are in 390x420 reference points (the 1170x1260 render at 3x).
-    // Caps holding bore corners and rims keep their sy scale; only straight bore
-    // walls and plain enamel strips stretch, so adjacent bands meet continuously.
+    // 390×420 源图分段画入：候选条、打字舱（上下沿保持纵向比例，只拉直壁）、其下一整块素机身。
     private fun housingBands(kb: SelectricLayout.Keybed, barHeight: Float, castingHeight: Float): List<Band> {
         val sy = barHeight / 38
-        val bands = ArrayList<Band>()
-        fun add(s0: Float, s1: Float, d0: Float, d1: Float) {
-            if (s1 > s0 + 0.001f && d1 > d0 + 0.001f) bands.add(Band(s0, s1, d0, d1))
-        }
-        add(0f, 38f, 0f, barHeight)
         val bayBottom = barHeight + kb.bay.height
-        add(38f, 44f, barHeight, barHeight + 6 * sy)
-        add(44f, 88f, barHeight + 6 * sy, bayBottom - 6 * sy)
-        add(88f, 94f, bayBottom - 6 * sy, bayBottom)
-        val rowStart = intArrayOf(0, 10, 19, 28)
-        val row0TopCut = barHeight + kb.keys[0].minY - 1.6f * sy
-        if (row0TopCut > bayBottom + 0.001f) {
-            // Clean enamel strips cross-faded across the whole gap. Source 94 and
-            // 113.05 meet the bay bottom cap and row-0 top cap without a tone step.
-            bands.add(Band(95.2f, 96.9f, bayBottom, row0TopCut, 111.6f to 112.95f, badgePatch = kb.showsBadge))
-        }
-        for (r in 0 until 4) {
-            // 10 键页的第二排没有源图：借第一排的插座带，目标位置仍用第二排自己的几何。
-            val sourceRow = if (r == 1 && kb.secondRowTen) 0 else r
-            val topSource = 114.65f + sourceRow * 51
-            val bottomSource = topSource + 43.9f
-            val key = kb.keys[rowStart[r]]
-            val top = barHeight + key.minY
-            val bottom = barHeight + key.maxY
-            add(topSource - 1.6f, topSource + 8, top - 1.6f * sy, top + 8 * sy)
-            add(topSource + 8, bottomSource - 8, top + 8 * sy, bottom - 8 * sy)
-            add(bottomSource - 8, bottomSource + 2.8f, bottom - 8 * sy, bottom + 2.8f * sy)
-            if (r < 3) {
-                val nextTop = barHeight + kb.keys[rowStart[r + 1]].minY
-                add(bottomSource + 2.8f, topSource + 51 - 1.6f, bottom + 2.8f * sy, nextTop - 1.6f * sy)
-            }
-        }
-        add(314.35f, 420f, barHeight + kb.keys[31].maxY + 2.8f * sy, castingHeight)
-        return bands
+        return listOf(
+            Band(0f, 38f, 0f, barHeight),
+            Band(38f, 44f, barHeight, barHeight + 6 * sy),
+            Band(44f, 88f, barHeight + 6 * sy, bayBottom - 6 * sy),
+            Band(88f, 94f, bayBottom - 6 * sy, bayBottom),
+            Band(94f, 420f, bayBottom, castingHeight),
+        ).filter { it.s1 > it.s0 + 0.001f && it.d1 > it.d0 + 0.001f }
     }
 
     /**
-     * The badge at its original sy scale in a small source patch; only the outer margin
-     * (outside the badge box) is feathered into the cross-faded background.
-     */
-    private fun drawBadgePatch(canvas: Canvas, image: Bitmap, d0: Float, d1: Float, barHeight: Float, density: Float) {
-        val sx = rect.width() / 390 // pixels per source point
-        val sy = barHeight / 38 * density
-        val w = 61f * sx
-        val h = 10.5f * sy
-        if (h > (d1 - d0 + 0.001f) * density) return
-        val x = rect.left + 164.35f * sx
-        val y = (d0 * density + d1 * density - h) / 2
-        canvas.save()
-        canvas.clipRect(x, y, x + w, y + h)
-        canvas.saveLayer(x, y, x + w, y + h, null)
-        bandTarget.set(rect.left, y - 99f * sy, rect.right, y - 99f * sy + 420 * sy)
-        canvas.drawArt(image, bandTarget, paint)
-        val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
-        /** Alpha 0 at the outer edge (x0, y0), 1 at the inner one. */
-        fun fade(x0: Float, y0: Float, x1: Float, y1: Float, left: Float, top: Float, right: Float, bottom: Float) {
-            mask.shader = LinearGradient(x0, y0, x1, y1, 0, -0x1000000, Shader.TileMode.CLAMP)
-            canvas.drawRect(left, top, right, bottom, mask)
-        }
-        val fx = 3.5f * sx
-        val fy = 0.45f * sy
-        fade(x, 0f, x + fx, 0f, x, y, x + fx, y + h)
-        fade(x + w, 0f, x + w - fx, 0f, x + w - fx, y, x + w, y + h)
-        fade(0f, y, 0f, y + fy, x, y, x + w, y + fy)
-        fade(0f, y + h, 0f, y + h - fy, x, y + h - fy, x + w, y + h)
-        canvas.restore()
-        canvas.restore()
-    }
-
-    /**
-     * [rect] is the casting, in pixels. Horizontally split at source x = 11 and 379 (the bay/key
-     * socket span): outer margins stretch into the side wings without moving socket edges, and
-     * the middle maps linearly to [spanLeftDp, spanRightDp] so sockets always align with keys.
+     * [rect] is the casting, in pixels. Horizontally split at source x = 11 and 379 (the bay's
+     * edges): outer margins stretch into the side wings, and the middle maps linearly to
+     * [spanLeftDp, spanRightDp] so the bay keeps its frame.
      */
     private fun drawBand(
-        canvas: Canvas, image: Bitmap, s0: Float, s1: Float, d0: Float, d1: Float, density: Float, overlap: Float = 0.4f
+        canvas: Canvas, image: Bitmap, s0: Float, s1: Float, d0: Float, d1: Float, density: Float
     ) {
+        val overlap = 0.4f
         val a = (d1 - d0) / (s1 - s0)
         val b = d0 - a * s0
         val top = max(0f, d0 - overlap) * density
@@ -215,36 +138,6 @@ internal class SelectricChassis(private val context: Context) {
         canvas.restore()
     }
 
-    /** The blended gap is composed once per size, like the well: no layer per frame. */
-    private fun drawSeam(canvas: Canvas, image: Bitmap, band: Band, barHeight: Float, density: Float) {
-        val cross = band.cross ?: return
-        val top = floor(band.d0 * density)
-        val width = rect.width().roundToInt()
-        val height = (ceil(band.d1 * density) - top).toInt()
-        if (width <= 0 || height <= 0) return
-        val key = "$housing,$width,$height,${band.s0},${band.d0},${band.d1}"
-        if (key != seamKey) {
-            seamKey = key
-            seam = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                val layer = Canvas(it)
-                layer.translate(0f, -top)
-                drawBand(layer, image, band.s0, band.s1, band.d0, band.d1, density, overlap = 0f)
-                layer.saveLayer(null, null)
-                drawBand(layer, image, cross.first, cross.second, band.d0, band.d1, density, overlap = 0f)
-                val ramp = Paint().apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-                    shader = LinearGradient(
-                        0f, band.d0 * density, 0f, band.d1 * density, 0, -0x1000000, Shader.TileMode.CLAMP
-                    )
-                }
-                layer.drawRect(rect.left, top, rect.right, top + height, ramp)
-                layer.restore()
-                if (band.badgePatch) drawBadgePatch(layer, image, band.d0, band.d1, barHeight, density)
-            }
-        }
-        canvas.drawBitmap(seam!!, rect.left, top, null)
-    }
-
     /**
      * Feather the ends of the metal into the lighter ivory rim, outside the switch
      * openings and candidate strip. The app has a continuous lower deck.
@@ -266,16 +159,13 @@ internal class SelectricChassis(private val context: Context) {
     fun draw(canvas: Canvas, casting: LayoutRect, bedMaxY: Float, extendsBelowKeys: Boolean, density: Float) {
         rect.set(casting, density)
         if (rect.isEmpty) return
-        val image = Art.load(context, housing, colors.dark)
+        val image = Art.load(context, "housing", colors.dark)
         if (compactLandscape) {
-            // R49 素机壳面：只取图底部没有插座的一段铺满。
+            // R49 素机身：只取图下部的一段铺满。
             srcSlice.set(0, image.height * 337 / 420, image.width, image.height * 413 / 420)
             canvas.drawBitmap(image, srcSlice, rect, paint)
-        } else if (bands.isEmpty()) canvas.drawArt(image, rect, paint)
-        for (band in bands) {
-            if (band.cross != null) drawSeam(canvas, image, band, barHeight, density)
-            else drawBand(canvas, image, band.s0, band.s1, band.d0, band.d1, density)
         }
+        for (band in bands) drawBand(canvas, image, band.s0, band.s1, band.d0, band.d1, density)
         val height = bedMaxY * density
         if (height <= 0) return
         finishEdges(rect.width(), height, extendsBelowKeys)
@@ -288,7 +178,7 @@ internal class SelectricChassis(private val context: Context) {
         val w = rect.width().roundToInt()
         val h = (barHeight * density).roundToInt()
         if (w <= 0 || h <= 0) return
-        val key = "$w,$h,$coversDividers,${colors.paper}"
+        val key = "$w,$h,${colors.paper}"
         if (key != wellKey) {
             wellKey = key
             well = drawWell(w, h, rect.width(), barHeight * density)
@@ -370,13 +260,6 @@ internal class SelectricChassis(private val context: Context) {
         val sy = exactHeight / 38
         canvas.scale(sx, sy)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        // Paint the four menu studs over with the strip's paper colour, always.
-        fill.color = colors.paper
-        canvas.drawRect(21f, 9f, 41f, 29f, fill)
-        if (coversDividers) {
-            // Paint the strip's paper over its two printed slot dividers, under the shade.
-            for (x in listOf(154f, 257f)) canvas.drawRect(x - 2, 9f, x + 2, 29f, fill)
-        }
         val aperture = RectF(12.7f, 4.5f, 377.3f, 33.5f)
         val edge = Path().apply { addRoundRect(aperture, 6f, 6f, Path.Direction.CW) }
         // A narrow illuminated lower lip and an occluded upper wall.
@@ -419,18 +302,13 @@ internal class SelectricChassis(private val context: Context) {
 }
 
 /** One key cap: the ten rendered travel frames with its legend, symbol and latch lamp. */
-internal class SelectricKeycap(private val context: Context, private var shape: Shape) {
+internal class SelectricKeycap(private val context: Context, private val shape: Shape) {
     internal enum class Shape(val art: String) {
-        IVORY("ivory"), HOME("home"), SHIFT("shift"), MODE("mode"), GLOBE("globe"), SPACE("space"),
-        ENTER("return"), WIDE_SPACE("space-wide");
+        IVORY("ivory"), NAVY("navy"), ENTER("return");
 
         companion object {
             operator fun invoke(slot: Int) = when (slot) {
-                13, 16 -> HOME
-                19, 27 -> SHIFT
-                28 -> MODE
-                29 -> GLOBE
-                30 -> SPACE
+                19, 27, 28, 29 -> NAVY
                 31 -> ENTER
                 else -> IVORY
             }
@@ -463,14 +341,9 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     private var hint: String? = null
     private var id = ""
     private var depth = 0f
-    private val ink get() = if (shape == Shape.IVORY || shape == Shape.HOME) colors.letterInk else colors.functionInk
+    private val ink get() = if (shape == Shape.IVORY) colors.letterInk else colors.functionInk
     private val paint = bitmapPaint()
     private val rect = RectF()
-
-    fun setSpaceWidth(wide: Boolean) {
-        shape = if (wide) Shape.WIDE_SPACE else Shape.SPACE
-        strip = null
-    }
 
     fun setLatch(active: Boolean): Boolean {
         if (latched == active) return false
@@ -504,34 +377,33 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         if (isHidden || face.isEmpty || frames.size != 10) return
         val w = face.width
         val h = face.height
-        val gutter = frames[0].width / 3f - 2
-        val outsetX = w / gutter
-        val outsetY = 2.05f * h / 43.9f
+        // R52：帽条四周的余量（投影）固定 dp 数。
         rect.set(
-            (face.minX - outsetX) * density, (face.minY - outsetY) * density,
-            (face.maxX + outsetX) * density, (face.maxY + outsetY) * density
+            (face.minX - 3) * density, (face.minY - 2) * density,
+            (face.maxX + 3) * density, (face.maxY + 6) * density
         )
         val shown = max(depth, if (latched && latchVisible) 0.65f else -0.065f)
-        val phase = min(9f, max(0f, 1 + if (shown < 0) shown / 0.065f else shown * 8))
+        val phase = min(9f, max(0f, shown * 9))
         val frame = phase.toInt()
         paint.alpha = 255
-        drawCapArt(canvas, frames[frame], rect)
+        drawCapArt(canvas, frames[frame], rect, density)
         paint.alpha = ((phase - frame) * 255).roundToInt()
-        if (paint.alpha > 0) drawCapArt(canvas, frames[min(9, frame + 1)], rect)
+        if (paint.alpha > 0) drawCapArt(canvas, frames[min(9, frame + 1)], rect, density)
         paint.alpha = 255
 
-        // Project the pitched stem and the height of the inlay into camera space.
-        val travel = (0.55f + 1.36f * shown) * h / 43.9f
+        // 键面比外轮廓偏上（顶 2.6、底 5.6），按下时随帽条下移 1.9。
+        val travel = 1.9f * shown.coerceIn(0f, 1f)
         val side = min(w, h)
         val centerX = face.midX * density
-        val centerY = (face.midY + travel) * density
+        val centerY = (face.midY - 1.5f + travel) * density
         legend?.let { drawLegend(canvas, it, side, w, h, centerX, centerY, density) }
         symbol?.let { drawSymbol(canvas, it, side, w, h, centerX, centerY, density) }
-        if (h >= 34) hint?.let { drawHint(canvas, it, face, travel, density) }
+        if (h >= 34) hint?.let { drawHint(canvas, it, face, 0.55f + travel, density) }
+        if (h >= 34 && legend?.lowercase() in listOf("f", "j")) drawBump(canvas, face, travel, density)
         if (latchVisible) {
             paint.color = if (latched) colors.latchOn else colors.latchOff
             canvas.drawCircle(
-                (face.minX + 0.214f * w) * density, (face.minY + h * 0.25f + travel) * density, 1.6f * density, paint
+                (face.minX + 0.214f * w) * density, (face.minY + h * 0.25f + 0.55f + travel) * density, 1.6f * density, paint
             )
             paint.color = -0x1000000
         }
@@ -540,26 +412,32 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     private val capSrc = Rect()
     private val capDst = RectF()
 
-    /** Horizontal 3-slice draw: left/right corners keep the height's scale, only the flat middle stretches. */
-    private fun drawCapArt(canvas: Canvas, bitmap: Bitmap, into: RectF) {
-        val edgeDst = min(into.width() * 0.3f, bitmap.width * 0.25f * (into.height() / bitmap.height))
-        if (into.width() <= edgeDst * 2f || edgeDst <= 0f) {
-            canvas.drawArt(bitmap, into, paint)
-            return
-        }
-        val cut = (bitmap.width * 0.25f).roundToInt()
-        val h = bitmap.height
-        fun part(sl: Int, sr: Int, dl: Float, dr: Float) {
-            capSrc.set(sl, 0, sr, h)
-            capDst.set(dl, into.top, dr, into.bottom)
+    /** 九宫格：左右 14、上 14、下 18 pt 的角不缩放（帽条每 pt 3 像素）。 */
+    private fun drawCapArt(canvas: Canvas, bitmap: Bitmap, into: RectF, density: Float) {
+        val side = 14 * density
+        val xs = intArrayOf(0, 42, bitmap.width - 42, bitmap.width)
+        val ys = intArrayOf(0, 42, bitmap.height - 54, bitmap.height)
+        val dx = floatArrayOf(into.left, into.left + side, into.right - side, into.right)
+        val dy = floatArrayOf(into.top, into.top + side, into.bottom - 18 * density, into.bottom)
+        // R49 切片接缝落在分数像素上，各自抗锯齿会漏出背景成细线；帽的外轮廓在图的 alpha 里。
+        paint.isAntiAlias = false
+        for (i in 0 until 3) for (j in 0 until 3) {
+            capSrc.set(xs[i], ys[j], xs[i + 1], ys[j + 1])
+            capDst.set(dx[i], dy[j], dx[i + 1], dy[j + 1])
             canvas.drawBitmap(bitmap, capSrc, capDst, paint)
         }
-        // R49 切片接缝落在分数像素上，各自抗锯齿会漏出背景成竖线；帽的外轮廓在图的 alpha 里。
-        paint.isAntiAlias = false
-        part(0, cut, into.left, into.left + edgeDst)
-        part(cut, bitmap.width - cut, into.left + edgeDst, into.right - edgeDst)
-        part(bitmap.width - cut, bitmap.width, into.right - edgeDst, into.right)
         paint.isAntiAlias = true
+    }
+
+    /** f、j 的定位凸条和它下面的发丝阴影，随键面移动。 */
+    private fun drawBump(canvas: Canvas, face: LayoutRect, travel: Float, density: Float) {
+        val x = face.midX * density
+        val y = (face.maxY - 5.6f - 5.4f + travel) * density
+        paint.color = rgb(0xffffff, if (colors.dark) 0.28f else 0.95f)
+        canvas.drawRoundRect(x - 4 * density, y, x + 4 * density, y + 1.3f * density, 0.65f * density, 0.65f * density, paint)
+        paint.color = rgb(0, 0.16f)
+        canvas.drawRect(x - 3.6f * density, y + 1.3f * density, x + 3.6f * density, y + 1.8f * density, paint)
+        paint.color = -0x1000000
     }
 
     private fun drawLegend(canvas: Canvas, text: String, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {

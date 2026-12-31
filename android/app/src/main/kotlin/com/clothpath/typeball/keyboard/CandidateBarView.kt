@@ -80,8 +80,6 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private var status: DictionaryStatus? = null
     var onRetry: (() -> Unit)? = null
 
-    /** Candidates scroll across the casting's slot dividers; the housing hides them. */
-    var onComposing: ((Boolean) -> Unit)? = null
     var onUndo: (() -> Unit)? = null
     /** The printed strip's height. The view may be taller, so a candidate is tall enough to touch. */
     var stripHeight = 0
@@ -239,7 +237,6 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         show(selection, selecting)
         show(selectionCount, selecting && selectionCount.text.isNotEmpty())
         if (selecting) for (view in words + listOf(undo, message, pinyinRow, preeditLabel, expand)) show(view, false)
-        onComposing?.invoke(cursorShown || composing || explaining || selecting) // 长提示压过分隔线。
     }
 
     fun setStatus(status: DictionaryStatus?) {

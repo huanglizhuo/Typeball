@@ -89,7 +89,6 @@ final class SelectricKeybedView: UIView {
 
     private func applySideKey() {
         caps[SelectricLayout.Keybed.globe].isHidden = sideKey == .hidden
-        caps[SelectricLayout.Keybed.space].setSpaceWidth(wide: sideKey == .hidden, dark: isDark)
     }
 
     func setShiftState(_ state: ShiftState) {

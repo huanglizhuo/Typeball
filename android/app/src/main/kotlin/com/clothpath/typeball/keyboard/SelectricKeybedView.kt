@@ -63,7 +63,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
             if (field == value) return
             field = value
             caps[SelectricLayout.Keybed.globe].isHidden = !value
-            caps[SelectricLayout.Keybed.space].setSpaceWidth(wide = !value)
             relayout()
         }
     var keybed = SelectricLayout.Keybed.forDisplay(LayoutSize(0f, 0f))
