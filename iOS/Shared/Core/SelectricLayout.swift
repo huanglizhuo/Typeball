@@ -46,35 +46,26 @@ struct SelectricLayout: Equatable {
         min(width * 324 / 390, screenHeight * 0.42)
     }
 
-    /// R20 按键预览板的位置。`key` 与结果同一坐标系，x 从容器左缘量起；
-    /// `barBottom` 是候选栏下沿，板的顶不越过它。
-    /// 放不下时依次：4 pt 间距收到 0；高度缩小（不低于 32）；再不行就盖住本键上部。
     /// R29：手指越过 ⌫ 左沿容差线（键左沿再往左 8 pt）多少，选中几个词。没越过是 0。
     static func wordDeleteCount(past distance: CGFloat) -> Int {
         distance > 0 ? 1 + Int(distance / 24) : 0
     }
 
-    static func keyPreviewFrame(key: CGRect, containerWidth: CGFloat, barBottom: CGFloat) -> CGRect {
-        let width = max(1.3 * key.width, 40)
-        var height = min(52, 1.15 * key.height)
-        let x = min(max(key.midX - width / 2, 3), containerWidth - 3 - width)
-        let room = key.minY - barBottom
-        if height + 4 <= room { return CGRect(x: x, y: key.minY - 4 - height, width: width, height: height) }
-        height = min(height, max(32, room))
-        return CGRect(x: x, y: barBottom, width: width, height: height)
-    }
+    static let keyPlateSize = CGSize(width: 44, height: 50)
 
-    /// 预览尽量留在原键上方；镜筒挡在下方时先压到镜筒下沿，空间不够再挪到较合适的侧面。
-    static func avoidLoupe(plate: CGRect, key: CGRect, loupe: CGRect, containerWidth: CGFloat) -> CGRect {
-        if plate.minY >= loupe.maxY || plate.maxX <= loupe.minX || plate.minX >= loupe.maxX { return plate }
-        let room = key.minY - 1 - loupe.maxY
-        if room >= 22 {
-            return CGRect(x: plate.minX, y: loupe.maxY, width: plate.width, height: min(room, plate.height))
-        }
-        let before = loupe.minX - plate.width
-        let after = loupe.maxX
-        let useLeft = before >= 3 && (plate.midX < loupe.midX || after + plate.width > containerWidth - 3)
-        return CGRect(x: useLeft ? before : after, y: plate.minY, width: plate.width, height: plate.height)
+    /// R57 按键浮窗：大小固定，在键上方 3 pt；按下时算一次。`pane` 是字车终点处的玻璃窗，
+    /// 重叠时一次移到较近一侧，放不下移另一侧，左右至少留 3。坐标系同 `key`。
+    static func keyPreviewFrame(key: CGRect, containerWidth: CGFloat, barBottom: CGFloat,
+                                pane: CGRect = .null) -> CGRect {
+        let w = keyPlateSize.width, h = keyPlateSize.height
+        let minX: CGFloat = 3, maxX = containerWidth - 3 - w
+        var plate = CGRect(x: min(max(key.midX - w / 2, minX), maxX),
+                           y: max(barBottom, key.minY - 3 - h), width: w, height: h)
+        guard plate.intersects(pane) else { return plate }
+        let before = pane.minX - w, after = pane.maxX
+        let sides = plate.midX < pane.midX ? [before, after] : [after, before]
+        if let x = sides.first(where: { $0 >= minX && $0 <= maxX }) { plate.origin.x = x }
+        return plate
     }
 
     init(size: CGSize, clearance: CGFloat) {
@@ -432,7 +423,7 @@ struct SelectricStrikeCues {
     mutating func advance(to elapsed: TimeInterval) -> SelectricSound? {
         guard elapsed > previous else { return nil }
         defer { previous = elapsed }
-        guard elapsed < 0.14 else { return nil }
+        guard elapsed < 0.116 else { return nil }
         if previous < SelectricMotion.contact, elapsed >= SelectricMotion.contact { return .impact }
         if previous < SelectricMotion.rebound, elapsed >= SelectricMotion.rebound { return .spring }
         if previous < 0, elapsed >= 0 { return .ribbon }
@@ -443,10 +434,15 @@ struct SelectricStrikeCues {
 /// Motion in normalized travel units. The last part of release passes just
 /// above the rest stop before settling. Values are independent of frame rate.
 enum SelectricMotion {
-    static let contact = 0.044
-    static let rebound = 0.096
+    static let contact = 0.020
+    static let rebound = 0.072
     // The escapement releases as the ribbon clears the platen.
-    static let escapement = 0.064
+    static let escapement = 0.040
+
+    /// R55 转动时长随最短角距离（yaw 与 tilt 的 hypot）。
+    static func turnDuration(_ angle: Double) -> Double {
+        0.040 + 0.030 * min(1, abs(angle) / .pi)
+    }
 
     static func ease(_ t: Double) -> Double {
         let u = min(1, max(0, t))
@@ -470,21 +466,46 @@ enum SelectricMotion {
         return 1 + 0.016 * (1 - ease((t - 0.8) / 0.2))
     }
 
+    static func turnSlope(_ t: Double) -> Double {
+        func slope(_ u: Double) -> Double { u > 0 && u < 1 ? 6 * u * (1 - u) : 0 }
+        if t < 0.8 { return 1.016 * slope(t / 0.8) / 0.8 }
+        return -0.016 * slope((t - 0.8) / 0.2) / 0.2
+    }
+
+    /// 被打断的转动：三次 Hermite 的初速度项。`carry` = v0·D（弧度，限 ±1）。
+    static func carriedTurn(_ u: Double, delta: Double, carry: Double) -> Double {
+        delta * turn(u) + carry * u * (1 - u) * (1 - u)
+    }
+
+    static func carriedSlope(_ u: Double, delta: Double, carry: Double) -> Double {
+        delta * turnSlope(u) + carry * (1 - u) * (1 - 3 * u)
+    }
+
+    static let exchangeDuration = 0.24
+    /// 两球中心距（球半径）。
+    static let exchangeSpacing = 2.16
+
+    /// R58 换球进度 → 行程比例，略过冲。
+    static func exchange(_ u: Double) -> Double {
+        if u < 0.82 { return 1.03 * ease(u / 0.82) }
+        return 1 + 0.03 * (1 - ease((u - 0.82) / 0.18))
+    }
+
     static func ribbon(_ elapsed: TimeInterval) -> Double {
-        if elapsed < 0.030 { return ease(elapsed / 0.030) }
+        if elapsed < 0.016 { return ease(elapsed / 0.016) }
         if elapsed < escapement { return 1 }
         return 1 - ease((elapsed - escapement) / 0.065)
     }
 
     static func ink(_ elapsed: TimeInterval) -> Double {
         // R23：触底起一直是黑的。
-        ease((elapsed - 0.025) / (contact - 0.025))
+        ease((elapsed - 0.008) / (contact - 0.008))
     }
 
     static func strike(_ elapsed: TimeInterval) -> Double {
         if elapsed < contact { return ease(elapsed / contact) }
         if elapsed < rebound { return 1 - 1.125 * ease((elapsed - contact) / (rebound - contact)) }
-        if elapsed < 0.140 { return -0.125 + 0.155 * ease((elapsed - rebound) / (0.140 - rebound)) }
-        return 0.03 * (1 - ease((elapsed - 0.140) / 0.034))
+        if elapsed < 0.116 { return -0.125 + 0.155 * ease((elapsed - rebound) / (0.116 - rebound)) }
+        return 0.03 * (1 - ease((elapsed - 0.116) / 0.034))
     }
 }

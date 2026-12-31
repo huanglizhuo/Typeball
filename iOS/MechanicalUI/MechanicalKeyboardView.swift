@@ -11,7 +11,8 @@ public final class MechanicalKeyboardView: UIView {
             let nextPage: KeyboardPage = nextWheel == .numbers ? .numbers : nextWheel == .symbols ? .symbols : .letters
             let pageChanged = nextPage != currentPage
             currentPage = nextPage
-            if nextWheel != currentWheel {
+            // 长按换走的球，换页时也要回来。
+            if nextWheel != currentWheel || selectricElement.activeWheel != nextWheel {
                 currentWheel = nextWheel
                 // 大小写只换球与键面：藏预览只发生在真正的换页（C）。
                 if pageChanged { hideKeyPreviews() }
@@ -227,7 +228,6 @@ public final class MechanicalKeyboardView: UIView {
 
     private static let pressDuration: CFTimeInterval = 0.055
     private static let releaseDuration: CFTimeInterval = 0.075
-    private static let selectricSpinDuration: CFTimeInterval = 0.108
     private static let selectricReturnDuration: CFTimeInterval = 0.166
     private static let deleteRepeatDelay: TimeInterval = 0.42
     private static let deleteRepeatInterval: TimeInterval = 0.085
@@ -289,8 +289,13 @@ public final class MechanicalKeyboardView: UIView {
             inputModeButton.frame = globeRect
         }
         rebuildAccessibilityElements()
-        updateVisibleKeyPreviews()
+        // 尺寸没变就不重排浮窗：字车移动不动它（R57）。
+        if bounds.size != laidOutSize {
+            laidOutSize = bounds.size
+            updateVisibleKeyPreviews()
+        }
     }
+    private var laidOutSize = CGSize.zero
 
     /// 测试观察字球的位置（R34）。
     var onFollowCaret: ((CGFloat) -> Void)?
@@ -303,7 +308,6 @@ public final class MechanicalKeyboardView: UIView {
         guard !touchStrokes.values.contains(where: { $0.dragsTypeball }) else { return }
         displayedCaretFraction = caretFraction
         selectric.followCaret(caretFraction, animated: animated)
-        if !activeStrokes.isEmpty { updateVisibleKeyPreviews() }
         if selectric.isAnimating { startDisplayLink() }
     }
 
@@ -401,11 +405,10 @@ public final class MechanicalKeyboardView: UIView {
     private func beginStroke(_ stroke: KeyStroke) {
         activeStrokes.append(stroke)
         onStrokeBegan?(stroke.keyID)
-        let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration / stroke.speed
         if stroke.isProgrammatic {
-            stroke.selectsDie = selectricElement.select(stroke.ballKey, at: CACurrentMediaTime(), duration: spin)
+            stroke.selectsDie = selectricElement.select(stroke.ballKey, at: CACurrentMediaTime(), speed: stroke.speed)
         } else if stroke.ballKey.count == 1 {
-            selectricElement.preview(stroke.ballKey, at: CACurrentMediaTime(), duration: spin)
+            selectricElement.preview(stroke.ballKey, at: CACurrentMediaTime(), speed: stroke.speed)
             stroke.selectsDie = true
         } else {
             stroke.selectsDie = false
@@ -447,21 +450,23 @@ public final class MechanicalKeyboardView: UIView {
             keyPreviews.append(preview)
             addSubview(preview)
         }
-        // 键区与容器同宽，顶边就是候选栏下沿。
-        let plate = SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0)
-        let target = showsLoupe ? SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width) : plate
-        preview.show(flatKeys[stroke.slot].label, in: target)
+        preview.show(flatKeys[stroke.slot].label, in: keyPlate(over: face))
         stroke.preview = preview
     }
 
+    /// 键区与容器同宽，顶边就是候选栏下沿。避让字车终点处的玻璃窗（R57）。
+    private func keyPlate(over face: CGRect) -> CGRect {
+        SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0,
+                                        pane: showsLoupe ? selectric.finalPaneBounds : .null)
+    }
+
+    /// 只在键区尺寸或安全状态变化时重排；字车移动不动浮窗。
     private func updateVisibleKeyPreviews() {
         guard !isSecureField else { return }
         for stroke in activeStrokes {
             guard let preview = stroke.preview, !preview.isHidden, stroke.keyID.count == 1,
                   flatKeys.indices.contains(stroke.slot), let face = slotRect(at: stroke.slot) else { continue }
-            let plate = SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0)
-            let rect = showsLoupe ? SelectricLayout.avoidLoupe(plate: plate, key: face, loupe: loupeBounds, containerWidth: bounds.width) : plate
-            if preview.frame != rect { preview.show(preview.label.text ?? flatKeys[stroke.slot].label, in: rect) }
+            preview.show(preview.label.text ?? flatKeys[stroke.slot].label, in: keyPlate(over: face))
         }
     }
 
@@ -693,8 +698,7 @@ public final class MechanicalKeyboardView: UIView {
             selectricElement.finishPreview(commit: true, at: CACurrentMediaTime())
         }
         if stroke.keyID == FunctionKeyID.return {
-            let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration
-            selectricElement.select(stroke.keyID, at: CACurrentMediaTime(), duration: spin)
+            selectricElement.select(stroke.keyID, at: CACurrentMediaTime())
         }
         if let symbol = stroke.symbol {
             selectric.prepareFeed(for: symbol)
@@ -730,11 +734,10 @@ public final class MechanicalKeyboardView: UIView {
         onWordDeleteEnd?(commit)
     }
 
-    /// 字球上有这个符号才转过去敲；没有就保持原样。
+    /// 有球带这个符号才转过去（必要时换球）敲；没有就保持原样。
     private func strikeSymbol(_ symbol: String) {
         let now = CACurrentMediaTime()
-        let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration
-        guard selectricElement.select(symbol, at: now, duration: spin) else { return }
+        guard selectricElement.select(symbol, at: now, anyWheel: true) else { return }
         selectric.prepareFeed(for: symbol)
         selectricElement.strike(at: now)
         startDisplayLink()
@@ -746,8 +749,7 @@ public final class MechanicalKeyboardView: UIView {
             if let preview = stroke.preview { preview.show(symbol, in: preview.frame) }
             onSymbolHold?()
             if !stroke.keyCommitted {
-                let spin = UIAccessibility.isReduceMotionEnabled ? 0 : Self.selectricSpinDuration
-                selectricElement.preview(symbol, at: CACurrentMediaTime(), duration: spin)
+                selectricElement.preview(symbol, at: CACurrentMediaTime(), anyWheel: true)
                 stroke.symbol = symbol
                 startDisplayLink()
             } else if confirmsAtImpact {
@@ -761,7 +763,8 @@ public final class MechanicalKeyboardView: UIView {
     private func dropEarlySymbol(_ stroke: KeyStroke, at time: TimeInterval) {
         guard stroke.symbol != nil, time - stroke.pressedAt < Self.symbolHoldDelay else { return }
         stroke.symbol = nil
-        selectricElement.preview(stroke.keyID, at: CACurrentMediaTime(), duration: 0)
+        selectricElement.preview(stroke.keyID, at: CACurrentMediaTime())
+        startDisplayLink()
         // 预览里已经换成符号；第二指可能没按中任何键，这里要自己换回。
         if let preview = stroke.preview { preview.show(flatKeys[stroke.slot].label, in: preview.frame) }
     }
@@ -960,7 +963,6 @@ public final class MechanicalKeyboardView: UIView {
 
     private func renderActiveMotion(at now: CFTimeInterval) {
         selectric.render(depths: Dictionary(activeStrokes.map { ($0.slot, $0.depth) }, uniquingKeysWith: max), at: now)
-        if activeStrokes.contains(where: { $0.preview != nil }) { updateVisibleKeyPreviews() }
     }
 
     // MARK: - Accessibility
@@ -1059,24 +1061,24 @@ public final class MechanicalKeyboardView: UIView {
     }
 }
 
-/// 手指上方的小板（R20），浅色象牙、深色石墨（R25）。不收触摸，读屏看不到。
+/// 手指上方的小板（R20/R57），键帽材质。不收触摸，读屏看不到。
 final class KeyPreviewView: UIView {
     let label = UILabel()
 
     init() {
         super.init(frame: .zero)
         isHidden = true
+        isOpaque = false
+        backgroundColor = .clear
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
-        colorLayer()
-        layer.borderWidth = 0.75
-        layer.cornerRadius = 8
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.28
-        layer.shadowOffset = CGSize(width: 0, height: 1.5)
-        layer.shadowRadius = 2
+        layer.shadowColor = UIColor(red: 40 / 255, green: 30 / 255, blue: 18 / 255, alpha: 1).cgColor
+        layer.shadowOffset = CGSize(width: 0, height: 3.5)
+        layer.shadowRadius = 4.5
+        colorShadow()
         label.textAlignment = .center
         label.textColor = KeyboardColor.previewInk
+        label.font = .systemFont(ofSize: 30, weight: .medium)
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.5
         label.baselineAdjustment = .alignCenters
@@ -1084,22 +1086,53 @@ final class KeyPreviewView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func colorLayer() {
-        layer.backgroundColor = KeyboardColor.previewPlate.resolvedColor(with: traitCollection).cgColor
-        layer.borderColor = KeyboardColor.previewBorder.resolvedColor(with: traitCollection).cgColor
+    private func colorShadow() {
+        layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.75 : 0.45
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { colorLayer() }
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            colorShadow()
+            setNeedsDisplay()
+        }
+    }
+
+    /// 裙边、键面、顶边高光。大小固定，只在换外观时重画。
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        let dark = traitCollection.userInterfaceStyle == .dark
+        func rgb(_ hex: Int, _ alpha: CGFloat = 1) -> CGColor {
+            UIColor(red: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255,
+                    blue: CGFloat(hex & 0xff) / 255, alpha: alpha).cgColor
+        }
+        let face = dark ? [rgb(0x4c5357), rgb(0x575e62)] : [rgb(0xddd8ce), rgb(0xe9e5dc)]
+        let skirt = dark ? [rgb(0x788085), rgb(0x2b3033)] : [rgb(0xf0ece3), rgb(0xb3a999)]
+        func fill(_ path: UIBezierPath, _ colors: [CGColor], _ stops: [CGFloat], from top: CGFloat, to bottom: CGFloat) {
+            guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                            colors: colors as CFArray, locations: stops) else { return }
+            context.saveGState()
+            path.addClip()
+            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom),
+                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            context.restoreGState()
+        }
+        let body = bounds
+        fill(UIBezierPath(roundedRect: body, cornerRadius: 8.5),
+             [skirt[0], face[1], face[0], skirt[1]], [0, 0.2, 0.75, 1], from: body.minY, to: body.maxY)
+        let top = CGRect(x: 3.2, y: 2.6, width: body.width - 6.4, height: body.height - 8)
+        let cap = UIBezierPath(roundedRect: top, cornerRadius: 6.3)
+        fill(cap, face, [0, 1], from: top.minY, to: top.maxY)
+        let line = cap.cgPath.copy(strokingWithWidth: 0.7, lineCap: .butt, lineJoin: .round, miterLimit: 4)
+        fill(UIBezierPath(cgPath: line), [rgb(0xffffff, dark ? 0.35 : 0.95), rgb(0xffffff, 0)], [0, 1],
+             from: body.minY, to: body.midY)
     }
 
     func show(_ text: String, in rect: CGRect) {
         if bounds.size != rect.size {
-            let size = rect.height * 0.58
-            label.font = .systemFont(ofSize: size, weight: .medium)
-            label.frame = CGRect(origin: .zero, size: rect.size).insetBy(dx: 3, dy: 0)
-            layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: rect.size), cornerRadius: 8).cgPath
+            label.frame = CGRect(x: 3, y: 0, width: rect.width - 6, height: rect.height - 6)
+            layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: rect.size), cornerRadius: 8.5).cgPath
+            setNeedsDisplay()
         }
         frame = rect
         label.text = text

@@ -157,12 +157,17 @@ final class SelectricKeybedView: UIView {
     }
 
     /// 键区坐标系里的滑动玻璃窗范围；两端与开口完全贴合。
-    var paneBounds: CGRect {
+    var paneBounds: CGRect { paneBounds(at: fraction) }
+
+    /// R57 字车走完当前这一步时玻璃窗的位置。
+    var finalPaneBounds: CGRect { paneBounds(at: move?.to ?? fraction) }
+
+    private func paneBounds(at value: CGFloat) -> CGRect {
         let bay = layout.bay
         let width = layout.pane(at: 0).width
         let first = bay.minX
         let last = bay.maxX - width
-        let c = carriageRect(at: fraction)
+        let c = carriageRect(at: value)
         var left = bay.minX + c.midX - width / 2
         if left < first + 0.51 { left = first }
         else if left > last - 0.51 { left = last }

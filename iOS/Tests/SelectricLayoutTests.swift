@@ -10,23 +10,23 @@ final class SelectricLayoutTests: XCTestCase {
         }
         var cues = SelectricStrikeCues()
         XCTAssertNil(cues.advance(to: -0.01))
-        XCTAssertEqual(cues.advance(to: 0.043), .ribbon)
+        XCTAssertEqual(cues.advance(to: 0.019), .ribbon)
         XCTAssertEqual(cues.advance(to: SelectricMotion.contact), .impact)
         XCTAssertEqual(SelectricMotion.strike(SelectricMotion.contact), 1)
         XCTAssertGreaterThan(SelectricMotion.escapement, SelectricMotion.contact)
         XCTAssertLessThan(SelectricMotion.escapement, SelectricMotion.rebound)
-        XCTAssertNil(cues.advance(to: 0.044))
-        XCTAssertNil(cues.advance(to: 0.027))
+        XCTAssertNil(cues.advance(to: 0.020))
+        XCTAssertNil(cues.advance(to: 0.012))
         XCTAssertEqual(cues.advance(to: SelectricMotion.rebound), .spring)
         XCTAssertEqual(SelectricMotion.strike(SelectricMotion.rebound), -0.125)
     }
 
     func testStalledFrameAndSelectorTravel() {
         var cues = SelectricStrikeCues()
-        XCTAssertEqual(cues.advance(to: 0.101), .impact)
-        XCTAssertNil(cues.advance(to: 0.125))
+        XCTAssertEqual(cues.advance(to: 0.090), .impact)
+        XCTAssertNil(cues.advance(to: 0.101))
         var stale = SelectricStrikeCues()
-        XCTAssertNil(stale.advance(to: 0.215))
+        XCTAssertNil(stale.advance(to: 0.191))
         XCTAssertNil(SelectricSound.rotation(yaw: 0, tilt: 0))
         XCTAssertEqual(SelectricSound.rotation(yaw: 0, tilt: -0.32), .index)
         XCTAssertEqual(SelectricSound.rotation(yaw: -2.4, tilt: 0.1), .turn)
@@ -518,13 +518,13 @@ final class SelectricLayoutTests: XCTestCase {
         XCTAssertEqual(SelectricMotion.carriage(0), 0)
         XCTAssertGreaterThan(SelectricMotion.carriage(0.76), 1)
         XCTAssertEqual(SelectricMotion.carriage(1), 1)
-        XCTAssertEqual(SelectricMotion.strike(0.044), 1)
-        XCTAssertLessThan(SelectricMotion.strike(0.096), 0)
+        XCTAssertEqual(SelectricMotion.strike(0.020), 1)
+        XCTAssertLessThan(SelectricMotion.strike(0.072), 0)
         XCTAssertEqual(SelectricMotion.strike(0.18), 0)
-        XCTAssertEqual(SelectricMotion.ribbon(0.044), 1)
-        XCTAssertEqual(SelectricMotion.ribbon(0.14), 0)
+        XCTAssertEqual(SelectricMotion.ribbon(0.020), 1)
+        XCTAssertEqual(SelectricMotion.ribbon(0.106), 0)
         XCTAssertEqual(SelectricMotion.ink(0), 0)
-        XCTAssertEqual(SelectricMotion.ink(0.044), 1)
+        XCTAssertEqual(SelectricMotion.ink(0.020), 1)
         XCTAssertEqual(SelectricMotion.ink(0.22), 1)
         XCTAssertGreaterThan(SelectricMotion.turn(0.8), 1)
         XCTAssertEqual(SelectricMotion.turn(1), 1)
@@ -586,28 +586,54 @@ final class SelectricLayoutTests: XCTestCase {
                 XCTAssertLessThanOrEqual(frame.maxX, width - 3 + 0.001, name)
                 XCTAssertGreaterThanOrEqual(frame.minY, layout.bar.maxY - 0.001, name)
                 XCTAssertLessThanOrEqual(frame.maxY, height, name)
-                XCTAssertEqual(frame.width, max(1.3 * face.width, 40), accuracy: 0.001, name)
-                XCTAssertGreaterThanOrEqual(frame.height, min(32, 1.15 * face.height) - 0.001, name)
+                XCTAssertEqual(frame.size, SelectricLayout.keyPlateSize, name)
                 // 上方放得下时不盖住自己的键。
-                if face.minY - layout.bar.maxY >= 32 { XCTAssertLessThanOrEqual(frame.maxY, face.minY + 0.001, name) }
+                if face.minY - layout.bar.maxY >= 53 { XCTAssertEqual(frame.maxY, face.minY - 3, accuracy: 0.001, name) }
             }
         }
     }
 
-    func testKeyPreviewGivesUpGapThenHeightThenCoversItsKey() {
-        func frame(room: CGFloat) -> CGRect {
-            SelectricLayout.keyPreviewFrame(key: CGRect(x: 100, y: 40 + room, width: 34, height: 46),
-                                            containerWidth: 390, barBottom: 40)
+    /// R57：避开玻璃窗一次移到较近一侧，放不下移另一侧，大小不变。
+    func testKeyPlateShiftsBesideThePane() {
+        func plate(keyX: CGFloat, pane: CGRect) -> CGRect {
+            SelectricLayout.keyPreviewFrame(key: CGRect(x: keyX, y: 80, width: 34, height: 30),
+                                            containerWidth: 390, barBottom: 0, pane: pane)
         }
-        // 高 min(52, 1.15 × 46) = 52。
-        XCTAssertEqual(frame(room: 60).minX, 94.9, accuracy: 0.001)
-        XCTAssertEqual(frame(room: 60).minY, 44, "间距 4")
-        XCTAssertEqual(frame(room: 60).height, 52)
-        XCTAssertEqual(frame(room: 54).minY, 40)
-        XCTAssertEqual(frame(room: 54).height, 52, "只收间距")
-        XCTAssertEqual(frame(room: 40).height, 40, "间距收完再缩高")
-        XCTAssertEqual(frame(room: 20).height, 32, "最低 32，盖住本键")
-        XCTAssertEqual(frame(room: 20).minY, 40)
+        let middle = CGRect(x: 150, y: 0, width: 70, height: 60)
+        XCTAssertEqual(plate(keyX: 250, pane: middle).minX, 245, "不相交不动")
+        XCTAssertEqual(plate(keyX: 150, pane: middle).maxX, 150, "偏左移到左侧")
+        XCTAssertEqual(plate(keyX: 190, pane: middle).minX, 220, "偏右移到右侧")
+        let left = CGRect(x: 0, y: 0, width: 70, height: 60)
+        XCTAssertEqual(plate(keyX: 3, pane: left).minX, 70, "左侧放不下移右侧")
+        XCTAssertEqual(plate(keyX: 250, pane: middle).size, SelectricLayout.keyPlateSize)
+        XCTAssertEqual(plate(keyX: 0, pane: .null).minX, 3, "左右至少留 3")
+    }
+
+    /// R55：时长随角距离；打断时位置与速度连续。
+    func testTurnDurationAndCarriedVelocity() {
+        XCTAssertEqual(SelectricMotion.turnDuration(0), 0.040, accuracy: 1e-9)
+        XCTAssertEqual(SelectricMotion.turnDuration(.pi / 2), 0.055, accuracy: 1e-9)
+        XCTAssertEqual(SelectricMotion.turnDuration(9), 0.070, accuracy: 1e-9)
+        let h = 1e-6
+        for u in [0.0, 0.3, 0.79, 0.9] {
+            let numeric = (SelectricMotion.carriedTurn(u + h, delta: 1.4, carry: -0.6)
+                           - SelectricMotion.carriedTurn(u, delta: 1.4, carry: -0.6)) / h
+            XCTAssertEqual(numeric, SelectricMotion.carriedSlope(u, delta: 1.4, carry: -0.6), accuracy: 1e-3)
+        }
+        XCTAssertEqual(SelectricMotion.carriedTurn(0, delta: 1.4, carry: -0.6), 0)
+        XCTAssertEqual(SelectricMotion.carriedSlope(0, delta: 1.4, carry: -0.6), -0.6, accuracy: 1e-9)
+        XCTAssertEqual(SelectricMotion.carriedTurn(1, delta: 1.4, carry: -0.6), 1.4, accuracy: 1e-9)
+    }
+
+    /// R58：任何时刻都有一只球的中心在窗口中心 1.1 个半径内。
+    func testExchangeNeverLeavesTheWindowEmpty() {
+        XCTAssertEqual(SelectricMotion.exchange(0), 0)
+        XCTAssertEqual(SelectricMotion.exchange(0.82), 1.03, accuracy: 1e-9)
+        XCTAssertEqual(SelectricMotion.exchange(1), 1, accuracy: 1e-9)
+        for i in 0...1000 {
+            let e = SelectricMotion.exchange(Double(i) / 1000), d = SelectricMotion.exchangeSpacing
+            XCTAssertLessThanOrEqual(min(abs(d * e), abs(d * (1 - e))), 1.1, "u \(Double(i) / 1000)")
+        }
     }
 }
 
@@ -782,7 +808,7 @@ final class SelectricInkRenderingTests: XCTestCase {
         let offscreen = SelectricElement()
         offscreen.setWheel(.numbers, animated: true)
         XCTAssertFalse(offscreen.isAnimating)
-        XCTAssertEqual(offscreen.dropDepth, 0)
+        XCTAssertEqual(offscreen.ballOffsets, [0])
 
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         let element = SelectricElement()
@@ -796,11 +822,12 @@ final class SelectricInkRenderingTests: XCTestCase {
         element.setWheel(.numbers, animated: true)
         XCTAssertTrue(element.isAnimating)
         element.advance(to: before + 0.06)
-        XCTAssertGreaterThan(element.dropDepth, 0)
-        XCTAssertLessThan(element.dropDepth, 1)
+        XCTAssertEqual(element.ballOffsets.count, 2)
+        XCTAssertLessThan(element.ballOffsets[1], 0, "旧球往下出")
+        XCTAssertGreaterThan(element.ballOffsets[0], 0, "新球从上进")
         element.advance(to: before + 0.5)
         XCTAssertFalse(element.isAnimating)
-        XCTAssertEqual(element.dropDepth, 0)
+        XCTAssertEqual(element.ballOffsets, [0])
         assertInkOn(element, -1, 0, "换球落定后停在数字球首页字、未上墨")
         XCTAssertTrue(element.select("5", at: before + 0.6, duration: 0))
         assertInkOn(element, 4, 1)

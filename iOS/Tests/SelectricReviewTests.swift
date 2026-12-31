@@ -11,37 +11,28 @@ final class SelectricReviewTests: XCTestCase {
         return window
     }
 
-    func testRisingExchangeRekeyDoesNotSinkAgain() throws {
+    func testRekeyDuringExchangeDoesNotRestartIt() {
         let element = SelectricElement(preloadInBackground: false)
         let window = attachToWindow(element)
         XCTAssertFalse(UIAccessibility.isReduceMotionEnabled)
 
         element.setWheel(.lowercase, animated: false)
-        element.setWheel(.numbers, animated: true)
         let base = CACurrentMediaTime()
-        var tRise: CFTimeInterval?
-        var t = base
-        for _ in 0..<200 {
-            element.advance(to: t)
-            if element.activeWheel == .numbers && element.dropDepth > 0.05 && element.dropDepth < 0.98 {
-                tRise = t
-                break
-            }
-            t += 0.002
-        }
-        let now = try XCTUnwrap(tRise, "numbers wheel should be installed and rising")
-        XCTAssertTrue(element.select("5", at: now, duration: 0.108))
+        element.setWheel(.numbers, animated: true, at: base)
+        element.advance(to: base + 0.1)
+        XCTAssertTrue(element.select("5", at: base + 0.1, duration: 0.108))
 
-        var prev = element.dropDepth
-        var time = now
-        for _ in 0..<30 {
-            time += 0.004
-            element.advance(to: time)
-            let next = element.dropDepth
-            XCTAssertLessThanOrEqual(next, prev + 0.0005, "dropDepth must decrease monotonically during rise-only exchange")
+        var prev = element.ballOffsets[0]
+        for i in 1...30 {
+            element.advance(to: base + 0.1 + Double(i) * 0.004)
+            let next = element.ballOffsets[0]
+            // 进来的球一路往下，只在末尾过冲后回弹 0.065 以内。
+            XCTAssertLessThanOrEqual(next, max(prev + 0.0005, 0))
+            XCTAssertGreaterThanOrEqual(next, -0.07)
             prev = next
         }
-        XCTAssertEqual(element.dropDepth, 0, accuracy: 0.001)
+        element.advance(to: base + 0.3)
+        XCTAssertEqual(element.ballOffsets, [0])
         XCTAssertEqual(element.activeWheel, .numbers)
         XCTAssertNil(element.pendingWheel)
         XCTAssertFalse(window.isHidden)
@@ -61,7 +52,7 @@ final class SelectricReviewTests: XCTestCase {
         var time = CACurrentMediaTime()
         for _ in 0..<100 {
             element.advance(to: time)
-            XCTAssertEqual(element.dropDepth, 0, accuracy: 0.0001)
+            XCTAssertEqual(element.ballOffsets, [0])
             XCTAssertEqual(element.activeWheel, .letters)
             time += 0.005
         }
@@ -73,10 +64,13 @@ final class SelectricReviewTests: XCTestCase {
         let window = attachToWindow(element)
 
         element.setWheel(.lowercase, animated: false)
+        XCTAssertTrue(element.select("a", at: CACurrentMediaTime()))
+        element.strike(at: CACurrentMediaTime())
+        let old = element.renderedInk.slot
         element.setWheel(.numbers, animated: true)
         let now = CACurrentMediaTime()
-        XCTAssertTrue(element.select("5", at: now, duration: 0.108))
-        XCTAssertEqual(element.renderedInk.slot, -1, "换球装上前不在旧球上提前高亮新槽位")
+        XCTAssertTrue(element.select("5", at: now))
+        XCTAssertEqual(element.renderedInk.slot, old, "换球装上前不在旧球上提前高亮新槽位")
 
         var time = now
         var installed = false

@@ -175,10 +175,14 @@ final class SharedVectorTests: XCTestCase {
 
     private func keyPreviewVectors() -> [String: [Any]] {
         var frames: [Any] = []
-        func record(_ key: CGRect, _ containerWidth: CGFloat, _ barBottom: CGFloat) {
-            let frame = SelectricLayout.keyPreviewFrame(key: key, containerWidth: containerWidth, barBottom: barBottom)
-            frames.append(["key": rect(key), "containerWidth": Double(containerWidth),
-                           "barBottom": Double(barBottom), "frame": rect(frame)] as [String: Any])
+        // pane 缺省即没有玻璃窗。
+        func record(_ key: CGRect, _ containerWidth: CGFloat, _ barBottom: CGFloat, _ pane: CGRect = .null) {
+            let frame = SelectricLayout.keyPreviewFrame(key: key, containerWidth: containerWidth,
+                                                        barBottom: barBottom, pane: pane)
+            var item: [String: Any] = ["key": rect(key), "containerWidth": Double(containerWidth),
+                                       "barBottom": Double(barBottom), "frame": rect(frame)]
+            if !pane.isNull { item["pane"] = rect(pane) }
+            frames.append(item)
         }
         // 真实键面（容器坐标）：各行两端与中间的键。
         for (width, height, safe) in [(320.0, 216.0, 0.0), (360, 300, 0), (375, 291, 0), (390, 336, 34),
@@ -197,6 +201,12 @@ final class SharedVectorTests: XCTestCase {
         record(CGRect(x: 0, y: 200, width: 34, height: 46), 390, 40)
         record(CGRect(x: 356, y: 200, width: 34, height: 46), 390, 40)
         record(CGRect(x: 60, y: 200, width: 80, height: 40), 390, 40)
+        // 玻璃窗：不相交、移左、移右、左右一侧放不下、两侧都放不下。
+        for (keyX, paneX, paneWidth) in [(250.0, 150.0, 70.0), (150, 150, 70), (190, 150, 70),
+                                         (3, 0, 70), (353, 320, 70), (180, 20, 350)] {
+            record(CGRect(x: keyX, y: 80, width: 34, height: 30), 390, 0,
+                   CGRect(x: paneX, y: 0, width: paneWidth, height: 60))
+        }
         return ["frames": frames]
     }
 
@@ -253,7 +263,7 @@ final class SharedVectorTests: XCTestCase {
         }
         let timelines: [[Double]] = [
             (-2...30).map { Double($0) / 30 }, (-2...60).map { Double($0) / 60 }, (-2...24).map { Double($0) / 120 },
-            [-0.01, 0.043, 0.044, 0.044, 0.027, 0.096], [0.101, 0.125], [0.215], [0, 0.14],
+            [-0.01, 0.019, 0.02, 0.02, 0.012, 0.072], [0.09, 0.101], [0.191], [0, 0.116],
         ]
         let cues: [Any] = timelines.map { times in
             var cues = SelectricStrikeCues()
@@ -264,8 +274,25 @@ final class SharedVectorTests: XCTestCase {
             [Double(yaw), Double(tilt), SelectricSound.rotation(yaw: yaw, tilt: tilt)?.rawValue ?? NSNull()] as [Any]
         }
         let sounds: [Any] = SelectricSound.allCases.map { [$0.rawValue, $0.sample, Double($0.gain)] as [Any] }
+        let turnDuration: [Any] = [0, 0.1, 0.5, 1, Double.pi / 2, 2.5, Double.pi, 4].map {
+            (angle: Double) -> Any in ["angle": angle, "duration": SelectricMotion.turnDuration(angle)]
+        }
+        var carriedTurn: [Any] = []
+        for (delta, carry) in [(1.4, 0.0), (1.4, -0.6), (-2.5, 1.0), (0.0, 0.8)] {
+            for i in 0...20 {
+                let u = Double(i) / 20
+                carriedTurn.append(["u": u, "delta": delta, "carry": carry,
+                                    "value": SelectricMotion.carriedTurn(u, delta: delta, carry: carry),
+                                    "slope": SelectricMotion.carriedSlope(u, delta: delta, carry: carry)])
+            }
+        }
+        let exchange: [Any] = (0...50).map { (i: Int) -> Any in
+            let u = Double(i) / 50
+            return ["u": u, "e": SelectricMotion.exchange(u)]
+        }
         return ["wheels": wheels, "cells": cells, "ink": inkSteps, "motion": motion, "cues": cues,
-                "rotations": rotations, "sounds": sounds]
+                "rotations": rotations, "sounds": sounds, "turnDuration": turnDuration,
+                "carriedTurn": carriedTurn, "exchange": exchange]
     }
 
     // MARK: - 候选
