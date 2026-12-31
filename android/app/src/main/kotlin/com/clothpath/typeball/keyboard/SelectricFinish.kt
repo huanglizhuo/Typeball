@@ -467,7 +467,7 @@ internal class SelectricKeycap(private val context: Context, private val shape: 
         }
         apply()
         // adjustsFontSizeToFitWidth, minimumScaleFactor 0.6
-        val room = max(1f, w * (if (quiet) 0.88f else 0.8f)) * density
+        val room = max(1f, if (multi) min(0.72f * w, w - if (quiet) 12 else 10) else 0.8f * w) * density
         val width = paint.measureText(text)
         legendScale = min(1f, room / width)
         if (width > room) {

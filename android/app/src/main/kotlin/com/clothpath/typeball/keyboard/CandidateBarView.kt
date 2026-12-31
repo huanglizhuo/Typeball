@@ -300,8 +300,14 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         return 0
     }
 
-    /** 1 on the 390 pt keyboard; type and spacing shrink with a shorter strip. */
-    private fun scale() = min(1f, stripHeight / density / if (landscapeCompact) 28f else 38f)
+    /** The printed strip in dp: 29 of its 38 units in portrait, the whole slot in landscape. */
+    private fun stripDp() = stripHeight / density * if (landscapeCompact) 1f else 29f / 38f
+
+    /** [size] on the 390 pt keyboard, in pixels: follows the width, smaller on a low strip. */
+    private fun fontSize(size: Float): Float {
+        val wide = if (landscapeCompact) 1f else min(1.2f, width / density / 390)
+        return max(10f, min(size * wide, stripDp() * size / 29)) * density
+    }
 
     /** Where the hairline after the pinyin starts, in pixels. */
     private var pinyinLine = 0f
@@ -309,8 +315,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     /** R59: one line — the pinyin, a hairline, the candidates. */
     private fun layoutPinyin() {
         if (width == 0) return
-        val s = scale()
-        val px = s * density
+        val px = density
         val h = stripHeight.toFloat()
         // The printed strip: 390 × 38 units with its paper inset, or the whole landscape slot.
         val unit = width / 390f
@@ -320,8 +325,8 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         val wellTop = if (landscapeCompact) 0f else 4.5f * line
         val wellBottom = if (landscapeCompact) h else 33.5f * line
 
-        val size = 18 * px
-        preeditLabel.textSize = 14 * px
+        val size = fontSize(18f)
+        preeditLabel.textSize = fontSize(14f)
         // Centred so that both sizes share a baseline.
         val shift = IosFont.semibold.baseline(0f, size) - IosFont.semibold.baseline(0f, preeditLabel.textSize)
         preeditLabel.textArea = shift to h + shift
@@ -371,7 +376,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
 
     override fun onDraw(canvas: Canvas) {
         linePaint.color = colors.line
-        val half = 7 * scale() * density
+        val half = min(14f, stripDp() * 0.5f) / 2 * density
         val middle = stripHeight / 2f
         for (x in hairlines()) canvas.drawRect(x, middle - half, x + 0.7f * density, middle + half, linePaint)
     }
@@ -391,7 +396,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         )
         val size = min(19f, max(11f, h / density * 0.392f)) * density
         words.forEachIndexed { i, button ->
-            button.textSize = 18 * scale() * density
+            button.textSize = fontSize(18f)
             button.place((51 + 103 * i) * unit, 0f, 103 * unit, h)
         }
         undo.textSize = size * 0.85f
@@ -429,7 +434,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         val slotW = min(160 * density, ((rightLimit - slotStart) / 3f).coerceAtLeast(0f))
         val size = 17 * density
         words.forEachIndexed { i, button ->
-            button.textSize = 18 * scale() * density
+            button.textSize = fontSize(18f)
             button.textArea = 0f to h
             button.place(slotStart + i * slotW, 0f, slotW, touchH)
         }

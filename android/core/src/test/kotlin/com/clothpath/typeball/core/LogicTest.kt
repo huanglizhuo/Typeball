@@ -339,13 +339,13 @@ class SelectricTest {
             assertTrue(bed.keys[0].minY - bed.bay.height >= 3.5f * sy - 0.001f)
             val unit = min(bed.bay.height / 56, bed.bay.width / 368)
             assertTrue(unit >= 0.85f * min(sy, sx) - 0.0001f)
-            val maxPitch = ((76.65f + 4 * 51) * sy - (0.85f * min(sy, sx) * 56 + 3.5f * sy)) / 4
-            if (pitch < 51 - 0.0001f) {
+            val maxPitch = ((64 + 4 * 53) * sy - (0.85f * min(sy, sx) * 56 + 3.5f * sy)) / 4
+            if (pitch < 53 - 0.0001f) {
                 assertEquals("width $w", maxPitch, pitch, 0.001f)
             } else {
-                assertEquals(maxOf(51f, 51 * sy), pitch, 0.001f)
+                assertEquals(maxOf(53f, 53 * sy), pitch, 0.001f)
             }
-            if (w == 360f) assertEquals(51f, pitch, 0.001f)
+            if (w == 390f) assertEquals(53f, pitch, 0.001f)
             for (fraction in listOf(-1f, 0f, 0.5f, 1f, 2f)) {
                 val c = bed.carriage(fraction)
                 val e = bed.elementFrame
@@ -370,12 +370,9 @@ class SelectricTest {
             val size = SelectricLayout(LayoutSize(w, SelectricLayout.phoneHeight(w, screenH) + safe), safe).bed.size
             val full = SelectricLayout.Keybed(size)
             val bed = SelectricLayout.Keybed.forDisplay(size)
-            val sy = size.height / 286
-            assertEquals(48 * sy, bed.bay.height, 0.001f)
-            for (r in 0 until 4) assertEquals(55 * sy, bed.rows[r].height, 0.001f)
-            for (slot in listOf(0, 10, 19, 30)) assertEquals(49.3f * sy, bed.keys[slot].height, 0.001f)
-            assertEquals(56 * sy, bed.keys[0].minY, 0.001f)
-            assertEquals(270.3f * sy, bed.keys[31].maxY, 0.001f)
+            assertEquals(full.bay.height * 48 / 56, bed.bay.height, 0.001f)
+            assertEquals(full.keys[31].maxY, bed.keys[31].maxY, 0.001f)
+            for (slot in listOf(0, 10, 19, 30)) assertTrue(bed.keys[slot].height > full.keys[slot].height)
             // The ball is as large as the untrimmed bay allows.
             assertTrue(bed.elementFrame.width >= full.elementFrame.width - 0.001f)
             val frame = bed.elementFrame
@@ -384,6 +381,13 @@ class SelectricTest {
             // The lens, 0.56 of the ball radius, is never cut.
             assertTrue(0.56f * frame.width / SelectricLayout.Keybed.cameraSpan <= bed.bay.height / 2)
         }
+        // R60 on the 390 x 286 reference bed: opening 48, first row 56, pitch 55, keys 49.3, last bottom 270.3.
+        val reference = SelectricLayout.Keybed.forDisplay(LayoutSize(390f, 286f))
+        assertEquals(48f, reference.bay.height, 0.001f)
+        assertEquals(56f, reference.keys[0].minY, 0.001f)
+        for (r in 0 until 4) assertEquals(55f, reference.rows[r].height, 0.001f)
+        for (slot in listOf(0, 10, 19, 30)) assertEquals(49.3f, reference.keys[slot].height, 0.001f)
+        assertEquals(270.3f, reference.keys[31].maxY, 0.001f)
         for ((w, h, safe) in listOf(Triple(844f, 190f, 12f), Triple(768f, 340f, 20f), Triple(1366f, 394f, 20f))) {
             val size = SelectricLayout(LayoutSize(w, h), safe).bed.size
             val bed = SelectricLayout.Keybed.forDisplay(size)
@@ -439,11 +443,11 @@ class SelectricTest {
                 assertEquals(368 * w / 390, bed.bay.width, 0.0001f)
                 assertEquals(56 * sy, bed.bay.height, 0.0001f)
                 for (r in 0 until 4) {
-                    assertEquals(51 * sy, bed.rows[r].height, 0.0001f)
+                    assertEquals(53 * sy, bed.rows[r].height, 0.0001f)
                     for (slot in bed.slotRanges[r]) {
                         if (bed.keys[slot].isEmpty) continue
-                        assertEquals((76.65f + r * 51) * sy, bed.keys[slot].minY, 0.0001f)
-                        assertEquals(43.9f * sy, bed.keys[slot].height, 0.0001f)
+                        assertEquals((64 + r * 53) * sy, bed.keys[slot].minY, 0.0001f)
+                        assertEquals(47.3f * sy, bed.keys[slot].height, 0.0001f)
                     }
                 }
             }

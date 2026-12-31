@@ -66,21 +66,22 @@ data class SelectricLayout(
             val h = max(0f, size.height)
             val sx = w / 390
             val sy = h / 286
-            var rowGap = 7.1f * sy
+            var rowGap = 5.7f * sy
             val portraitPhone = w > 0 && w < 600 && h > w * 0.5f && h < w * 1.05f && !compactLandscape
             var bayHeight = 56 * sy
-            var first = 76.65f * sy
+            // R60：裁矮后首行 56、行距 55；裁前首行低 8、行距 53，末行位置相同。
+            var first = 64 * sy
+            val bottomSpace = (64 + 4 * 53) * sy
             var scaleX = sx
             if (compactLandscape) {
                 // Phone landscape: capped horizontal scale so keys and rail stay proportionate.
                 scaleX = min(sx, 1.992f)
                 bayHeight = landscapeRow(h + landscapeGap)
                 first = bayHeight + landscapeGap
-            } else if (portraitPhone && 51 * sy < 51) {
+            } else if (portraitPhone && sy < 1) {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
-                val bottomSpace = (76.65f + 4 * 51) * sy
-                val targetFirst = bottomSpace - 4 * 51
+                val targetFirst = bottomSpace - 4 * 53
                 val minBayHeight = 0.85f * min(sy, sx) * 56
                 val minGap = 3.5f * sy
                 if (targetFirst >= bayHeight + minGap) {
@@ -92,12 +93,10 @@ data class SelectricLayout(
             }
             // The carrier keeps the untrimmed scale; the height saved goes to the four key rows.
             trimmed = trimPortraitBay && portraitPhone
-            val carrierBayHeight = if (trimmed) 56 * sy else bayHeight
+            val carrierBayHeight = bayHeight
             if (trimmed) {
-                // R60 键床坐标 390×286：开口 48，首行 56，行距 55，行间 5.7。
-                bayHeight = carrierBayHeight * trimmedBay
-                first = 56 * sy
-                rowGap = 5.7f * sy
+                bayHeight *= trimmedBay
+                first -= carrierBayHeight - bayHeight
             }
             val column = 362.7f * scaleX / 9.88f
             val gap = column * 0.12f
@@ -110,17 +109,12 @@ data class SelectricLayout(
             carrierScale = min(carrierBayHeight / 56, bayWidth / 368)
             candidateSlot = if (!compactLandscape) LayoutRect.zero else
                 LayoutRect(left + gap / 2, 0f, max(0f, bayX - 6f - left - gap / 2), bayHeight)
-            val bottomSpace = (76.65f + 4 * 51) * sy
-            var pitch = when {
-                trimmed -> 55 * sy
-                first != 76.65f * sy -> (bottomSpace - first) / 4
-                else -> 51 * sy
-            }
+            var pitch = (bottomSpace - first) / 4
             if (compactLandscape) {
                 pitch = (h - first) / 4
                 rowGap = min(3.5f, pitch * 0.1f)
             }
-            usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
+            usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 64 * sy) > 0.0001f
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
             val slotRanges = listOf(
                 (0 until 10).toList(),

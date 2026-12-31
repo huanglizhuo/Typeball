@@ -263,21 +263,22 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         }
         val keys = keybed.keys
         drawEngraving(canvas)
-        // R53: text and icons shrink with a phone narrower than the 390 pt reference.
-        val unit = min(1f, width / density / 390)
+        // R53: text and icons follow the width, against the 390 pt reference.
+        val unit = if (keybed.compactLandscape) 1f else min(1.2f, width / density / 390)
         caps.forEachIndexed { index, cap -> cap.draw(canvas, keys[index], density, unit, keybed.compactLandscape) }
     }
 
     private val engraving = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.SANS_SERIF, 800, false) else Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
-        letterSpacing = 2 / 7.5f
     }
 
     /** R60: the name, debossed in the casting's colour under the last row. */
     private fun drawEngraving(canvas: Canvas) {
         val baseline = keybed.engravingY ?: return
-        engraving.textSize = 7.5f * density
+        val points = 7.5f * min(1.2f, width / density / 390)
+        engraving.textSize = points * density
+        engraving.letterSpacing = 2 / points
         engraving.color = colors.markHighlight
         canvas.drawText("TYPEBALL", width / 2f, (baseline + 0.6f) * density, engraving)
         engraving.color = colors.mark
