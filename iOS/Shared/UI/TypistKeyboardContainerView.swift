@@ -406,7 +406,7 @@ final class CandidateBarView: UIView {
         layoutPinyin()
     }
     private func wordFont(strong: Bool) -> UIFont {
-        .systemFont(ofSize: fontSize(17), weight: strong ? .semibold : .regular)
+        .systemFont(ofSize: fontSize(18), weight: strong ? .semibold : .regular)
     }
     private var undoShownText: String?
     private var undoArrowShown = false
