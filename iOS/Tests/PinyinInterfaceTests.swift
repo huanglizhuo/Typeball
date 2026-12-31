@@ -690,21 +690,8 @@ final class PinyinInterfaceTests: XCTestCase {
         return Double(lo!) / img.scale...Double(hi! + 1) / img.scale
     }
 
-    func testCandidateBarUnderlineAndSettingsIconLayout() throws {
+    func testCandidateBarPillAndSettingsIconLayout() throws {
         let bar = CandidateBarView(frame: CGRect(x: 0, y: 0, width: 390, height: 38))
-        bar.setPinyin(preedit: "gpyqj", candidates: ["更", "跑", "有", "去", "家"])
-        bar.layoutIfNeeded()
-        bar.pinyinRow.layoutIfNeeded()
-        let preedit = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "pinyin.preedit" })
-        XCTAssertEqual(preedit.frame.minY, 4.5, accuracy: 0.01)
-        XCTAssertEqual(preedit.frame.height, 10.5, accuracy: 0.01)
-        let cell = try XCTUnwrap(bar.pinyinRow.cellForItem(at: IndexPath(item: 0, section: 0)))
-        cell.layoutIfNeeded()
-        let underline = try XCTUnwrap(cell.contentView.subviews.first { !($0 is UIControl) })
-        XCTAssertFalse(underline.isHidden)
-        XCTAssertEqual(underline.frame.height, 2, accuracy: 0.01)
-        XCTAssertLessThanOrEqual(underline.convert(underline.bounds, to: bar).maxY, 33.5)
-        XCTAssertEqual(underline.frame.midX, cell.contentView.bounds.midX, accuracy: 0.5)
         bar.layoutIfNeeded()
         XCTAssertEqual(bar.settings.frame, CGRect(x: 0, y: 0, width: 51, height: 38), "设置点按区恢复原宽度")
         XCTAssertLessThanOrEqual(bar.settings.frame.maxX, bar.words[0].frame.minX, "设置点按区不与首个候选重叠")
@@ -714,6 +701,27 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertEqual(imageFrame.midY, 19, accuracy: 0.5)
         XCTAssertEqual(imageFrame.width, 18, accuracy: 0.1)
         XCTAssertEqual(imageFrame.height, 18, accuracy: 0.1)
+
+        // R59：拼音占齿轮的位置，首选候选衬圆角浅底。
+        bar.setPinyin(preedit: "gpyqj", candidates: ["更", "跑", "有", "去", "家"])
+        bar.layoutIfNeeded()
+        bar.pinyinRow.layoutIfNeeded()
+        XCTAssertTrue(bar.settings.isHidden)
+        XCTAssertTrue(gear.isHidden)
+        let preedit = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "pinyin.preedit" })
+        XCTAssertEqual(preedit.frame.minX, bar.strip.minX + 11, accuracy: 0.01)
+        let cell = try XCTUnwrap(bar.pinyinRow.cellForItem(at: IndexPath(item: 0, section: 0)))
+        cell.layoutIfNeeded()
+        let pill = try XCTUnwrap(cell.contentView.subviews.first { !($0 is UIControl) })
+        XCTAssertFalse(pill.isHidden)
+        XCTAssertEqual(pill.layer.cornerRadius, 5)
+        let pillFrame = pill.convert(pill.bounds, to: bar)
+        XCTAssertEqual(pillFrame.minY, bar.strip.minY + 3.6, accuracy: 0.01)
+        XCTAssertEqual(pillFrame.maxY, bar.strip.maxY - 3.6, accuracy: 0.01)
+        bar.setPinyin(preedit: "", candidates: [])
+        bar.layoutIfNeeded()
+        XCTAssertFalse(bar.settings.isHidden)
+        XCTAssertFalse(gear.isHidden)
 
         // 横向候选滚到中间遮罩仍在可见 bounds 内，滚到底撤掉，再滚回中间恢复。
         bar.setPinyin(preedit: "yi", candidates: (0..<60).map { "候选\($0)" })
@@ -734,58 +742,48 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertEqual(bar.pinyinRow.layer.mask?.frame, bar.pinyinRow.bounds)
     }
 
-    func testPinyinDescendersDoNotTouchCandidatesOrUnderline() throws {
-        for height in [38.0, 31.67] as [CGFloat] {
-            let bar = CandidateBarView(frame: CGRect(x: 0, y: 0, width: 390, height: height))
+    /// R59：拼音一行排在候选左侧，同一基线，长拼音从头省略，三段不重叠。
+    func testLongPinyinSeparatorAndCandidatesShareOneLine() throws {
+        for (width, height) in [(320.0, 31.0), (390, 38), (440, 42), (844, 22)] as [(CGFloat, CGFloat)] {
+            let bar = CandidateBarView(frame: CGRect(x: 0, y: 0, width: width, height: height))
+            bar.landscapeCompact = width > 500
             bar.overrideUserInterfaceStyle = .light
-            bar.setPinyin(preedit: "gpyqj", candidates: ["光谱仪器就", "光谱仪器"])
+            bar.setPinyin(preedit: "zhongguorenminyinhangzongxingda", candidates: ["中国人民银行", "中国"])
+            bar.layoutIfNeeded()
+            bar.pinyinRow.layoutIfNeeded()
+            let preedit = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "pinyin.preedit" } as? UILabel)
+            XCTAssertEqual(preedit.lineBreakMode, .byTruncatingHead)
+            XCTAssertLessThanOrEqual(preedit.frame.width, bar.strip.width * 0.45 + 0.01)
+            XCTAssertLessThan(preedit.frame.maxX + 0.7, bar.pinyinRow.frame.minX, "width \(width)")
+            XCTAssertLessThanOrEqual(bar.pinyinRow.frame.maxX, bar.expand.frame.minX + 0.01)
+            bar.setPinyin(preedit: "n", candidates: ["n"])
             bar.layoutIfNeeded()
             bar.pinyinRow.layoutIfNeeded()
             let cell = try XCTUnwrap(bar.pinyinRow.cellForItem(at: IndexPath(item: 0, section: 0)))
             cell.layoutIfNeeded()
             let button = try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? PinyinButton }.first)
             button.layoutIfNeeded()
-            let underline = try XCTUnwrap(cell.contentView.subviews.first { !($0 is UIControl) })
-            let preedit = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "pinyin.preedit" } as? UILabel)
-            let line = height / 38
-            let pre = labelAlphaRange(preedit, in: bar), cand = labelAlphaRange(button.titleLabel!, in: bar)
-            let lineFrame = underline.convert(underline.bounds, to: bar)
-            XCTAssertGreaterThan(pre.lowerBound, 4.5 * line)
-            XCTAssertLessThan(pre.upperBound + 0.5 * line, cand.lowerBound, "拼音下伸碰候选：\(pre) vs \(cand)")
-            XCTAssertLessThan(cand.upperBound + 0.5 * line, lineFrame.minY, "候选字底碰红线：\(cand) vs \(lineFrame)")
-            XCTAssertLessThanOrEqual(lineFrame.maxY, 33.5 * line + 0.001, "短线超出纸条")
+            XCTAssertEqual(labelAlphaRange(preedit, in: bar).upperBound,
+                           labelAlphaRange(button.titleLabel!, in: bar).upperBound,
+                           accuracy: 0.6, "拼音与候选基线对齐 \(width)")
         }
     }
 
-    func testLandscapeCompactGearBaselineAndUnderline() throws {
-        let height: CGFloat = 22
-        let line = height / 38
-        let bar = CandidateBarView(frame: CGRect(x: 0, y: 0, width: 844, height: height))
-        bar.overrideUserInterfaceStyle = .light
-        bar.setPinyin(preedit: "n", candidates: ["你", "那", "年", "能", "呢", "拿"])
-        bar.layoutIfNeeded()
-        bar.pinyinRow.layoutIfNeeded()
-        let gear = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "candidate.settings.icon" })
-        let gearFrame = gear.convert(gear.bounds, to: bar)
-        XCTAssertEqual(gearFrame.height, 29 * line * 0.75, accuracy: 0.05)
-        XCTAssertLessThan(gearFrame.height, 18)
-        XCTAssertGreaterThan(gearFrame.minY - 4.5 * line, 1, "矮栏齿轮上边离纸条上沿超过 1 pt")
-        XCTAssertGreaterThan(33.5 * line - gearFrame.maxY, 1, "矮栏齿轮下边离纸条下沿超过 1 pt")
-
-        let cell = try XCTUnwrap(bar.pinyinRow.cellForItem(at: IndexPath(item: 0, section: 0)))
-        cell.layoutIfNeeded()
-        let underline = try XCTUnwrap(cell.contentView.subviews.first { !($0 is UIControl) })
-        let lineFrame = underline.convert(underline.bounds, to: bar)
-        XCTAssertLessThanOrEqual(lineFrame.maxY, 33.5 * line - 1 + 0.01, "矮栏短线离纸条下边线至少留 1 pt")
-
-        let preedit = try XCTUnwrap(bar.subviews.first { $0.accessibilityIdentifier == "pinyin.preedit" } as? UILabel)
-        let button = try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? PinyinButton }.first)
-        button.setTitle("n", for: .normal)
-        bar.layoutIfNeeded()
-        button.layoutIfNeeded()
-        let preBottom = labelAlphaRange(preedit, in: bar).upperBound
-        let candBottom = labelAlphaRange(button.titleLabel!, in: bar).upperBound
-        XCTAssertEqual(preBottom, candBottom, accuracy: 0.5, "矮栏拼音与候选基线对齐")
+    /// R59：分隔线只画在两侧都有词的格子之间。
+    func testDividersOnlyBetweenFilledNeighbours() {
+        let bar = CandidateBarView(frame: CGRect(x: 0, y: 0, width: 390, height: 38))
+        let item = { CandidateItem(word: $0, deleteCount: 0, insertText: $0) }
+        func shown() -> Int {
+            bar.layoutIfNeeded()
+            return bar.subviews.filter { !$0.isHidden && $0.frame.width < 1 && $0.frame.height > 1 }.count
+        }
+        XCTAssertEqual(shown(), 0)
+        bar.setItems([item("one")], currentWord: nil)
+        XCTAssertEqual(shown(), 0)
+        bar.setItems([item("one"), item("two")], currentWord: nil)
+        XCTAssertEqual(shown(), 1)
+        bar.setItems([item("one"), item("two"), item("three")], currentWord: nil)
+        XCTAssertEqual(shown(), 2)
     }
 
     func testGridClosesWithLanguageSettingsAndDisappearance() {
