@@ -20,7 +20,8 @@ val releaseStorePassword = releaseSigningValue("storePassword", "TYPEBALL_STORE_
 val releaseKeyAlias = releaseSigningValue("keyAlias", "TYPEBALL_KEY_ALIAS")
 val releaseKeyPassword = releaseSigningValue("keyPassword", "TYPEBALL_KEY_PASSWORD")
 val releaseStoreFile = releaseStorePath?.let { path ->
-    file(path).takeIf { it.isAbsolute } ?: rootProject.file(path)
+    val raw = java.io.File(path)
+    if (raw.isAbsolute) raw else rootProject.file(path)
 }
 val hasReleaseSigning = releaseStoreFile?.isFile == true &&
     !releaseStorePassword.isNullOrBlank() &&
