@@ -211,7 +211,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         val barHeight = heightDp * 38 / 286
         rect.set(bay, density)
         pane.build(
-            opening = rect, width = keybed.pane(0f).width * density, unit = keybed.carriage(0f).height / 56 * density,
+            opening = rect, width = keybed.pane(0f).width * density, density = density,
             rx = openingCornerX(bay) * density,
             ry = openingCornerY(bay, barHeight, keybed.compactLandscape) * density,
         )
@@ -263,23 +263,21 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
 }
 
 /**
- * The bevelled window in front of the ball, drawn around its own centre in carrier units.
+ * The window in front of the ball, drawn around its own centre in carrier units.
  * Everything is built once per size, so drawing allocates nothing.
  */
 private class GlassPane {
     /** The housing's rounded opening in view pixels; empty, so clipping everything, until built. */
     val opening = Path()
     private val window = Path()
-    private val edges = Array(3) { Path() }
-    private val leftShadow = RectF()
-    private val rightShadow = RectF()
-    private val leftShade = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rightShade = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val edgePaints = Array(3) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
+    private val rim = Path()
+    private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var halfWidth = 0f
     private var halfHeight = 0f
 
-    fun build(opening: RectF, width: Float, unit: Float, rx: Float, ry: Float) {
+    // R54.2 one 1.3 rim and a barely visible side tint; no glare (R49).
+    fun build(opening: RectF, width: Float, density: Float, rx: Float, ry: Float) {
         val w = width / 2
         val h = opening.height() / 2
         halfWidth = w
@@ -290,53 +288,31 @@ private class GlassPane {
         this.opening.addRoundRect(opening, cornerX, cornerY, Path.Direction.CW)
         window.rewind()
         window.addRoundRect(-w, -h, w, h, cornerX, cornerY, Path.Direction.CW)
-
-        // The pane's shadow on the machine either side; it also fills outside the rounded corners.
-        val reach = 8 * unit
-        leftShadow.set(-w - reach, -h, -w + cornerX, h)
-        rightShadow.set(w - cornerX, -h, w + reach, h)
-        val shadow = intArrayOf(black(0.55f), black(0.20f), black(0.074f), black(0f))
-        val stops = floatArrayOf(0f, 2.15f / 8, 4.3f / 8, 1f)
-        leftShade.shader = LinearGradient(-w, 0f, -w - reach, 0f, shadow, stops, Shader.TileMode.CLAMP)
-        rightShade.shader = LinearGradient(w, 0f, w + reach, 0f, shadow, stops, Shader.TileMode.CLAMP)
-
-        // Ground edge, outside in: bright line, the thickness of the glass, inner line.
-        fun bright(from: Float, to: Float) = LinearGradient(
-            -14.2f * unit, -27.7f * unit, 14.2f * unit, 27.7f * unit, glass(from), glass(to), Shader.TileMode.CLAMP,
+        val inset = 0.7f * density
+        rim.rewind()
+        rim.addRoundRect(
+            -w + inset, -h + inset, w - inset, h - inset,
+            max(0f, cornerX - 0.6f * density), max(0f, cornerY - 0.6f * density), Path.Direction.CW,
         )
-        edgePaints[0].shader = bright(0.90f, 0.28f)
-        edgePaints[0].strokeWidth = max(1f, 0.5f * unit)
-        edgePaints[1].color = black(0.34f)
-        edgePaints[1].strokeWidth = max(1f, 1.3f * unit)
-        edgePaints[2].shader = bright(0.52f, 0.12f)
-        edgePaints[2].strokeWidth = max(1f, 0.4f * unit)
-        edges.forEachIndexed { i, path ->
-            val inset = EDGE_INSET[i] * unit
-            path.rewind()
-            path.addRoundRect(
-                -w + inset, -h + inset, w - inset, h - inset,
-                max(0f, cornerX - inset), max(0f, cornerY - inset), Path.Direction.CW,
-            )
-        }
+        val edge = Color.argb(26, 255, 255, 255)
+        val middle = Color.argb(4, 255, 255, 255)
+        tintPaint.shader = LinearGradient(
+            -w, 0f, w, 0f, intArrayOf(edge, middle, middle, edge), floatArrayOf(0f, 0.05f, 0.95f, 1f), Shader.TileMode.CLAMP,
+        )
+        rimPaint.strokeWidth = 1.3f * density
+        rimPaint.shader = LinearGradient(
+            0f, -h, 0f, h,
+            intArrayOf(Color.argb(235, 226, 238, 246), Color.argb(107, 196, 212, 224), Color.argb(158, 214, 228, 238)),
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
+        )
     }
 
     fun draw(canvas: Canvas, left: Float, top: Float) {
         canvas.save()
         canvas.clipPath(opening)
         canvas.translate(left + halfWidth, top + halfHeight)
-        canvas.save()
-        canvas.clipOutPath(window)
-        canvas.drawRect(leftShadow, leftShade)
-        canvas.drawRect(rightShadow, rightShade)
+        canvas.drawPath(window, tintPaint)
+        canvas.drawPath(rim, rimPaint)
         canvas.restore()
-        for (i in edges.indices) canvas.drawPath(edges[i], edgePaints[i])
-        canvas.restore()
-    }
-
-    private companion object {
-        val EDGE_INSET = floatArrayOf(0.34f, 1.25f, 2.15f)
-
-        fun glass(alpha: Float) = Color.argb((alpha * 255).roundToInt(), 224, 240, 255)
-        fun black(alpha: Float) = Color.argb((alpha * 255).roundToInt(), 0, 0, 0)
     }
 }

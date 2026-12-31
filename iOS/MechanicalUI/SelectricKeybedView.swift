@@ -142,7 +142,6 @@ final class SelectricKeybedView: UIView {
         glassPane.configure(
             openingSize: layout.bay.size,
             paneWidth: layout.pane(at: 0).width,
-            unit: layout.carriage(at: 0).height / 56,
             rx: cornerX,
             ry: cornerY
         )
@@ -235,7 +234,7 @@ final class SelectricKeybedView: UIView {
     }
 }
 
-/// R48: The bevelled glass window sliding in front of the ball, matching Android's GlassPane.
+/// R48: The glass window sliding in front of the ball, matching Android's GlassPane.
 /// Clipped to the housing's rounded opening; no glare (R49).
 private final class GlassPaneView: UIView {
     var paneLeft: CGFloat = 0 {
@@ -244,7 +243,6 @@ private final class GlassPaneView: UIView {
         }
     }
     private var paneWidth: CGFloat = 0
-    private var unit: CGFloat = 1
     private var cornerX: CGFloat = 0
     private var cornerY: CGFloat = 0
     private var openingSize: CGSize = .zero
@@ -258,99 +256,42 @@ private final class GlassPaneView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(openingSize: CGSize, paneWidth: CGFloat, unit: CGFloat, rx: CGFloat, ry: CGFloat) {
-        guard self.openingSize != openingSize || self.paneWidth != paneWidth || self.unit != unit ||
+    func configure(openingSize: CGSize, paneWidth: CGFloat, rx: CGFloat, ry: CGFloat) {
+        guard self.openingSize != openingSize || self.paneWidth != paneWidth ||
               self.cornerX != rx || self.cornerY != ry else { return }
         self.openingSize = openingSize
         self.paneWidth = paneWidth
-        self.unit = unit
         self.cornerX = min(rx, paneWidth / 2)
         self.cornerY = min(ry, openingSize.height / 2)
         setNeedsDisplay()
     }
 
+    // R54.2 one 1.3 pt rim and a barely visible side tint; no glare (R49).
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext(), !bounds.isEmpty, paneWidth > 0 else { return }
-        let w = paneWidth / 2
-        let h = bounds.height / 2
-        let cx = paneLeft + w
-        let cy = h
-        let openingPath = CGPath(roundedRect: bounds, cornerWidth: cornerX, cornerHeight: cornerY, transform: nil)
-        let windowPath = CGPath(roundedRect: CGRect(x: -w, y: -h, width: paneWidth, height: bounds.height),
-                                cornerWidth: cornerX, cornerHeight: cornerY, transform: nil)
-
-        ctx.saveGState()
-        ctx.addPath(openingPath)
+        let pane = CGRect(x: paneLeft, y: 0, width: paneWidth, height: bounds.height)
+        ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: cornerX, cornerHeight: cornerY, transform: nil))
         ctx.clip()
-        ctx.translateBy(x: cx, y: cy)
-
-        // Side shadows outside the window (also fill outside its rounded corners).
-        let reach = 8 * unit
-        let colors = [
-            UIColor.black.withAlphaComponent(0.55).cgColor,
-            UIColor.black.withAlphaComponent(0.20).cgColor,
-            UIColor.black.withAlphaComponent(0.074).cgColor,
-            UIColor.black.withAlphaComponent(0).cgColor
-        ] as CFArray
-        let stops: [CGFloat] = [0, 2.15 / 8, 4.3 / 8, 1]
-        let space = CGColorSpaceCreateDeviceRGB()
-        if let grad = CGGradient(colorsSpace: space, colors: colors, locations: stops) {
+        func fill(_ path: CGPath, _ stops: [(CGFloat, UIColor)], to end: CGPoint) {
+            guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                            colors: stops.map { $0.1.cgColor } as CFArray,
+                                            locations: stops.map { $0.0 }) else { return }
             ctx.saveGState()
-            let outside = CGMutablePath()
-            outside.addRect(CGRect(x: -w - reach - 1, y: -h - 1, width: paneWidth + 2 * reach + 2, height: bounds.height + 2))
-            outside.addPath(windowPath)
-            ctx.addPath(outside)
-            ctx.clip(using: .evenOdd)
-
-            // Left shadow gradient
-            ctx.saveGState()
-            ctx.clip(to: CGRect(x: -w - reach, y: -h, width: reach + cornerX, height: bounds.height))
-            ctx.drawLinearGradient(grad, start: CGPoint(x: -w, y: 0), end: CGPoint(x: -w - reach, y: 0),
-                                   options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            ctx.restoreGState()
-
-            // Right shadow gradient
-            ctx.saveGState()
-            ctx.clip(to: CGRect(x: w - cornerX, y: -h, width: reach + cornerX, height: bounds.height))
-            ctx.drawLinearGradient(grad, start: CGPoint(x: w, y: 0), end: CGPoint(x: w + reach, y: 0),
-                                   options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            ctx.restoreGState()
-            ctx.restoreGState()
-        }
-
-        // Ground edge, outside in: bright line, thickness of glass, inner line.
-        func drawBrightEdge(inset: CGFloat, lineWidth: CGFloat, from: CGFloat, to: CGFloat) {
-            let edgeRect = CGRect(x: -w + inset, y: -h + inset, width: max(0, paneWidth - 2 * inset), height: max(0, bounds.height - 2 * inset))
-            let rX = max(0, cornerX - inset), rY = max(0, cornerY - inset)
-            let path = CGPath(roundedRect: edgeRect, cornerWidth: rX, cornerHeight: rY, transform: nil)
-            let glassColors = [
-                UIColor(red: 224 / 255, green: 240 / 255, blue: 1, alpha: from).cgColor,
-                UIColor(red: 224 / 255, green: 240 / 255, blue: 1, alpha: to).cgColor
-            ] as CFArray
-            guard let grad = CGGradient(colorsSpace: space, colors: glassColors, locations: [0, 1]) else { return }
-            ctx.saveGState()
-            ctx.setLineWidth(max(1, lineWidth))
             ctx.addPath(path)
-            ctx.replacePathWithStrokedPath()
             ctx.clip()
-            ctx.drawLinearGradient(grad, start: CGPoint(x: -14.2 * unit, y: -27.7 * unit),
-                                   end: CGPoint(x: 14.2 * unit, y: 27.7 * unit),
-                                   options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            ctx.drawLinearGradient(gradient, start: pane.origin, end: end, options: [])
             ctx.restoreGState()
         }
-
-        drawBrightEdge(inset: 0.34 * unit, lineWidth: 0.5 * unit, from: 0.90, to: 0.28)
-        let midInset = 1.25 * unit
-        let midRect = CGRect(x: -w + midInset, y: -h + midInset, width: max(0, paneWidth - 2 * midInset), height: max(0, bounds.height - 2 * midInset))
-        let midPath = CGPath(roundedRect: midRect, cornerWidth: max(0, cornerX - midInset), cornerHeight: max(0, cornerY - midInset), transform: nil)
-        ctx.saveGState()
-        ctx.setLineWidth(max(1, 1.3 * unit))
-        ctx.setStrokeColor(UIColor.black.withAlphaComponent(0.34).cgColor)
-        ctx.addPath(midPath)
-        ctx.strokePath()
-        ctx.restoreGState()
-        drawBrightEdge(inset: 2.15 * unit, lineWidth: 0.4 * unit, from: 0.52, to: 0.12)
-
-        ctx.restoreGState()
+        let edgeTint = UIColor(white: 1, alpha: 0.10), middle = UIColor(white: 1, alpha: 0.015)
+        fill(CGPath(roundedRect: pane, cornerWidth: cornerX, cornerHeight: cornerY, transform: nil),
+             [(0, edgeTint), (0.05, middle), (0.95, middle), (1, edgeTint)], to: CGPoint(x: pane.maxX, y: 0))
+        func glass(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> UIColor {
+            UIColor(red: r / 255, green: g / 255, blue: b / 255, alpha: a)
+        }
+        let rim = CGPath(roundedRect: pane.insetBy(dx: 0.7, dy: 0.7), cornerWidth: max(0, cornerX - 0.6),
+                         cornerHeight: max(0, cornerY - 0.6), transform: nil)
+        fill(rim.copy(strokingWithWidth: 1.3, lineCap: .butt, lineJoin: .round, miterLimit: 10),
+             [(0, glass(226, 238, 246, 0.92)), (0.45, glass(196, 212, 224, 0.42)), (1, glass(214, 228, 238, 0.62))],
+             to: CGPoint(x: pane.minX, y: pane.maxY))
     }
 }
