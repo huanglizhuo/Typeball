@@ -136,13 +136,6 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
             from(dir) {
                 into(name)
                 exclude("**/.DS_Store")
-                // Generated assets take precedence over src/main. Keep Android's
-                // metal probes and optics even when the shared set has namesakes.
-                if (name == "selectric") exclude(
-                    "typeball-nickel.png", "typeball-frost.png", "typeball-bevel.png",
-                    "typeball-satin.png", "typeball-face.png", "typeball-edge.png",
-                    "typeball-optic.png", "typeball-loupe.png",
-                )
             }
         }
     }

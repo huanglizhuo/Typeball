@@ -79,7 +79,6 @@ final class SelectricElement: UIView {
     private let ballNode = SCNNode()
     private let diesNode = SCNNode()
     private let ballMaterial = SCNMaterial()
-    private let lensEdgeView = LensEdgeView()
 
     private let fallback = UILabel()
     private(set) var activeWheel: TypeWheel = .letters
@@ -181,9 +180,6 @@ final class SelectricElement: UIView {
         scnView.frame = bounds
         scnView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(scnView)
-        lensEdgeView.frame = bounds
-        lensEdgeView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(lensEdgeView)
 
         installWheel(.letters)
         applyTransforms()
@@ -221,9 +217,7 @@ final class SelectricElement: UIView {
         return true
     }
 
-    private static let lensRadius: Float = 0.56
-
-    // Fixed plano-convex button ground into the glass: 2x in the middle, squeezed at its rim.
+    // R54.3 lens over the whole ball (radius 1): 2x at its centre, falling continuously to 1x at its edge.
     // Matches Android TypeballRenderer SCENE_VERTEX.
     private static let lensGeometry = """
     #pragma arguments
@@ -233,10 +227,11 @@ final class SelectricElement: UIView {
     #pragma body
     float3 vPos = (scn_node.modelViewTransform * _geometry.position).xyz;
     out.origViewPos = vPos;
-    float s = length(vPos.xy) / \(lensRadius);
-    if (lensEnabled > 0.0 && s > 0.0 && s < 1.0 && vPos.z > -\(cameraDistance)) {
-        float t = 2.05 * s;
-        float2 projectedXY = vPos.xy / s * t / pow(1.0 + pow(t, 5.0), 0.2) * pow(1.0 + pow(2.05, 5.0), 0.2) / 2.05;
+    float3 centre = (scn_node.modelViewTransform * float4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float2 d = vPos.xy - centre.xy;
+    float s = length(d);
+    if (lensEnabled > 0.0 && s < 1.0 && vPos.z > centre.z) {
+        float2 projectedXY = centre.xy + d * (1.0 + (1.0 - s) * (1.0 - s) * (1.0 + s));
         float4 worldTarget = scn_frame.inverseViewTransform * float4(projectedXY, vPos.z, 1.0);
         _geometry.position = scn_node.inverseModelTransform * worldTarget;
     }
@@ -295,14 +290,14 @@ final class SelectricElement: UIView {
         // Dark recessed foot, warm nickel face and a narrow light-facing chamfer.
         float3 wall = bevel * (0.05 + 0.68 * tall) + 0.018 * tall * light;
         wall += shoulder * (0.025 + 0.63 * light * light);
-        float face = smoothstep(0.945, 0.998, die.y);
-        float3 nickel = frost * (0.92 + 0.15 * light);
+        float face = smoothstep(0.80, 0.97, die.y);
+        float3 nickel = frost * (1.0 + 0.15 * light);
         color = mix(wall, nickel, face);
         // The chosen die is ivory and its neighbours recede, so it reads through the lens.
         float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
-        float3 ivory = float3(0.86, 0.76, 0.56) * (0.62 + 0.50 * light) + 0.12 * frost;
+        float3 ivory = float3(0.90, 0.68, 0.36) * (0.80 + 0.30 * light) + 0.08 * frost;
         color = mix(color, mix(wall * float3(0.95, 0.86, 0.68), ivory, smoothstep(0.90, 0.985, die.y)), ink);
-        if (selectedSlot >= 0.0) color *= mix(0.80, 1.0, ink);
+        if (selectedSlot >= 0.0) color *= mix(0.92, 1.0, ink);
     } else if (die.x < -3.5 && die.x > -6.0) {
         color = die.x < -4.5 ? bevelStudio.sample(studio, uv).rgb * 0.68 : float3(0.005);
     } else if (die.x < -2.5 && die.x > -6.0) {
@@ -314,22 +309,22 @@ final class SelectricElement: UIView {
         steel = (0.22 + 0.25 * steel + 0.79 * streak * smoothstep(0.23, 0.36, r)) * float3(0.79, 0.74, 0.65);
         steel *= 1.0 - 0.84 * smoothstep(0.488, 0.508, r);
         float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
-        color = mix(satinStudio.sample(studio, uv).rgb * 0.48 + 0.008, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
+        color = mix(satinStudio.sample(studio, uv).rgb * 0.14 + 0.008, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
     } else if (die.x < -1.5 && die.x > -6.0) {
         color = satinStudio.sample(studio, uv).rgb
-              * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
+              * mix(0.03, 0.16, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
     } else {
         color = satinStudio.sample(studio, uv).rgb;
         // A shallow rolled lip catches the upper-left softbox. Deep grooves
         // stay dark, without a bright outline on both sides of every seam.
         float roll = dot(n - up, key);
-        color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.16);
-        color *= 1.0 - 0.76 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
+        color += smoothstep(0.07, 0.49, roll) * (color * 0.18 + 0.05);
+        color *= 1.0 - 0.45 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
         if (die.x < -6.0) {
             float3 east = normalize(cross(north, n));
             float2 light = float2(dot(key, east), dot(key, cross(n, east)));
             float blocked = clamp(vis.r + 1.1 * dot(vis.gb - 0.5, light), 0.0, 1.0);
-            color *= 0.16 + 0.84 * pow(1.0 - blocked, 2.1);
+            color *= 0.52 + 0.48 * pow(1.0 - blocked, 2.1);
         }
     }
     // The lower seat and fork hide part of the light. Stay in carriage
@@ -759,7 +754,6 @@ final class SelectricElement: UIView {
         carriagePivot.eulerAngles = SCNVector3(pitch, 0, 0)
         // Ball spins cleanly around its local polar axis (Y)
         ballNode.eulerAngles = SCNVector3(0, spin, 0)
-        lensEdgeView.isHidden = !showsLoupe || scnView.isHidden
         SCNTransaction.commit()
         scnView.setNeedsDisplay()
     }
@@ -775,84 +769,5 @@ enum PinyinInitial {
         guard let first = (mutable as String).uppercased().first,
               first.isASCII, ("A"..."Z").contains(first) else { return nil }
         return first
-    }
-}
-
-/// Premultiplied overlay of the fixed lens's ground edge in display sRGB space,
-/// matching Android's DOWNSAMPLE_FRAGMENT pass. Cached per pixel size.
-private final class LensEdgeView: UIView {
-    private let imageView = UIImageView()
-    private var lastSize: (Int, Int)?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isOpaque = false
-        backgroundColor = .clear
-        isUserInteractionEnabled = false
-        imageView.contentMode = .scaleToFill
-        addSubview(imageView)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        imageView.frame = bounds
-        let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : (window?.screen.scale ?? 2)
-        let w = Int((bounds.width * scale).rounded())
-        let h = Int((bounds.height * scale).rounded())
-        guard w > 0, h > 0 else { return }
-        if lastSize?.0 == w, lastSize?.1 == h { return }
-        lastSize = (w, h)
-        imageView.image = Self.makeImage(width: w, height: h, scale: scale)
-    }
-
-    private static func smoothstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
-        let t = min(1, max(0, (x - a) / (b - a)))
-        return t * t * (3 - 2 * t)
-    }
-
-    static func makeImage(width: Int, height: Int, scale: CGFloat) -> UIImage? {
-        let lensRadius: Float = 0.56
-        let px = Float(SelectricLayout.Keybed.cameraSpan) / Float(height)
-        let ulx: Float = -0.6, uly: Float = 0.8
-        let halfW = Float(width) * 0.5
-        let halfH = Float(height) * 0.5
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        for y in 0..<height {
-            // OpenGL gl_FragCoord.y points up; bitmap row 0 is at the top.
-            let qy = (halfH - (Float(y) + 0.5)) * px
-            for x in 0..<width {
-                let qx = ((Float(x) + 0.5) - halfW) * px
-                let r = sqrt(qx * qx + qy * qy)
-                let invR = 1 / max(r, 0.001)
-                let ul = (qx * ulx + qy * uly) * invR
-                let e = (r - lensRadius) / px
-                let bev = exp(-e * e / 1.1)
-                let inner = exp(-(e + 2.4) * (e + 2.4) / 2.2)
-                let outer = exp(-(e - 2.2) * (e - 2.2) / 3.5)
-                let dark = 0.42 * inner + 0.26 * outer
-                var glow = bev * (0.10 + 0.62 * pow(max(ul, 0), 1.5) + 0.36 * pow(max(-ul, 0), 2.0))
-                let k = r / lensRadius
-                glow += 0.42 * smoothstep(0.80, 0.85, k) * (1 - smoothstep(0.90, 0.94, k)) * smoothstep(0.72, 0.95, ul)
-                glow += 0.16 * smoothstep(0.84, 0.95, k) * (1 - smoothstep(0.95, 1.0, k)) * smoothstep(0.80, 0.97, -ul)
-                glow = min(1, max(0, glow))
-                let alpha = min(1, max(0, glow + dark * (1 - glow)))
-                guard alpha > 0.001 else { continue }
-                let o = (y * width + x) * 4
-                bytes[o] = UInt8((0.88 * glow * 255).rounded())
-                bytes[o + 1] = UInt8((0.94 * glow * 255).rounded())
-                bytes[o + 2] = UInt8((1.00 * glow * 255).rounded())
-                bytes[o + 3] = UInt8((alpha * 255).rounded())
-            }
-        }
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let provider = CGDataProvider(data: Data(bytes) as CFData),
-              let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                               bytesPerRow: width * 4, space: space,
-                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-        else { return nil }
-        return UIImage(cgImage: cg, scale: scale, orientation: .up)
     }
 }

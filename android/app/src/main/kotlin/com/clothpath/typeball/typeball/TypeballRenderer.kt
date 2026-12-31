@@ -174,7 +174,6 @@ internal class TypeballRenderer(
 private const val TAG = "Typeball"
 private const val CAMERA_DISTANCE = 8.22f
 private const val SUPERSAMPLE = 2
-private const val LENS_RADIUS = 0.56f // of the ball's radius
 
 /** The shared GL thread, context and resources. Everything but [handler] is confined to it. */
 private object Gpu {
@@ -368,7 +367,6 @@ private object Gpu {
         glUseProgram(downsample)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, target.color[0])
-        glUniform1f(glGetUniformLocation(downsample, "lens"), if (pose.lens) 1f else 0f)
         glDrawArrays(GL_TRIANGLES, 0, 3)
     }
 
@@ -466,11 +464,12 @@ void main() {
     vNormal = mat3(model) * normal;
     vDie = texcoord;
     vec3 projected = vPosition;
-    // A fixed plano-convex button ground into the glass: 2x in the middle, squeezed at its rim.
-    float s = length(vPosition.xy) / $LENS_RADIUS;
-    if (lens > 0.0 && s > 0.0 && s < 1.0 && vPosition.z > -$CAMERA_DISTANCE) {
-        float t = 2.05 * s;
-        projected.xy = vPosition.xy / s * t / pow(1.0 + pow(t, 5.0), 0.2) * pow(1.0 + pow(2.05, 5.0), 0.2) / 2.05;
+    // R54.3 lens over the whole ball (radius 1): 2x at its centre, falling continuously to 1x at its edge.
+    vec3 centre = (model * vec4(0.0, 0.0, 0.0, 1.0)).xyz - vec3(0.0, 0.0, $CAMERA_DISTANCE);
+    vec2 d = vPosition.xy - centre.xy;
+    float s = length(d);
+    if (lens > 0.0 && s < 1.0 && vPosition.z > centre.z) {
+        projected.xy = centre.xy + d * (1.0 + (1.0 - s) * (1.0 - s) * (1.0 + s));
     }
     gl_Position = projection * vec4(projected, 1.0);
 }
@@ -528,14 +527,14 @@ void main() {
         // Dark recessed foot, warm nickel face and a narrow light-facing chamfer.
         vec3 wall = bevel * (0.05 + 0.68 * tall) + 0.018 * tall * light;
         wall += shoulder * (0.025 + 0.63 * light * light);
-        float face = smoothstep(0.945, 0.998, die.y);
-        vec3 nickel = frost * (0.92 + 0.15 * light);
+        float face = smoothstep(0.80, 0.97, die.y);
+        vec3 nickel = frost * (1.0 + 0.15 * light);
         color = mix(wall, nickel, face);
         // The chosen die is ivory and its neighbours recede, so it reads through the lens.
         float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
-        vec3 ivory = vec3(0.86, 0.76, 0.56) * (0.62 + 0.50 * light) + 0.12 * frost;
+        vec3 ivory = vec3(0.90, 0.68, 0.36) * (0.80 + 0.30 * light) + 0.08 * frost;
         color = mix(color, mix(wall * vec3(0.95, 0.86, 0.68), ivory, smoothstep(0.90, 0.985, die.y)), ink);
-        if (selectedSlot >= 0.0) color *= mix(0.80, 1.0, ink);
+        if (selectedSlot >= 0.0) color *= mix(0.92, 1.0, ink);
     } else if (die.x < -3.5 && die.x > -6.0) {
         color = die.x < -4.5 ? texture(bevelStudio, uv).rgb * 0.68 : vec3(0.005);
     } else if (die.x < -2.5 && die.x > -6.0) {
@@ -547,22 +546,22 @@ void main() {
         steel = (0.22 + 0.25 * steel + 0.79 * streak * smoothstep(0.23, 0.36, r)) * vec3(0.79, 0.74, 0.65);
         steel *= 1.0 - 0.84 * smoothstep(0.488, 0.508, r);
         float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
-        color = mix(texture(satinStudio, uv).rgb * 0.48 + 0.008, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
+        color = mix(texture(satinStudio, uv).rgb * 0.14 + 0.008, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
     } else if (die.x < -1.5 && die.x > -6.0) {
         color = texture(satinStudio, uv).rgb
-              * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
+              * mix(0.03, 0.16, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
     } else {
         color = texture(satinStudio, uv).rgb;
         // A shallow rolled lip catches the upper-left softbox. Deep grooves
         // stay dark, without a bright outline on both sides of every seam.
         float roll = dot(n - up, key);
-        color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.16);
-        color *= 1.0 - 0.76 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
+        color += smoothstep(0.07, 0.49, roll) * (color * 0.18 + 0.05);
+        color *= 1.0 - 0.45 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
         if (die.x < -6.0) {
             vec3 east = normalize(cross(north, n));
             vec2 light = vec2(dot(key, east), dot(key, cross(n, east)));
             float blocked = clamp(vis.r + 1.1 * dot(vis.gb - 0.5, light), 0.0, 1.0);
-            color *= 0.16 + 0.84 * pow(1.0 - blocked, 2.1);
+            color *= 0.52 + 0.48 * pow(1.0 - blocked, 2.1);
         }
     }
     // The lower seat and fork hide part of the light. Stay in carriage
@@ -580,11 +579,10 @@ void main() {
 }
 """
 
-// Downsample the 2x render in display space before drawing the ground edge of the lens.
+// Downsample the 2x render in display space.
 private const val DOWNSAMPLE_FRAGMENT = """#version 300 es
 precision highp float;
 uniform highp sampler2D source;
-uniform float lens;
 out vec4 result;
 vec4 stored(vec4 c) {
     // MSAA resolves coverage in linear light. Encode straight RGB before
@@ -600,22 +598,5 @@ vec4 downsample() {
 }
 void main() {
     result = downsample();
-    if (lens == 0.0) return;
-    // The lens is fixed at the centre of the view, whatever the ball does.
-    vec2 size = vec2(textureSize(source, 0)) * 0.5;
-    float px = ${Keybed.cameraSpan} / size.y; // scene units per pixel
-    vec2 q = (gl_FragCoord.xy - size * 0.5) * px;
-    float r = length(q);
-    float ul = dot(q / max(r, 0.001), normalize(vec2(-0.6, 0.8)));
-    float e = (r - $LENS_RADIUS) / px;
-    float bev = exp(-e * e / 1.1), inner = exp(-(e + 2.4) * (e + 2.4) / 2.2), outer = exp(-(e - 2.2) * (e - 2.2) / 3.5);
-    float dark = 0.42 * inner + 0.26 * outer;
-    float glow = bev * (0.10 + 0.62 * pow(max(ul, 0.0), 1.5) + 0.36 * pow(max(-ul, 0.0), 2.0));
-    float k = r / $LENS_RADIUS;
-    glow += 0.42 * smoothstep(0.80, 0.85, k) * (1.0 - smoothstep(0.90, 0.94, k)) * smoothstep(0.72, 0.95, ul);
-    glow += 0.16 * smoothstep(0.84, 0.95, k) * (1.0 - smoothstep(0.95, 1.0, k)) * smoothstep(0.80, 0.97, -ul);
-    glow = clamp(glow, 0.0, 1.0);
-    result.rgb *= 1.0 - dark;
-    result = vec4(vec3(0.88, 0.94, 1.0) * glow, glow) + (1.0 - glow) * result;
 }
 """
