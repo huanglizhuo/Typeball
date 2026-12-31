@@ -165,12 +165,6 @@ class TypistKeyboardContainerView(context: Context) :
             if (isClipboardVisible) showClipboard(false) else onSettingsTap?.invoke()
         }
         candidateBar.onWord = { onCandidateSelected?.invoke(it) }
-        candidateBar.onComposing = {
-            if (chassis.coversDividers != it) {
-                chassis.coversDividers = it
-                invalidate()
-            }
-        }
         candidateBar.onPinyinCandidate = { onPinyinCandidate?.invoke(it) }
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -212,7 +206,6 @@ class TypistKeyboardContainerView(context: Context) :
         val next = SelectricSideKey(showsGlobe, showsLanguageKey)
         if (sideKey == next) return
         sideKey = next
-        chassis.setHousing(showsSideKey = next != SelectricSideKey.HIDDEN)
         keyboardView.setSideKey(next)
         requestLayout()
         invalidate()

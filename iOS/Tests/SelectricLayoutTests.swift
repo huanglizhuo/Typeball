@@ -542,7 +542,6 @@ final class SelectricLayoutTests: XCTestCase {
             let kb = SelectricLayout.Keybed(size: metrics.bed.size, sideKey: .language)
             XCTAssertEqual(kb.showsBadge, expectBadge)
             let chassis = SelectricChassisView()
-            chassis.setHousing(.language)
             chassis.frame = CGRect(origin: .zero, size: metrics.casting.size)
             chassis.setGeometry(metrics, keybed: kb)
             chassis.layoutIfNeeded()
@@ -920,7 +919,7 @@ final class DarkKeyboardTests: XCTestCase {
         let light = try XCTUnwrap(TypewriterSkin.artwork("housing", extension: "png")).deletingLastPathComponent()
         let names = try FileManager.default.contentsOfDirectory(atPath: light.path)
             .filter { $0.hasSuffix(".png") && ($0.hasPrefix("key-") || $0.hasPrefix("housing")) }
-        XCTAssertEqual(names.count, 11)
+        XCTAssertEqual(names.count, 4) // R52：三条键帽和一张素机壳
         for name in names {
             let a = try XCTUnwrap(UIImage(contentsOfFile: light.appendingPathComponent(name).path)?.cgImage)
             let b = try XCTUnwrap(UIImage(contentsOfFile: light.appendingPathComponent("dark/" + name).path)?.cgImage,
@@ -945,7 +944,7 @@ final class DarkKeyboardTests: XCTestCase {
             (KeyboardColor.shade, "3B2917/1.00", "000000/1.00"),
             (KeyboardColor.letterLegend, "19292E/1.00", "F3EBDC/1.00"),
             (KeyboardColor.functionLegend, "F7F3EB/1.00", "F3EBDC/1.00"),
-            (KeyboardColor.spaceLegend, "3A464B/1.00", "BFBAB0/1.00"),
+            (KeyboardColor.spaceLegend, "3A464B/1.00", "D8D2C6/1.00"),
             (KeyboardColor.hintLegend, "4C5A61/1.00", "BAB6AD/1.00"),
             (KeyboardColor.latchOn, "FF833D/1.00", "FF833D/1.00"), (KeyboardColor.latchOff, "172832/1.00", "0E161C/1.00"),
             (KeyboardColor.previewPlate, "EFE9DC/1.00", "5A6166/1.00"),
@@ -1118,9 +1117,9 @@ final class BottomRowTests: XCTestCase {
             XCTAssertEqual(keyboard.keyPreviews.filter { !$0.isHidden }.count, 1)
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
             let other = index == 0 ? SelectricLayout.Keybed.comma : 34
-            // 第 1 帧是静止位置。
-            XCTAssertGreaterThan(caps[slot].frameIndex, 1)
-            XCTAssertEqual(caps[other].frameIndex, 1)
+            // R52：第 i 帧按下深度 i/9，第 0 帧是静止位置。
+            XCTAssertGreaterThan(caps[slot].frameIndex, 0)
+            XCTAssertEqual(caps[other].frameIndex, 0)
             keyboard.touchesEnded([touch], with: nil)
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
         }

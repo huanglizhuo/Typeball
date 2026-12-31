@@ -38,7 +38,7 @@ internal class KeyboardColors private constructor(
         val DARK = KeyboardColors(
             dark = true, enamel = rgb(0x212427), edge = rgb(0x2a2e31), paper = rgb(0x14171a), ink = rgb(0xf3ebdc),
             highlight = 0.14f, wellLip = rgb(0x6b7175, 0.35f), wellShade = rgb(0),
-            letterInk = rgb(0xf3ebdc), functionInk = rgb(0xf3ebdc), spaceLegend = rgb(0xbfbab0), holdHint = rgb(0xbab6ad), latchOn = rgb(0xff833d), latchOff = rgb(0x0e161c),
+            letterInk = rgb(0xf3ebdc), functionInk = rgb(0xf3ebdc), spaceLegend = rgb(0xd8d2c6), holdHint = rgb(0xbab6ad), latchOn = rgb(0xff833d), latchOff = rgb(0x0e161c),
             plate = rgb(0x5a6166), plateInk = rgb(0xf3ebdc), plateBorder = rgb(0, 0.45f),
         )
 

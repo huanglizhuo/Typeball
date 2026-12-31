@@ -467,7 +467,7 @@ final class GboardContractTests: XCTestCase {
 
     // MARK: 机壳分带性能与四球内存增量
 
-    func testTenKeyHousingBandRedrawTimeAndVariants() throws {
+    func testKeyPagesShareOneHousing() throws {
         for dark in [false, true] {
             for side: SelectricSideKey in [.globe, .hidden] {
                 let chassis = SelectricChassisView()
@@ -483,7 +483,7 @@ final class GboardContractTests: XCTestCase {
                 let cached9 = chassis.layer.contents
                 XCTAssertNotNil(cached10)
                 XCTAssertNotNil(cached9)
-                XCTAssertTrue((cached10 as AnyObject) !== (cached9 as AnyObject), "10-key and 9-key housing must differ")
+                XCTAssertTrue((cached10 as AnyObject) === (cached9 as AnyObject), "R52: the clean deck is shared by both pages")
 
                 let start = CACurrentMediaTime()
                 for i in 0..<200 {

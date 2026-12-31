@@ -70,91 +70,26 @@ final class ChassisReviewTests: XCTestCase {
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
-    private func patchLuminance(_ cg: CGImage, logicalX: CGFloat, logicalY: CGFloat, viewWidth: CGFloat) -> Double {
-        let scale = CGFloat(cg.width) / viewWidth
-        let rect = CGRect(x: (logicalX * scale - 1.5).rounded(.down),
-                          y: (logicalY * scale - 1.5).rounded(.down), width: 3, height: 3)
-        guard rect.minX >= 0, rect.minY >= 0,
-              rect.maxX <= CGFloat(cg.width), rect.maxY <= CGFloat(cg.height),
-              let crop = cg.cropping(to: rect) else { return 0 }
-        var pixels = [UInt8](repeating: 0, count: 36)
-        pixels.withUnsafeMutableBytes { raw in
-            let ctx = CGContext(data: raw.baseAddress, width: 3, height: 3, bitsPerComponent: 8, bytesPerRow: 12,
-                                space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 3, height: 3))
-        }
-        var sum = 0.0
-        for i in 0..<9 {
-            let r = Double(pixels[i * 4]), g = Double(pixels[i * 4 + 1]), b = Double(pixels[i * 4 + 2])
-            sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
-        }
-        return sum / 9
-    }
-
-    /// Item 5 & 12: real controller page switch updates housing sockets without manual setNeedsLayout,
-    /// and layer contents are never blank or drawn over.
-    func testControllerPageSwitchSwapsHousingSocketsImmediately() {
+    /// R52：机身不带键孔，9 键与 10 键页共用一张底图，换页不重画。
+    func testControllerPageSwitchKeepsTheCleanDeck() {
         let (_, controller, container, chassis) = makeKeyboard()
-        let keyboard = container.keyboardView
-
-        XCTAssertNotNil(chassis.layer.contents)
         let lettersContents = chassis.layer.contents as AnyObject?
-        XCTAssertEqual(SelectricLayout.Keybed.secondRowCount(for: keyboard.rows), 9)
-        guard let lettersRender = renderLayer(chassis).cgImage else {
-            return XCTFail("letters render missing")
-        }
-        XCTAssertGreaterThan(meanLuminance(lettersRender), 30, "letters render via layer.render should be non-blank")
+        XCTAssertNotNil(lettersContents)
 
         controller.handleKey(FunctionKeyID.numbers)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
 
-        XCTAssertEqual(SelectricLayout.Keybed.secondRowCount(for: keyboard.rows), 10)
+        XCTAssertEqual(SelectricLayout.Keybed.secondRowCount(for: container.keyboardView.rows), 10)
         let caps = views(SelectricKeycapView.self, in: container)
         XCTAssertEqual(caps.count, 35)
         XCTAssertFalse(caps[34].isHidden)
-        let numbersContents = chassis.layer.contents as AnyObject?
-        XCTAssertNotNil(numbersContents)
-        XCTAssertTrue(numbersContents !== lettersContents, "numbers switch must refresh chassis.layer.contents")
-
-        guard let rawNumbers = chassis.layer.contents else {
-            return XCTFail("numbers layer.contents missing")
-        }
-        let numbersCG = rawNumbers as! CGImage
-        let keybedSize = keyboard.bounds.size
-        let bed10 = SelectricLayout.Keybed(size: keybedSize, secondRowCount: 10)
-        let metrics = SelectricLayout(size: container.bounds.size, clearance: container.bottomClearance)
-        let bedOriginY = metrics.bed.minY - chassis.frame.minY
-        let slots1 = bed10.slotRanges[1]
-        var row1Gaps: [Double] = [], row0Gaps: [Double] = []
-        for i in 0..<9 {
-            let gx1 = (bed10.keys[slots1[i]].maxX + bed10.keys[slots1[i + 1]].minX) / 2
-            row1Gaps.append(patchLuminance(numbersCG, logicalX: gx1,
-                                           logicalY: bedOriginY + bed10.keys[10].midY, viewWidth: chassis.bounds.width))
-            let gx0 = (bed10.keys[i].maxX + bed10.keys[i + 1].minX) / 2
-            row0Gaps.append(patchLuminance(numbersCG, logicalX: gx0,
-                                           logicalY: bedOriginY + bed10.keys[0].midY, viewWidth: chassis.bounds.width))
-        }
-        let meanRow1 = row1Gaps.reduce(0, +) / Double(row1Gaps.count)
-        let meanRow0 = row0Gaps.reduce(0, +) / Double(row0Gaps.count)
-        XCTAssertGreaterThan(meanRow1, 0.5, "row-1 socket gaps should sit on bright enamel, got \(meanRow1)")
-        XCTAssertGreaterThanOrEqual(meanRow1, 0.85 * meanRow0,
-                                    "row-1 gaps (\(meanRow1)) should match row-0 gap tone (\(meanRow0))")
-
-        guard let numbersRender = renderLayer(chassis).cgImage else {
-            return XCTFail("numbers render missing")
-        }
-        XCTAssertGreaterThan(meanLuminance(numbersRender), 30)
+        XCTAssertTrue((chassis.layer.contents as AnyObject?) === lettersContents)
+        guard let render = renderLayer(chassis).cgImage else { return XCTFail("render missing") }
+        XCTAssertGreaterThan(meanLuminance(render), 30)
 
         controller.handleKey(FunctionKeyID.letters)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-
-        XCTAssertEqual(SelectricLayout.Keybed.secondRowCount(for: keyboard.rows), 9)
         XCTAssertTrue(caps[34].isHidden)
-        let lettersAgain = chassis.layer.contents as AnyObject?
-        XCTAssertNotNil(lettersAgain)
-        XCTAssertTrue(lettersAgain !== numbersContents)
-        XCTAssertTrue(lettersAgain === lettersContents)
     }
 
     /// Item 5: dark/light trait change rebuilds layer.contents directly (no draw() fallback needed).

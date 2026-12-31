@@ -23,7 +23,7 @@ class SpaceLegendTest {
         val face = SelectricLayout.Keybed(LayoutSize(390f, 286f)).keys[SelectricLayout.Keybed.space]
         for (dark in listOf(false, true)) {
             for (depth in listOf(0f, 1f)) {
-                val cap = SelectricKeycap(context, SelectricKeycap.Shape.SPACE)
+                val cap = SelectricKeycap(context, SelectricKeycap.Shape.IVORY)
                 cap.colors = KeyboardColors.of(dark)
                 cap.press(depth)
                 fun pixels(legend: String): IntArray {

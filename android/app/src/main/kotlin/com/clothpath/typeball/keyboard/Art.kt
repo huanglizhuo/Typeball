@@ -60,8 +60,7 @@ internal object Art {
 
     // ponytail: a list by hand; a piece missing from it is only decoded late, on the main thread.
     private val FIRST_FRAME = listOf(
-        "key-ivory", "housing", "key-home", "key-shift", "key-mode", "key-globe", "key-space", "key-return",
-        "window-carrier", "window-ribbon"
+        "key-ivory", "key-navy", "key-return", "housing", "window-carrier", "window-ribbon"
     )
 }
 

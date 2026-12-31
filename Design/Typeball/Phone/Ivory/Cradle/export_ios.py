@@ -1,3 +1,4 @@
+# App 里的键帽条和 housing 现在由 iOS/Scripts/{keycaps,housing,grade-dark}.py 生成，不再用这里写出的旧帽条。
 """Blender -b Ivory.blend -P export_ios.py -- /tmp/layers, then python3 export_ios.py /tmp/layers <selectric directory>."""
 import json
 import math
