@@ -121,6 +121,8 @@ final class SelectricKeybedView: UIView {
         caps[SelectricLayout.Keybed.extraRow1Key].isHidden = secondRowCount != 10
         for (i, cap) in caps.enumerated() {
             cap.frame = layout.keys.indices.contains(i) ? layout.keys[i] : .zero
+            cap.setLegendStyle(scale: layout.compactLandscape ? 1 : min(1.2, bounds.width / 390),
+                               landscape: layout.compactLandscape)
         }
         bay.frame = layout.bay
         let barHeight = bounds.height * 38 / 286

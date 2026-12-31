@@ -14,6 +14,9 @@ enum KeyboardColor {
     static let undoInk = inkAt(204.0 / 255.0)
     static let undoChip = inkAt(23.0 / 255.0)
     static let highlight = pair(UIColor(rgb: 0x192932).withAlphaComponent(0.11), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.14))
+    /// R59 首选候选的浅底与候选栏里的分隔线。
+    static let pill = pair(UIColor(rgb: 0x192932).withAlphaComponent(0.09), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.12))
+    static let hairline = pair(UIColor(rgb: 0x192932).withAlphaComponent(0.16), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.13))
     static let lip = pair(UIColor(red: 1, green: 0.98, blue: 0.91, alpha: 0.62), UIColor(rgb: 0x6b7175).withAlphaComponent(0.35))
     static let shade = pair(UIColor(red: 0.23, green: 0.16, blue: 0.09, alpha: 1), .black)
     static let letterLegend = pair(UIColor(rgb: 0x19292e), UIColor(rgb: 0xf3ebdc))
@@ -21,12 +24,13 @@ enum KeyboardColor {
     /// 空格键上的语言名：比字母铭文淡，键面上仍 ≥ 4.5:1。
     static let spaceLegend = pair(UIColor(rgb: 0x3a464b), UIColor(rgb: 0xd8d2c6))
     /// 字母键右上角的长按提示：比字母淡，键面上仍 ≥ 4.5:1。
-    static let hintLegend = pair(UIColor(rgb: 0x4c5a61), UIColor(rgb: 0xbab6ad))
+    static let hintLegend = pair(UIColor(rgb: 0x465359), UIColor(rgb: 0xd8d2c6))
     static let latchOn = UIColor(rgb: 0xff833d)
     static let latchOff = pair(UIColor(rgb: 0x172832), UIColor(rgb: 0x0e161c))
-    static let previewPlate = pair(UIColor(rgb: 0xefe9dc), UIColor(rgb: 0x5a6166))
     static let previewInk = pair(UIColor(rgb: 0x1b2a33), UIColor(rgb: 0xf3ebdc))
-    static let previewBorder = pair(UIColor(rgb: 0x2a3038).withAlphaComponent(0.35), UIColor.black.withAlphaComponent(0.45))
+    /// R60 底沿压印与它下面的高光。
+    static let engraving = pair(UIColor(rgb: 0x8d8476), UIColor(rgb: 0x6a7074))
+    static let engravingLip = pair(UIColor.white.withAlphaComponent(0.55), UIColor.black.withAlphaComponent(0.8))
 
     private static func inkAt(_ alpha: CGFloat) -> UIColor {
         pair(UIColor(rgb: 0x192932).withAlphaComponent(alpha), UIColor(rgb: 0xf3ebdc).withAlphaComponent(alpha))
@@ -87,6 +91,7 @@ final class SelectricChassisView: UIView {
             || keybedLayout?.bay != keybed.bay
             || keybedLayout?.compactLandscape != keybed.compactLandscape
             || keybedLayout?.trimmed != keybed.trimmed
+            || keybedLayout?.engravingBaseline != keybed.engravingBaseline
         keybedLayout = keybed
         barHeight = metrics.bar.height
         castingHeight = metrics.casting.height
@@ -136,7 +141,19 @@ final class SelectricChassisView: UIView {
             } else {
                 drawBands(image, bed, into: context)
                 if bed.trimmed { drawTrimmedBay(image, bed, into: context) }
+                if let baseline = bed.engravingBaseline { drawEngraving(baseline: bedTop + baseline) }
             }
+        }
+    }
+
+    /// R60 铭牌：机身底沿的同色压印，高光在下 0.6 pt。
+    private func drawEngraving(baseline: CGFloat) {
+        let font = UIFont.systemFont(ofSize: 7.5 * min(1.2, bounds.width / 390), weight: .heavy)
+        for (color, drop) in [(KeyboardColor.engravingLip, CGFloat(0.6)), (KeyboardColor.engraving, 0)] {
+            let text = NSAttributedString(string: "TYPEBALL", attributes: [
+                .font: font, .kern: 2, .foregroundColor: color.resolvedColor(with: traitCollection)])
+            // 字距也加在末字后面，居中时去掉。
+            text.draw(at: CGPoint(x: (bounds.width - text.size().width + 2) / 2, y: baseline - font.ascender + drop))
         }
     }
 
@@ -375,9 +392,18 @@ final class SelectricKeycapView: UIView {
     private let bump = CALayer()
     private let bumpShade = CALayer()
     private var latched = false
-    private var opticalKey: String?
-    private var opticalPointSize: CGFloat = 0
-    private var opticalShift: CGFloat = 0
+    private var legendOffset: CGFloat = 0
+    private var hintOffset = CGPoint.zero
+    private var legendScale: CGFloat = 1
+    private var landscape = false
+
+    /// R53 铭文按键盘宽缩放；R60 横屏用小一档的字号、不显示角标。
+    func setLegendStyle(scale: CGFloat, landscape: Bool) {
+        guard scale != legendScale || landscape != self.landscape else { return }
+        legendScale = scale
+        self.landscape = landscape
+        setNeedsLayout()
+    }
 
     func setLatch(_ active: Bool) {
         latched = active
@@ -407,7 +433,7 @@ final class SelectricKeycapView: UIView {
         isUserInteractionEnabled = false
         for view in [lower, upper, label, hint, icon] { addSubview(view) }
         hint.accessibilityIdentifier = "key.hint"
-        hint.textAlignment = .right
+        hint.textAlignment = .center
         hint.textColor = KeyboardColor.hintLegend
         label.textAlignment = .center
         let lightCap = shape == .ivory
@@ -452,7 +478,6 @@ final class SelectricKeycapView: UIView {
         icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(weight: .medium)) }
         label.text = symbol == nil ? legend : nil
         if id == FunctionKeyID.space { label.textColor = KeyboardColor.spaceLegend }
-        opticalKey = nil
         setNeedsLayout()
     }
 
@@ -475,52 +500,64 @@ final class SelectricKeycapView: UIView {
         // R52：帽条四周的余量（投影）固定 pt 数。
         lower.frame = bounds.inset(by: UIEdgeInsets(top: -2, left: -3, bottom: -6, right: -3))
         upper.frame = lower.frame
-        let multi = (label.text?.count ?? 0) > 1
-        let compact = bounds.height < 34 && bounds.width > bounds.height
-        let lowerLetter = !multi && (label.text?.first.map { ("a"..."z").contains($0) } ?? false)
-        let size = compact ? min(15, bounds.height * 0.54)
-            : min(23, side * 0.46, bounds.height * 0.34) * (lowerLetter ? 0.92 : 1)
+        let text = label.text ?? ""
+        let multi = text.count > 1
+        let low = landscape || bounds.height < 34
+        let unit = legendScale
+        let lowerLetter = !multi && (text.first.map { ("a"..."z").contains($0) } ?? false)
+        let lowPunct = !multi && (text.first.map { ",.，。、".contains($0) } ?? false)
         let quiet = currentKeyID == FunctionKeyID.space
-        if quiet {
-            // 语言名比字母小、淡，和其他多字铭文同一字族（R26.2）。
-            label.font = .systemFont(ofSize: min(14, size * 0.8), weight: .medium)
-        } else if multi, let text = label.text {
-            // R51 功能键多字符文字约 14pt、与字母同字重，最宽占键宽 0.66。
-            let candidate = min(15, size * 0.86)
-            let baseFont = UIFont.systemFont(ofSize: candidate, weight: .medium)
-            let measured = NSAttributedString(string: text, attributes: [.font: baseFont]).size().width
-            let room = max(1, bounds.width * 0.66)
-            let fitted = measured > room ? candidate * max(0.6, room / measured) : candidate
-            label.font = .systemFont(ofSize: fitted, weight: .medium)
-        } else {
-            label.font = .systemFont(ofSize: size, weight: .medium)
+        // R53 字号（390 宽）：字母 19.5、逗句号大 2、其他单字符小 0.5；空格 13、功能字 15；矮键与横屏缩小。
+        var size: CGFloat
+        if quiet { size = low ? 11.5 : 13 }
+        else if multi { size = low ? 12.5 : 15 }
+        else { size = (low ? 15 : 19.5) + (lowerLetter ? 0 : (lowPunct ? 2 : -0.5)) }
+        size *= unit
+        if multi {
+            let measured = (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .medium)]).width
+            let room = max(1, min(bounds.width * 0.72, bounds.width - (quiet ? 12 : 10)))
+            if measured > room { size *= room / measured }
         }
-        label.minimumScaleFactor = multi && !quiet ? 0.6 : 0.5
-        label.bounds.size = CGSize(width: max(1, bounds.width * (!multi ? 0.8 : (quiet ? 0.88 : 0.66))), height: bounds.height)
-        // 全角及半角标点的字墨在字宽里偏左/偏右：按 CTLine 实测字墨与 textRect 把视觉中心移回键心。
-        if let text = label.text, text.count == 1, let ch = text.first,
-           !ch.isLetter, !ch.isNumber {
-            if opticalKey != text || opticalPointSize != label.font.pointSize {
-                opticalKey = text
-                opticalPointSize = label.font.pointSize
-                let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: label.font]))
-                let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        label.font = .systemFont(ofSize: size, weight: .medium)
+        label.bounds.size = CGSize(width: max(1, multi ? bounds.width - 8 : bounds.width * 0.8), height: bounds.height)
+        // R51 角标横屏与矮键隐藏。
+        hint.isHidden = low || hint.text == nil
+        let showsHint = !hint.isHidden && !multi
+        // 竖直：小写字母按 x 高居中（基线齐），其余按实际字形外框居中。横向：标点与数字按字墨居中。
+        var shift = CGPoint.zero
+        if let first = text.first {
+            let ink = Self.inkBounds(text, font: label.font)
+            let toBaseline = label.font.lineHeight / 2 - label.font.ascender
+            shift.y = toBaseline + (lowerLetter ? label.font.xHeight / 2 : ink.midY)
+            if showsHint { shift.y += 3.2 * unit }
+            if lowPunct { shift.y += 3 * unit }
+            if !multi && !first.isLetter {
                 let textRect = label.textRect(forBounds: CGRect(origin: .zero, size: label.bounds.size), limitedToNumberOfLines: 1)
-                opticalShift = label.bounds.midX - textRect.minX - ink.midX
+                shift.x = label.bounds.midX - textRect.minX - ink.midX
             }
-            label.transform = CGAffineTransform(translationX: opticalShift, y: 0)
-        } else {
-            label.transform = .identity
         }
-        // R51 角标位置与横屏隐藏。
-        let hintSize = min(11, bounds.height * 0.24, bounds.width * 0.32)
-        hint.font = .systemFont(ofSize: hintSize, weight: .medium)
-        hint.isHidden = bounds.height < 34 || hint.text == nil
-        hint.bounds.size = CGSize(width: bounds.width * 0.45, height: hint.font.lineHeight)
+        legendOffset = shift.y
+        label.transform = CGAffineTransform(translationX: shift.x, y: 0)
+        if let mark = hint.text?.first {
+            let small = mark.isNumber || "@#$&".contains(mark)
+            hint.font = .systemFont(ofSize: (small ? 9.6 : 11.5) * unit, weight: .medium)
+            hint.bounds.size = CGSize(width: 20 * unit, height: hint.font.lineHeight)
+            let ink = Self.inkBounds(String(mark), font: hint.font)
+            let textRect = hint.textRect(forBounds: hint.bounds, limitedToNumberOfLines: 1)
+            hintOffset = CGPoint(x: hint.bounds.midX - textRect.minX - ink.midX,
+                                 y: hint.font.lineHeight / 2 - hint.font.ascender + ink.midY)
+        }
         let isReturn = currentSymbol == "return"
-        let iconSize = min(26, compact ? bounds.height * 0.5 : side * (isReturn ? 0.42 : 0.38))
+        let isGlobe = currentSymbol == "globe"
+        let iconSize = min((low ? 13 : isReturn ? 18.5 : isGlobe ? 17.5 : 18) * unit, bounds.height * 0.5)
         icon.bounds.size = CGSize(width: min(bounds.width - 9, iconSize * 1.32), height: iconSize)
         updateTravel()
+    }
+
+    /// 字墨外框，原点在基线、y 向上。
+    private static func inkBounds(_ text: String, font: UIFont) -> CGRect {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        return CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
     }
 
     func press(_ depth: CGFloat) {
@@ -542,15 +579,12 @@ final class SelectricKeycapView: UIView {
         upper.alpha = phase - CGFloat(i)
         // 键面比外轮廓偏上（顶 2.6、底 5.6），按下时随帽条下移 1.9。
         let travel = 1.9 * max(0, min(1, depth))
-        label.center = CGPoint(x: bounds.midX, y: bounds.midY - 1.5 + travel)
-        let hintRight = bounds.width - bounds.width * 0.17
-        hint.frame = CGRect(
-            x: hintRight - hint.bounds.width,
-            y: bounds.height * 0.12 + 0.55 + travel,
-            width: hint.bounds.width,
-            height: hint.bounds.height
-        )
-        icon.center = label.center
+        // 键面中心比键心高 1.5。
+        label.center = CGPoint(x: bounds.midX, y: bounds.midY - 1.5 + legendOffset + travel)
+        // R53 角标中心：键面右缘内 6.6、上缘下 8。
+        hint.center = CGPoint(x: bounds.width - 3.3 - 6.6 * legendScale + hintOffset.x,
+                              y: 2.6 + 8 * legendScale + hintOffset.y + travel)
+        icon.center = CGPoint(x: bounds.midX - (currentSymbol == "delete.left" ? 0.5 : 0), y: bounds.midY - 1.5 + travel)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         bump.opacity = bounds.height < 34 ? 0 : 1    // 矮键上凸条会压到字母

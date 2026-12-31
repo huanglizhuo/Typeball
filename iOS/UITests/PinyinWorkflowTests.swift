@@ -159,6 +159,8 @@ final class PinyinWorkflowTests: XCTestCase {
         grid.swipeUp()
         expand.tap()
         XCTAssertFalse(grid.exists)
+        // R59：组词时齿轮让位给拼音，删空后回来。
+        for _ in 0..<3 { key("delete").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         app.buttons["键盘设置"].tap()
         XCTAssertTrue(app.tables.firstMatch.waitForExistence(timeout: 4))
         attach("panel-landscape-top")
