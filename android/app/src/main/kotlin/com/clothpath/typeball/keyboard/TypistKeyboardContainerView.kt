@@ -186,7 +186,7 @@ class TypistKeyboardContainerView(context: Context) :
         preview.plates = previews.map {
             val frame = plateFrames.getOrPut(it.finger) {
                 fun LayoutRect.inContainer() = LayoutRect(minX + m.bed.minX, minY + m.bed.minY, width, height)
-                SelectricLayout.keyPreviewFrame(it.face.inContainer(), m.casting.width, keyboardView.paneAtRest?.inContainer())
+                SelectricLayout.keyPreviewFrame(it.face.inContainer(), m.casting.width, m.bed.minY, keyboardView.paneAtRest?.inContainer())
             }
             KeyPreviewView.Plate(frame, it.text)
         }

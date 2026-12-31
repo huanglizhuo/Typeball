@@ -272,21 +272,19 @@ data class SelectricLayout(
 
         /**
          * R57: the preview plate above a pressed key, in container points, placed once at
-         * finger-down. [pane] is the glass at the carriage's destination; a plate that would
-         * cover it moves aside once, to the nearer side or else the other.
+         * finger-down and never over the candidate bar, which ends at [barBottom]. [pane] is
+         * the glass at the carriage's destination; a plate that would cover it moves beside
+         * it once, to the nearer side or else the other.
          */
-        fun keyPreviewFrame(face: LayoutRect, containerWidth: Float, pane: LayoutRect? = null): LayoutRect {
+        fun keyPreviewFrame(face: LayoutRect, containerWidth: Float, barBottom: Float, pane: LayoutRect? = null): LayoutRect {
             val right = containerWidth - 3 - previewWidth
             var x = min(max(face.midX - previewWidth / 2, 3f), right)
-            val y = max(0f, face.minY - previewHeight - 3)
-            if (pane != null && y < pane.maxY && y + previewHeight > pane.minY) {
-                val need = (pane.width + previewWidth) / 2 + 1
-                val off = x + previewWidth / 2 - pane.midX
-                if (abs(off) < need) {
-                    val side = if (off < 0) -need else need
-                    x = pane.midX + side - previewWidth / 2
-                    if (x < 3 || x > right) x = pane.midX - side - previewWidth / 2
-                }
+            val y = max(barBottom, face.minY - previewHeight - 3)
+            if (pane != null && x < pane.maxX && x + previewWidth > pane.minX && y < pane.maxY && y + previewHeight > pane.minY) {
+                val before = pane.minX - previewWidth
+                val sides = listOf(before, pane.maxX)
+                val nearer = if (x + previewWidth / 2 < pane.midX) sides else sides.reversed()
+                x = nearer.firstOrNull { it in 3f..right } ?: x
             }
             return LayoutRect(x, y, previewWidth, previewHeight)
         }
