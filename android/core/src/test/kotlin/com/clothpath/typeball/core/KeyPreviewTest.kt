@@ -44,7 +44,7 @@ class KeyPreviewTest {
             .map { (w, h) -> LayoutSize(w, SelectricLayout.phoneHeight(w, h)) } + LayoutSize(844f, 164f)
         for (size in screens) for (sideKey in listOf(true, false)) {
             val layout = SelectricLayout(size, 0f)
-            val bed = SelectricLayout.Keybed(layout.bed.size, sideKey)
+            val bed = SelectricLayout.Keybed.forDisplay(layout.bed.size, sideKey)
             for (key in bed.keys.filter { !it.isEmpty }) for (at in listOf(0f, 0.5f, 1f)) {
                 val face = LayoutRect(key.minX + layout.bed.minX, key.minY + layout.bed.minY, key.width, key.height)
                 val glass = bed.pane(at)
@@ -54,6 +54,9 @@ class KeyPreviewTest {
                 assertTrue(case, plate.minX >= 3 - 0.001f && plate.maxX <= size.width - 3 + 0.001f)
                 assertTrue(case, plate.minY >= layout.bed.minY - 0.001f && plate.maxY <= size.height)
                 assertTrue(case, plate.width == 44f && plate.height == 50f)
+                // R57 with the R60 bay: the glass at the destination is never covered.
+                assertTrue(case, plate.maxX <= pane.minX + 0.001f || plate.minX >= pane.maxX - 0.001f ||
+                    plate.minY >= pane.maxY || plate.maxY <= pane.minY)
             }
         }
     }

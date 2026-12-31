@@ -26,7 +26,7 @@ class ReturnLegendTest {
             val face = SelectricLayout.Keybed(bed).keys[31]
             for (legend in listOf("发送", "搜索", "前往", "完成", "下一项", "上一项", "加入", "路线", "继续", "呼叫")) {
                 cap.configure(FunctionKeyID.`return`, legend)
-                cap.draw(canvas, face, density)
+                cap.draw(canvas, face, density, unit = 320f / 390)
                 assertEquals("$legend on ${face.width} x ${face.height} dp", 1f, cap.legendScale)
             }
         }
