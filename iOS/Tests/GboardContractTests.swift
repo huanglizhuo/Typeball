@@ -202,63 +202,138 @@ final class GboardContractTests: XCTestCase {
         element.strike(at: t0 + 0.05)
         element.setWheel(.lowercase, animated: true)
 
+        // 冲击在 t0+0.108，色带 0.116 后离纸，球才开始换。
         element.advance(to: t0 + 0.12)
         XCTAssertEqual(element.renderedInk.slot, aSlot)
         XCTAssertGreaterThan(element.renderedInk.amount, 0.99)
-        XCTAssertEqual(element.dropDepth, 0, accuracy: 0.001)
+        XCTAssertEqual(element.ballOffsets, [0])
 
         element.advance(to: t0 + 0.19)
-        XCTAssertEqual(element.dropDepth, 0, accuracy: 0.001)
+        XCTAssertEqual(element.ballOffsets, [0])
         XCTAssertGreaterThan(element.renderedInk.amount, 0.99)
 
         element.advance(to: t0 + 0.26)
-        XCTAssertGreaterThan(element.dropDepth, 0.05)
-        XCTAssertLessThan(element.dropDepth, 1)
-        XCTAssertEqual(element.activeWheel, .letters)
-        XCTAssertGreaterThan(element.renderedInk.amount, 0.99, "ink faded before old ball sank")
+        XCTAssertEqual(element.outgoingWheel, .letters)
+        XCTAssertEqual(element.activeWheel, .lowercase)
+        XCTAssertEqual(element.outgoingInk?.slot, aSlot)
+        XCTAssertGreaterThan(element.outgoingInk?.amount ?? 0, 0.99, "ink faded before old ball sank")
     }
 
-    func testKeyDuringExchangeCompressesAndAlignsBeforeStrike() {
+    func testKeyDuringExchangeAlignsBeforeStrikeAtExchangeEnd() {
         let (element, _) = elementOnWindow()
         element.setWheel(.lowercase, animated: false)
         let start = CACurrentMediaTime()
-        element.setWheel(.numbers, animated: true)
+        element.setWheel(.numbers, animated: true, at: start)
         element.advance(to: start + 0.06)
-        XCTAssertGreaterThan(element.dropDepth, 0)
+        XCTAssertEqual(element.ballOffsets.count, 2)
 
         let keyTime = start + 0.06
         let cell = SelectricCharacterMap("7", on: .numbers)!
         XCTAssertTrue(element.select("7", at: keyTime, duration: 0.108))
         element.strike(at: keyTime)
-        element.advance(to: keyTime + 0.11)
+        // 击打落在换球结束时。
+        element.advance(to: start + 0.21)
+        XCTAssertEqual(element.strikeDepth, 0)
+        element.advance(to: start + 0.24)
+        XCTAssertEqual(element.strikeDepth, 1, accuracy: 0.01)
 
         XCTAssertEqual(element.pendingWheel, nil)
         XCTAssertEqual(element.activeWheel, .numbers)
-        XCTAssertEqual(element.dropDepth, 0, accuracy: 0.001)
+        XCTAssertEqual(element.ballOffsets, [0])
         XCTAssertEqual(element.renderedInk.slot, cell.slot)
         let yawError = abs(atan2(sin(element.yaw - cell.yaw), cos(element.yaw - cell.yaw)))
-        XCTAssertLessThan(yawError, 0.01, "ball not aligned when compressed exchange finished")
+        XCTAssertLessThan(yawError, 0.01, "ball not aligned when the exchange finished")
         XCTAssertLessThan(abs(element.tilt - cell.tilt), 0.01)
     }
 
-    func testReverseBeforeStowCancelsAndRisesInPlaceWithoutSwapping() {
+    func testReverseDuringExchangeRunsBackFromWhereItIs() {
         let (element, _) = elementOnWindow()
         element.setWheel(.lowercase, animated: false)
         let start = CACurrentMediaTime()
-        element.setWheel(.numbers, animated: true)
-        element.advance(to: start + 0.05)
-        let depthBeforeCancel = element.dropDepth
-        XCTAssertGreaterThan(depthBeforeCancel, 0.01)
+        element.setWheel(.numbers, animated: true, at: start)
+        element.advance(to: start + 0.08)
+        let before = element.ballOffsets
 
-        element.setWheel(.lowercase, animated: true)
+        element.setWheel(.lowercase, animated: true, at: start + 0.08)
         XCTAssertNil(element.pendingWheel)
         XCTAssertEqual(element.activeWheel, .lowercase)
-        element.advance(to: CACurrentMediaTime() + 0.04)
-        XCTAssertLessThan(element.dropDepth, depthBeforeCancel + 0.05)
-        element.advance(to: CACurrentMediaTime() + 0.4)
-        XCTAssertEqual(element.dropDepth, 0, accuracy: 0.001)
+        XCTAssertEqual(element.outgoingWheel, .numbers)
+        XCTAssertEqual(element.ballOffsets[0], before[1], accuracy: 0.001, "同一只球原地不跳")
+        XCTAssertEqual(element.ballOffsets[1], before[0], accuracy: 0.001)
+        element.advance(to: start + 0.12)
+        XCTAssertGreaterThan(element.ballOffsets[0], before[1], "往回走")
+        element.advance(to: start + 0.17)
+        XCTAssertEqual(element.ballOffsets, [0])
         XCTAssertEqual(element.activeWheel, .lowercase)
         XCTAssertFalse(element.isAnimating)
+    }
+
+    func testThirdWheelWaitsForTheExchangeThenLatestWins() {
+        let (element, _) = elementOnWindow()
+        element.setWheel(.lowercase, animated: false)
+        let start = CACurrentMediaTime()
+        element.setWheel(.numbers, animated: true, at: start)
+        element.setWheel(.letters, animated: true, at: start + 0.05)
+        element.setWheel(.symbols, animated: true, at: start + 0.06)
+        XCTAssertEqual(element.pendingWheel, .symbols)
+        XCTAssertEqual(element.activeWheel, .numbers)
+        element.advance(to: start + 0.30)
+        XCTAssertEqual(element.activeWheel, .symbols)
+        XCTAssertEqual(element.outgoingWheel, .numbers)
+        element.advance(to: start + 0.50)
+        XCTAssertEqual(element.ballOffsets, [0])
+        XCTAssertFalse(element.isAnimating)
+    }
+
+    /// R55：改目标不清掉进行中的击打；最长的转动，冲击也不晚于按下后 0.090。
+    func testNewAimKeepsTheStrikeAndImpactIsEarly() {
+        let (element, _) = elementOnWindow()
+        element.setWheel(.lowercase, animated: false)
+        let t0 = CACurrentMediaTime()
+        XCTAssertTrue(element.select("a", at: t0))
+        element.strike(at: t0 + 0.06)
+        element.advance(to: t0 + 0.07)
+        let depth = element.strikeDepth
+        XCTAssertGreaterThan(depth, 0.4)
+        XCTAssertTrue(element.select("p", at: t0 + 0.07))
+        XCTAssertEqual(element.strikeDepth, depth, "strike zeroed by a new aim")
+        XCTAssertEqual(element.renderedInk.amount, 0, "旧击打不给新字上墨")
+        element.advance(to: t0 + 0.08)
+        XCTAssertEqual(element.strikeDepth, 1, accuracy: 0.001)
+
+        for key in "qpzm" {
+            let start = t0 + 1 + Double(key.asciiValue!)
+            element.select(String(key), at: start)
+            // 键按到 0.96 才击打，60Hz 下最晚约 0.067。
+            element.strike(at: start + 0.067)
+            element.advance(to: start + 0.087)
+            XCTAssertEqual(element.strikeDepth, 1, accuracy: 0.001, String(key))
+            element.advance(to: start + 0.5)
+        }
+    }
+
+    /// R56：长按的符号在别的球上就换球，取消换回来，不转休止字模。
+    func testHeldSymbolSwapsWheelAndComesBack() throws {
+        let (element, _) = elementOnWindow()
+        element.setWheel(.lowercase, animated: false)
+        let symbol = try XCTUnwrap(["%", "[", "#", "_", "~"].first { SelectricCharacterMap($0, on: .lowercase) == nil })
+        let t0 = CACurrentMediaTime()
+        element.preview("q", at: t0)
+        element.preview(symbol, at: t0 + 0.4, anyWheel: true)
+        XCTAssertEqual(element.outgoingWheel, .lowercase)
+        let wheel = element.activeWheel
+        XCTAssertNotEqual(wheel, .lowercase)
+        XCTAssertEqual(element.renderedInk.slot, SelectricCharacterMap(symbol, on: wheel)!.slot)
+        element.finishPreview(commit: false, at: t0 + 1)
+        element.advance(to: t0 + 2)
+        XCTAssertEqual(element.activeWheel, .lowercase)
+        XCTAssertFalse(element.isAnimating)
+
+        let yaw = element.yaw
+        element.preview("汉", at: t0 + 3, anyWheel: true)
+        element.advance(to: t0 + 4)
+        XCTAssertEqual(element.yaw, yaw, "哪只球上都没有：球不动")
+        XCTAssertEqual(element.activeWheel, .lowercase)
     }
 
     // MARK: 中文键位、输出、R41、分词与槽 34
