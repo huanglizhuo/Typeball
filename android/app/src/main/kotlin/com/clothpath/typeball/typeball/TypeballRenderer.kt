@@ -28,7 +28,7 @@ internal data class TypeballFrame(
     val offsetZ: Float,
     val ink: Float,
     val slot: Int,
-    val loupeY: Float? = 0f,
+    val lens: Boolean = true,
 )
 
 /**
@@ -86,6 +86,13 @@ internal class TypeballRenderer(
 
     fun resize(w: Int, h: Int) {
         Gpu.handler.post {
+            // The window surface may already hold a buffer of the old size, and the frame drawn
+            // into it would stay on screen until the next change. Start a new surface.
+            if (w != width || h != height) {
+                Gpu.release(window, target)
+                window = EGL14.EGL_NO_SURFACE
+                target = null
+            }
             width = w
             height = h
             draw()
@@ -167,6 +174,7 @@ internal class TypeballRenderer(
 private const val TAG = "Typeball"
 private const val CAMERA_DISTANCE = 8.22f
 private const val SUPERSAMPLE = 2
+private const val LENS_RADIUS = 0.56f // of the ball's radius
 
 /** The shared GL thread, context and resources. Everything but [handler] is confined to it. */
 private object Gpu {
@@ -299,12 +307,11 @@ private object Gpu {
         // Loaded (and cached) before any state is bound: uploads change the bindings.
         val maps = listOf(
             "satinStudio" to "satin", "frostStudio" to "face", "bevelStudio" to "edge",
-            "glassStudio" to "optic", "grainField" to "grain", "dieVisibility" to "$wheel-occlusion",
+            "grainField" to "grain", "dieVisibility" to "$wheel-occlusion",
         ).map { (uniform, name) ->
             val color = name != "grain" && !name.endsWith("occlusion")
             uniform to texture(assets, "$art/typeball-$name.png", color, repeat = name == "grain")
         }
-        val mount = texture(assets, "$art/typeball-loupe.png", color = false, repeat = false)
         val shell = mesh(assets, "$art/typeball-shell.bin")
         val dies = mesh(assets, "$art/typeball-$wheel.bin")
 
@@ -340,13 +347,10 @@ private object Gpu {
         )
         glUniform1f(glGetUniformLocation(scene, "selectedSlot"), pose.slot.toFloat())
         glUniform1f(glGetUniformLocation(scene, "inkAmount"), pose.ink)
-        // The second instance projects the same mesh directly into the aperture.
-        // It gets the full MSAA and supersampling budget, even at 2.2x.
-        glUniform1f(glGetUniformLocation(scene, "axisY"), pose.loupeY ?: 0f)
-        val instances = if (pose.loupeY == null) 1 else 2
+        glUniform1f(glGetUniformLocation(scene, "lens"), if (pose.lens) 1f else 0f)
         for (mesh in listOf(shell, dies)) {
             glBindVertexArray(mesh.array)
-            glDrawElementsInstanced(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0, instances)
+            glDrawElements(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0)
         }
         glBindVertexArray(0)
 
@@ -364,15 +368,7 @@ private object Gpu {
         glUseProgram(downsample)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, target.color[0])
-        glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, mount)
-        glUniform1i(glGetUniformLocation(downsample, "mount"), 1)
-        val scale = target.height / Keybed.cameraSpan
-        glUniform2f(
-            glGetUniformLocation(downsample, "loupe"),
-            if (pose.loupeY == null) 0f else scale / Keybed.elementRadius,
-            (pose.loupeY ?: 0f) * scale,
-        )
+        glUniform1f(glGetUniformLocation(downsample, "lens"), if (pose.lens) 1f else 0f)
         glDrawArrays(GL_TRIANGLES, 0, 3)
     }
 
@@ -395,7 +391,7 @@ private object Gpu {
                 GL_TEXTURE_2D, 0, if (color) GL_SRGB8_ALPHA8 else GL_RGBA8,
                 bitmap.width, bitmap.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels,
             )
-            // Studio probes: single level. Data maps and the premultiplied mount: trilinear.
+            // Studio probes: single level. Data maps: trilinear.
             if (!color) glGenerateMipmap(GL_TEXTURE_2D)
             val wrap = if (repeat) GL_REPEAT else GL_CLAMP_TO_EDGE
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap)
@@ -460,30 +456,21 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 texcoord;
 uniform mat4 model;
 uniform mat4 projection;
-uniform float axisY;
+uniform float lens;
 out vec3 vPosition;
 centroid out vec3 vNormal;
 centroid out vec2 vDie;
-flat out highp int magnified;
-out vec2 lensPoint;
 void main() {
     // The camera sits on +z looking at the origin, so view space is a translation.
     vPosition = (model * vec4(position, 1.0)).xyz - vec3(0.0, 0.0, $CAMERA_DISTANCE);
     vNormal = mat3(model) * normal;
     vDie = texcoord;
     vec3 projected = vPosition;
-    lensPoint = vec2(0.0);
-    magnified = gl_InstanceID;
-    if (magnified == 1) {
-        // Invert the asphere's radial map from Cradle/magnifier.py in design points.
-        vec2 center = vec2(0.0, axisY);
-        vec2 ideal = (vPosition.xy - center) * 2.2 * ${Keybed.elementRadius};
-        float q = min(length(ideal) / 14.55, 1.056);
-        float t = q / (1.0 + 0.056 * q*q*q*q);
-        lensPoint = ideal / (1.0 + 0.056 * t*t*t*t);
-        projected.xy = center + lensPoint / ${Keybed.elementRadius};
-        // Put the magnified copy in front of the entire original depth range.
-        projected.z += 3.0;
+    // A fixed plano-convex button ground into the glass: 2x in the middle, squeezed at its rim.
+    float s = length(vPosition.xy) / $LENS_RADIUS;
+    if (lens > 0.0 && s > 0.0 && s < 1.0 && vPosition.z > -$CAMERA_DISTANCE) {
+        float t = 2.05 * s;
+        projected.xy = vPosition.xy / s * t / pow(1.0 + pow(t, 5.0), 0.2) * pow(1.0 + pow(2.05, 5.0), 0.2) / 2.05;
     }
     gl_Position = projection * vec4(projected, 1.0);
 }
@@ -493,7 +480,6 @@ void main() {
 private const val SCENE_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D satinStudio;
-uniform sampler2D glassStudio;
 uniform sampler2D frostStudio;
 uniform sampler2D bevelStudio;
 uniform sampler2D dieVisibility;
@@ -504,24 +490,9 @@ uniform vec4 pose;
 in vec3 vPosition;
 centroid in vec3 vNormal;
 centroid in vec2 vDie;
-flat in highp int magnified;
-in vec2 lensPoint;
 out vec4 result;
 
 void main() {
-    // The cut falls under the opaque inner baffle of the Blender mount.
-    if (dot(lensPoint, lensPoint) > 14.12 * 14.12) discard;
-    vec2 glassUV = 0.5 + lensPoint * vec2(1.0, -1.0) / 32.0;
-    if (magnified == 1 && selectedSlot < 0.0) {
-        // A resting lens reflects the studio without leaking the parked glyph.
-        vec3 glass = textureLod(glassStudio, glassUV, 0.0).rgb;
-        vec2 q = lensPoint / 14.12;
-        vec3 steel = textureLod(satinStudio, 0.5 + q * vec2(0.38, -0.38), 0.0).rgb;
-        vec3 reflection = glass * vec3(0.15, 0.25, 0.35) + 0.58 * steel;
-        reflection += 1.2 * max(glass - 0.34, vec3(0.0));
-        result = vec4(reflection, 1.0);
-        return;
-    }
     vec2 die = vDie;
     vec3 n = normalize(vNormal);
 
@@ -560,10 +531,11 @@ void main() {
         float face = smoothstep(0.945, 0.998, die.y);
         vec3 nickel = frost * (0.92 + 0.15 * light);
         color = mix(wall, nickel, face);
-        // Carbon ink still has a grazing highlight and a raised, bevelled edge.
+        // The chosen die is ivory and its neighbours recede, so it reads through the lens.
         float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
-        vec3 carbon = vec3(0.006, 0.005, 0.004) + 0.017 * bevel + shoulder * 0.085 * light;
-        color = mix(color, carbon, ink);
+        vec3 ivory = vec3(0.86, 0.76, 0.56) * (0.62 + 0.50 * light) + 0.12 * frost;
+        color = mix(color, mix(wall * vec3(0.95, 0.86, 0.68), ivory, smoothstep(0.90, 0.985, die.y)), ink);
+        if (selectedSlot >= 0.0) color *= mix(0.80, 1.0, ink);
     } else if (die.x < -3.5 && die.x > -6.0) {
         color = die.x < -4.5 ? texture(bevelStudio, uv).rgb * 0.68 : vec3(0.005);
     } else if (die.x < -2.5 && die.x > -6.0) {
@@ -581,13 +553,6 @@ void main() {
               * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
     } else {
         color = texture(satinStudio, uv).rgb;
-        // Keep the impression legible against a light reflected field. The
-        // edges of the panels still roll into blue steel under the lens.
-        if (magnified == 1) {
-            vec3 reflected = textureLod(glassStudio, glassUV, 0.0).rgb;
-            float smoothPanel = 1.0 - smoothstep(0.035, 0.26, lean);
-            color = mix(color, reflected * vec3(1.05, 1.16, 1.24), smoothPanel * 0.86);
-        }
         // A shallow rolled lip catches the upper-left softbox. Deep grooves
         // stay dark, without a bright outline on both sides of every seam.
         float roll = dot(n - up, key);
@@ -605,7 +570,7 @@ void main() {
     vec2 seat = vPosition.xy;
     float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
     float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
-    result = vec4(color * (1.0 - 0.32 * rim - 0.40 * base) * (1.0 + grain * 2.3 * grit.z), 1.0);
+    result = vec4(color * (1.0 - 0.18 * rim - 0.15 * base) * (1.0 + grain * 2.3 * grit.z), 1.0);
 }
 """
 
@@ -615,12 +580,11 @@ void main() {
 }
 """
 
-// Downsample the 2x render in display space before compositing the lens mount.
+// Downsample the 2x render in display space before drawing the ground edge of the lens.
 private const val DOWNSAMPLE_FRAGMENT = """#version 300 es
 precision highp float;
 uniform highp sampler2D source;
-uniform sampler2D mount; // premultiplied sRGB, transparent through the aperture
-uniform vec2 loupe;      // pixels per design point, optical axis lift in pixels
+uniform float lens;
 out vec4 result;
 vec4 stored(vec4 c) {
     // MSAA resolves coverage in linear light. Encode straight RGB before
@@ -636,28 +600,22 @@ vec4 downsample() {
 }
 void main() {
     result = downsample();
-    if (loupe.x == 0.0) return;
+    if (lens == 0.0) return;
+    // The lens is fixed at the centre of the view, whatever the ball does.
     vec2 size = vec2(textureSize(source, 0)) * 0.5;
-    vec2 center = size * 0.5 + vec2(0.0, loupe.y);
-    vec2 p = (gl_FragCoord.xy - center) / loupe.x;
-    // Keep the two screws seated on the carriage as the bridge tilts upward.
-    p.y += max(loupe.y, 0.0) / loupe.x * smoothstep(16.5, 25.0, abs(p.x));
-    vec2 uv = vec2(0.5) + p / vec2(64.0, -40.0);
-    if (abs(p.y) > 19.3 || abs(p.x) > 30.5) return;
-    // The retaining ring is less than two pixels wide at phone scale.
-    // Sample its 8 px/pt artwork over each quarter-pixel footprint.
-    float lod = max(0.0, log2(4.0 / loupe.x));
-    vec2 delta = 0.25 / (vec2(64.0, 40.0) * loupe.x);
-    vec4 frame = 0.25 * (textureLod(mount, uv + delta, lod) + textureLod(mount, uv - delta, lod)
-                       + textureLod(mount, uv + vec2(delta.x, -delta.y), lod)
-                       + textureLod(mount, uv + vec2(-delta.x, delta.y), lod));
-    // Seat the retaining ring on the sphere. Keep all shadows inside the
-    // premultiplied silhouette, including during a wheel exchange.
-    float radius = length(p);
-    float shadow = 1.0 - smoothstep(16.4, 18.4, length(p - vec2(0.45, -0.8)));
-    result.rgb *= 1.0 - 0.37 * shadow * smoothstep(14.4, 16.0, radius);
-    float sheen = dot(p, vec2(-0.042, 0.045));
-    frame.rgb = min(vec3(frame.a), frame.rgb * (0.87 + 0.28 * clamp(sheen, -1.0, 1.0)));
-    result = frame + (1.0 - frame.a) * result;
+    float px = ${Keybed.cameraSpan} / size.y; // scene units per pixel
+    vec2 q = (gl_FragCoord.xy - size * 0.5) * px;
+    float r = length(q);
+    float ul = dot(q / max(r, 0.001), normalize(vec2(-0.6, 0.8)));
+    float e = (r - $LENS_RADIUS) / px;
+    float bev = exp(-e * e / 1.1), inner = exp(-(e + 2.4) * (e + 2.4) / 2.2), outer = exp(-(e - 2.2) * (e - 2.2) / 3.5);
+    float dark = 0.42 * inner + 0.26 * outer;
+    float glow = bev * (0.10 + 0.62 * pow(max(ul, 0.0), 1.5) + 0.36 * pow(max(-ul, 0.0), 2.0));
+    float k = r / $LENS_RADIUS;
+    glow += 0.42 * smoothstep(0.80, 0.85, k) * (1.0 - smoothstep(0.90, 0.94, k)) * smoothstep(0.72, 0.95, ul);
+    glow += 0.16 * smoothstep(0.84, 0.95, k) * (1.0 - smoothstep(0.95, 1.0, k)) * smoothstep(0.80, 0.97, -ul);
+    glow = clamp(glow, 0.0, 1.0);
+    result.rgb *= 1.0 - dark;
+    result = vec4(vec3(0.88, 0.94, 1.0) * glow, glow) + (1.0 - glow) * result;
 }
 """

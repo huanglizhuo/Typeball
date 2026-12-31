@@ -144,6 +144,10 @@ class FakeKeyboard : TypingKeyboardView {
     override var onDeleteSlideEnd: ((Boolean) -> Unit)? = null
     val animated = ArrayList<String>()
     val backspaces = ArrayList<String?>()
+    val cursorContexts = ArrayList<String?>()
+    override fun showCursorCharacter(context: String?) {
+        cursorContexts.add(context)
+    }
     override fun backspace(context: String?) {
         backspaces.add(context)
     }

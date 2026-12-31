@@ -30,8 +30,9 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         set(value) {
             field = value
             ink = value.ink
-            for (label in words + listOf(undo, cursorLabel, message, selection, selectionCount) + pinyinButtons) label.color = ink
+            for (label in words + listOf(cursorLabel, message, selection, selectionCount) + pinyinButtons) label.color = ink
             preeditLabel.color = faded(222)
+            colorUndo()
             settings.imageTintList = ColorStateList.valueOf(ink)
             expand.setColorFilter(ink)
             pinyinContent.setColors(value)
@@ -42,6 +43,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     val words = List(3) { LabelView(context) }
     var onWord: ((Int) -> Unit)? = null
     private val undo = LabelView(context)
+    private val undoArrow = context.getDrawable(R.drawable.ic_undo)!!.mutate()
     private val cursorLabel = LabelView(context)
     /** R29: what the ⌫ slide will delete; the front gives way, so the end stays. */
     private val selection = LabelView(context)
@@ -110,7 +112,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             addView(button)
         }
 
-        undo.color = ink
+        colorUndo()
         undo.dimsWhenPressed = true
         undo.minimumScale = 0.75f
         undo.setOnClickListener { onUndo?.invoke() }
@@ -166,6 +168,12 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         updateVisibility()
     }
 
+    /** A secondary button, quieter than the words and still 4.5:1 on its backing. */
+    private fun colorUndo() {
+        undo.color = faded(204)
+        undo.chip = faded(23)
+    }
+
     /** R39 借光标提示的那一行。只在栏里没有别的内容时出现（返回 true）；之后任何内容都把它撤掉。 */
     fun showHint(message: Int): Boolean {
         if (preedit.isNotEmpty() || status != null || undoTitle != null || items.isNotEmpty() ||
@@ -219,8 +227,8 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         }
         val explaining = status != null && !composing
         for (word in words) show(word, !cursorShown && !composing && !explaining)
-        // Under the undo button the first word is transparent (alpha 0 also drops its touches).
-        if (undoTitle != null) show(words[0], false)
+        // The undo button takes the last slot, so the first two words never move.
+        if (undoTitle != null) show(words[2], false)
         show(undo, !cursorShown && !composing && !explaining && undoTitle != null)
         show(message, !cursorShown && explaining)
         show(cursorLabel, cursorShown)
@@ -352,7 +360,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         var firstTextWidth = 0f
         pinyinButtons.take(pinyin.size).forEachIndexed { i, button ->
             button.font = if (i == 0) IosFont.semibold else IosFont.regular
-            button.textSize = 15 * density
+            button.textSize = 17 * density
             button.textArea = 0f to h
             val textWidth = button.measureText()
             if (i == 0) firstTextWidth = textWidth
@@ -389,8 +397,8 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             button.textSize = size
             button.place((51 + 103 * i) * unit, 0f, 103 * unit, h)
         }
-        undo.textSize = size
-        undo.place(51 * unit, 0f, 103 * unit, h)
+        undo.textSize = size * 0.85f
+        undo.place(257 * unit, 0f, 103 * unit, h)
         cursorLabel.textSize = 13 * resources.configuration.fontScale * density
         cursorLabel.place(51 * unit, 0f, 309 * unit, h)
         expand.setPadding(0, 0, 0, b - t - stripHeight)
@@ -422,15 +430,15 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         expand.place(rightLimit, 0f, (w - rightLimit).coerceAtLeast(0f), touchH)
         val slotStart = 46 * density
         val slotW = min(160 * density, ((rightLimit - slotStart) / 3f).coerceAtLeast(0f))
-        val size = 15 * density
+        val size = 17 * density
         words.forEachIndexed { i, button ->
             button.textSize = size
             button.textArea = 0f to h
             button.place(slotStart + i * slotW, 0f, slotW, touchH)
         }
-        undo.textSize = size
+        undo.textSize = size * 0.85f
         undo.textArea = 0f to h
-        undo.place(slotStart, 0f, slotW, touchH)
+        undo.place(slotStart + 2 * slotW, 0f, slotW, touchH)
         cursorLabel.textSize = 13 * resources.configuration.fontScale * density
         cursorLabel.textArea = 0f to h
         cursorLabel.place(slotStart, 0f, (rightLimit - slotStart).coerceAtLeast(0f), touchH)
@@ -462,9 +470,8 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     }
 
     private fun displayWords() {
-        val reserved = if (undoTitle == null) 0 else 1
         words.forEachIndexed { i, button ->
-            val index = i - reserved - if (currentWord == null) 0 else 1
+            val index = i - if (currentWord == null) 0 else 1
             val item = items.getOrNull(index)
             button.text = (if (index < 0) currentWord else item?.word) ?: ""
             wordTags[i] = index
@@ -477,10 +484,13 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         }
     }
 
-    fun updateUndo(title: String?) {
+    /** [title] is what is read out; [shown] is printed, behind the arrow if [arrow]. */
+    fun updateUndo(title: String?, shown: String? = title, arrow: Boolean = false) {
         if (title != null) hideSwitchHint()
         undoTitle = title
-        undo.text = title ?: ""
+        undo.icon = if (arrow) undoArrow else null
+        undo.text = shown ?: ""
+        undo.contentDescription = title // After the text, which sets its own.
         updateVisibility()
         displayWords()
     }

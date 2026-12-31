@@ -201,8 +201,8 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         val at = (if (copying) replayCursor else sheet.selectionStart).coerceIn(0, sheet.text.length)
         val usable = sheet.width - sheet.paddingLeft - sheet.paddingRight - 14 * density
         if (usable > 0) {
-            val middle = layout.getPrimaryHorizontal(at) + density
-            onCaretPosition?.invoke((middle / usable).coerceIn(0f, 1f), animated)
+            val caretX = layout.getPrimaryHorizontal(at)
+            onCaretPosition?.invoke((caretX / usable).coerceIn(0f, 1f), animated)
         }
         val offset = max(0, layout.getLineTop(layout.getLineForOffset(at)))
         val delta = offset - (lastLine ?: offset)

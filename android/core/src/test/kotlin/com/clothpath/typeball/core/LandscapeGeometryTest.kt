@@ -7,22 +7,36 @@ import org.junit.Test
 
 class LandscapeGeometryTest {
     @Test
+    fun aTallPhoneLandscapeGivesTheRowFortyAndKeepsRowsAtThirtyFiveAndAHalf() {
+        val layout = SelectricLayout(LayoutSize(821f, 190f), 0f).displayed()
+        val bed = SelectricLayout.Keybed.forDisplay(layout.bed.size, compactLandscape = true)
+        assertEquals(40f, bed.bay.height, 0.01f)
+        assertEquals(263f, bed.bay.width, 0.5f)
+        assertEquals(35.5f, bed.keys[10].minY - bed.keys[0].minY, 0.01f)
+        assertEquals(44f, layout.bar.maxY, 0.01f)
+    }
+
+    @Test
     fun compactLandscapeKeybedKeepsProportionsAndBallInsideBay() {
         for ((w, h, safe) in listOf(
             Triple(844f, 190f, 12f), Triple(952f, 214f, 24f), Triple(740f, 180f, 0f), Triple(568f, 160f, 0f),
         )) {
             val raw = SelectricLayout(LayoutSize(w, h), safe)
             assertTrue(raw.landscapeCompact)
-            val barH = minOf(28f, raw.bed.maxY * 0.18f)
-            val layout = raw.copy(
-                bar = raw.bar.copy(height = barH),
-                bed = raw.bed.copy(y = barH, height = raw.bed.maxY - barH),
-            )
+            val layout = raw.displayed()
             val bed = SelectricLayout.Keybed.forDisplay(layout.bed.size, true, false, layout.landscapeCompact)
             assertTrue(bed.compactLandscape)
             assertFalse(bed.showsBadge)
             assertTrue(bed.usesVerticalBands)
-            assertEquals(layout.bed.width / 2f, bed.bay.minX + bed.bay.width / 2f, 0.01f)
+            // R49：机芯右缘对齐 P 键、等比不拉伸，左边是候选条，两者同排且不重叠。
+            val slot = bed.candidateSlot
+            assertEquals(bed.keys[9].maxX, bed.bay.maxX, 0.01f)
+            assertEquals(368f / 56f, bed.bay.width / bed.bay.height, 0.01f)
+            assertEquals(bed.keys[0].minX, slot.minX, 0.01f)
+            assertEquals(bed.bay.minX - 6f, slot.maxX, 0.01f)
+            assertEquals(bed.bay.height, slot.height, 0.01f)
+            assertEquals(layout.bar.maxY, layout.bed.minY + bed.bay.maxY, 0.01f)
+            assertTrue("bar width ${slot.width}", slot.width >= 200f)
             assertTrue(bed.bay.minX >= 0f && bed.bay.maxX <= layout.bed.width + 0.01f)
             assertTrue(bed.bay.maxY < bed.keys[0].minY)
             assertTrue(bed.keys[31].maxY <= layout.bed.height + 0.01f)

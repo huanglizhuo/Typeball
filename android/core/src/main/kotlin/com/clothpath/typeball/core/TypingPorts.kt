@@ -76,6 +76,8 @@ interface TypingKeyboardView {
     var onMechanism: ((SelectricSound) -> Unit)?
 
     fun clearPrintedDie() {}
+    /** R49 移动光标时球静默转到光标前字符；[context] 为 null（密码框、读不到正文）停在归位。 */
+    fun showCursorCharacter(context: String?) {}
     fun backspace(context: String?)
     fun followCaret(fraction: Float, animated: Boolean)
     fun animateKey(id: String, speed: Double = 1.0, impact: () -> Unit)

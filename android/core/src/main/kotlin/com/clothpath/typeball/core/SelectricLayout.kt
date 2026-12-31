@@ -26,11 +26,27 @@ data class SelectricLayout(
     val casting: LayoutRect, val bar: LayoutRect, val bed: LayoutRect,
     val landscapeCompact: Boolean = false,
 ) {
+    /**
+     * R49 上屏用的版式。横屏时顶缝下面一排左候选右机芯：[bar] 到那一排的下沿，[bed]（键区与机芯）
+     * 从顶缝起。其他版式原样（与 iOS 共享向量一致的仍是 invoke 的结果）。
+     */
+    fun displayed(): SelectricLayout {
+        if (!landscapeCompact) return this
+        val usable = bed.maxY
+        val gap = Keybed.landscapeGap
+        return copy(
+            bar = bar.copy(height = gap + Keybed.landscapeRow(usable)),
+            bed = bed.copy(y = gap, height = usable - gap),
+        )
+    }
+
     class Keybed(
         size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false,
-        val compactLandscape: Boolean = false,
+        val compactLandscape: Boolean = false, trimPortraitBay: Boolean = false,
     ) {
         val bay: LayoutRect
+        /** R49 横屏与机芯同排的候选条凹槽；其他版式为空。 */
+        val candidateSlot: LayoutRect
         val keys: List<LayoutRect>
         val rows: List<LayoutRect>
         /** 每个视觉行的槽号，行内按视觉从左到右。 */
@@ -40,6 +56,9 @@ data class SelectricLayout(
         val showsBadge: Boolean
         val badge: LayoutRect
         val secondRowTen: Boolean = secondRowTen
+        /** R50 竖屏手机：机芯开口裁矮，球不缩小，上下缘被外壳挡住。 */
+        val trimmed: Boolean
+        private val carrierScale: Float
         private val fullHeight: Float
         private val columnPitch: Float
         private val rowGap: Float
@@ -59,8 +78,8 @@ data class SelectricLayout(
                 // Phone landscape: no nameplate gap, capped horizontal scale so keys and rail stay proportionate.
                 badgeInGap = false
                 scaleX = min(sx, 1.85f)
-                bayHeight = max(22f, min(32f, h * 0.2f))
-                first = bayHeight + 4f
+                bayHeight = landscapeRow(h + landscapeGap)
+                first = bayHeight + landscapeGap
             } else if (portraitPhone && 51 * sy < 51) {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
@@ -80,12 +99,28 @@ data class SelectricLayout(
                     first = bayHeight + minGap
                 }
             }
-            val bayWidth = 368 * scaleX
-            bay = LayoutRect((w - bayWidth) / 2, 0f, bayWidth, bayHeight)
+            // The carrier keeps the untrimmed scale; the height saved goes to the four key rows.
+            trimmed = trimPortraitBay && portraitPhone
+            val carrierBayHeight = bayHeight
+            if (trimmed) {
+                bayHeight *= trimmedBay
+                first -= carrierBayHeight - bayHeight
+            }
+            val column = 362.7f * scaleX / 9.88f
+            val gap = column * 0.12f
+            val left = (w - 10 * column) / 2
+            // R49 横屏：机芯不横向拉伸（368:56 等比），右缘对齐 P 键，左边让给候选条。
+            val bayWidth = if (compactLandscape) 368 * bayHeight / 56 else 368 * scaleX
+            val bayX = if (compactLandscape) left + 10 * column - gap / 2 - bayWidth else (w - bayWidth) / 2
+            bay = LayoutRect(bayX, 0f, bayWidth, bayHeight)
+            // Keep the saddle seated on the lower rail without stretching the sphere.
+            carrierScale = min(carrierBayHeight / 56, bayWidth / 368)
+            candidateSlot = if (!compactLandscape) LayoutRect.zero else
+                LayoutRect(left + gap / 2, 0f, max(0f, bayX - 6f - left - gap / 2), bayHeight)
             val bottomSpace = (76.65f + 4 * 51) * sy
             var pitch = if (first != 76.65f * sy) (bottomSpace - first) / 4 else 51 * sy
             if (compactLandscape) {
-                pitch = (h - 4f - first) / 4
+                pitch = (h - first) / 4
                 rowGap = min(3.5f, pitch * 0.1f)
             }
             usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
@@ -94,9 +129,6 @@ data class SelectricLayout(
             val badgeY = if (usesVerticalBands) (bayHeight + first - 1.6f * sy) / 2 else 66.25f * sy
             badge = if (showsBadge) LayoutRect(164.35f * scaleX, badgeY - 5.25f * sy, 61f * scaleX, 10.5f * sy)
                     else LayoutRect.zero
-            val column = 362.7f * scaleX / 9.88f
-            val gap = column * 0.12f
-            val left = (w - 10 * column) / 2
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
             val slotRanges = listOf(
                 (0 until 10).toList(),
@@ -167,18 +199,23 @@ data class SelectricLayout(
         }
 
         /**
-         * Local position in the rail housing. Both end bearings and both sliding
-         * brackets must clear the sphere even on a narrow split view.
+         * Local position in the rail housing. The travel ends where the glass pane meets
+         * the bay; the carriage art beyond it is transparent.
          */
         fun carriage(at: Float): LayoutRect {
             val d = 56 * carrierScale
-            val margin = 58 * carrierScale
+            val margin = paneHalfWidth * carrierScale
             val x = margin + (bay.width - 2 * margin) * min(1f, max(0f, at))
-            return LayoutRect(x - d, bay.height - d, 2 * d, d)
+            // Trimmed, the ball centre (29.94 units down the carriage) sits mid-opening.
+            val y = if (trimmed) bay.height / 2 - 29.94f * carrierScale else bay.height - d
+            return LayoutRect(x - d, y, 2 * d, d)
         }
 
-        // Keep the saddle seated on the lower rail without stretching the sphere.
-        private val carrierScale: Float get() = min(bay.height / 56, bay.width / 368)
+        /** The glass pane that rides the carriage, in the same coordinates. */
+        fun pane(at: Float): LayoutRect {
+            val half = paneHalfWidth * carrierScale
+            return LayoutRect(carriage(at).midX - half, 0f, 2 * half, bay.height)
+        }
 
         val elementFrame: LayoutRect
             get() {
@@ -188,11 +225,20 @@ data class SelectricLayout(
             }
 
         companion object {
+            /** R49 横屏：顶缝、候选条与机芯那一排到首行键帽的缝（dp）。 */
+            const val landscapeGap = 4f
+
+            /** R49 横屏那一排的高：可用高 190 dp 时 40，更矮时按比例缩。 */
+            fun landscapeRow(usable: Float): Float = 40 * min(1f, usable / 190)
+
+            /** R50 竖屏手机开口高占原高的比例。 */
+            const val trimmedBay = 40f / 56
+
             /** Keep the shared artwork geometry for exports. Phone views can use the compact housing. */
             fun forDisplay(
                 size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false,
                 compactLandscape: Boolean = size.width > size.height * 2.2f && size.height < 195f,
-            ) = Keybed(size, showsSideKey, secondRowTen, compactLandscape)
+            ) = Keybed(size, showsSideKey, secondRowTen, compactLandscape, trimPortraitBay = true)
 
             const val globe = 29
             const val space = 30
@@ -202,6 +248,8 @@ data class SelectricLayout(
             const val slotCount = 35
             const val elementRadius = 22.93f * 1.095f * 0.92f
             const val cameraSpan = 2.24f
+            /** In carrier units (a 56th of the carriage height). */
+            const val paneHalfWidth = 41
         }
     }
 
@@ -298,6 +346,21 @@ class SelectricInk {
         return cell
     }
 
+    /**
+     * R49 光标前最后一个字符在当前球上的字模；没有就换大小写再找，汉字按 [initial] 给的
+     * 拼音首字母找。都没有则清墨（球停归位），不为它换球。
+     */
+    fun point(before: String?, wheel: TypeWheel, initial: (Int) -> Char?): SelectricCharacterMap? {
+        last = null
+        if (before.isNullOrEmpty()) return null
+        val point = before.codePointBefore(before.length)
+        fun find(text: String) = SelectricCharacterMap(text, wheel)
+            ?: SelectricCharacterMap(if (text == text.uppercase()) text.lowercase() else text.uppercase(), wheel)
+        val cell = find(String(Character.toChars(point))) ?: initial(point)?.let { find(it.toString()) } ?: return null
+        last = wheel to cell
+        return cell
+    }
+
     fun cell(wheel: TypeWheel): SelectricCharacterMap? = last?.takeIf { it.first == wheel }?.second
 }
 
@@ -365,7 +428,7 @@ object SelectricMotion {
         else -> 1 - ease((elapsed - escapement) / 0.065)
     }
 
-    /** R23: black from contact on. */
+    /** R23: fully inked from contact on. */
     fun ink(elapsed: Double): Double = ease((elapsed - 0.025) / (contact - 0.025))
 
     fun strike(elapsed: Double): Double = when {

@@ -196,12 +196,13 @@ class TypingSession(
             val moved = moveCaret(steps)
             if (moved != 0) {
                 if (!movedCursor) {
-                    keyboard.clearPrintedDie()
                     if (!settings.ballHintSeen) settings.ballHintSeen = true
                     movedCursor = true
                 }
                 cursorOffset += moved
                 textDidChange()
+                // R49 在 textDidChange 之后：自动大写可能刚换了球。
+                keyboard.showCursorCharacter(proxy?.contextBefore.takeUnless { traits.isPassword })
                 this.container?.showCursorOffset(cursorOffset)
             }
         }

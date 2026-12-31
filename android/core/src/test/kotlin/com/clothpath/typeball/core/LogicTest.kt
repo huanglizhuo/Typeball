@@ -304,7 +304,11 @@ class SelectricTest {
             val right = bed.carriage(1f)
             assertEquals(left, bed.carriage(-1f))
             assertEquals(right, bed.carriage(2f))
-            assertTrue(left.minX >= 0 && right.maxX <= bed.bay.width)
+            assertEquals(0f, bed.pane(0f).minX, 0.001f)
+            assertEquals(bed.bay.width, bed.pane(1f).maxX, 0.001f)
+            assertEquals(left.midX, bed.pane(0f).midX, 0.001f)
+            assertEquals(right.midX, bed.pane(1f).midX, 0.001f)
+            assertTrue(bed.pane(0f).width > bed.elementFrame.width)
             assertTrue(left.midX < right.midX)
             assertTrue(inside(left.size, bed.elementFrame))
         }
@@ -356,6 +360,36 @@ class SelectricTest {
             }
         }
         assertTrue(sawBadgeWholeAfterBands && sawBadgeHiddenAfterBands)
+    }
+
+    @Test
+    fun displayedPortraitPhoneTrimsTheBayIntoTallerRows() {
+        for ((w, screenH, safe) in listOf(
+            Triple(320f, 568f, 0f), Triple(360f, 780f, 34f), Triple(390f, 844f, 34f), Triple(430f, 932f, 34f),
+        )) {
+            val size = SelectricLayout(LayoutSize(w, SelectricLayout.phoneHeight(w, screenH) + safe), safe).bed.size
+            val full = SelectricLayout.Keybed(size)
+            val bed = SelectricLayout.Keybed.forDisplay(size)
+            assertEquals(full.bay.height * 40 / 56, bed.bay.height, 0.001f)
+            assertEquals(full.elementFrame, bed.elementFrame)
+            assertEquals(full.keys[31].maxY, bed.keys[31].maxY, 0.001f)
+            for (slot in listOf(0, 10, 19, 30)) assertTrue(bed.keys[slot].height > full.keys[slot].height)
+            val frame = bed.elementFrame
+            val centre = bed.carriage(0.5f).minY + frame.midY
+            assertEquals(bed.bay.height / 2, centre, 0.001f)
+            // The lens, 0.56 of the ball radius, is never cut.
+            assertTrue(0.56f * frame.width / SelectricLayout.Keybed.cameraSpan <= bed.bay.height / 2)
+        }
+        for ((w, h, safe) in listOf(Triple(844f, 190f, 12f), Triple(768f, 340f, 20f), Triple(1366f, 394f, 20f))) {
+            val size = SelectricLayout(LayoutSize(w, h), safe).bed.size
+            val bed = SelectricLayout.Keybed.forDisplay(size)
+            val full = SelectricLayout.Keybed(size, compactLandscape = bed.compactLandscape)
+            assertEquals(full.bay, bed.bay)
+            assertEquals(full.keys, bed.keys)
+            assertEquals(full.rows, bed.rows)
+            assertEquals(full.elementFrame, bed.elementFrame)
+            assertEquals(full.carriage(0.3f), bed.carriage(0.3f))
+        }
     }
 
     @Test

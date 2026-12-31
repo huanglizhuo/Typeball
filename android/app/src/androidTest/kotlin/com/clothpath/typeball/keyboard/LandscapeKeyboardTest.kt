@@ -16,9 +16,9 @@ class LandscapeKeyboardTest {
     fun landscapeBodyHeightStaysCompactAndRespectsAtMost() {
         val density = 3f
         val body427 = KeyboardFrame.bodyHeightPx(952f * density, 427f * density, true, density) / density
-        assertTrue("$body427", body427 in 170f..190.5f && body427 <= 427f * 0.46f + 0.5f)
+        assertTrue("$body427", body427 in 170f..190.5f && body427 <= 427f * 0.515f + 0.5f)
         val body390 = KeyboardFrame.bodyHeightPx(844f * density, 390f * density, true, density) / density
-        assertTrue("$body390", body390 in 170f..190.5f && body390 <= 390f * 0.46f + 0.5f)
+        assertTrue("$body390", body390 in 170f..190.5f && body390 <= 390f * 0.515f + 0.5f)
 
         KeyboardHost().use { host ->
             lateinit var frame: KeyboardFrame

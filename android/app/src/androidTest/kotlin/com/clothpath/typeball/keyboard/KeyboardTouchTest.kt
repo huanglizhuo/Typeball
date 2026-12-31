@@ -373,7 +373,7 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), keys())
     }
 
-    private fun keybed() = SelectricLayout.Keybed(
+    private fun keybed() = SelectricLayout.Keybed.forDisplay(
         LayoutSize(keyboard.width / keyboard.resources.displayMetrics.density, keyboard.height / keyboard.resources.displayMetrics.density),
         secondRowTen = keyboard.secondRowTen,
     )
@@ -880,19 +880,22 @@ class KeyboardTouchTest {
             element.select("a", mediaTime(), 0.0)
             val inked = element.shownFrame
             assertEquals(1f, inked.ink)
-            assertTrue(inked.loupeY != null)
+            assertTrue(inked.lens)
             container.setSettingsPanel(visible = true)
             val toggle = find(container.panel!!) { it.contentDescription == "显示放大镜" && it.isClickable }!!
             toggle.performClick()
-            assertEquals(inked.copy(loupeY = null), element.shownFrame)
+            assertEquals(inked.copy(lens = false), element.shownFrame)
             toggle.performClick()
             assertEquals(inked, element.shownFrame)
             container.setSecureField(true)
+            val parked = element.shownFrame
+            assertEquals(-1, parked.slot)
             toggle.performClick()
+            assertEquals(parked.copy(lens = false), element.shownFrame)
             toggle.performClick()
-            assertEquals(null, element.shownFrame.loupeY)
+            assertEquals(parked, element.shownFrame)
             container.setSecureField(false)
-            assertTrue(element.shownFrame.loupeY != null)
+            assertEquals(-1, element.shownFrame.slot)
         }
     }
 
@@ -916,7 +919,7 @@ class KeyboardTouchTest {
     }
 
     @Test
-    fun typeballDragBeyondRailHasNoDeadZoneAndDoesNotFlyBackOnRelease() {
+    fun typeballDragStopsDeadAtTheRailEndAndStaysThereOnRelease() {
         val density = keyboard.resources.displayMetrics.density
         val lens = keyboard.loupeBounds
         val bed = keybed()
@@ -925,15 +928,16 @@ class KeyboardTouchTest {
         val x0 = lens.midX * density
         val y = lens.midY * density
         down(0, x0 to y)
-        // Finger 160dp past the rail end: ball yields 0.25x into a small overdrag.
+        // Finger 160dp past the rail end: the ball stops dead at the end.
         move(0, x0 + (track + 160f) * density to y)
         val farMidX = keyboard.loupeBounds.midX
-        assertEquals("overshoot is damped, not clamped hard", railEndMidX + 40f, farMidX, 2f)
+        assertEquals("hard stop", railEndMidX, farMidX, 2f)
         host.run { keyboard.followCaret(0.05f, animated = true) }
         assertTrue("controller fraction cannot steal ball during drag", kotlin.math.abs(keyboard.loupeBounds.midX - farMidX) < 1f)
-        // Still past the rail end: reversing 60dp moves the ball left immediately.
         move(0, x0 + (track + 100f) * density to y)
-        assertEquals("reverse beyond rail responds without dead zone", railEndMidX + 25f, keyboard.loupeBounds.midX, 2f)
+        assertEquals("still stopped", farMidX, keyboard.loupeBounds.midX, 0.5f)
+        move(0, x0 + (track - 40f) * density to y)
+        assertEquals("back inside the rail it follows at once", railEndMidX - 40f, keyboard.loupeBounds.midX, 2f)
         move(0, x0 + (track + 600f) * density to y)
         val steps = events.filter { it.startsWith("step ") }.map { it.removePrefix("step ").toInt() }
         assertTrue("cursor steps keep going past rail travel: $steps", steps.filter { it > 0 }.sum() > 40)
@@ -942,6 +946,18 @@ class KeyboardTouchTest {
         host.idle(600)
         assertEquals(railEndMidX, keyboard.loupeBounds.midX, 2f)
         assertEquals(emptyList<String>(), keys())
+    }
+
+    @Test
+    fun paneMeetsTheBayAtBothEndsOfTheRail() {
+        val view = find(keyboard) { it is SelectricKeybedView } as SelectricKeybedView
+        val density = keyboard.resources.displayMetrics.density
+        host.run {
+            keyboard.followCaret(0f, animated = false)
+            assertEquals(view.keybed.bay.minX * density, view.paneBounds.left, 0.5f)
+            keyboard.followCaret(1f, animated = false)
+            assertEquals(view.keybed.bay.maxX * density, view.paneBounds.right, 0.5f)
+        }
     }
 
     @Test

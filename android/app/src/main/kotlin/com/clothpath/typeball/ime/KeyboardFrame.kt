@@ -92,7 +92,7 @@ class KeyboardFrame(context: Context, private val keyboard: TypistKeyboardContai
         internal fun bodyHeightPx(
             availableWidthPx: Float, screenPx: Float, landscape: Boolean, density: Float,
         ): Float =
-            if (landscape) minOf(190f * density, screenPx * 0.46f, availableWidthPx * (324f / 390f))
+            if (landscape) minOf(190f * density, screenPx * 0.515f, availableWidthPx * (324f / 390f))
             else SelectricLayout.phoneHeight(availableWidthPx, screenPx)
     }
 }

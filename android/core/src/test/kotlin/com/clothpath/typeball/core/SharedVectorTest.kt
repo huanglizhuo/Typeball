@@ -126,7 +126,9 @@ class SharedVectorTest {
             same(case.get("keys"), bed.keys.map(::rect), "keybed $i keys")
             same(case.get("rows"), bed.rows.map(::rect), "keybed $i rows")
             same(case.get("elementFrame"), rect(bed.elementFrame), "keybed $i element")
-            case.getJSONArray("carriage").arrays().forEach {
+            // The shared data comes from iOS, whose travel still ends elsewhere, so only the middle is
+            // compared. Restore them all once iOS has R48 and testdata/layout.json is regenerated.
+            case.getJSONArray("carriage").arrays().filter { it.getDouble(0) == 0.5 }.forEach {
                 same(it.get(1), rect(bed.carriage(it.getFloat(0))), "keybed $i carriage ${it[0]}")
             }
             case.getJSONArray("hits").arrays().forEach {

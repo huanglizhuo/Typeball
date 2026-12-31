@@ -140,9 +140,12 @@ class MechanicalKeyboardView(context: Context) :
 
     internal var showsLoupe: Boolean
         get() = selectricElement.showsLoupe
-        set(value) { selectricElement.showsLoupe = value }
+        set(value) {
+            selectricElement.showsLoupe = value
+            selectric.invalidate() // the pane is drawn by the keybed
+        }
 
-    /** Also anchors the ball's drag target when the lens is hidden. */
+    /** Around the ball: its drag target, and what key previews steer clear of while the lens is on. */
     internal val loupeBounds: LayoutRect
         get() {
             val e = selectricElement
@@ -281,8 +284,6 @@ class MechanicalKeyboardView(context: Context) :
         var dragsTypeball = false
         var dragStartX = 0f
         var dragStartFraction = 0f
-        /** 手指当前位置投影到滑轨内的比例；松手只收回越界余量，落在这里。 */
-        var dragReleaseFraction = 0f
         /** 越出滑轨端点的方向：-1 左、+1 右、0 在滑轨内；非 0 时按这里复用 holdTimer 做光标连步。 */
         var overdragDirection = 0
     }
@@ -375,6 +376,11 @@ class MechanicalKeyboardView(context: Context) :
 
     override fun clearPrintedDie() {
         selectricElement.clearPrintedDie(mediaTime())
+        startDisplayLink()
+    }
+
+    override fun showCursorCharacter(context: String?) {
+        selectricElement.showCursorCharacter(context, mediaTime())
         startDisplayLink()
     }
 
@@ -538,7 +544,6 @@ class MechanicalKeyboardView(context: Context) :
             stroke.dragsTypeball = true
             stroke.dragStartX = x
             stroke.dragStartFraction = displayedCaretFraction
-            stroke.dragReleaseFraction = displayedCaretFraction
             stroke.lastCursorX = x
             touchStrokes[pointer] = stroke
             selectric.followDragFraction(displayedCaretFraction)
@@ -583,15 +588,8 @@ class MechanicalKeyboardView(context: Context) :
                 val keybed = selectric.keybed
                 val track = (keybed.carriage(1f).midX - keybed.carriage(0f).midX).coerceAtLeast(1f)
                 val raw = stroke.dragStartFraction + (x - stroke.dragStartX) / track
-                stroke.dragReleaseFraction = raw.coerceIn(0f, 1f)
-                // 端点外阻尼越界：全程单调无死区，反向拉动立即跟回；64dp 上限仅作离屏保护。
-                val maxOver = RAIL_OVERSHOOT / track
-                val over = when {
-                    raw > 1f -> ((raw - 1f) * RAIL_OVERDRAG_RATIO).coerceAtMost(maxOver)
-                    raw < 0f -> -((-raw) * RAIL_OVERDRAG_RATIO).coerceAtMost(maxOver)
-                    else -> 0f
-                }
-                displayedCaretFraction = raw.coerceIn(0f, 1f) + over
+                // 端点硬停；越过端点按住仍由下面的连发继续移动光标。
+                displayedCaretFraction = raw.coerceIn(0f, 1f)
                 selectric.followDragFraction(displayedCaretFraction)
                 updateOverdragRepeat(stroke, when {
                     raw > 1f -> 1
@@ -645,8 +643,8 @@ class MechanicalKeyboardView(context: Context) :
         if (stroke.dragsTypeball) {
             stroke.dragsTypeball = false
             if (touchStrokes.values.none { it.dragsTypeball }) {
-                // 正常松手停在手指对应的滑轨位置（只收越界余量），取消才回控制器光标位置。
-                val target = if (cancelled) caretFraction else stroke.dragReleaseFraction
+                // 正常松手停在手指对应的滑轨位置，取消才回控制器光标位置。
+                val target = if (cancelled) caretFraction else displayedCaretFraction
                 displayedCaretFraction = target
                 selectric.followCaret(target, animated = true)
                 if (selectric.isAnimating) startDisplayLink()
@@ -1107,8 +1105,6 @@ class MechanicalKeyboardView(context: Context) :
         const val DELETE_REPEAT_INTERVAL = 85L
         const val CURSOR_HOLD_DELAY = 340L
         const val CURSOR_STEP = 12f
-        const val RAIL_OVERDRAG_RATIO = 0.25f
-        const val RAIL_OVERSHOOT = 64f
         const val OVERDRAG_REPEAT_DELAY = 260L
         const val OVERDRAG_REPEAT_INTERVAL = 50L
 

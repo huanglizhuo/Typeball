@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.icu.text.AlphabeticIndex
+import android.icu.util.ULocale
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.TextureView
@@ -45,7 +47,8 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
             applyTransforms()
         }
 
-    // A persistent magnifier must never disclose a password, even on leaving the field.
+    // The lens is part of the glass and stays. A password is safe because no die is selected:
+    // the ball stays parked, and parks again on leaving the field.
     internal var secure = false
         set(value) {
             if (field == value) return
@@ -85,9 +88,9 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
 
     private var strikeStart = 0.0
     private var strikeActive = false
-    /** Blackness of the selected die. It stays until another die is selected (R23). */
+    /** How strongly the selected die is lit. It stays until another die is selected (R23). */
     private var inkAmount = 0f
-    /** Backspace prints nothing: the restored character blackens when the ball has aimed. */
+    /** Backspace prints nothing: the restored character lights when the ball has aimed. */
     private var inksOnArrival = false
     var strikeDepth: Float = 0f
         private set
@@ -281,6 +284,14 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         showRestingDie(at)
     }
 
+    /** R49 移动光标：不敲击，静默转到光标前字符并点亮。 */
+    fun showCursorCharacter(context: String?, at: Double) {
+        previousInk = null
+        ink = SelectricInk()
+        if (!secure) ink.point(context, pendingWheel ?: activeWheel, PinyinInitial::of)
+        showRestingDie(at)
+    }
+
     private fun showRestingDie(at: Double) {
         val wheel = pendingWheel ?: activeWheel
         val restored = ink.cell(wheel)
@@ -326,7 +337,7 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         val reduced = reduceMotion
         val deferred = aim(angles, inked = restored != null, now = at, duration = if (reduced) 0.0 else 0.086)
         if (deferred) {
-            // 换球装上目标字模时恢复的字直接是黑的；不在旧球上再做短冲程，也不留到达标记。
+            // 换球装上目标字模时恢复的字直接是亮的；不在旧球上再做短冲程，也不留到达标记。
             strikeActive = false
             strikeDepth = 0f
             ribbonLift = 0f
@@ -363,7 +374,7 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         strikeActive = false
         strikeDepth = 0f
         ribbonLift = 0f
-        // The same die struck again stays black; without a turn it is black at once.
+        // The same die struck again stays lit; without a turn it is lit at once.
         val held = angles.slot == pose.slot && inkAmount == 1f
         inkAmount = if (inked && (held || duration <= 0)) 1f else 0f
         inksOnArrival = false
@@ -475,10 +486,9 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         val offsetY = strikeDepth * 0.048f + ribbonLift * 0.038f - dropDepth * 2.25f
         val offsetZ = -strikeDepth * 0.207f
         val nod = 0.089f * strikeDepth
-        // The lens follows the face of the die through the strike, but never spins.
         pose = pose.copy(
             wheel = activeWheel, spin = yaw, pitch = tilt - nod, offsetY = offsetY, offsetZ = offsetZ,
-            ink = visibleInk, loupeY = if (showsLoupe && !secure) offsetY + sin(nod) else null,
+            ink = visibleInk, lens = showsLoupe,
         )
         renderer.show(pose)
     }
@@ -488,5 +498,16 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         internal val preloadWheelsOrder = listOf(
             TypeWheel.LETTERS, TypeWheel.LOWERCASE, TypeWheel.NUMBERS, TypeWheel.SYMBOLS,
         )
+    }
+}
+
+/** R49 汉字的拼音首字母：用系统 ICU 的拼音分桶，不带字典。索引第一次用到时才建。 */
+internal object PinyinInitial {
+    private val index by lazy { AlphabeticIndex<Any>(ULocale("zh@collation=pinyin")).buildImmutableIndex() }
+
+    fun of(point: Int): Char? {
+        if (!Character.isIdeographic(point)) return null
+        val label = index.getBucket(index.getBucketIndex(String(Character.toChars(point)))).label
+        return label.singleOrNull()?.takeIf { it in 'A'..'Z' }
     }
 }

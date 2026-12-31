@@ -13,7 +13,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.TypeWheel
 import com.clothpath.typeball.core.SelectricInk
-import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.SelectricCharacterMap
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.host.RootActivity
@@ -278,6 +277,22 @@ class SelectricElementTest {
         assertEquals(0, renderer.errors)
     }
 
+    @Test
+    fun resizingWhileIdleRedrawsAtTheNewSize() {
+        val resized = add(0, 0, 52)
+        val fresh = add(0, 250, 120)
+        settle(resized, fresh)
+        val frames = resized.renderer.frames
+        main {
+            val side = (120 * density).toInt()
+            resized.layoutParams = FrameLayout.LayoutParams(side, side)
+        }
+        await("resized frame") { resized.renderer.frames > frames }
+        settle(resized, fresh)
+        assertSame("resize", bitmap(fresh), bitmap(resized), tolerance = 16)
+        assertEquals(0, resized.renderer.errors)
+    }
+
     // R23: what the renderer is told about the ink.
 
     private fun seconds() = System.nanoTime() / 1e9
@@ -322,39 +337,39 @@ class SelectricElementTest {
     }
 
     @Test
-    fun loupeMagnifiesTheInkedDieAndFollowsItsLift() {
+    fun loupeMagnifiesTheInkedDie() {
         val e = add(0, 0, 100)
-        main {
-            e.setWheel(TypeWheel.LOWERCASE, false)
-            e.select("d", now(), 0.0)
-        }
-        settle(e)
-        // Measure the black type itself in the central aperture. The unmagnified
-        // d is about 17% of the view height, the 2.2x impression about 36%.
-        fun checkDie() {
-            val im = bitmap(e)
-            val center = (im.height * (0.5f - e.shownFrame.loupeY!! / SelectricLayout.Keybed.cameraSpan)).toInt()
-            val radius = im.height / 5
-            val rows = (center - radius..center + radius).filter { y ->
-                (im.width / 2 - radius..im.width / 2 + radius).any { x ->
-                    val pixel = im.getPixel(x, y)
-                    // Carbon now reflects a little studio light. Separate the dark
-                    // face from the nickel, not just pixels that are pure black.
-                    Color.alpha(pixel) == 255 && maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) < 48
+        main { e.setWheel(TypeWheel.LOWERCASE, false) }
+
+        // Lighting the die brightens its ivory face and nothing else, so the difference is the type.
+        fun inkedRows(lens: Boolean): Int {
+            main {
+                e.showsLoupe = lens
+                e.preview("d", now(), 0.0)
+            }
+            settle(e)
+            val unlit = bitmap(e)
+            main { e.finishPreview(true, now()) }
+            settle(e)
+            val lit = bitmap(e)
+            assertEquals(lens, e.shownFrame.lens)
+            fun brightness(pixel: Int) = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3
+            val half = lit.height / 4
+            return (lit.height / 2 - half..lit.height / 2 + half).count { y ->
+                (lit.width / 2 - half..lit.width / 2 + half).any { x ->
+                    brightness(lit.getPixel(x, y)) - brightness(unlit.getPixel(x, y)) > 30
                 }
             }
-            assertTrue("inked rows: ${rows.size}", rows.size > im.height * 0.28f)
-            assertTrue(abs((rows.first() + rows.last()) / 2 - center) < im.height * 0.05f)
         }
-        checkDie()
+        val bare = inkedRows(lens = false)
+        val magnified = inkedRows(lens = true)
+        assertTrue("inked rows: $bare bare, $magnified through the lens", bare > 0 && magnified > bare * 1.6f)
         main {
             val t = now()
             e.strike(t)
             e.advance(t + 0.044)
-            assertTrue(e.shownFrame.loupeY!! > e.shownFrame.offsetY)
+            assertTrue(e.shownFrame.lens)
         }
-        settle(e)
-        checkDie()
         assertEquals(0, e.renderer.errors)
     }
 
@@ -365,15 +380,14 @@ class SelectricElementTest {
             val t = now()
             e.type("a", t)
             e.secure = true
-            assertNull(e.shownFrame.loupeY)
             e.assertInk(-1, 0f)
+            val parked = e.shownFrame
             e.type("b", t + 2)
             e.backspace("c", t + 4)
             e.advance(t + 5)
             e.assertInk(-1, 0f)
-            assertNull(e.shownFrame.loupeY)
+            assertEquals(parked, e.shownFrame)
             e.secure = false
-            assertNotNull(e.shownFrame.loupeY)
             e.assertInk(-1, 0f)
             e.type("d", t + 6)
             e.assertInk(dieSlot("d"), 1f)
@@ -381,7 +395,7 @@ class SelectricElementTest {
     }
 
     @Test
-    fun theStruckCharacterStaysBlackUntilAnotherIsSelected() {
+    fun theStruckCharacterStaysLitUntilAnotherIsSelected() {
         val element = add(0, 0, 120)
         main {
             val t = seconds()
@@ -392,7 +406,7 @@ class SelectricElementTest {
             element.select("123", t + 2, 0.108)
             element.assertInk(dieSlot("a"), 1f)
 
-            // The same die again: no grey frame.
+            // The same die again: no unlit frame.
             element.select("a", t + 2, 0.108)
             element.assertInk(dieSlot("a"), 1f)
             element.strike(t + 2.055)
@@ -400,7 +414,7 @@ class SelectricElementTest {
             element.assertInk(dieSlot("a"), 1f)
             element.advance(t + 3)
 
-            // Another: grey while the ball turns, black at contact.
+            // Another: unlit while the ball turns, lit at contact.
             element.select("b", t + 4, 0.108)
             element.assertInk(dieSlot("b"), 0f)
             element.strike(t + 4.055)
@@ -414,7 +428,7 @@ class SelectricElementTest {
     }
 
     @Test
-    fun withoutAStrikeItIsBlackAtOnceAndReturnLeavesNothingBlack() {
+    fun withoutAStrikeItIsLitAtOnceAndReturnLeavesNothingLit() {
         val element = add(0, 0, 120)
         main {
             val t = seconds()
@@ -427,7 +441,7 @@ class SelectricElementTest {
     }
 
     @Test
-    fun backspaceBlackensTheCharacterBeforeTheCaretOnceAimed() {
+    fun backspaceLightsTheCharacterBeforeTheCaretOnceAimed() {
         val element = add(0, 0, 120)
         main {
             val t = seconds()
@@ -449,7 +463,7 @@ class SelectricElementTest {
     }
 
     @Test
-    fun aPageWithoutTheCharacterShowsNoneAndComingBackShowsItBlack() {
+    fun aPageWithoutTheCharacterShowsNoneAndComingBackShowsItLit() {
         val element = add(0, 0, 120)
         main {
             val t = seconds()
@@ -459,7 +473,7 @@ class SelectricElementTest {
             element.setWheel(TypeWheel.LETTERS, animated = false)
             element.assertInk(dieSlot("a"), 1f)
 
-            // Struck while the wheel is still being exchanged: not black before contact.
+            // Struck while the wheel is still being exchanged: not lit before contact.
             element.setWheel(TypeWheel.NUMBERS, animated = true)
             val press = seconds()
             element.select("5", press, 0.108)

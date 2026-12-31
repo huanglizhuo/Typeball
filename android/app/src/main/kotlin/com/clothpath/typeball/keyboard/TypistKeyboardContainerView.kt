@@ -266,26 +266,25 @@ class TypistKeyboardContainerView(context: Context) :
 
     /**
      * The strip is shorter than a finger, so the bar reaches down over the typeball: 40 dp,
-     * or 32 in landscape. The open grid's rows start below that; its paper covers the gap.
+     * or 32 in a short portrait strip. The open grid's rows start below that; its paper covers the gap.
      */
     private fun placeCandidateBar(next: SelectricLayout, kb: SelectricLayout.Keybed, w: Float, h: Float) {
         val bar = next.bar
         val touch = max(bar.height, if (bar.height >= 30) 40f else 32f)
         candidateBar.landscapeCompact = next.landscapeCompact
-        candidateBar.stripHeight = (bar.height * density).roundToInt()
+        candidateBar.stripHeight =
+            ((if (next.landscapeCompact) kb.candidateSlot.height else bar.height) * density).roundToInt()
         if (next.landscapeCompact) {
-            candidateBar.place(kb.bay.minX * density, bar.minY * density, kb.bay.width * density, touch * density)
+            // 触摸区从凹槽顶一直到首行键帽上沿，不压机芯。
+            val slot = kb.candidateSlot
+            candidateBar.place(
+                (next.bed.minX + slot.minX) * density, next.bed.minY * density, slot.width * density, bar.height * density,
+            )
+            val bottomPad = ((if (systemDock) bottomClearance + 12f else bottomClearance) * density).roundToInt()
+            grid.setPadding(0, 0, 0, bottomPad)
+            clips.setPadding(0, 0, 0, bottomPad)
         } else {
             candidateBar.place(bar.minX * density, bar.minY * density, bar.width * density, touch * density)
-        }
-        if (next.landscapeCompact) {
-            // 背景从 bed 顶部铺起遮住 bay 缝隙，行本身排在候选条触摸区之下；底部 inset 只扣一次。
-            val bedTop = floor(next.bed.minY * density).toInt()
-            val topPad = (candidateBar.bottom - bedTop).coerceAtLeast(0)
-            val bottomPad = ((if (systemDock) bottomClearance + 12f else bottomClearance) * density).roundToInt()
-            grid.setPadding(0, topPad, 0, bottomPad)
-            clips.setPadding(0, topPad, 0, bottomPad)
-        } else {
             // From the bar's pixel edge: rounded on its own, the first row can sit 1 px under the bar.
             val covered = candidateBar.bottom - floor(next.bed.minY * density).toInt()
             val extra = if (systemDock) ((48f - bottomClearance).coerceAtLeast(0f) * density).roundToInt() else 0
@@ -298,11 +297,7 @@ class TypistKeyboardContainerView(context: Context) :
         val w = (r - l).toFloat()
         val h = (b - t).toFloat()
         val raw = SelectricLayout(LayoutSize(w / density, h / density), bottomClearance)
-        // 核心 SelectricLayout 的比例与 iOS 共享向量保持一致；容器内横屏单独加高单行候选条。
-        val next = if (raw.landscapeCompact) {
-            val barH = min(28f, raw.bed.maxY * 0.18f)
-            raw.copy(bar = raw.bar.copy(height = barH), bed = raw.bed.copy(y = barH, height = raw.bed.maxY - barH))
-        } else raw
+        val next = raw.displayed()
         metrics = next
         val showsSide = SelectricSideKey(showsGlobe, showsLanguageKey) != SelectricSideKey.HIDDEN
         keyboardView.compactLandscape = next.landscapeCompact
@@ -319,15 +314,11 @@ class TypistKeyboardContainerView(context: Context) :
             next.bed.minX * density, (next.bed.minY * density).roundToInt().toFloat(),
             next.bed.width * density, next.bed.height * density,
         )
-        if (next.landscapeCompact) {
-            val bedTopPx = floor(next.bed.minY * density)
-            val ph = (h - bedTopPx).coerceAtLeast(0f)
-            grid.place(next.bed.minX * density, bedTopPx.toFloat(), next.bed.width * density, ph)
-            clips.place(next.bed.minX * density, bedTopPx.toFloat(), next.bed.width * density, ph)
-        } else {
-            grid.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
-            clips.place(next.bed.minX * density, next.bed.minY * density, next.bed.width * density, next.bed.height * density)
-        }
+        // R49 横屏网格从并排那一行的下沿铺起，机芯照样露着。
+        val top = if (next.landscapeCompact) floor(next.bar.maxY * density) else next.bed.minY * density
+        val tall = if (next.landscapeCompact) h - top else next.bed.height * density
+        grid.place(next.bed.minX * density, top, next.bed.width * density, tall)
+        clips.place(next.bed.minX * density, top, next.bed.width * density, tall)
         panel?.let {
             it.place(0f, 0f, w, h)
             it.bottomClearance = bottomClearance
@@ -397,13 +388,12 @@ class TypistKeyboardContainerView(context: Context) :
     }
 
     override fun showCandidateUndo(original: String?, perform: () -> Unit) {
-        candidateBar.updateUndo(
-            when {
-                original == null -> null
-                original.isEmpty() -> context.getString(R.string.undo_insert)
-                else -> context.getString(R.string.undo_restore, original)
-            }
-        )
+        val title = when {
+            original == null -> null
+            original.isEmpty() -> context.getString(R.string.undo_insert)
+            else -> context.getString(R.string.undo_restore, original)
+        }
+        candidateBar.updateUndo(title, if (original.isNullOrEmpty()) title else original, arrow = title != null)
         candidateBar.onUndo = perform
     }
 
@@ -428,7 +418,11 @@ class TypistKeyboardContainerView(context: Context) :
         val wasTen = keyboardView.secondRowTen
         keyboardView.rows = rows
         if (wasTen != keyboardView.secondRowTen) {
-            metrics?.let { chassis.setGeometry(it, SelectricLayout.Keybed.forDisplay(it.bed.size, secondRowTen = keyboardView.secondRowTen)) }
+            metrics?.let {
+                chassis.setGeometry(it, SelectricLayout.Keybed.forDisplay(
+                    it.bed.size, secondRowTen = keyboardView.secondRowTen, compactLandscape = it.landscapeCompact,
+                ))
+            }
             invalidate()
         }
     }

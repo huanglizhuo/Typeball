@@ -23,6 +23,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Corner radii in dp of the bay opening, shared by the housing and the glass pane. */
+internal fun openingCornerX(bay: LayoutRect): Float = 9.3f * bay.width / 368
+
+/**
+ * Source corner radius 9.3: its first 6 points scale with the bar, the rest with the bore wall.
+ * R49 横屏开口等比画（SelectricChassis.drawLandscapeRow），圆角横竖同一个比例。
+ */
+internal fun openingCornerY(bay: LayoutRect, barHeight: Float, compactLandscape: Boolean): Float {
+    val sy = barHeight / 38
+    return if (compactLandscape) 9.3f * bay.height / 56 else 6 * sy + 3.3f * (bay.height - 12 * sy) / 44
+}
+
 /** The fixed sockets, cast shadows and formed badge share one Cycles pass. */
 internal class SelectricChassis(private val context: Context) {
     private val paint = bitmapPaint()
@@ -49,6 +61,16 @@ internal class SelectricChassis(private val context: Context) {
     private var compactLandscape = false
     private var spanLeftDp = 0f
     private var spanRightDp = 0f
+    /** R49 横屏：机芯开口与候选条凹槽，容器坐标（dp）。 */
+    private var bay = LayoutRect.zero
+    private var slot = LayoutRect.zero
+    private var bedTop = 0f
+    /** R50: the trimmed bay's opening and its top shade, rebuilt after [setGeometry]. */
+    private var trimmed = false
+    private var recessBuilt = false
+    private val recess = RectF()
+    private val recessPath = Path()
+    private val recessShade = Paint()
     private val bandTarget = RectF()
     private val srcSlice = Rect()
     private val dstSlice = RectF()
@@ -65,7 +87,14 @@ internal class SelectricChassis(private val context: Context) {
         compactLandscape = keybed.compactLandscape
         spanLeftDp = keybed.bay.minX
         spanRightDp = keybed.bay.maxX
-        bands = if (keybed.usesVerticalBands) housingBands(keybed, barHeight, metrics.casting.height) else emptyList()
+        bands = if (keybed.usesVerticalBands && !compactLandscape) {
+            housingBands(keybed, barHeight, metrics.casting.height)
+        } else emptyList()
+        bedTop = metrics.bed.minY
+        bay = keybed.bay
+        slot = keybed.candidateSlot
+        trimmed = keybed.trimmed
+        recessBuilt = false
     }
 
     /** Source [s0]..[s1] drawn at [d0]..[d1]; [cross] is a second source strip blended in from top to bottom. */
@@ -178,9 +207,11 @@ internal class SelectricChassis(private val context: Context) {
             dstSlice.set(dl, dstTop, dr, dstBottom)
             canvas.drawBitmap(image, srcSlice, dstSlice, paint)
         }
+        paint.isAntiAlias = false // R49 同键帽：接缝不各自抗锯齿
         slice(0f, 11f / 390f, x0, x1)
         slice(11f / 390f, 379f / 390f, x1, x2)
         slice(379f / 390f, 1f, x2, x3)
+        paint.isAntiAlias = true
         canvas.restore()
     }
 
@@ -236,7 +267,11 @@ internal class SelectricChassis(private val context: Context) {
         rect.set(casting, density)
         if (rect.isEmpty) return
         val image = Art.load(context, housing, colors.dark)
-        if (bands.isEmpty()) canvas.drawArt(image, rect, paint)
+        if (compactLandscape) {
+            // R49 素机壳面：只取图底部没有插座的一段铺满。
+            srcSlice.set(0, image.height * 337 / 420, image.width, image.height * 413 / 420)
+            canvas.drawBitmap(image, srcSlice, rect, paint)
+        } else if (bands.isEmpty()) canvas.drawArt(image, rect, paint)
         for (band in bands) {
             if (band.cross != null) drawSeam(canvas, image, band, barHeight, density)
             else drawBand(canvas, image, band.s0, band.s1, band.d0, band.d1, density)
@@ -245,62 +280,83 @@ internal class SelectricChassis(private val context: Context) {
         if (height <= 0) return
         finishEdges(rect.width(), height, extendsBelowKeys)
         canvas.drawRect(0f, 0f, rect.width(), height, gradient)
+        if (compactLandscape) {
+            drawLandscapeRow(canvas, image, density)
+            return
+        }
+        if (trimmed) drawTrimmedBay(canvas, image, density)
         val w = rect.width().roundToInt()
         val h = (barHeight * density).roundToInt()
         if (w <= 0 || h <= 0) return
-        val key = "$w,$h,$coversDividers,${colors.paper},$compactLandscape"
+        val key = "$w,$h,$coversDividers,${colors.paper}"
         if (key != wellKey) {
             wellKey = key
-            well = if (compactLandscape) drawLandscapeWell(w, h) else drawWell(w, h, rect.width(), barHeight * density)
+            well = drawWell(w, h, rect.width(), barHeight * density)
         }
         canvas.drawBitmap(well!!, 0f, 0f, null)
     }
 
-    /** Landscape strip: aperture drawn in unscaled pixels with an opaque paper interior, no baked portrait studs. */
-    private fun drawLandscapeWell(width: Int, height: Int): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val dp = context.resources.displayMetrics.density
-        val padX = 5 * dp
-        val padY = 2.5f * dp
-        canvas.drawColor(colors.enamel)
-        val aperture = RectF(spanLeftDp * dp + padX * 0.4f, padY, spanRightDp * dp - padX * 0.4f, height - padY)
-        val radius = min(6f * dp, aperture.height() * 0.4f)
-        val edge = Path().apply { addRoundRect(aperture, radius, radius, Path.Direction.CW) }
-
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colors.paper
-            style = Paint.Style.FILL
+    /**
+     * R50: repaint the recess inside the shorter opening. A slice of the source bay centred on
+     * the ball (38 + 29.94 down the art) keeps the frame's proportions; a shade sits under the lip.
+     */
+    private fun drawTrimmedBay(canvas: Canvas, image: Bitmap, density: Float) {
+        if (!recessBuilt) {
+            recessBuilt = true
+            recess.set(bay, density)
+            // 键区 View 按整像素摆放，开口跟它对齐。
+            recess.offset(0f, (bedTop * density).roundToInt().toFloat())
+            recessPath.rewind()
+            recessPath.addRoundRect(
+                recess, openingCornerX(bay) * density,
+                openingCornerY(bay, barHeight, false) * density, Path.Direction.CW,
+            )
+            recessShade.shader = LinearGradient(
+                0f, recess.top, 0f, recess.top + 7 * density, 0xB0000000.toInt(), 0, Shader.TileMode.CLAMP,
+            )
         }
-        canvas.drawPath(edge, fill)
-
-        fill.style = Paint.Style.STROKE
-        fill.strokeWidth = 0.85f * dp
-        fill.color = colors.wellLip
+        val half = 56 * SelectricLayout.Keybed.trimmedBay / 2
+        val unit = image.height / 420f
+        srcSlice.set(
+            image.width * 11 / 390, ((38 + 29.94f - half) * unit).roundToInt(),
+            image.width * 379 / 390, ((38 + 29.94f + half) * unit).roundToInt(),
+        )
         canvas.save()
-        canvas.translate(0f, 0.35f * dp)
-        canvas.drawPath(edge, fill)
+        canvas.clipPath(recessPath)
+        canvas.drawBitmap(image, srcSlice, recess, paint)
+        canvas.drawRect(recess, recessShade)
         canvas.restore()
+    }
 
-        val outside = Path(edge).apply {
-            addRect(RectF(aperture).apply { inset(-8f * dp, -8f * dp) }, Path.Direction.CW)
-            fillType = Path.FillType.EVEN_ODD
+    /** R49 横屏并排的一行：左边候选条凹槽，右边机芯开口（源图 368×56 的开口等比画入）。 */
+    private fun drawLandscapeRow(canvas: Canvas, image: Bitmap, density: Float) {
+        // 键区 View 按整像素摆放，开口跟它对齐。
+        val top = (bedTop * density).roundToInt().toFloat()
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun recess(rect: LayoutRect, radius: Float): RectF {
+            val r = RectF().apply { set(rect, density) }.apply { offset(0f, top) }
+            val round = radius * density
+            fill.color = rgb(colors.wellShade, 0.36f)
+            canvas.drawRoundRect(r.left - 0.7f * density, r.top - density, r.right + 0.7f * density, r.bottom + density,
+                round + density, round + density, fill)
+            fill.color = colors.wellLip
+            canvas.drawRoundRect(r.left, r.top + density, r.right + 0.3f * density, r.bottom + 1.4f * density,
+                round, round, fill)
+            return r
         }
-        val layer = canvas.saveLayer(null, null)
-        val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
-        for ((offset, blur, alpha) in listOf(Triple(1.4f, 2.8f, 0.4f), Triple(0.5f, 0.8f, 0.32f))) {
-            shadow.color = rgb(colors.wellShade, alpha)
-            val sigmaPx = blur * dp / 2
-            shadow.maskFilter = BlurMaskFilter(max(0.01f, (sigmaPx - 0.5f) / 0.57735f), BlurMaskFilter.Blur.NORMAL)
-            canvas.save()
-            canvas.translate(0f, offset * dp)
-            canvas.drawPath(outside, shadow)
-            canvas.restore()
-        }
-        val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
-        canvas.drawPath(Path(edge).apply { toggleInverseFillType() }, mask)
-        canvas.restoreToCount(layer)
-        return bitmap
+        val radius = 6.7f
+        val paper = recess(slot, radius)
+        fill.color = colors.paper
+        canvas.drawRoundRect(paper, radius * density, radius * density, fill)
+        val corner = openingCornerY(bay, barHeight, true)
+        val opening = recess(bay, corner)
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(opening, corner * density, corner * density, Path.Direction.CW) })
+        srcSlice.set(
+            image.width * 11 / 390, image.height * 38 / 420, image.width * 379 / 390, image.height * 94 / 420,
+        )
+        canvas.drawBitmap(image, srcSlice, opening, paint)
+        canvas.restore()
     }
 
     /**
@@ -498,20 +554,23 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
             capDst.set(dl, into.top, dr, into.bottom)
             canvas.drawBitmap(bitmap, capSrc, capDst, paint)
         }
+        // R49 切片接缝落在分数像素上，各自抗锯齿会漏出背景成竖线；帽的外轮廓在图的 alpha 里。
+        paint.isAntiAlias = false
         part(0, cut, into.left, into.left + edgeDst)
         part(cut, bitmap.width - cut, into.left + edgeDst, into.right - edgeDst)
         part(bitmap.width - cut, bitmap.width, into.right - edgeDst, into.right)
+        paint.isAntiAlias = true
     }
 
     private fun drawLegend(canvas: Canvas, text: String, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
         if (text.isEmpty()) return
         val multi = text.codePointCount(0, text.length) > 1
         val lower = !multi && text[0] in 'a'..'z'
-        val compact = h < 34f && w > h
+        val compact = isCompact(w, h)
         val size = if (compact) min(15f, h * 0.54f) else
             minOf(23f, side * 0.46f, h * 0.34f) * (if (lower) 0.92f else 1f)
-        val font = if (multi && !quiet) IosFont.bold else IosFont.semibold
-        var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(19f, size * 1.12f) else size
+        val font = IosFont.semibold
+        var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(15f, size * 0.86f) else size
         val cjk = text[0].code >= 0x2e80
         fun apply() {
             font.apply(paint, points * density)
@@ -520,7 +579,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         }
         apply()
         // adjustsFontSizeToFitWidth, minimumScaleFactor 0.6
-        val room = max(1f, w * (if (multi) 0.88f else 0.8f)) * density
+        val room = max(1f, w * (if (!multi) 0.8f else if (quiet) 0.88f else 0.66f)) * density
         val width = paint.measureText(text)
         legendScale = min(1f, room / width)
         if (width > room) {
@@ -546,6 +605,9 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
         paint.color = -0x1000000
     }
 
+    /** A short, wide landscape key: its legend and icon follow the height. */
+    private fun isCompact(w: Float, h: Float) = h < 34f && w > h
+
     /** R28: small and fainter than the letter, in the upper right corner, moving with the cap. */
     private fun drawHint(canvas: Canvas, text: String, face: LayoutRect, travel: Float, density: Float) {
         val points = minOf(11f, face.height * 0.24f, face.width * 0.32f)
@@ -559,7 +621,7 @@ internal class SelectricKeycap(private val context: Context, private var shape: 
     }
 
     private fun drawSymbol(canvas: Canvas, symbol: Symbol, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
-        val iconSize = min(26f, if (w > h * 1.4f) h * 0.64f else side * 0.49f)
+        val iconSize = min(26f, if (isCompact(w, h)) h * 0.5f else side * (if (symbol === RETURN) 0.42f else 0.38f))
         val scale = min(min(w - 9, iconSize * 1.32f) / symbol.width, iconSize / symbol.height) * density
         // Where the ink lands inside the aspect-fitted symbol image.
         val left = x + (symbol.ink.left - symbol.width / 2) * scale

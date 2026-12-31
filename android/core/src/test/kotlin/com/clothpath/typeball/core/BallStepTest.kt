@@ -333,6 +333,34 @@ class BallStepTest {
     }
 
     @Test
+    fun everyCursorStepHandsTheBallTheTextBeforeTheCaret() {
+        start("abc")
+        drag(-1)
+        drag(-1)
+        drag(1)
+        drag(9)
+        drag(9) // Nothing left to move over: no call.
+        assertEquals(listOf<String?>("ab", "a", "ab", "abc"), container.keyboardView.cursorContexts)
+    }
+
+    @Test
+    fun theCursorCharacterIsLookedUpOnTheBallThatIsOn() {
+        val ink = SelectricInk()
+        fun glyph(before: String?, wheel: TypeWheel = TypeWheel.LOWERCASE) =
+            ink.point(before, wheel) { if (it == '打'.code) 'D' else null }?.glyph
+        assertEquals("a", glyph("A"))
+        assertEquals("D", glyph("d", TypeWheel.LETTERS))
+        assertEquals("d", glyph("打"))
+        assertEquals(",", glyph("好，", TypeWheel.NUMBERS))
+        for (rest in listOf(null, "", "a ", "a\n", "😀", "✓")) {
+            assertEquals(rest, null, glyph(rest))
+            assertEquals(null, ink.cell(TypeWheel.LOWERCASE))
+        }
+        glyph("x")
+        assertEquals("x", ink.cell(TypeWheel.LOWERCASE)?.glyph)
+    }
+
+    @Test
     fun theTrialPageIsLeftToItsPaper() {
         session = session(TypingSession.Host.IN_APP_DEMO)
         session.attach(container, proxy)
