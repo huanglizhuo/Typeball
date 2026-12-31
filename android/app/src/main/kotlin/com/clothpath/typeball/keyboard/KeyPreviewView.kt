@@ -3,8 +3,11 @@ package com.clothpath.typeball.keyboard
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.view.View
 import com.clothpath.typeball.core.LayoutRect
 import kotlin.math.ceil
@@ -58,8 +61,9 @@ internal class KeyPreviewView(context: Context) : View(context) {
             val back = backs.getOrPut(width to height) { drawBack(width, height) }
             canvas.drawBitmap(back, (left - margin).toFloat(), (top - margin).toFloat(), null)
 
-            val font = IosFont.semibold
-            var size = 0.58f * height
+            val font = IosFont.semibold // sans-serif-medium
+            val letter = plate.text.length == 1 && plate.text[0] in 'a'..'z'
+            var size = (if (letter) 30f else 28f) * density
             // CJK is already 1 em wide; the width calibration is for Latin, as on the key face.
             val cjk = plate.text[0].code >= 0x2e80
             fun apply() {
@@ -75,34 +79,56 @@ internal class KeyPreviewView(context: Context) : View(context) {
             }
             paint.color = colors.plateInk
             paint.textAlign = Paint.Align.CENTER
-            canvas.drawText(plate.text, left + width / 2f, font.baseline(top + height / 2f, size), paint)
+            val middle = top + height / 2f
+            val baseline = if (letter) middle + 7.4f * density else font.baseline(middle - 1.5f * density, size)
+            canvas.drawText(plate.text, left + width / 2f, baseline, paint)
         }
     }
 
-    /** Software bitmap: setShadowLayer on shapes needs it before API 28. */
+    /**
+     * A keycap with one soft shadow: skirt, face and a highlight on the face's top edge.
+     * Software bitmap: setShadowLayer on shapes needs it before API 28.
+     */
     private fun drawBack(width: Int, height: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width + 2 * margin, height + 2 * margin, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        rect.set(margin.toFloat(), margin.toFloat(), (margin + width).toFloat(), (margin + height).toFloat())
-        val radius = min(8 * density, min(width, height) / 2f)
+        val left = margin.toFloat()
+        val top = margin.toFloat()
+        rect.set(left, top, left + width, top + height)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colors.plate
-            // Blur 4 pt is a sigma of 2 pt; Android: sigma = 0.57735 * radius + 0.5 px.
-            setShadowLayer(max(0.01f, (2 * density - 0.5f) / 0.57735f), 0f, 1.5f * density, rgb(0, 0.28f))
+            color = colors.plateSkirtTop
+            // Blur 9 pt is a sigma of 4.5 pt; Android: sigma = 0.57735 * radius + 0.5 px.
+            setShadowLayer(max(0.01f, (4.5f * density - 0.5f) / 0.57735f), 0f, 3.5f * density, colors.plateShadow)
         }
-        canvas.drawRoundRect(rect, radius, radius, fill)
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        canvas.drawRoundRect(rect, 8.5f * density, 8.5f * density, fill)
+        fill.clearShadowLayer()
+        fill.color = Color.BLACK
+        fill.shader = LinearGradient(
+            0f, top, 0f, top + height,
+            intArrayOf(colors.plateSkirtTop, colors.plateFaceBottom, colors.plateFaceTop, colors.plateSkirtBottom),
+            floatArrayOf(0f, 0.2f, 0.75f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(rect, 8.5f * density, 8.5f * density, fill)
+        rect.set(left + 3.2f * density, top + 2.6f * density, left + width - 3.2f * density, top + height - 5.4f * density)
+        fill.shader = LinearGradient(
+            0f, top, 0f, top + height, colors.plateFaceTop, colors.plateFaceBottom, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(rect, 6.3f * density, 6.3f * density, fill)
+        val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 0.75f * density
-            color = colors.plateBorder
+            strokeWidth = 0.7f * density
+            color = Color.BLACK
+            shader = LinearGradient(
+                0f, top, 0f, top + height * 0.5f, colors.plateHighlight, colors.plateHighlight and 0xffffff,
+                Shader.TileMode.CLAMP,
+            )
         }
-        rect.inset(border.strokeWidth / 2, border.strokeWidth / 2)
-        canvas.drawRoundRect(rect, radius, radius, border)
+        canvas.drawRoundRect(rect, 6.3f * density, 6.3f * density, highlight)
         return bitmap
     }
 
     private companion object {
         /** Points around the plate that hold its shadow. */
-        const val SHADOW_ROOM = 8f
+        const val SHADOW_ROOM = 14f
     }
 }

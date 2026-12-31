@@ -24,22 +24,31 @@ internal class KeyboardColors private constructor(
     val holdHint: Int,
     val latchOn: Int,
     val latchOff: Int,
-    val plate: Int,
+    /** R57: the preview plate's keycap material, face and skirt from top to bottom. */
+    val plateFaceTop: Int,
+    val plateFaceBottom: Int,
+    val plateSkirtTop: Int,
+    val plateSkirtBottom: Int,
+    val plateHighlight: Int,
+    val plateShadow: Int,
     val plateInk: Int,
-    val plateBorder: Int,
 ) {
     companion object {
         val LIGHT = KeyboardColors(
             dark = false, enamel = rgb(0xc0b8ac), edge = rgb(0xd9cdbf), paper = rgb(0xe1dcd2), ink = rgb(0x192932),
             highlight = 0.11f, wellLip = rgb(0xfffae8, 0.62f), wellShade = rgb(0x3b2917),
             letterInk = rgb(0x19292e), functionInk = rgb(0xf7f3eb), spaceLegend = rgb(0x3a464b), holdHint = rgb(0x4c5a61), latchOn = rgb(0xff833d), latchOff = rgb(0x172832),
-            plate = rgb(0xefe9dc), plateInk = rgb(0x1b2a33), plateBorder = rgb(0x2a3038, 0.35f),
+            plateFaceTop = rgb(0xddd8ce), plateFaceBottom = rgb(0xe9e5dc),
+            plateSkirtTop = rgb(0xf0ece3), plateSkirtBottom = rgb(0xb3a999),
+            plateHighlight = rgb(0xffffff, 0.95f), plateShadow = rgb(0x281e12, 0.45f), plateInk = rgb(0x1b2a33),
         )
         val DARK = KeyboardColors(
             dark = true, enamel = rgb(0x212427), edge = rgb(0x2a2e31), paper = rgb(0x14171a), ink = rgb(0xf3ebdc),
             highlight = 0.14f, wellLip = rgb(0x6b7175, 0.35f), wellShade = rgb(0),
             letterInk = rgb(0xf3ebdc), functionInk = rgb(0xf3ebdc), spaceLegend = rgb(0xbfbab0), holdHint = rgb(0xbab6ad), latchOn = rgb(0xff833d), latchOff = rgb(0x0e161c),
-            plate = rgb(0x5a6166), plateInk = rgb(0xf3ebdc), plateBorder = rgb(0, 0.45f),
+            plateFaceTop = rgb(0x4c5357), plateFaceBottom = rgb(0x575e62),
+            plateSkirtTop = rgb(0x788085), plateSkirtBottom = rgb(0x2b3033),
+            plateHighlight = rgb(0xffffff, 0.35f), plateShadow = rgb(0, 0.75f), plateInk = rgb(0xf3ebdc),
         )
 
         fun of(dark: Boolean) = if (dark) DARK else LIGHT

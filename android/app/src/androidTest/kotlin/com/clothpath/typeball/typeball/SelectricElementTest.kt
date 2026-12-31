@@ -14,6 +14,7 @@ import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.TypeWheel
 import com.clothpath.typeball.core.SelectricInk
 import com.clothpath.typeball.core.SelectricCharacterMap
+import com.clothpath.typeball.core.SelectricMotion
 import com.clothpath.typeball.core.SelectricSound
 import com.clothpath.typeball.host.RootActivity
 import org.junit.After
@@ -27,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.cos
 
 @RunWith(AndroidJUnit4::class)
 class SelectricElementTest {
@@ -151,8 +153,7 @@ class SelectricElementTest {
         elements.forEachIndexed { i, element ->
             assertEquals("GL errors in $i", 0, element.renderer.errors)
             val image = bitmap(element)
-            // 11、12 是换球途中旧球已沉下去的画面，球在机芯窗下沿之下，画面大面积透明是正常的。
-            if (i != 11 && i != 12) assertTrue("state $i is blank", opaquePixels(image) > image.width * image.height / 3)
+            assertTrue("state $i is blank", opaquePixels(image) > image.width * image.height / 3)
             File(directory, "$i.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         // What SurfaceFlinger actually composites (premultiplied edges over the background).
@@ -240,7 +241,7 @@ class SelectricElementTest {
         run { element.setWheel(TypeWheel.SYMBOLS, true) }
         run { element.setWheel(TypeWheel.LETTERS, true) }
         run { element.backspace("", now()) }
-        assertEquals(0f, element.dropDepth)
+        assertFalse(element.isExchanging)
         settle(element)
         val before = bitmap(element)
         times.sort()
@@ -497,50 +498,40 @@ class SelectricElementTest {
     }
 
     @Test
-    fun oneShotStrikeLandsInkBeforeWheelDropsAndKeepsOldInkWhileSinking() {
+    fun theStruckBallLeavesBlackOnceTheRibbonIsClear() {
         val element = add(0, 0, 120)
         main {
             val cell = SelectricInk().select("a", TypeWheel.LETTERS)!!
             val t = now()
             element.select("a", t, 0.108)
-            element.strike(t + 0.055)
+            element.strike(t + 0.055) // starts at t + 0.088
             element.advance(t + 0.06)
             element.setWheel(TypeWheel.LOWERCASE, animated = true)
 
-            // 击打接触在 t+0.108、色带离纸约 strikeStart+0.14（t+0.204）：此前不下沉。
-            element.advance(t + 0.17)
-            assertEquals(0f, element.dropDepth, 0.0001f)
+            element.advance(t + 0.17) // the ribbon clears at t + 0.204
+            assertFalse(element.isExchanging)
             assertEquals(TypeWheel.LETTERS, element.currentWheel)
             assertEquals(cell.slot, element.shownFrame.slot)
             assertEquals(1f, element.shownFrame.ink, 0.001f)
-            assertTrue(element.shownFrame.offsetY > -0.01f)
 
-            // 下沉途中仍是旧球且保持墨色；去掉随下沉的 ±90° 自转（spin 只随瞄准角变）。
-            element.advance(t + 0.29)
-            assertTrue(element.dropDepth > 0f)
-            assertTrue(element.dropDepth < 1f)
-            assertEquals(TypeWheel.LETTERS, element.shownFrame.wheel)
-            assertEquals(cell.yaw, element.shownFrame.spin, 0.001f)
-            assertEquals(1f, element.shownFrame.ink, 0.001f)
-
-            // 上升段单调从沉底回到 0，不来回弹跳。
-            element.advance(t + 0.34)
-            val d1 = element.dropDepth
-            element.advance(t + 0.38)
-            val d2 = element.dropDepth
-            element.advance(t + 0.42)
-            val d3 = element.dropDepth
-            assertTrue("$d1 $d2 $d3", d1 > d2 && d2 > d3 && d1 <= 1f && d3 >= 0f)
+            element.advance(t + 0.26)
+            assertTrue(element.isExchanging)
+            assertEquals(TypeWheel.LOWERCASE, element.currentWheel)
+            val leaving = element.shownFrame.leaving!!
+            assertEquals(TypeWheel.LETTERS, leaving.wheel)
+            assertEquals(cell.slot, leaving.slot)
+            assertEquals(cell.yaw, leaving.spin, 0.001f)
+            assertEquals(1f, leaving.ink, 0.001f)
 
             element.advanceUntilIdle()
             assertEquals(TypeWheel.LOWERCASE, element.currentWheel)
-            assertEquals(0f, element.dropDepth)
+            assertNull(element.shownFrame.leaving)
             assertEquals(0f, element.shownFrame.ink)
         }
     }
 
     @Test
-    fun keyDuringExchangeCompressesItAndAlignsBeforeContact() {
+    fun keyDuringExchangeIsStruckWhenTheNewBallArrives() {
         val element = add(0, 0, 120)
         main {
             element.setWheel(TypeWheel.NUMBERS, animated = false)
@@ -548,18 +539,15 @@ class SelectricElementTest {
             val t = now()
             element.setWheel(TypeWheel.SYMBOLS, animated = true)
             element.advance(t + 0.04)
-            assertTrue(element.dropDepth > 0f)
+            assertTrue(element.isExchanging)
 
-            val press = now()
-            assertTrue(element.select("π", press, 0.108))
-            element.strike(press + 0.01)
-            // 压缩后在转动时间内完成换球并对准新字；对准（exchange.end）前不落墨。
-            element.advance(press + 0.06)
+            assertTrue(element.select("π", t + 0.04, 0.108))
+            element.strike(t + 0.05)
+            element.advance(t + 0.2)
             assertEquals(TypeWheel.SYMBOLS, element.currentWheel)
             assertEquals(0f, element.shownFrame.ink, 0.0001f)
             element.advanceUntilIdle()
-            assertEquals(0f, element.dropDepth, 0.0001f)
-            assertEquals(TypeWheel.SYMBOLS, element.shownFrame.wheel)
+            assertNull(element.shownFrame.leaving)
             assertEquals(cell.yaw, element.shownFrame.spin, 0.001f)
             assertEquals(cell.tilt, element.shownFrame.pitch, 0.001f)
             assertEquals(1f, element.shownFrame.ink, 0.001f)
@@ -567,27 +555,132 @@ class SelectricElementTest {
     }
 
     @Test
-    fun revertingTargetBeforeSwapCancelsExchangeAndRisesInPlace() {
+    fun anExchangeAlwaysHasABallInTheWindow() {
         val element = add(0, 0, 120)
         main {
             val t = now()
             element.setWheel(TypeWheel.NUMBERS, animated = true)
-            element.advance(t + 0.06)
-            assertTrue(element.dropDepth > 0.01f)
+            for (step in 0..30) {
+                element.advance(t + step * 0.01)
+                val frame = element.shownFrame
+                val nearest = minOf(abs(frame.offsetY), frame.leaving?.let { abs(it.offsetY) } ?: Float.MAX_VALUE)
+                assertTrue("step $step: $nearest", nearest <= 1.1f)
+            }
+            assertNull(element.shownFrame.leaving)
+        }
+    }
+
+    @Test
+    fun goingBackReversesTheExchangeFromWhereItIs() {
+        val element = add(0, 0, 120)
+        main { element.setWheel(TypeWheel.NUMBERS, animated = true) }
+        Thread.sleep(80)
+        main {
+            element.advance(now())
+            val coming = element.shownFrame
+            val going = coming.leaving!!
+            element.setWheel(TypeWheel.LETTERS, animated = true)
+            val back = element.shownFrame
+            assertNull(element.pendingExchangeWheel)
+            assertEquals(TypeWheel.LETTERS, back.wheel)
+            assertEquals(going.offsetY, back.offsetY, 0.05f)
+            assertEquals(coming.offsetY, back.leaving!!.offsetY, 0.05f)
+            element.advanceUntilIdle()
+            assertEquals(TypeWheel.LETTERS, element.currentWheel)
+            assertNull(element.shownFrame.leaving)
+            assertEquals(0f, element.shownFrame.offsetY, 0.001f)
+        }
+    }
+
+    @Test
+    fun aRequestTakenBackBeforeTheRibbonClearsNeverMovesTheBall() {
+        val element = add(0, 0, 120)
+        main {
+            val t = now()
+            element.select("a", t, 0.0)
+            element.strike(t)
+            element.setWheel(TypeWheel.NUMBERS, animated = true)
+            assertEquals(TypeWheel.NUMBERS, element.pendingExchangeWheel)
             element.setWheel(TypeWheel.LETTERS, animated = true)
             assertNull(element.pendingExchangeWheel)
-            // 原地升回：dropDepth 不再涨到 1，也不换球。
-            element.advance(t + 0.2)
-            assertTrue(element.dropDepth < 0.5f)
-            assertEquals(TypeWheel.LETTERS, element.currentWheel)
             element.advanceUntilIdle()
-            assertEquals(0f, element.dropDepth)
             assertEquals(TypeWheel.LETTERS, element.currentWheel)
         }
     }
 
     @Test
-    fun keyWithoutDieOnCurrentWheelDoesNotMoveOrStrike() {
+    fun aHeldSymbolBringsItsWheelAndSlidingOffTakesItBack() {
+        val element = add(0, 0, 120)
+        main {
+            val symbol = "$"
+            val wheel = SelectricElement.preloadWheelsOrder.first { SelectricInk().find(symbol, it) != null }
+            assertFalse(wheel == TypeWheel.LETTERS)
+            val cell = SelectricInk().find(symbol, wheel)!!
+            val t = now()
+            element.preview("e", t, 0.0)
+            element.reach(symbol, t + 0.4)
+            element.preview(symbol, t + 0.4)
+            assertTrue(element.isExchanging)
+            assertEquals(wheel, element.currentWheel)
+            assertEquals(cell.slot, element.shownFrame.slot)
+            // The rows asking for their own wheel again must not take the symbol's back.
+            element.setWheel(TypeWheel.LETTERS, animated = true)
+            element.advance(t + 1)
+            assertEquals(wheel, element.currentWheel)
+            // The same direction, whichever way round the ball turned to it.
+            assertEquals(1f, cos(cell.yaw - element.shownFrame.spin), 0.0001f)
+            assertEquals(cell.tilt, element.shownFrame.pitch, 0.001f)
+
+            element.finishPreview(false, t + 1)
+            element.advance(t + 2)
+            assertEquals(TypeWheel.LETTERS, element.currentWheel)
+            assertNull(element.shownFrame.leaving)
+
+            // A character no wheel carries leaves the ball alone.
+            element.reach("\u4e00", t + 2)
+            assertFalse(element.isExchanging)
+        }
+    }
+
+    @Test
+    fun aNewAimLeavesTheRunningStrikeAlone() {
+        val element = add(0, 0, 120)
+        main {
+            val t = now()
+            element.select("a", t, 0.0)
+            element.strike(t)
+            element.advance(t + 0.03)
+            val depth = element.strikeDepth
+            assertTrue("$depth", depth > 0.5f)
+            assertTrue(element.shownFrame.scale > 1.02f)
+            element.select("b", t + 0.03)
+            assertEquals(depth, element.strikeDepth, 0.0001f)
+            element.strike(t + 0.04)
+            element.advance(t + 0.035)
+            assertTrue("${element.strikeDepth}", element.strikeDepth > 0.5f)
+        }
+    }
+
+    @Test
+    fun aTapStrikesWithinNinetyMilliseconds() {
+        val element = add(0, 0, 120)
+        main {
+            var t = now()
+            element.select("a", t, 0.0)
+            // The keyboard aims at finger down and strikes when the key bottoms out, 55 ms later.
+            for (key in "qpzmalxnb") {
+                t += 1
+                element.advance(t)
+                element.select(key.toString(), t)
+                element.strike(t + 0.055)
+                val impact = element.escapementTime!! - SelectricMotion.escapement + SelectricMotion.contact
+                assertTrue("$key ${impact - t}", impact - t <= 0.090)
+            }
+        }
+    }
+
+    @Test
+    fun aKeyWhoseCharacterNoWheelCarriesDoesNotMoveOrStrike() {
         val element = add(0, 0, 120)
         main {
             val t = now()
@@ -600,41 +693,13 @@ class SelectricElementTest {
     }
 
     @Test
-    fun keyDuringRiseCompressesRiseMonotonicallyWithoutBounce() {
-        val element = add(0, 0, 120)
-        main {
-            val t = now()
-            element.setWheel(TypeWheel.NUMBERS, animated = true)
-            // 已装上 numbers 球且正在升起（过了 stowed，pendingWheel 已清空）。
-            element.advance(t + 0.20)
-            assertEquals(TypeWheel.NUMBERS, element.currentWheel)
-            assertNull(element.pendingExchangeWheel)
-            val before = element.dropDepth
-            assertTrue("expected mid-rise, got $before", before in 0.05f..0.95f)
-
-            val press = t + 0.20
-            assertTrue(element.select("5", press, 0.108))
-            element.strike(press + 0.01)
-            var prev = before
-            for (step in 1..9) {
-                element.advance(press + 0.012 * step)
-                val d = element.dropDepth
-                assertTrue("rise must not bounce back up at step $step: $prev -> $d", d <= prev + 0.0005f)
-                prev = d
-            }
-            element.advance(press + 0.11)
-            assertEquals(0f, element.dropDepth, 0.0005f)
-        }
-    }
-
-    @Test
     fun backspaceDuringExchangeLeavesRestoredCharacterBlackOnNewBall() {
         val element = add(0, 0, 120)
         main {
             val t = now()
             element.setWheel(TypeWheel.NUMBERS, animated = true)
             element.advance(t + 0.05)
-            assertEquals(TypeWheel.NUMBERS, element.pendingExchangeWheel)
+            assertTrue(element.isExchanging)
             val cell = SelectricCharacterMap("5", TypeWheel.NUMBERS)!!
             element.backspace("a5", t + 0.06)
             element.advance(t + 1.0)

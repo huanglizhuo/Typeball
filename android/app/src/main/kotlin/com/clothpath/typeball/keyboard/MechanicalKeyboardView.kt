@@ -126,15 +126,17 @@ class MechanicalKeyboardView(context: Context) :
             onPreviewsChanged?.invoke()
         }
 
-    /** Key face (points, in this view) and legend under each finger on a character key. */
-    val previews: List<Pair<LayoutRect, String>>
+    /** A character key under a finger; [finger] stays the same for as long as it is that key. */
+    class Preview(val finger: Any, val face: LayoutRect, val text: String)
+
+    val previews: List<Preview>
         get() {
             if (!showsPreviews || isSecureField) return emptyList()
             return activeStrokes.mapNotNull { stroke ->
                 // Function keys have word IDs; a character key's ID is the one character.
                 if (!stroke.previews || stroke.released || stroke.keyID.length != 1) return@mapNotNull null
                 val key = flatKeys.getOrNull(stroke.slot) ?: return@mapNotNull null
-                slotRect(stroke.slot)?.let { it to (stroke.symbol ?: key.label) }
+                slotRect(stroke.slot)?.let { Preview(stroke, it, stroke.symbol ?: key.label) }
             }
         }
 
@@ -145,7 +147,11 @@ class MechanicalKeyboardView(context: Context) :
             selectric.invalidate() // the pane is drawn by the keybed
         }
 
-    /** Around the ball: its drag target, and what key previews steer clear of while the lens is on. */
+    /** The glass where the carriage will come to rest, while the lens is on; previews steer clear of it. */
+    internal val paneAtRest: LayoutRect?
+        get() = if (showsLoupe) selectric.paneAtRest else null
+
+    /** Around the ball: its drag target. */
     internal val loupeBounds: LayoutRect
         get() {
             val e = selectricElement
@@ -370,7 +376,6 @@ class MechanicalKeyboardView(context: Context) :
         if (touchStrokes.values.any { it.dragsTypeball }) return
         displayedCaretFraction = caretFraction
         selectric.followCaret(caretFraction, animated)
-        if (activeStrokes.isNotEmpty()) onPreviewsChanged?.invoke()
         if (selectric.isAnimating) startDisplayLink()
     }
 
@@ -442,11 +447,10 @@ class MechanicalKeyboardView(context: Context) :
     private fun beginStroke(stroke: KeyStroke) {
         activeStrokes.add(stroke)
         onStrokeBegan?.invoke(stroke.keyID)
-        val spin = if (reduceMotion) 0.0 else SPIN_DURATION / stroke.speed
         if (stroke.isProgrammatic) {
-            selectricElement.select(stroke.keyID, at = mediaTime(), duration = spin)
+            selectricElement.select(stroke.keyID, at = mediaTime(), speed = stroke.speed)
         } else if (stroke.keyID.length == 1) {
-            selectricElement.preview(stroke.keyID, mediaTime(), spin)
+            selectricElement.preview(stroke.keyID, mediaTime(), speed = stroke.speed)
         }
         if (!stroke.isProgrammatic) {
             if (stroke.keyID == FunctionKeyID.delete) scheduleDeleteRepeat(stroke)
@@ -678,7 +682,8 @@ class MechanicalKeyboardView(context: Context) :
     /** The ball strikes a held symbol if it carries it; the press has already sounded. */
     private fun strikeSymbol(symbol: String) {
         val at = mediaTime()
-        if (selectricElement.select(symbol, at = at, duration = if (reduceMotion) 0.0 else SPIN_DURATION)) {
+        selectricElement.reach(symbol, at)
+        if (selectricElement.select(symbol, at = at)) {
             selectric.prepareFeed(symbol)
             selectricElement.strike(at = at)
             startDisplayLink()
@@ -693,7 +698,8 @@ class MechanicalKeyboardView(context: Context) :
             onLongPress?.invoke()
             onPreviewsChanged?.invoke()
             if (!stroke.keyCommitted) {
-                selectricElement.preview(symbol, mediaTime(), if (reduceMotion) 0.0 else SPIN_DURATION)
+                selectricElement.reach(symbol, mediaTime())
+                selectricElement.preview(symbol, mediaTime())
                 startDisplayLink()
             } else if (confirmsAtImpact) {
                 strikeSymbol(symbol)
@@ -719,7 +725,7 @@ class MechanicalKeyboardView(context: Context) :
         stroke.keyCommitted = true
         if (stroke.keyID.length == 1) selectricElement.finishPreview(true, mediaTime())
         if (stroke.keyID == FunctionKeyID.`return`) {
-            selectricElement.select(stroke.keyID, mediaTime(), if (reduceMotion) 0.0 else SPIN_DURATION)
+            selectricElement.select(stroke.keyID, mediaTime())
         }
         stroke.symbol?.let {
             // The hold preview already targeted this symbol. Do not spin a second time.
@@ -773,6 +779,7 @@ class MechanicalKeyboardView(context: Context) :
         if (symbol == stroke.symbol) return
         stroke.symbol = symbol
         if (symbol != null) onLongPress?.invoke()
+        if (symbol != null) selectricElement.reach(symbol, mediaTime())
         selectricElement.preview(symbol ?: stroke.keyID, mediaTime(), 0.0)
         onPreviewsChanged?.invoke()
     }
@@ -952,11 +959,7 @@ class MechanicalKeyboardView(context: Context) :
     private fun renderActiveMotion(now: Double) {
         val slotDepths = HashMap<Int, Float>()
         for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)
-        val previousX = selectricElement.x
         selectric.render(slotDepths, now)
-        if (selectricElement.x != previousX && activeStrokes.any { it.previews && !it.released }) {
-            onPreviewsChanged?.invoke()
-        }
     }
 
     /** Holds keys at [depth] of their travel; for tests and screenshots. */
@@ -1090,7 +1093,10 @@ class MechanicalKeyboardView(context: Context) :
             stroke.pressedAt = android.os.SystemClock.uptimeMillis()
             beginStroke(stroke)
             stroke.symbol = symbol
-            if (symbol != null) selectricElement.preview(symbol, mediaTime(), 0.0)
+            if (symbol != null) {
+                selectricElement.reach(symbol, mediaTime())
+                selectricElement.preview(symbol, mediaTime(), 0.0)
+            }
             releaseStroke(stroke, commit = true)
             return true
         }
@@ -1099,7 +1105,6 @@ class MechanicalKeyboardView(context: Context) :
     private companion object {
         const val PRESS_DURATION = 0.055
         const val RELEASE_DURATION = 0.075
-        const val SPIN_DURATION = 0.108
         const val RETURN_DURATION = 0.166
         const val DELETE_REPEAT_DELAY = 420L
         const val DELETE_REPEAT_INTERVAL = 85L

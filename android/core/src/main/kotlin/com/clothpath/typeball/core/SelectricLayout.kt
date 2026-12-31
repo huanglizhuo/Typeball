@@ -269,18 +269,28 @@ data class SelectricLayout(
             )
         }
 
+        const val previewWidth = 44f
+        const val previewHeight = 50f
+
         /**
-         * R20: the preview plate above a pressed key, in container points. [face] is the key
-         * face, [barBottom] the lower edge of the candidate bar. Short of room, first the gap
-         * goes, then height down to 32, then the plate covers the top of its own key.
+         * R57: the preview plate above a pressed key, in container points, placed once at
+         * finger-down. [pane] is the glass at the carriage's destination; a plate that would
+         * cover it moves aside once, to the nearer side or else the other.
          */
-        fun keyPreviewFrame(face: LayoutRect, containerWidth: Float, barBottom: Float): LayoutRect {
-            val width = max(1.3f * face.width, 40f)
-            val room = face.minY - barBottom
-            val height = min(min(52f, 1.15f * face.height), max(32f, room))
-            val gap = min(4f, max(0f, room - height))
-            val x = min(max(face.midX - width / 2, 3f), containerWidth - 3 - width)
-            return LayoutRect(x, max(barBottom, face.minY - gap - height), width, height)
+        fun keyPreviewFrame(face: LayoutRect, containerWidth: Float, pane: LayoutRect? = null): LayoutRect {
+            val right = containerWidth - 3 - previewWidth
+            var x = min(max(face.midX - previewWidth / 2, 3f), right)
+            val y = max(0f, face.minY - previewHeight - 3)
+            if (pane != null && y < pane.maxY && y + previewHeight > pane.minY) {
+                val need = (pane.width + previewWidth) / 2 + 1
+                val off = x + previewWidth / 2 - pane.midX
+                if (abs(off) < need) {
+                    val side = if (off < 0) -need else need
+                    x = pane.midX + side - previewWidth / 2
+                    if (x < 3 || x > right) x = pane.midX - side - previewWidth / 2
+                }
+            }
+            return LayoutRect(x, y, previewWidth, previewHeight)
         }
 
         /** Coordinates are measured from the 390 × 324 pt Low cradle camera. */
@@ -330,9 +340,13 @@ class SelectricInk {
     private var last: Pair<TypeWheel, SelectricCharacterMap>? = null
 
     /** 按键 id 是小写字母；letters 球上敲对应的大写字模。 */
-    fun select(key: String, wheel: TypeWheel): SelectricCharacterMap? {
+    fun find(key: String, wheel: TypeWheel): SelectricCharacterMap? {
         val lookup = if (wheel == TypeWheel.LETTERS && key.length == 1 && key[0] in 'a'..'z') key.uppercase() else key
-        val cell = SelectricCharacterMap(lookup, wheel) ?: return null
+        return SelectricCharacterMap(lookup, wheel)
+    }
+
+    fun select(key: String, wheel: TypeWheel): SelectricCharacterMap? {
+        val cell = find(key, wheel) ?: return null
         last = wheel to cell
         return cell
     }
@@ -389,7 +403,7 @@ class SelectricStrikeCues {
         if (to <= previous) return null
         val since = previous
         previous = to
-        if (to >= 0.14) return null
+        if (to >= SelectricMotion.clear) return null
         if (since < SelectricMotion.contact && to >= SelectricMotion.contact) return SelectricSound.IMPACT
         if (since < SelectricMotion.rebound && to >= SelectricMotion.rebound) return SelectricSound.SPRING
         if (since < 0 && to >= 0) return SelectricSound.RIBBON
@@ -399,10 +413,17 @@ class SelectricStrikeCues {
 
 /** Motion in normalized travel units; times in seconds. */
 object SelectricMotion {
-    const val contact = 0.044
-    const val rebound = 0.096
+    const val contact = 0.020
+    const val rebound = 0.072
+    /** The ribbon is off the platen and the rebound is over. */
+    const val clear = 0.116
+    const val end = 0.150
     /** The escapement releases as the ribbon clears the platen. */
-    const val escapement = 0.064
+    const val escapement = 0.040
+
+    /** R58: the two balls pass end to end, this many ball radii apart. */
+    const val exchangeDuration = 0.24
+    const val exchangeSpacing = 2.16
 
     fun ease(t: Double): Double {
         val u = min(1.0, max(0.0, t))
@@ -423,18 +444,43 @@ object SelectricMotion {
         if (t < 0.8) 1.016 * ease(t / 0.8) else 1 + 0.016 * (1 - ease((t - 0.8) / 0.2))
 
     fun ribbon(elapsed: Double): Double = when {
-        elapsed < 0.030 -> ease(elapsed / 0.030)
+        elapsed < 0.016 -> ease(elapsed / 0.016)
         elapsed < escapement -> 1.0
         else -> 1 - ease((elapsed - escapement) / 0.065)
     }
 
     /** R23: fully inked from contact on. */
-    fun ink(elapsed: Double): Double = ease((elapsed - 0.025) / (contact - 0.025))
+    fun ink(elapsed: Double): Double = ease((elapsed - 0.008) / (contact - 0.008))
 
     fun strike(elapsed: Double): Double = when {
         elapsed < contact -> ease(elapsed / contact)
         elapsed < rebound -> 1 - 1.125 * ease((elapsed - contact) / (rebound - contact))
-        elapsed < 0.140 -> -0.125 + 0.155 * ease((elapsed - rebound) / (0.140 - rebound))
-        else -> 0.03 * (1 - ease((elapsed - 0.140) / 0.034))
+        elapsed < clear -> -0.125 + 0.155 * ease((elapsed - rebound) / (clear - rebound))
+        else -> 0.03 * (1 - ease((elapsed - clear) / (end - clear)))
     }
+
+    /** R55: seconds for a turn through [angle] radians, the shortest way. */
+    fun turnDuration(angle: Double): Double = 0.040 + 0.030 * min(1.0, angle / PI)
+
+    /** d[turn]/dt. */
+    fun turnRate(t: Double): Double {
+        if (t <= 0 || t >= 1) return 0.0
+        if (t < 0.8) return 1.016 * 6 * (t / 0.8) * (1 - t / 0.8) / 0.8
+        val y = (t - 0.8) / 0.2
+        return -0.016 * 6 * y * (1 - y) / 0.2
+    }
+
+    /**
+     * R55: one axis of a turn that may have interrupted another. [carry] is the angular
+     * velocity at the interruption times the new duration, limited to 1 radian.
+     */
+    fun carriedTurn(from: Double, to: Double, carry: Double, t: Double): Double =
+        from + (to - from) * turn(t) + carry.coerceIn(-1.0, 1.0) * t * (1 - t) * (1 - t)
+
+    fun carriedTurnRate(from: Double, to: Double, carry: Double, t: Double): Double =
+        (to - from) * turnRate(t) + carry.coerceIn(-1.0, 1.0) * (1 - t) * (1 - 3 * t)
+
+    /** R58: how far the pair of balls has moved, in units of their spacing. */
+    fun exchange(u: Double): Double =
+        if (u < 0.82) 1.03 * ease(u / 0.82) else 1 + 0.03 * (1 - ease((u - 0.82) / 0.18))
 }
