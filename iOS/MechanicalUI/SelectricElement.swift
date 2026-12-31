@@ -82,8 +82,13 @@ final class SelectricElement: UIView {
     private let lensEdgeView = LensEdgeView()
 
     private let fallback = UILabel()
+    /// 主球上装着的球：换球时就是进来的那只。
     private(set) var activeWheel: TypeWheel = .letters
+    /// 还没开始换的球（等色带离纸，或第三只球排队）。
     private(set) var pendingWheel: TypeWheel?
+    /// 键盘页面的球；长按可暂时换走。
+    private var pageWheel: TypeWheel = .letters
+    private var swapAt: CFTimeInterval = 0
     private var waitingForStrike = false
     private var waitingSince: CFTimeInterval = 0
     private var ink = SelectricInk()
@@ -103,16 +108,37 @@ final class SelectricElement: UIView {
     // MARK: - Wheel Assets
 
     private let cache = TypeWheelAssetCache()
+    private var studioMaps: [String: SCNMaterialProperty] = [:]
 
     // MARK: - Animation State
 
+    /// R58 两球首尾相接。主球总是目的球；倒着走时主球走旧球那条线。
     private struct Exchange {
-        var start, stowed, rise, end: CFTimeInterval
-        let from: Float
-        let retract: Bool
+        /// u == 0 的时刻。
+        var zero: CFTimeInterval
+        var backward = false
+        func progress(at time: CFTimeInterval) -> Double {
+            (backward ? zero - time : time - zero) / SelectricMotion.exchangeDuration
+        }
+        var end: CFTimeInterval { backward ? zero : zero + SelectricMotion.exchangeDuration }
     }
     private var exchange: Exchange?
-    private(set) var dropDepth: Float = 0
+    private struct Ball {
+        let wheel: TypeWheel
+        let yaw, tilt: Float
+        let slot: Int
+        let ink: Float
+    }
+    private var outgoing: Ball?
+    /// 离场球的节点，第一次换球才建，不换时隐藏。
+    private var ghost: (pivot: SCNNode, ball: SCNNode, dies: SCNNode, material: SCNMaterial)?
+    /// 两只球相对窗口中心的纵向位置（球半径）。
+    private var mainOffset: Float = 0, ghostOffset: Float = 0
+    var ballOffsets: [Float] { exchange == nil ? [mainOffset] : [mainOffset, ghostOffset] }
+    var outgoingWheel: TypeWheel? { exchange == nil ? nil : outgoing?.wheel }
+    var outgoingInk: (slot: Int, amount: Float)? {
+        exchange == nil ? nil : outgoing.map { ($0.slot, $0.ink) }
+    }
     var cachedWheelCount: Int { cache.count }
 
     private(set) var yaw: Float = 0, tilt: Float = 0
@@ -120,9 +146,18 @@ final class SelectricElement: UIView {
     private var destinationYaw: Float = 0, destinationTilt: Float = 0
     private var startTime: CFTimeInterval = 0, travelTime: CFTimeInterval = 0
     private var sameKeyKick: Float = 0
+    /// 打断转动时带过来的 v0·D。
+    private var carryYaw: Float = 0, carryTilt: Float = 0
 
-    private var strikeStart: CFTimeInterval = 0
-    private var strikeActive = false
+    /// R55 改目标不清掉进行中的击打；合成 = 各正值最大 + 各负值最小。
+    private struct Strike {
+        let start: CFTimeInterval
+        let strength: CGFloat
+        /// 这一击给哪个字模上墨。
+        let slot: Int
+        var cues = SelectricStrikeCues()
+    }
+    private var strikes: [Strike] = []
     private var inkAmount: Float = 0
     private var inkedSlot = -1
     /// 选中了但还没击打的字，换球装上也不能先黑。
@@ -146,13 +181,12 @@ final class SelectricElement: UIView {
     }
     private var materials: [SCNMaterial] { [ballMaterial] }
     var escapementTime: CFTimeInterval? {
-        guard strikeActive, strikeStrength == 1 else { return nil }
-        return strikeStart + SelectricMotion.escapement
+        strikes.last { $0.strength == 1 }.map { $0.start + SelectricMotion.escapement }
     }
-    private var cues = SelectricStrikeCues()
-    private var strikeStrength: CGFloat = 1
 
-    var isAnimating: Bool { exchange != nil || waitingForStrike || travelTime > 0 || strikeActive }
+    var isAnimating: Bool {
+        exchange != nil || pendingWheel != nil || waitingForStrike || travelTime > 0 || !strikes.isEmpty
+    }
 
     // MARK: - Init
 
@@ -217,7 +251,9 @@ final class SelectricElement: UIView {
 
     private func loadMap(_ name: String, as key: String, color: Bool) -> Bool {
         guard let map = TypeWheelAssetCache.makeTexture(name, color: color, loader: textureLoader) else { return false }
-        for material in materials { material.setValue(SCNMaterialProperty(contents: map), forKey: key) }
+        let property = SCNMaterialProperty(contents: map)
+        studioMaps[key] = property
+        for material in materials { material.setValue(property, forKey: key) }
         return true
     }
 
@@ -371,68 +407,118 @@ final class SelectricElement: UIView {
 
     // MARK: - Wheel Switching & Key Selection
 
-    private static let downDuration: CFTimeInterval = 0.13
-    private static let latchDuration: CFTimeInterval = 0.02
-    private static let upDuration: CFTimeInterval = 0.16
-    /// 击打开始后色带离纸、可以沉球的时点。
-    private static let ribbonClear: CFTimeInterval = 0.14
+    /// 击打开始后色带离纸、可以换球的时点。
+    private static let ribbonClear: CFTimeInterval = 0.116
 
-    func setWheel(_ wheel: TypeWheel, animated: Bool) {
-        if !animated || UIAccessibility.isReduceMotionEnabled || window == nil {
-            let now = CACurrentMediaTime()
-            advance(to: now)
-            strikeActive = false
-            strikeDepth = 0
-            ribbonLift = 0
-            exchange = nil
-            pendingWheel = nil
-            waitingForStrike = false
-            dropDepth = 0
-            installWheel(wheel)
-            applyTransforms()
-            return
-        }
-        let now = CACurrentMediaTime()
+    private var targetWheel: TypeWheel { pendingWheel ?? activeWheel }
+
+    /// 键盘页面换球。
+    func setWheel(_ wheel: TypeWheel, animated: Bool, at now: CFTimeInterval = CACurrentMediaTime()) {
+        pageWheel = wheel
+        request(wheel, animated: animated, at: now)
+    }
+
+    private func request(_ wheel: TypeWheel, animated: Bool = true, at now: CFTimeInterval) {
         advance(to: now)
-        if waitingForStrike, wheel == activeWheel {
+        if !animated || UIAccessibility.isReduceMotionEnabled || window == nil {
+            guard !animated || wheel != targetWheel || exchange != nil else { return }
+            if !animated {
+                strikes = []
+                strikeDepth = 0
+                ribbonLift = 0
+            }
+            settle(on: wheel)
+            return
+        }
+        guard wheel != targetWheel else { return }
+        if wheel == activeWheel {
             pendingWheel = nil
             waitingForStrike = false
-            exchange = nil
-            return
-        }
-        // 还没沉到底就切回原球：原地升回，不再换一次。
-        if let ex = exchange, !ex.retract, now < ex.stowed, wheel == activeWheel, pendingWheel != nil {
+        } else if exchange != nil, wheel == outgoing?.wheel {
             pendingWheel = nil
-            let up = max(0.04, Self.upDuration * Double(dropDepth))
-            exchange = Exchange(start: now, stowed: now, rise: now, end: now + up, from: dropDepth, retract: true)
-            return
-        }
-        guard wheel != (pendingWheel ?? activeWheel) else { return }
-        pendingWheel = wheel
-        if awaitingStrike && !strikeActive {
-            waitingForStrike = true
-            waitingSince = now
-            exchange = nil
+            reverse(at: now)
         } else {
-            let delay = strikeActive ? max(0, strikeStart + Self.ribbonClear - now) : 0
-            scheduleExchange(startingAt: now + delay, from: dropDepth)
+            pendingWheel = wheel
+            waitingForStrike = exchange == nil && awaitingStrike && strikes.isEmpty
+            waitingSince = now
+            swapAt = exchange?.end ?? clearTime(after: now)
+            if !waitingForStrike { advance(to: now) }
         }
     }
 
-    private func scheduleExchange(startingAt start: CFTimeInterval, from: Float, budget: CFTimeInterval? = nil) {
-        var down = Self.downDuration * Double(max(0, 1 - from))
-        var latch = Self.latchDuration
-        var up = Self.upDuration
-        if let budget, budget > 0 {
-            let total = down + latch + up
-            let scale = min(1, budget / total)
-            down *= scale
-            latch *= scale
-            up *= scale
+    /// 色带还压在纸上时，等它离开。
+    private func clearTime(after now: CFTimeInterval) -> CFTimeInterval {
+        strikes.map { $0.start + Self.ribbonClear }.reduce(now, max)
+    }
+
+    private func settle(on wheel: TypeWheel) {
+        exchange = nil
+        pendingWheel = nil
+        waitingForStrike = false
+        travelTime = 0
+        mainOffset = 0
+        installWheel(wheel)
+    }
+
+    private var currentBall: Ball {
+        Ball(wheel: activeWheel, yaw: yaw, tilt: tilt, slot: inkedSlot, ink: visibleInk)
+    }
+
+    private func beginExchange(to wheel: TypeWheel, at time: CFTimeInterval) {
+        show(outgoing: currentBall)
+        pendingWheel = nil
+        exchange = Exchange(zero: time)
+        travelTime = 0
+        installWheel(wheel)
+    }
+
+    /// 换回离场的球：两只球对调身份，从当前位置倒着走。
+    private func reverse(at now: CFTimeInterval) {
+        guard var ex = exchange, let back = outgoing else { return }
+        let u = min(1, max(0, ex.progress(at: now)))
+        show(outgoing: currentBall)
+        travelTime = 0
+        installWheel(back.wheel)
+        yaw = back.yaw
+        tilt = back.tilt
+        inkedSlot = back.slot
+        inkAmount = back.ink
+        for material in materials {
+            material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
+            material.setValue(NSNumber(value: Float(back.slot)), forKey: "selectedSlot")
         }
-        let stowed = start + down
-        let rise = stowed + latch
-        exchange = Exchange(start: start, stowed: stowed, rise: rise, end: rise + up, from: from, retract: false)
+        ex.backward.toggle()
+        ex.zero = ex.backward ? now + u * SelectricMotion.exchangeDuration : now - u * SelectricMotion.exchangeDuration
+        exchange = ex
+        placeBalls(at: now)
+        applyTransforms()
+    }
+
+    private func show(outgoing ball: Ball) {
+        outgoing = ball
+        guard let shell = ballNode.geometry?.copy() as? SCNGeometry,
+              let dies = diesNode.geometry?.copy() as? SCNGeometry else { return }
+        let parts: (pivot: SCNNode, ball: SCNNode, dies: SCNNode, material: SCNMaterial)
+        if let ghost {
+            parts = ghost
+        } else {
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            material.shaderModifiers = ballMaterial.shaderModifiers
+            for (key, map) in studioMaps { material.setValue(map, forKey: key) }
+            parts = (SCNNode(), SCNNode(), SCNNode(), material)
+            parts.ball.addChildNode(parts.dies)
+            parts.pivot.addChildNode(parts.ball)
+            scene.rootNode.addChildNode(parts.pivot)
+            ghost = parts
+        }
+        shell.materials = [parts.material]
+        dies.materials = [parts.material]
+        parts.ball.geometry = shell
+        parts.dies.geometry = dies
+        parts.material.setValue(ballMaterial.value(forKey: "dieVisibility"), forKey: "dieVisibility")
+        parts.material.setValue(NSNumber(value: Float(ball.slot)), forKey: "selectedSlot")
+        parts.material.setValue(NSNumber(value: ball.ink), forKey: "inkAmount")
     }
 
     private func installWheel(_ wheel: TypeWheel) {
@@ -448,17 +534,12 @@ final class SelectricElement: UIView {
         diesNode.geometry = assets.mesh
         scnView.isHidden = ballNode.geometry == nil || assets.mesh == nil || scnView.device == nil
         fallback.isHidden = !scnView.isHidden
-        // 换球途中已有新键在转：保留它的转动与目标字模，不抢回首页字。
-        guard travelTime == 0 else {
-            if awaitingStrike { inkAmount = 0 }
-            for material in materials { material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount") }
-            return
-        }
         let selected = ink.cell(on: wheel)
         if let cell = selected ?? SelectricCharacterMap(wheel.home, on: wheel) {
             yaw = cell.yaw
             tilt = cell.tilt
-            let printed = selected != nil && !awaitingStrike && !inkOnArrival && !(strikeActive && strikeStrength == 1)
+            let striking = strikes.contains { $0.strength == 1 && $0.slot == cell.slot }
+            let printed = selected != nil && !awaitingStrike && !inkOnArrival && !striking
             inkAmount = printed ? 1 : 0
             inkOnArrival = false
             highlight(cell, inked: selected != nil, resetInk: false)
@@ -483,11 +564,19 @@ final class SelectricElement: UIView {
     }
 
     /// 立即转向目标字符，但在手指确认前不提前亮字。
-    func preview(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval) {
+    /// `anyWheel`（长按符号）：当前页的球上没有，就换到有它的球。
+    func preview(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval? = nil,
+                 speed: Double = 1, anyWheel: Bool = false) {
         if secure { return }
         if previousInk == nil { previousInk = ink }
         ink = SelectricInk()
-        if !select(key, at: now, duration: duration) { showRestingDie(at: now) }
+        if select(key, at: now, duration: duration, speed: speed, anyWheel: anyWheel) { return }
+        // 哪只球上都没有的字（emoji、汉字）：球不动。
+        if wheel(having: key) != nil { showRestingDie(at: now) }
+    }
+
+    private func wheel(having key: String) -> TypeWheel? {
+        ([pageWheel] + TypeWheel.allCases).first { SelectricCharacterMap(key, on: $0) != nil }
     }
 
     func finishPreview(commit: Bool, at now: CFTimeInterval) {
@@ -512,12 +601,13 @@ final class SelectricElement: UIView {
     func showCursorCharacter(context: String?, at now: CFTimeInterval) {
         previousInk = nil
         ink = SelectricInk()
-        if !secure { _ = ink.point(before: context, on: pendingWheel ?? activeWheel, initial: PinyinInitial.of) }
+        if !secure { _ = ink.point(before: context, on: pageWheel, initial: PinyinInitial.of) }
         showRestingDie(at: now)
     }
 
     private func showRestingDie(at now: CFTimeInterval) {
-        let wheel = pendingWheel ?? activeWheel
+        request(pageWheel, at: now)
+        let wheel = targetWheel
         let restored = ink.cell(on: wheel)
         guard let target = restored ?? SelectricCharacterMap(wheel.home, on: wheel) else { return }
         hasSelection = restored != nil
@@ -527,16 +617,18 @@ final class SelectricElement: UIView {
         if restored != nil, !deferred, duration > 0 { inkOnArrival = true }
     }
 
-    /// 返回字球是否有这个字。
+    /// 返回字球是否有这个字。`duration` 为 nil 时按角距离算（R55），`speed` 是连打倍速。
     @discardableResult
-    func select(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval) -> Bool {
-        let wheel = pendingWheel ?? activeWheel
+    func select(_ key: String, at now: CFTimeInterval, duration: CFTimeInterval? = nil,
+                speed: Double = 1, anyWheel: Bool = false) -> Bool {
         if key == FunctionKeyID.return {
+            request(pageWheel, animated: duration != 0, at: now)
+            let wheel = targetWheel
             ink = SelectricInk()
             awaitingStrike = false
             hasSelection = true
             if let home = SelectricCharacterMap(wheel.home, on: wheel) {
-                aim(at: home, inked: false, now: now, duration: duration * 2.6)
+                aim(at: home, inked: false, now: now, duration: duration, speed: speed, stretch: 2.6)
             }
             return false
         }
@@ -544,18 +636,22 @@ final class SelectricElement: UIView {
             hasSelection = false
             return false
         }
-        guard let angles = ink.select(key, on: wheel) else {
+        if let destination = anyWheel ? wheel(having: key) : pageWheel {
+            request(destination, at: now)
+        }
+        guard let angles = ink.select(key, on: targetWheel) else {
             hasSelection = false
             return false
         }
         hasSelection = true
-        awaitingStrike = duration > 0
-        aim(at: angles, inked: true, now: now, duration: duration, audible: true)
+        awaitingStrike = duration != 0 && !UIAccessibility.isReduceMotionEnabled
+        aim(at: angles, inked: true, now: now, duration: duration, speed: speed, audible: true)
         return true
     }
 
     func backspace(context: String?, at now: CFTimeInterval) {
-        let wheel = pendingWheel ?? activeWheel
+        request(pageWheel, at: now)
+        let wheel = targetWheel
         onSound?(.reverse)
         let restored = ink.restore(before: secure ? nil : context, on: wheel)
         awaitingStrike = false
@@ -564,52 +660,46 @@ final class SelectricElement: UIView {
         let reduced = UIAccessibility.isReduceMotionEnabled
         let deferred = aim(at: angles, inked: restored != nil, now: now, duration: reduced ? 0 : 0.086)
         if deferred {
-            strikeActive = false
-            strikeDepth = 0
-            ribbonLift = 0
             inkOnArrival = false
             return
         }
         inkOnArrival = restored != nil && !reduced && inkAmount < 1
         if !reduced {
             // A short take-up impulse, with no second print action.
-            strikeStart = now
-            strikeStrength = 0.44
-            strikeActive = true
+            strikes.append(Strike(start: now, strength: 0.44, slot: -1))
         }
     }
 
+    /// 返回 true：目的球还没装上，装上时直接对准。
     @discardableResult
-    private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval, audible: Bool = false) -> Bool {
+    private func aim(at angles: SelectricCharacterMap, inked: Bool, now: CFTimeInterval, duration: CFTimeInterval?,
+                     speed: Double = 1, stretch: Double = 1, audible: Bool = false) -> Bool {
         advance(to: now)
         inkOnArrival = false
-        if waitingForStrike || exchange != nil {
-            if duration <= 0 {
-                settleExchange()
-            } else if let ex = exchange, !ex.retract, now >= ex.stowed, dropDepth > 0,
-                      (pendingWheel ?? activeWheel) == activeWheel {
-                let up = max(0.001, min(duration, Self.upDuration * Double(dropDepth)))
-                exchange = Exchange(start: now, stowed: now, rise: now, end: now + up, from: dropDepth, retract: true)
-                pendingWheel = nil
+        let snaps = duration == 0 || UIAccessibility.isReduceMotionEnabled
+        if snaps, exchange != nil || pendingWheel != nil {
+            settle(on: targetWheel)
+        } else if pendingWheel != nil {
+            if waitingForStrike {
+                // 新键来了，不再等上一个字的击打。
                 waitingForStrike = false
-            } else if let target = pendingWheel, target != activeWheel || dropDepth > 0.001 {
-                scheduleExchange(startingAt: now, from: dropDepth, budget: duration)
-                waitingForStrike = false
-            } else {
-                waitingForStrike = false
-                exchange = nil
-                pendingWheel = nil
-                dropDepth = 0
+                swapAt = clearTime(after: now)
+                advance(to: now)
             }
             if pendingWheel != nil {
-                startTime = now
                 travelTime = 0
                 return true
             }
         }
-        strikeActive = false
-        strikeDepth = 0
-        ribbonLift = 0
+        // 打断转动时的角速度。
+        var yawSpeed = 0.0, tiltSpeed = 0.0
+        if travelTime > 0 {
+            let u = min(1, max(0, (now - startTime) / travelTime))
+            yawSpeed = (SelectricMotion.carriedSlope(u, delta: Double(destinationYaw - initialYaw), carry: Double(carryYaw))
+                        + Double(sameKeyKick) * (.pi * cos(.pi * u) * (1 - u) - sin(.pi * u))) / travelTime
+            tiltSpeed = SelectricMotion.carriedSlope(u, delta: Double(destinationTilt - initialTilt),
+                                                     carry: Double(carryTilt)) / travelTime
+        }
         highlight(angles, inked: inked)
         initialYaw = yaw
         initialTilt = tilt
@@ -619,12 +709,16 @@ final class SelectricElement: UIView {
         destinationYaw = yaw + wrapped
         destinationTilt = angles.tilt
         let turn = SelectricSound.rotation(yaw: wrapped, tilt: destinationTilt - initialTilt)
-        sameKeyKick = turn == nil ? 0.16 : 0
-        if audible, duration > 0, let turn { onSound?(turn) }
+        let time = snaps ? 0 : (duration ?? SelectricMotion.turnDuration(
+            Double(hypot(wrapped, destinationTilt - initialTilt))) / speed) * stretch
+        sameKeyKick = turn == nil && yawSpeed == 0 ? 0.16 : 0
+        carryYaw = Float(min(1, max(-1, yawSpeed * time)))
+        carryTilt = Float(min(1, max(-1, tiltSpeed * time)))
+        if audible, time > 0, let turn { onSound?(turn) }
         // Allow the selector to pass its detent slightly, then settle at impact.
-        travelTime = duration
+        travelTime = time
         startTime = now
-        if duration == 0 {
+        if time == 0 {
             if inked { inkAmount = 1 }
             yaw = destinationYaw
             tilt = destinationTilt
@@ -633,93 +727,85 @@ final class SelectricElement: UIView {
         return false
     }
 
-    private func settleExchange() {
-        if let pendingWheel { installWheel(pendingWheel) }
-        exchange = nil
-        pendingWheel = nil
-        waitingForStrike = false
-        dropDepth = 0
-    }
-
     func strike(at now: CFTimeInterval) {
         guard !secure, hasSelection, !UIAccessibility.isReduceMotionEnabled else { return }
         // Input stays immediate. The die must be aligned at contact and after the wheel swap.
-        let alignment = startTime + travelTime
-        strikeStrength = 1
-        strikeStart = max(now, max(alignment, exchange?.end ?? now) - SelectricMotion.contact)
-        cues = SelectricStrikeCues()
-        strikeActive = true
+        var arrival = max(startTime + travelTime, exchange?.end ?? now)
+        if pendingWheel != nil, !waitingForStrike {
+            arrival = max(arrival, max(swapAt, exchange?.end ?? now) + SelectricMotion.exchangeDuration)
+        }
+        let slot = ink.cell(on: targetWheel)?.slot ?? inkedSlot
+        strikes.append(Strike(start: max(now, arrival - SelectricMotion.contact), strength: 1, slot: slot))
         awaitingStrike = false
-        strikeDepth = 0
-        ribbonLift = 0
+    }
+
+    private func placeBalls(at time: CFTimeInterval) {
+        guard let ex = exchange else {
+            mainOffset = 0
+            return
+        }
+        let travel = SelectricMotion.exchange(min(1, max(0, ex.progress(at: time))))
+        let leaving = Float(-SelectricMotion.exchangeSpacing * travel)
+        let entering = Float(SelectricMotion.exchangeSpacing * (1 - travel))
+        mainOffset = ex.backward ? leaving : entering
+        ghostOffset = ex.backward ? entering : leaving
     }
 
     func advance(to time: CFTimeInterval) {
         var needsRender = false
         if waitingForStrike {
-            if strikeActive {
+            if !strikes.isEmpty {
                 waitingForStrike = false
-                scheduleExchange(startingAt: max(time, strikeStart + Self.ribbonClear), from: dropDepth)
-            } else if time - waitingSince > 0.3, pendingWheel != nil {
+                swapAt = clearTime(after: time)
+            } else if time - waitingSince > 0.3 {
                 // 选字后一直没有击打（例如滑动取消）：兜底照常换球。
                 waitingForStrike = false
-                scheduleExchange(startingAt: time, from: dropDepth)
+                swapAt = time
             }
             needsRender = true
         }
         if let ex = exchange {
-            if ex.retract {
-                let t = min(1, max(0, (time - ex.start) / max(0.0001, ex.end - ex.start)))
-                dropDepth = ex.from * Float((1 - t) * (1 - t))
-                if time >= ex.end {
-                    exchange = nil
-                    pendingWheel = nil
-                    dropDepth = 0
-                }
-            } else {
-                if time < ex.start {
-                    dropDepth = ex.from
-                } else if time < ex.stowed {
-                    let u = (time - ex.start) / max(0.0001, ex.stowed - ex.start)
-                    // 下沉先慢后快（平方）。
-                    dropDepth = ex.from + (1 - ex.from) * Float(u * u)
-                } else {
-                    if let next = pendingWheel, activeWheel != next {
-                        installWheel(next)
-                    }
-                    if time < ex.rise {
-                        dropDepth = 1
-                    } else if time < ex.end {
-                        let u = (time - ex.rise) / max(0.0001, ex.end - ex.rise)
-                        // 上升先快后慢（平方）。
-                        dropDepth = Float((1 - u) * (1 - u))
-                    } else {
-                        exchange = nil
-                        pendingWheel = nil
-                        dropDepth = 0
-                    }
-                }
-            }
+            let u = ex.progress(at: time)
+            if ex.backward ? u <= 0 : u >= 1 { exchange = nil }
+            placeBalls(at: time)
+            needsRender = true
+        }
+        if let next = pendingWheel, exchange == nil, !waitingForStrike, time >= swapAt {
+            beginExchange(to: next, at: swapAt)
+            placeBalls(at: time)
             needsRender = true
         }
 
-        if strikeActive {
-            let elapsed = time - strikeStart
-            if strikeStrength == 1, let sound = cues.advance(to: elapsed) { onSound?(sound) }
-            strikeDepth = strikeStrength * SelectricMotion.strike(elapsed)
-            ribbonLift = strikeStrength == 1 ? SelectricMotion.ribbon(elapsed) : 0
-            // 只增不减：回格的短冲程不动墨色。
-            if strikeStrength == 1, inkedSlot >= 0 { inkAmount = max(inkAmount, Float(SelectricMotion.ink(elapsed))) }
-            if elapsed >= 0.212 { strikeActive = false }
+        if !strikes.isEmpty {
+            var high = 0.0, low = 0.0, lift = 0.0
+            for index in strikes.indices {
+                let elapsed = time - strikes[index].start
+                let strike = strikes[index]
+                if strike.strength == 1, let sound = strikes[index].cues.advance(to: elapsed) { onSound?(sound) }
+                let depth = Double(strike.strength) * SelectricMotion.strike(elapsed)
+                high = max(high, depth)
+                low = min(low, depth)
+                if strike.strength == 1 {
+                    lift = max(lift, SelectricMotion.ribbon(elapsed))
+                    // 只增不减：回格的短冲程不动墨色。
+                    if inkedSlot >= 0, strike.slot == inkedSlot {
+                        inkAmount = max(inkAmount, Float(SelectricMotion.ink(elapsed)))
+                    }
+                }
+            }
+            strikeDepth = CGFloat(high + low)
+            ribbonLift = CGFloat(lift)
+            strikes.removeAll { time - $0.start >= 0.188 }
             needsRender = true
         }
 
         if travelTime > 0 {
-            let t = Float(min(1, max(0, (time - startTime) / travelTime)))
-            let k = Float(SelectricMotion.turn(Double(t)))
-            let kick = sameKeyKick * sin(.pi * t) * (1 - t)
-            yaw = initialYaw + (destinationYaw - initialYaw) * k + kick
-            tilt = initialTilt + (destinationTilt - initialTilt) * k
+            let t = min(1, max(0, (time - startTime) / travelTime))
+            let kick = sameKeyKick * Float(sin(.pi * t) * (1 - t))
+            yaw = initialYaw + Float(SelectricMotion.carriedTurn(t, delta: Double(destinationYaw - initialYaw),
+                                                                 carry: Double(carryYaw))) + kick
+            tilt = initialTilt + Float(SelectricMotion.carriedTurn(t, delta: Double(destinationTilt - initialTilt),
+                                                                   carry: Double(carryTilt)))
             if t >= 1 {
                 travelTime = 0
                 sameKeyKick = 0
@@ -743,22 +829,34 @@ final class SelectricElement: UIView {
         let strike = Float(strikeDepth)
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        // Orthographic projection needs a visible lift towards the ribbon at impact.
-        let offset = SCNVector3(0, strike * 0.048 + Float(ribbonLift) * 0.038 - dropDepth * 2.25, -strike * 0.207)
-        carriagePivot.position = offset
-        let pitch = tilt - 0.089 * strike
-        let spin = yaw
-        let pose = SCNVector4(spin, pitch, -offset.y, Self.cameraDistance - offset.z)
         let lens: Float = showsLoupe ? 1 : 0
         renderedLensEnabled = lens
-        for material in materials {
-            material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
-            material.setValue(NSValue(scnVector4: pose), forKey: "pose")
+        // 两只球骑同一个字车：击打和色带一起动，换球只差纵向位置。
+        func place(_ pivot: SCNNode, _ ball: SCNNode, _ material: SCNMaterial,
+                   yaw: Float, tilt: Float, offsetY: Float, ink: Float) {
+            // Orthographic projection needs a visible lift towards the ribbon at impact.
+            let offset = SCNVector3(0, strike * 0.048 + Float(ribbonLift) * 0.038 + offsetY, -strike * 0.207)
+            pivot.position = offset
+            let pitch = tilt - 0.089 * strike
+            material.setValue(NSNumber(value: ink), forKey: "inkAmount")
+            material.setValue(NSValue(scnVector4: SCNVector4(yaw, pitch, -offset.y, Self.cameraDistance - offset.z)),
+                              forKey: "pose")
             material.setValue(NSNumber(value: lens), forKey: "lensEnabled")
+            pivot.eulerAngles = SCNVector3(pitch, 0, 0)
+            // Ball spins cleanly around its local polar axis (Y)
+            ball.eulerAngles = SCNVector3(0, yaw, 0)
+            // R55 冲击时放大 5%。
+            let scale = 1 + 0.05 * max(0, strike)
+            ball.scale = SCNVector3(scale, scale, scale)
         }
-        carriagePivot.eulerAngles = SCNVector3(pitch, 0, 0)
-        // Ball spins cleanly around its local polar axis (Y)
-        ballNode.eulerAngles = SCNVector3(0, spin, 0)
+        place(carriagePivot, ballNode, ballMaterial, yaw: yaw, tilt: tilt, offsetY: mainOffset, ink: visibleInk)
+        if let ghost {
+            ghost.pivot.isHidden = exchange == nil
+            if exchange != nil, let outgoing {
+                place(ghost.pivot, ghost.ball, ghost.material, yaw: outgoing.yaw, tilt: outgoing.tilt,
+                      offsetY: ghostOffset, ink: outgoing.ink)
+            }
+        }
         lensEdgeView.isHidden = !showsLoupe || scnView.isHidden
         SCNTransaction.commit()
         scnView.setNeedsDisplay()
