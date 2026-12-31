@@ -97,7 +97,7 @@ struct SelectricLayout: Equatable {
         /// R49 横屏那一排的高：可用高 190 pt 时 40，更矮时按比例缩。
         static func landscapeRow(_ usable: CGFloat) -> CGFloat { 40 * min(1, usable / 190) }
         /// R50 竖屏手机开口高占原高的比例。
-        static let trimmedBay: CGFloat = 40.0 / 56.0
+        static let trimmedBay: CGFloat = 48.0 / 56.0
         /// In carrier units (a 56th of the carriage height).
         static let paneHalfWidth: CGFloat = 41
 
@@ -111,8 +111,8 @@ struct SelectricLayout: Equatable {
         private let columnPitch: CGFloat
         private let rowGap: CGFloat
         let usesVerticalBands: Bool
-        let showsBadge: Bool
-        let badge: CGRect
+        /// R60 底沿压印 `TYPEBALL` 的基线（键床坐标）；横屏或末行下不足 14 pt 时没有。
+        let engravingBaseline: CGFloat?
 
         /// Keep the shared artwork geometry for exports. Phone views can use the compact housing.
         static func forDisplay(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9,
@@ -142,34 +142,27 @@ struct SelectricLayout: Equatable {
             slotRanges = Self.slotRanges(secondRowCount: self.secondRowCount)
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
-            var rowGap = 7.1 * sy
+            var rowGap = 5.7 * sy
             let portraitPhone = w > 0 && w < 600 && h > w * 0.5 && h < w * 1.05 && !compactLandscape
             var bayHeight = 56 * sy
-            var first = 76.65 * sy
-            var badgeInGap = true
+            // R60：裁矮后首行 56、行距 55；裁前首行低 8 pt、行距 53，末行位置相同。
+            var first = 64 * sy
+            let bottomSpace = (64 + 4 * 53) * sy
             var scaleX = sx
             if compactLandscape {
-                // Phone landscape: no nameplate gap, capped horizontal scale so keys and rail stay proportionate.
-                badgeInGap = false
-                scaleX = min(sx, 1.85)
+                // Phone landscape: capped horizontal scale so keys and rail stay proportionate.
+                scaleX = min(sx, 1.992)
                 bayHeight = Self.landscapeRow(h + Self.landscapeGap)
                 first = bayHeight + Self.landscapeGap
-            } else if portraitPhone && 51 * sy < 51 {
+            } else if portraitPhone && sy < 1 {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
-                let bottomSpace = (76.65 + 4 * 51) * sy
-                let targetFirst = bottomSpace - 4 * 51
-                let minBayHeight = 0.85 * min(sy, sx) * 56
+                let targetFirst = bottomSpace - 4 * 53
                 let minGap = 3.5 * sy
-                let minBadgeGap = 12.2 * sy
-                badgeInGap = false
-                if targetFirst >= bayHeight + minBadgeGap {
-                    first = targetFirst
-                    badgeInGap = true
-                } else if targetFirst >= bayHeight + minGap {
+                if targetFirst >= bayHeight + minGap {
                     first = targetFirst
                 } else {
-                    bayHeight = max(minBayHeight, targetFirst - minGap)
+                    bayHeight = max(0.85 * min(sy, sx) * 56, targetFirst - minGap)
                     first = bayHeight + minGap
                 }
             }
@@ -191,22 +184,18 @@ struct SelectricLayout: Equatable {
             carrierScale = min(carrierBayHeight / 56, bayWidth / 368)
             candidateSlot = !compactLandscape ? .zero :
                 CGRect(x: left + gap / 2, y: 0, width: max(0, bayX - 6 - left - gap / 2), height: bayHeight)
-            let bottomSpace = (76.65 + 4 * 51) * sy
-            var pitch = first != 76.65 * sy ? (bottomSpace - first) / 4 : 51 * sy
+            var pitch = (bottomSpace - first) / 4
             if compactLandscape {
                 pitch = (h - first) / 4
                 rowGap = min(3.5, pitch * 0.1)
             }
-            usesVerticalBands = tenSecondRow || abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 76.65 * sy) > 0.0001
-            showsBadge = badgeInGap
-            let badgeY = usesVerticalBands ? (bayHeight + first - 1.6 * sy) / 2 : 66.25 * sy
-            badge = showsBadge ? CGRect(x: 164.35 * scaleX, y: badgeY - 5.25 * sy, width: 61 * scaleX, height: 10.5 * sy) : .zero
+            usesVerticalBands = tenSecondRow || abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 64 * sy) > 0.0001
             // 底行槽 29 地球在视觉第 3 位，逗号在视觉第 2 位；宽度给插座位置，插座图不变。
             let weights: [[CGFloat]] = [
                 Array(repeating: 1, count: 10),
                 Array(repeating: 1, count: tenSecondRow ? 10 : 9),
                 [1.5] + Array(repeating: 1, count: 7) + [1.5],
-                sideKey == .hidden ? [1.4, 1.0, 0, 4.6, 1.0, 2.0] : [1.4, 1.1, 1.0, 3.5, 1.0, 2.0]
+                sideKey == .hidden ? [1.4, 1.0, 0, 4.9, 1.0, 1.7] : [1.4, 1.0, 1.0, 3.9, 1.0, 1.7]
             ]
             var faces = [CGRect](repeating: .zero, count: Self.slotCount)
             var bands = [CGRect]()
@@ -222,6 +211,8 @@ struct SelectricLayout: Equatable {
                 }
             }
             keys = faces
+            let lastBottom = first + 3 * pitch + pitch - rowGap
+            engravingBaseline = compactLandscape || h - lastBottom < 14 ? nil : lastBottom + 11
             rows = bands
             fullHeight = h
             columnPitch = column
@@ -240,7 +231,6 @@ struct SelectricLayout: Equatable {
         }
 
         func hit(_ point: CGPoint) -> Int? {
-            if badge.contains(point) { return nil }
             guard let row = rows.indices.first(where: { hitBand($0).contains(point) }) else { return nil }
             let slots = slotRanges[row].filter { !keys[$0].isEmpty }
             return slots.min { abs(keys[$0].midX - point.x) - keys[$0].width / 2 <

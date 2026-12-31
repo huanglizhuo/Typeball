@@ -14,6 +14,9 @@ final class CandidateBarView: UIView {
     let expand = PinyinButton(type: .system)
     let retry = PinyinButton(type: .system)
     private let preeditLabel = UILabel()
+    /// R59 拼音与候选之间的竖线，以及英文相邻两词之间的分隔线。
+    private let preeditSeparator = UIView()
+    private let dividers = [UIView(), UIView()]
     private(set) var preedit = ""
     private(set) var pinyin: [String] = []
     var onPinyinCandidate: ((Int) -> Void)?
@@ -146,6 +149,11 @@ final class CandidateBarView: UIView {
         preeditLabel.isHidden = pinyinRow.isHidden
         expand.isHidden = pinyinRow.isHidden || pinyin.isEmpty
         retry.isHidden = cursor || composing || !isUnavailable
+        // R59: 拼音占齿轮的位置。
+        settings.isHidden = !preeditLabel.isHidden
+        settingsIcon.isHidden = settings.isHidden
+        preeditSeparator.isHidden = preeditLabel.isHidden
+        setNeedsLayout()
         onComposing?()
     }
     func setPinyin(preedit: String, candidates: [String]) {
@@ -173,7 +181,7 @@ final class CandidateBarView: UIView {
     private func layoutUndo() {
         let slot = words[2].frame
         let h = stripHeight > 0 ? stripHeight : bounds.height
-        let baseFont = wordFont(strong: false, height: h)
+        let baseFont = wordFont(strong: false)
         let textSize = baseFont.pointSize * 0.85
         let pad: CGFloat = 7
         let inset: CGFloat = 4
@@ -207,62 +215,61 @@ final class CandidateBarView: UIView {
         }
         undo.configuration = config
     }
-    private func layoutPinyin() {
-        if landscapeCompact { layoutLandscapePinyin(); return }
+    /// 印候选的纸条：竖屏是机壳图上的开口，横屏是整条凹槽。
+    var strip: CGRect {
         let h = stripHeight > 0 ? stripHeight : bounds.height
+        if landscapeCompact { return CGRect(x: 0, y: 0, width: bounds.width, height: h) }
         let unit = bounds.width / 390, line = h / 38
-        // A phone's landscape bar is too short for two lines; the preedit leads the row.
-        let stacked = h >= 30
-        var rowStart = 54 * unit
-        var textY = 15 * line, textHeight = 16 * line, underlineY = 31 * line
-        if stacked {
-            preeditLabel.font = .systemFont(ofSize: min(12, 8.5 * line))
-            preeditLabel.frame = CGRect(x: 62 * unit, y: 4.5 * line, width: 274 * unit, height: 10.5 * line)
-        } else {
-            // 矮栏单行：拼音与候选字基线对齐；短线在字下方，离纸条下边线至少 1 pt。
-            let preFont = UIFont.systemFont(ofSize: 10), candFont = UIFont.systemFont(ofSize: 12)
-            preeditLabel.font = preFont
-            underlineY = 33.5 * line - 1 - 2 * line
-            let targetBaseline = underlineY - max(2, 3.5 * line)
-            let candOffset = (h - candFont.lineHeight) / 2 + candFont.ascender
-            let preOffset = (h - preFont.lineHeight) / 2 + preFont.ascender
-            textY = targetBaseline - candOffset
-            textHeight = h
-            let width = min(120 * unit, ceil(preeditLabel.intrinsicContentSize.width))
-            preeditLabel.frame = CGRect(x: 58 * unit, y: targetBaseline - preOffset, width: width, height: h)
-            rowStart = preeditLabel.frame.maxX + 8
-        }
-        pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, 338 * unit - rowStart), height: touchHeight)
-        expand.frame = CGRect(x: 338 * unit, y: 0, width: 38 * unit, height: touchHeight)
-        retry.frame = CGRect(x: 54 * unit, y: 0, width: 320 * unit, height: touchHeight)
-        retry.titleLabel?.font = .systemFont(ofSize: min(17, max(12, h * 0.42)))
+        return CGRect(x: 12.7 * unit, y: 4.5 * line, width: 364.6 * unit, height: 29 * line)
+    }
+    /// 390 宽时的字号 `size`，按宽缩放，矮纸条按高收小。
+    private func fontSize(_ size: CGFloat) -> CGFloat {
+        let scale = landscapeCompact ? 1 : min(1.2, bounds.width / 390)
+        return max(10, min(size * scale, strip.height * size / 29))
+    }
+    /// R59 一行：拼音、竖线、候选；拼音与候选同一基线。
+    private func layoutPinyin() {
+        let strip = strip, h = strip.midY * 2
+        let rightLimit = landscapeCompact ? max(0, bounds.width - 44) : 338 * bounds.width / 390
+        let size = fontSize(18)
+        let candidate = UIFont.systemFont(ofSize: size)
+        preeditLabel.font = .systemFont(ofSize: fontSize(14), weight: .medium)
+        let baseline = (h - candidate.lineHeight) / 2 + candidate.ascender
+        let top = baseline - (h - preeditLabel.font.lineHeight) / 2 - preeditLabel.font.ascender
+        let width = min(strip.width * 0.45, ceil(preeditLabel.intrinsicContentSize.width))
+        preeditLabel.frame = CGRect(x: strip.minX + 11, y: top, width: width, height: h)
+        let length = min(14, strip.height * 0.5)
+        preeditSeparator.frame = CGRect(x: preeditLabel.frame.maxX + 9, y: strip.midY - length / 2,
+                                        width: 0.7, height: length)
+        let rowStart = preeditSeparator.frame.maxX + 7
+        pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, rightLimit - rowStart),
+                                 height: landscapeCompact ? bounds.height : touchHeight)
+        expand.frame = CGRect(x: rightLimit, y: 0,
+                              width: landscapeCompact ? max(0, bounds.width - rightLimit) : 38 * bounds.width / 390,
+                              height: pinyinRow.frame.height)
+        let retryStart: CGFloat = landscapeCompact ? 46 : 54 * bounds.width / 390
+        retry.frame = CGRect(x: retryStart, y: 0,
+                             width: max(0, (landscapeCompact ? rightLimit : 374 * bounds.width / 390) - retryStart),
+                             height: pinyinRow.frame.height)
+        retry.titleLabel?.font = .systemFont(ofSize: landscapeCompact ? 17 : min(17, max(12, h * 0.42)))
         // 点击区比纸条高，图标和文字仍印在纸条中间。
         expand.textArea = (0, h)
         retry.textArea = (0, h)
         pinyinRow.style = CandidateList.Style(
-            size: stacked ? min(21, 16.5 * line) : 12,
-            textY: textY, textHeight: textHeight,
-            highlightY: underlineY, highlightHeight: 2 * line,
-            corner: line, minWidth: 40, padding: 16)
+            size: size, textY: 0, textHeight: h,
+            highlightY: strip.minY + 3.6, highlightHeight: max(0, strip.height - 7.2),
+            corner: 5, minWidth: 36, padding: 18)
     }
-    private func layoutLandscapePinyin() {
-        let h = stripHeight > 0 ? stripHeight : bounds.height
-        let rightLimit = max(0, bounds.width - 44)
-        preeditLabel.font = .systemFont(ofSize: 13)
-        let startX: CGFloat = 46
-        let labelWidth = min(180, ceil(preeditLabel.intrinsicContentSize.width) + 8)
-        preeditLabel.frame = CGRect(x: startX, y: 0, width: labelWidth, height: h)
-        let rowStart = startX + labelWidth + 6
-        pinyinRow.frame = CGRect(x: rowStart, y: 0, width: max(0, rightLimit - rowStart), height: bounds.height)
-        expand.frame = CGRect(x: rightLimit, y: 0, width: max(0, bounds.width - rightLimit), height: bounds.height)
-        retry.frame = CGRect(x: startX, y: 0, width: max(0, rightLimit - startX), height: bounds.height)
-        retry.titleLabel?.font = .systemFont(ofSize: 17)
-        expand.textArea = (0, h)
-        retry.textArea = (0, h)
-        pinyinRow.style = CandidateList.Style(
-            size: 17, textY: 0, textHeight: h,
-            highlightY: h - 5.5, highlightHeight: 1.5,
-            corner: 1, minWidth: 44, padding: 20)
+    /// 分隔线只在两侧都有内容时画；第三格的内容也可能是撤销或粘贴。
+    private func layoutDividers() {
+        var filled = words.map { !$0.isHidden && !($0.currentTitle ?? "").isEmpty }
+        filled[2] = filled[2] || !undo.isHidden || pasteControl?.isHidden == false
+        let strip = strip, length = min(14, strip.height * 0.5)
+        for (i, divider) in dividers.enumerated() {
+            divider.isHidden = !(filled[i] && filled[i + 1])
+            divider.frame = CGRect(x: words[i + 1].frame.minX - 0.35, y: strip.midY - length / 2,
+                                   width: 0.7, height: length)
+        }
     }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let height = pinyinRow.isHidden && retry.isHidden ? bounds.height : touchHeight
@@ -315,6 +322,11 @@ final class CandidateBarView: UIView {
             addSubview(button)
         }
         addSubview(undo)
+        for line in dividers + [preeditSeparator] {
+            line.backgroundColor = KeyboardColor.hairline
+            line.isUserInteractionEnabled = false
+            addSubview(line)
+        }
         addSubview(cursorLabel)
         deletionCountLabel.textColor = ink
         deletionCountLabel.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -359,15 +371,16 @@ final class CandidateBarView: UIView {
         for (i, button) in words.enumerated() {
             let x = 51 + 103 * CGFloat(i)
             button.frame = CGRect(x: x * unit, y: 0, width: 103 * unit, height: h)
-            button.titleLabel?.font = wordFont(strong: button.tag == strong, height: h)
+            button.titleLabel?.font = wordFont(strong: button.tag == strong)
         }
         layoutUndo()
         cursorLabel.frame = words[0].frame.union(words[2].frame)
         let countW: CGFloat = deletionCountLabel.isHidden ? 0 : min(92, 99 * unit)
-        deletionCountLabel.font = .systemFont(ofSize: min(13, wordFont(strong: false, height: h).pointSize), weight: .semibold)
+        deletionCountLabel.font = .systemFont(ofSize: min(13, wordFont(strong: false).pointSize), weight: .semibold)
         deletionCountLabel.frame = CGRect(x: 54 * unit, y: 0, width: countW, height: h)
         deletionLabel.frame = CGRect(x: 56 * unit + countW, y: 0, width: max(0, 299 * unit - countW), height: h)
         layoutPaste()
+        layoutDividers()
         layoutPinyin()
     }
     private func layoutLandscapeBar() {
@@ -380,7 +393,7 @@ final class CandidateBarView: UIView {
         let slotW = min(160, max(0, (rightLimit - slotStart) / 3))
         for (i, button) in words.enumerated() {
             button.frame = CGRect(x: slotStart + CGFloat(i) * slotW, y: 0, width: slotW, height: h)
-            button.titleLabel?.font = .systemFont(ofSize: 17, weight: button.tag == strong ? .semibold : .regular)
+            button.titleLabel?.font = wordFont(strong: button.tag == strong)
         }
         layoutUndo()
         cursorLabel.frame = CGRect(x: slotStart, y: 0, width: max(0, rightLimit - slotStart), height: h)
@@ -389,12 +402,11 @@ final class CandidateBarView: UIView {
         deletionCountLabel.frame = CGRect(x: slotStart, y: 0, width: countW, height: h)
         deletionLabel.frame = CGRect(x: slotStart + countW, y: 0, width: max(0, rightLimit - slotStart - countW), height: h)
         layoutPaste()
-        layoutLandscapePinyin()
+        layoutDividers()
+        layoutPinyin()
     }
-    private func wordFont(strong: Bool, height: CGFloat? = nil) -> UIFont {
-        if landscapeCompact { return .systemFont(ofSize: 17, weight: strong ? .semibold : .regular) }
-        let h = height ?? (stripHeight > 0 ? stripHeight : bounds.height)
-        return .systemFont(ofSize: min(19, max(11, h * 0.392)), weight: strong ? .semibold : .regular)
+    private func wordFont(strong: Bool) -> UIFont {
+        .systemFont(ofSize: fontSize(17), weight: strong ? .semibold : .regular)
     }
     private var undoShownText: String?
     private var undoArrowShown = false
@@ -528,7 +540,7 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
         } else {
             let flow = UICollectionViewFlowLayout()
             flow.scrollDirection = .horizontal
-            flow.minimumLineSpacing = 0
+            flow.minimumLineSpacing = 3.5
             flow.minimumInteritemSpacing = 0
             layout = flow
         }
@@ -599,9 +611,8 @@ final class CandidateList: UICollectionView, UICollectionViewDataSource, UIColle
         cell.button.titleLabel?.font = font(index)
         cell.button.textArea = (style.textY, style.textHeight)
         cell.highlightArea = (style.highlightY, style.highlightHeight)
-        cell.underline = !grid
-        cell.underlineWidth = textWidth(index)
-        cell.highlight.backgroundColor = grid ? KeyboardColor.highlight : UIColor(rgb: 0xE44734)
+        cell.highlightInset = grid ? 2 : 0
+        cell.highlight.backgroundColor = grid ? KeyboardColor.highlight : KeyboardColor.pill
         cell.highlight.isHidden = grid ? !(indexOffset == 0 && index == 0) : index != 0
         cell.highlight.layer.cornerRadius = style.corner
         cell.onTap = { [weak self] in self?.onSelect?($0) }
@@ -649,8 +660,7 @@ final class CandidateCell: UICollectionViewCell {
     fileprivate let button = PinyinButton(type: .custom)
     fileprivate let highlight = UIView()
     fileprivate var highlightArea: (y: CGFloat, height: CGFloat) = (0, 0)
-    fileprivate var underline = false
-    fileprivate var underlineWidth: CGFloat = 0
+    fileprivate var highlightInset: CGFloat = 2
     fileprivate var onTap: ((Int) -> Void)?
 
     override init(frame: CGRect) {
@@ -671,16 +681,12 @@ final class CandidateCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         button.frame = contentView.bounds
-        if underline {
-            let width = min(underlineWidth, max(0, contentView.bounds.width - 4))
-            highlight.frame = CGRect(x: (contentView.bounds.width - width) / 2, y: highlightArea.y, width: width, height: highlightArea.height)
-        } else {
-            highlight.frame = CGRect(x: 2, y: highlightArea.y, width: max(0, contentView.bounds.width - 4), height: highlightArea.height)
-        }
+        highlight.frame = CGRect(x: highlightInset, y: highlightArea.y,
+                                 width: max(0, contentView.bounds.width - 2 * highlightInset), height: highlightArea.height)
     }
 }
 
-/// Takes touches over the full bar height but prints below the preedit.
+/// Takes touches over the full bar height but prints on the strip.
 final class PinyinButton: UIButton {
     var textArea: (y: CGFloat, height: CGFloat) = (0, 0) { didSet { setNeedsLayout() } }
     override func titleRect(forContentRect content: CGRect) -> CGRect {
