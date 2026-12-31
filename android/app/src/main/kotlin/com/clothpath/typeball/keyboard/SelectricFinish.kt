@@ -373,7 +373,10 @@ internal class SelectricKeycap(private val context: Context, private val shape: 
     }
 
     /** [face] is the key's layout rectangle in points. */
-    fun draw(canvas: Canvas, face: LayoutRect, density: Float) {
+    fun draw(
+        canvas: Canvas, face: LayoutRect, density: Float, unit: Float = 1f,
+        compact: Boolean = face.height < 34f && face.width > face.height,
+    ) {
         if (isHidden || face.isEmpty || frames.size != 10) return
         val w = face.width
         val h = face.height
@@ -393,13 +396,13 @@ internal class SelectricKeycap(private val context: Context, private val shape: 
 
         // 键面比外轮廓偏上（顶 2.6、底 5.6），按下时随帽条下移 1.9。
         val travel = 1.9f * shown.coerceIn(0f, 1f)
-        val side = min(w, h)
         val centerX = face.midX * density
         val centerY = (face.midY - 1.5f + travel) * density
-        legend?.let { drawLegend(canvas, it, side, w, h, centerX, centerY, density) }
-        symbol?.let { drawSymbol(canvas, it, side, w, h, centerX, centerY, density) }
-        if (h >= 34) hint?.let { drawHint(canvas, it, face, 0.55f + travel, density) }
-        if (h >= 34 && legend?.lowercase() in listOf("f", "j")) drawBump(canvas, face, travel, density)
+        val hinted = !compact && h >= 34
+        legend?.let { drawLegend(canvas, it, w, centerX, centerY, hinted && hint != null, unit, compact, density) }
+        symbol?.let { drawSymbol(canvas, it, w, centerX, centerY, unit, compact, density) }
+        if (hinted) hint?.let { drawHint(canvas, it, face, travel, unit, density) }
+        if (hinted && legend?.lowercase() in listOf("f", "j")) drawBump(canvas, face, travel, density)
         if (latchVisible) {
             paint.color = if (latched) colors.latchOn else colors.latchOff
             canvas.drawCircle(
@@ -440,15 +443,22 @@ internal class SelectricKeycap(private val context: Context, private val shape: 
         paint.color = -0x1000000
     }
 
-    private fun drawLegend(canvas: Canvas, text: String, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
+    /** R53: sizes in points of the 390 pt keyboard; [unit] shrinks them on a narrower one. */
+    private fun drawLegend(
+        canvas: Canvas, text: String, w: Float, x: Float, y: Float, hinted: Boolean, unit: Float, compact: Boolean, density: Float,
+    ) {
         if (text.isEmpty()) return
         val multi = text.codePointCount(0, text.length) > 1
-        val lower = !multi && text[0] in 'a'..'z'
-        val compact = isCompact(w, h)
-        val size = if (compact) min(15f, h * 0.54f) else
-            minOf(23f, side * 0.46f, h * 0.34f) * (if (lower) 0.92f else 1f)
+        val letter = if (compact) 15f else 19.5f
+        val punctuation = !multi && text[0] in ",.\uFF0C\u3002\u3001"
+        var points = unit * when {
+            quiet -> if (compact) 11.5f else 13f
+            multi -> if (compact) 12.5f else 15f
+            punctuation -> letter + 2
+            text[0] in 'a'..'z' -> letter
+            else -> letter - 0.5f
+        }
         val font = IosFont.semibold
-        var points = if (quiet) min(14f, size * 0.8f) else if (multi) min(15f, size * 0.86f) else size
         val cjk = text[0].code >= 0x2e80
         fun apply() {
             font.apply(paint, points * density)
@@ -457,7 +467,7 @@ internal class SelectricKeycap(private val context: Context, private val shape: 
         }
         apply()
         // adjustsFontSizeToFitWidth, minimumScaleFactor 0.6
-        val room = max(1f, w * (if (!multi) 0.8f else if (quiet) 0.88f else 0.66f)) * density
+        val room = max(1f, if (multi) min(0.72f * w, w - if (quiet) 12 else 10) else 0.8f * w) * density
         val width = paint.measureText(text)
         legendScale = min(1f, room / width)
         if (width > room) {
@@ -465,42 +475,53 @@ internal class SelectricKeycap(private val context: Context, private val shape: 
             apply()
         }
         paint.color = if (quiet) colors.spaceLegend else ink
-        val baseline = font.baseline(y, points * density) + if (cjk) 0.8f * density else if (lower) 0.5f * density else 0f
-        if (!multi && !Character.isLetter(text[0]) && !Character.isDigit(text[0])) {
-            // 全角标点等单字墨偏离全角框中心：按 getTextBounds 的实际字墨水平居中（角标不动）。
-            val bounds = Rect()
-            paint.getTextBounds(text, 0, text.length, bounds)
-            if (bounds.width() > 0) {
-                paint.textAlign = Paint.Align.LEFT
-                val left = x - (bounds.left + bounds.width() / 2f) * paint.textScaleX
-                canvas.drawText(text, left, baseline, paint)
-                paint.color = -0x1000000
-                return
+        val drop = if (hinted) 3.2f * density else 0f
+        when {
+            multi -> {
+                paint.textAlign = Paint.Align.CENTER
+                canvas.drawText(text, x, font.baseline(y, points * density) + if (cjk) 0.8f * density else 0f, paint)
             }
+            // Lower case shares one baseline, with the x-height centred.
+            text[0] in 'a'..'z' -> {
+                paint.textAlign = Paint.Align.CENTER
+                canvas.drawText(text, x, y + drop + 0.262f * points * density, paint)
+            }
+            // 其余单字按实际字墨居中。
+            else -> drawInk(canvas, text, x, y + drop + if (punctuation) 3 * unit * density else 0f)
         }
-        paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(text, x, baseline, paint)
         paint.color = -0x1000000
     }
 
-    /** A short, wide landscape key: its legend and icon follow the height. */
-    private fun isCompact(w: Float, h: Float) = h < 34f && w > h
+    private val bounds = Rect()
 
-    /** R28: small and fainter than the letter, in the upper right corner, moving with the cap. */
-    private fun drawHint(canvas: Canvas, text: String, face: LayoutRect, travel: Float, density: Float) {
-        val points = minOf(11f, face.height * 0.24f, face.width * 0.32f)
+    /** Centres the glyph's real box, not its advance and line, on [x], [y]. */
+    private fun drawInk(canvas: Canvas, text: String, x: Float, y: Float) {
+        paint.getTextBounds(text, 0, text.length, bounds)
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(text, x - (bounds.left + bounds.right) / 2f, y - (bounds.top + bounds.bottom) / 2f, paint)
+    }
+
+    /** R53: the hold symbol's glyph is centred 6.6 inside the face's right edge and 8 below its top. */
+    private fun drawHint(canvas: Canvas, text: String, face: LayoutRect, travel: Float, unit: Float, density: Float) {
+        val points = unit * if (text[0].isDigit() || text[0] in "@#$&") 9.6f else 11.5f
         IosFont.semibold.apply(paint, points * density)
         paint.color = colors.holdHint
-        paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(
-            text, (face.maxX - face.width * 0.17f) * density, (face.minY + face.height * 0.12f + points * 0.8f + travel) * density, paint
-        )
+        // 键面内缩：左右 3.3、上 2.6。
+        drawInk(canvas, text, (face.maxX - 3.3f - 6.6f * unit) * density, (face.minY + 2.6f + 8 * unit + travel) * density)
         paint.color = -0x1000000
     }
 
-    private fun drawSymbol(canvas: Canvas, symbol: Symbol, side: Float, w: Float, h: Float, x: Float, y: Float, density: Float) {
-        val iconSize = min(26f, if (isCompact(w, h)) h * 0.5f else side * (if (symbol === RETURN) 0.42f else 0.38f))
-        val scale = min(min(w - 9, iconSize * 1.32f) / symbol.width, iconSize / symbol.height) * density
+    private fun drawSymbol(
+        canvas: Canvas, symbol: Symbol, w: Float, x: Float, y: Float, unit: Float, compact: Boolean, density: Float,
+    ) {
+        // Height of the box the symbol is aspect-fitted into, as the iOS image view does.
+        val box = unit * when {
+            compact -> 13f
+            symbol === RETURN -> 18.5f
+            symbol === GLOBE -> 17.5f
+            else -> 18f
+        }
+        val scale = min(min(w - 9, box * 1.32f) / symbol.width, box / symbol.height) * density
         // Where the ink lands inside the aspect-fitted symbol image.
         val left = x + (symbol.ink.left - symbol.width / 2) * scale
         val top = y + (symbol.ink.top - symbol.height / 2) * scale

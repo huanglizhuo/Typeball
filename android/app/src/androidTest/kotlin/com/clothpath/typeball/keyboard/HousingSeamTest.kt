@@ -7,7 +7,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,12 +21,13 @@ class HousingSeamTest {
     fun compressedGapBandsHaveNoEnamelSeam() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val density = 3f
-        // 375x667 hides the badge; 375x812 keeps it at a reduced gap.
-        for ((screenHeight, safe, badge) in listOf(Triple(667f, 0f, false), Triple(812f, 34f, true))) {
+        // Both the raw geometry and the trimmed one the keyboard displays.
+        for ((screenHeight, safe, displayed) in listOf(
+            Triple(667f, 0f, false), Triple(812f, 34f, false), Triple(667f, 0f, true), Triple(812f, 34f, true),
+        )) {
             val body = SelectricLayout.phoneHeight(375f, screenHeight)
             val metrics = SelectricLayout(LayoutSize(375f, body + safe), safe)
-            val kb = SelectricLayout.Keybed(metrics.bed.size)
-            assertEquals(badge, kb.showsBadge)
+            val kb = if (displayed) SelectricLayout.Keybed.forDisplay(metrics.bed.size) else SelectricLayout.Keybed(metrics.bed.size)
             val chassis = SelectricChassis(context)
             chassis.setGeometry(metrics, kb)
             val bitmap = Bitmap.createBitmap(

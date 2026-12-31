@@ -86,8 +86,6 @@ internal class IosFont(val typeface: Typeface, private val ascender: Float, priv
     companion object {
         // San Francisco. widthScale calibrates Roboto's advance widths to it.
         val regular = IosFont(Typeface.create("sans-serif", Typeface.NORMAL), 0.952f, 0.241f)
-        // Small Roboto Latin runs narrower than SF Text.
-        val preedit = IosFont(regular.typeface, 0.952f, 0.241f, 1.08f)
         val semibold = IosFont(Typeface.create("sans-serif-medium", Typeface.NORMAL), 0.952f, 0.241f)
     }
 }

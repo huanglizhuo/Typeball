@@ -8,10 +8,14 @@ import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** R19.2: every R12 legend fits the narrower return key on a 320 dp screen without shrinking. */
+/**
+ * R19.2: every R12 legend fits the narrower return key on a 320 dp screen. R53 caps the legend's room at
+ * 0.72 of the key, as iOS does, so only the three-character ones may shrink, and only a little.
+ */
 @RunWith(AndroidJUnit4::class)
 class ReturnLegendTest {
     @Test
@@ -26,8 +30,9 @@ class ReturnLegendTest {
             val face = SelectricLayout.Keybed(bed).keys[31]
             for (legend in listOf("发送", "搜索", "前往", "完成", "下一项", "上一项", "加入", "路线", "继续", "呼叫")) {
                 cap.configure(FunctionKeyID.`return`, legend)
-                cap.draw(canvas, face, density)
-                assertEquals("$legend on ${face.width} x ${face.height} dp", 1f, cap.legendScale)
+                cap.draw(canvas, face, density, unit = 320f / 390)
+                val on = "$legend on ${face.width} x ${face.height} dp: ${cap.legendScale}"
+                if (legend.length < 3) assertEquals(on, 1f, cap.legendScale) else assertTrue(on, cap.legendScale >= 0.9f)
             }
         }
     }

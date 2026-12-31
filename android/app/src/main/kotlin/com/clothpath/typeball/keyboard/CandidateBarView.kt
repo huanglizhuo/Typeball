@@ -31,12 +31,13 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             field = value
             ink = value.ink
             for (label in words + listOf(cursorLabel, message, selection, selectionCount) + pinyinButtons) label.color = ink
-            preeditLabel.color = faded(222)
+            preeditLabel.color = value.mute
             colorUndo()
             settings.imageTintList = ColorStateList.valueOf(ink)
             expand.setColorFilter(ink)
             pinyinContent.setColors(value)
             displayWords() // A disabled word is fainter.
+            invalidate()
         }
 
     val settings = ImageButton(context)
@@ -95,6 +96,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     private val wordTags = intArrayOf(0, 1, 2)
 
     init {
+        setWillNotDraw(false)
         settings.contentDescription = context.getString(R.string.keyboard_settings)
         settings.isClickable = true
         settings.setImageResource(R.drawable.ic_gearshape)
@@ -133,10 +135,10 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         pinyinRow.isHorizontalScrollBarEnabled = false
         pinyinRow.overScrollMode = View.OVER_SCROLL_NEVER
         pinyinRow.addView(pinyinContent)
-        preeditLabel.color = faded(222)
+        preeditLabel.color = colors.mute
         preeditLabel.truncation = TextUtils.TruncateAt.START
         preeditLabel.centered = false
-        preeditLabel.font = IosFont.preedit
+        preeditLabel.font = IosFont.semibold
         preeditLabel.resourceId = "pinyin.preedit"
         addView(pinyinRow)
         addView(preeditLabel)
@@ -233,10 +235,12 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         show(pinyinRow, !cursorShown && composing)
         show(preeditLabel, !cursorShown && composing)
         show(expand, !cursorShown && composing && pinyin.isNotEmpty())
+        show(settings, !composing) // R59: the pinyin takes the gear's place.
         val selecting = selection.text.isNotEmpty()
         show(selection, selecting)
         show(selectionCount, selecting && selectionCount.text.isNotEmpty())
         if (selecting) for (view in words + listOf(undo, message, pinyinRow, preeditLabel, expand)) show(view, false)
+        invalidate()
     }
 
     fun setStatus(status: DictionaryStatus?) {
@@ -296,84 +300,85 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         return 0
     }
 
+    /** The printed strip in dp: 29 of its 38 units in portrait, the whole slot in landscape. */
+    private fun stripDp() = stripHeight / density * if (landscapeCompact) 1f else 29f / 38f
+
+    /** [size] on the 390 pt keyboard, in pixels: follows the width, smaller on a low strip. */
+    private fun fontSize(size: Float): Float {
+        val wide = if (landscapeCompact) 1f else min(1.2f, width / density / 390)
+        return max(10f, min(size * wide, stripDp() * size / 29)) * density
+    }
+
+    /** Where the hairline after the pinyin starts, in pixels. */
+    private var pinyinLine = 0f
+
+    /** R59: one line — the pinyin, a hairline, the candidates. */
     private fun layoutPinyin() {
         if (width == 0) return
-        if (landscapeCompact) return layoutLandscapePinyin()
+        val px = density
+        val h = stripHeight.toFloat()
+        // The printed strip: 390 × 38 units with its paper inset, or the whole landscape slot.
         val unit = width / 390f
-        val line = stripHeight / 38f
-        // A phone's landscape bar is too short for two lines; the preedit leads the row.
-        val stacked = stripHeight >= 30 * density
-        val preeditSize = if (stacked) min(13 * density, 11.6f * line) else min(12 * density, 20f * line)
-        preeditLabel.textSize = preeditSize
-        var rowStart = 54 * unit
-        if (stacked) {
-            preeditLabel.textArea = 0f to 11.5f * line
-            preeditLabel.place(62 * unit, 3f * line, 276 * unit, 12f * line)
-        } else {
-            // One shared area above the underline keeps preedit and candidates on one baseline.
-            val area = 4.5f * line to 26.7f * line
-            preeditLabel.textArea = area
-            val labelWidth = min(120 * unit, ceil(preeditLabel.measureText() / density) * density)
-            preeditLabel.place(58 * unit, 0f, labelWidth, stripHeight.toFloat())
-            rowStart = 58 * unit + labelWidth + 8 * density
-        }
-        val size = if (stacked) min(21 * density, 16.5f * line) else preeditSize
+        val line = h / 38f
+        val stripLeft = if (landscapeCompact) 0f else 12.7f * unit
+        val stripWidth = if (landscapeCompact) width.toFloat() else 364.6f * unit
+        val wellTop = if (landscapeCompact) 0f else 4.5f * line
+        val wellBottom = if (landscapeCompact) h else 33.5f * line
+
+        val size = fontSize(18f)
+        preeditLabel.textSize = fontSize(14f)
+        // Centred so that both sizes share a baseline.
+        val shift = IosFont.semibold.baseline(0f, size) - IosFont.semibold.baseline(0f, preeditLabel.textSize)
+        preeditLabel.textArea = shift to h + shift
+        val start = stripLeft + 11 * px
+        val labelWidth = min(0.45f * stripWidth, ceil(preeditLabel.measureText()) + 1)
+        preeditLabel.place(start, 0f, labelWidth, h)
+        pinyinLine = start + labelWidth + 9 * px
+
         var x = 0
-        var firstTextWidth = 0f
         pinyinButtons.take(pinyin.size).forEachIndexed { i, button ->
             button.font = if (i == 0) IosFont.semibold else IosFont.regular
             button.textSize = size
-            button.textArea = if (stacked) 15f * line to 16.5f * line else preeditLabel.textArea
-            val textWidth = button.measureText()
-            if (i == 0) firstTextWidth = textWidth
-            val buttonWidth = ceil(max(40 * density, ceil(textWidth / density) * density + 16 * density)).toInt()
+            button.textArea = 0f to h
+            // The pill's 9 pt each side, then half of the 3.5 pt gap each side.
+            val buttonWidth = ceil(max(40 * px, button.measureText() + 21.5f * px)).toInt()
             button.layoutParams.width = buttonWidth
             x += buttonWidth
         }
         pinyinContent.contentWidth = x
-        pinyinContent.underline = if (pinyin.isEmpty() || firstTextWidth <= 0f) null else {
-            val left = ((pinyinButtons[0].layoutParams.width - firstTextWidth) / 2f).coerceAtLeast(0f)
-            RectF(left, 31.2f * line, left + firstTextWidth, 33.2f * line)
+        pinyinContent.pill = if (pinyin.isEmpty()) null else {
+            RectF(1.75f * px, wellTop + 3.6f * px, pinyinButtons[0].layoutParams.width - 1.75f * px, wellBottom - 3.6f * px)
         }
+        pinyinContent.radius = 5 * px
         // forceLayout, not requestLayout: this also runs inside a layout pass.
         pinyinContent.forceLayout()
         pinyinRow.forceLayout()
         // The expand key takes the right end while there is something to expand.
-        val rowEnd = if (pinyin.isEmpty()) 374 * unit else 342 * unit
+        val rowStart = pinyinLine + (0.7f * density) + 7 * px - 1.75f * px
+        val rowEnd = when {
+            landscapeCompact -> width - 44 * density
+            pinyin.isEmpty() -> 374 * unit
+            else -> 342 * unit
+        }
         pinyinRow.place(rowStart, 0f, max(0f, rowEnd - rowStart), height.toFloat())
         pinyinContent.invalidate()
+        invalidate()
     }
 
-    private fun layoutLandscapePinyin() {
-        val h = stripHeight.toFloat()
-        val rightLimit = (width - 44 * density).coerceAtLeast(0f)
-        preeditLabel.textSize = 13 * density
-        preeditLabel.textArea = 0f to h
-        val startX = 46 * density
-        val labelWidth = min(180 * density, ceil(preeditLabel.measureText() / density) * density + 8 * density)
-        preeditLabel.place(startX, 0f, labelWidth, h)
-        val rowStart = startX + labelWidth + 6 * density
-        var x = 0
-        var firstTextWidth = 0f
-        pinyinButtons.take(pinyin.size).forEachIndexed { i, button ->
-            button.font = if (i == 0) IosFont.semibold else IosFont.regular
-            button.textSize = 17 * density
-            button.textArea = 0f to h
-            val textWidth = button.measureText()
-            if (i == 0) firstTextWidth = textWidth
-            val buttonWidth = ceil(max(44 * density, ceil(textWidth / density) * density + 20 * density)).toInt()
-            button.layoutParams.width = buttonWidth
-            x += buttonWidth
-        }
-        pinyinContent.contentWidth = x
-        pinyinContent.underline = if (pinyin.isEmpty() || firstTextWidth <= 0f) null else {
-            val left = ((pinyinButtons[0].layoutParams.width - firstTextWidth) / 2f).coerceAtLeast(0f)
-            RectF(left, h - 5.5f * density, left + firstTextWidth, h - 4f * density)
-        }
-        pinyinContent.forceLayout()
-        pinyinRow.forceLayout()
-        pinyinRow.place(rowStart, 0f, max(0f, rightLimit - rowStart), height.toFloat())
-        pinyinContent.invalidate()
+    /** Left edges of the hairlines now printed: after the pinyin, or between two filled slots. */
+    fun hairlines(): List<Float> {
+        if (preeditLabel.visibility == VISIBLE) return if (pinyin.isEmpty()) emptyList() else listOf(pinyinLine)
+        fun filled(i: Int) = words[i].visibility == VISIBLE && words[i].text.isNotEmpty()
+        return (1 until words.size).filter { filled(it - 1) && filled(it) }.map { words[it].x - 0.35f * density }
+    }
+
+    private val linePaint = Paint()
+
+    override fun onDraw(canvas: Canvas) {
+        linePaint.color = colors.line
+        val half = min(14f, stripDp() * 0.5f) / 2 * density
+        val middle = stripHeight / 2f
+        for (x in hairlines()) canvas.drawRect(x, middle - half, x + 0.7f * density, middle + half, linePaint)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -391,7 +396,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         )
         val size = min(19f, max(11f, h / density * 0.392f)) * density
         words.forEachIndexed { i, button ->
-            button.textSize = size
+            button.textSize = fontSize(18f)
             button.place((51 + 103 * i) * unit, 0f, 103 * unit, h)
         }
         undo.textSize = size * 0.85f
@@ -429,7 +434,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         val slotW = min(160 * density, ((rightLimit - slotStart) / 3f).coerceAtLeast(0f))
         val size = 17 * density
         words.forEachIndexed { i, button ->
-            button.textSize = size
+            button.textSize = fontSize(18f)
             button.textArea = 0f to h
             button.place(slotStart + i * slotW, 0f, slotW, touchH)
         }
@@ -449,7 +454,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         message.textSize = size
         message.textArea = 0f to h
         message.place(slotStart, 0f, (rightLimit - slotStart).coerceAtLeast(0f), touchH)
-        layoutLandscapePinyin()
+        layoutPinyin()
     }
 
     private var items: List<CandidateItem> = emptyList()
@@ -479,6 +484,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             button.isClickable = enabled
             button.color = if (enabled) ink else faded(166)
         }
+        invalidate()
     }
 
     /** [title] is what is read out; [shown] is printed, behind the arrow if [arrow]. */
@@ -492,14 +498,15 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         displayWords()
     }
 
-    /** The scrolling row: buttons side by side, the first candidate's red underline under them. */
+    /** The scrolling row: buttons side by side, the first candidate's pill behind it. */
     private class PinyinContent(context: Context) : ViewGroup(context) {
         var contentWidth = 0
-        var underline: RectF? = null
+        var pill: RectF? = null
+        var radius = 0f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         fun setColors(colors: KeyboardColors) {
-            paint.color = 0xFFE44734.toInt()
+            paint.color = colors.pill
             invalidate()
         }
 
@@ -532,7 +539,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         }
 
         override fun onDraw(canvas: Canvas) {
-            underline?.let { canvas.drawRoundRect(it, it.height() / 2f, it.height() / 2f, paint) }
+            pill?.let { canvas.drawRoundRect(it, radius, radius, paint) }
         }
     }
 }

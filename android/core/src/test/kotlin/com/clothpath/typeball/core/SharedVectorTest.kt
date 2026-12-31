@@ -145,7 +145,10 @@ class SharedVectorTest {
         frames.forEachIndexed { i, case ->
             val k = case.getJSONArray("key")
             val key = LayoutRect(k.getDouble(0).toFloat(), k.getDouble(1).toFloat(), k.getDouble(2).toFloat(), k.getDouble(3).toFloat())
-            val frame = SelectricLayout.keyPreviewFrame(key, case.getFloat("containerWidth"))
+            val pane = case.optJSONArray("pane")?.let {
+                LayoutRect(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat(), it.getDouble(3).toFloat())
+            }
+            val frame = SelectricLayout.keyPreviewFrame(key, case.getFloat("containerWidth"), case.getFloat("barBottom"), pane)
             same(case.get("frame"), rect(frame), "key preview $i")
         }
     }
@@ -213,6 +216,28 @@ class SharedVectorTest {
             same(it.get(2), SelectricSound.rotation(it.getFloat(0), it.getFloat(1))?.name?.lowercase(), "rotation $it")
         }
         same(json.get("sounds"), SelectricSound.entries.map { listOf(it.name.lowercase(), it.sample, it.gain) }, "sounds")
+        json.cases("turnDuration").forEachIndexed { i, case ->
+            val angle = case.getDouble("angle")
+            same(case, mapOf("angle" to angle, "duration" to SelectricMotion.turnDuration(angle)), "turnDuration $i")
+        }
+        json.cases("carriedTurn").forEachIndexed { i, case ->
+            val u = case.getDouble("u")
+            val delta = case.getDouble("delta")
+            val carry = case.getDouble("carry")
+            same(
+                case,
+                mapOf(
+                    "u" to u, "delta" to delta, "carry" to carry,
+                    "value" to SelectricMotion.carriedTurn(0.0, delta, carry, u),
+                    "slope" to SelectricMotion.carriedTurnRate(0.0, delta, carry, u),
+                ),
+                "carriedTurn $i",
+            )
+        }
+        json.cases("exchange").forEachIndexed { i, case ->
+            val u = case.getDouble("u")
+            same(case, mapOf("u" to u, "e" to SelectricMotion.exchange(u)), "exchange $i")
+        }
     }
 
     private fun items(items: List<CandidateItem>) = items.map { listOf(it.word, it.deleteCount, it.insertText) }

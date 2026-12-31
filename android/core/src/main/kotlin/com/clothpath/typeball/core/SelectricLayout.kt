@@ -53,8 +53,6 @@ data class SelectricLayout(
         val slotRanges: List<List<Int>>
         /** The housing is drawn in bands because the bay, first row or second row moved (R18, 槽 34). */
         val usesVerticalBands: Boolean
-        val showsBadge: Boolean
-        val badge: LayoutRect
         val secondRowTen: Boolean = secondRowTen
         /** R50 竖屏手机：机芯开口裁矮，球不缩小，上下缘被外壳挡住。 */
         val trimmed: Boolean
@@ -68,31 +66,25 @@ data class SelectricLayout(
             val h = max(0f, size.height)
             val sx = w / 390
             val sy = h / 286
-            var rowGap = 7.1f * sy
+            var rowGap = 5.7f * sy
             val portraitPhone = w > 0 && w < 600 && h > w * 0.5f && h < w * 1.05f && !compactLandscape
             var bayHeight = 56 * sy
-            var first = 76.65f * sy
-            var badgeInGap = true
+            // R60：裁矮后首行 56、行距 55；裁前首行低 8、行距 53，末行位置相同。
+            var first = 64 * sy
+            val bottomSpace = (64 + 4 * 53) * sy
             var scaleX = sx
             if (compactLandscape) {
-                // Phone landscape: no nameplate gap, capped horizontal scale so keys and rail stay proportionate.
-                badgeInGap = false
-                scaleX = min(sx, 1.85f)
+                // Phone landscape: capped horizontal scale so keys and rail stay proportionate.
+                scaleX = min(sx, 1.992f)
                 bayHeight = landscapeRow(h + landscapeGap)
                 first = bayHeight + landscapeGap
-            } else if (portraitPhone && 51 * sy < 51) {
+            } else if (portraitPhone && sy < 1) {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
-                val bottomSpace = (76.65f + 4 * 51) * sy
-                val targetFirst = bottomSpace - 4 * 51
+                val targetFirst = bottomSpace - 4 * 53
                 val minBayHeight = 0.85f * min(sy, sx) * 56
                 val minGap = 3.5f * sy
-                val minBadgeGap = 12.2f * sy
-                badgeInGap = false
-                if (targetFirst >= bayHeight + minBadgeGap) {
-                    first = targetFirst
-                    badgeInGap = true
-                } else if (targetFirst >= bayHeight + minGap) {
+                if (targetFirst >= bayHeight + minGap) {
                     first = targetFirst
                 } else {
                     bayHeight = max(minBayHeight, targetFirst - minGap)
@@ -117,18 +109,12 @@ data class SelectricLayout(
             carrierScale = min(carrierBayHeight / 56, bayWidth / 368)
             candidateSlot = if (!compactLandscape) LayoutRect.zero else
                 LayoutRect(left + gap / 2, 0f, max(0f, bayX - 6f - left - gap / 2), bayHeight)
-            val bottomSpace = (76.65f + 4 * 51) * sy
-            var pitch = if (first != 76.65f * sy) (bottomSpace - first) / 4 else 51 * sy
+            var pitch = (bottomSpace - first) / 4
             if (compactLandscape) {
                 pitch = (h - first) / 4
                 rowGap = min(3.5f, pitch * 0.1f)
             }
-            usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
-            showsBadge = badgeInGap
-            // Same source patch and centre as SelectricChassis.drawBadgePatch.
-            val badgeY = if (usesVerticalBands) (bayHeight + first - 1.6f * sy) / 2 else 66.25f * sy
-            badge = if (showsBadge) LayoutRect(164.35f * scaleX, badgeY - 5.25f * sy, 61f * scaleX, 10.5f * sy)
-                    else LayoutRect.zero
+            usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 64 * sy) > 0.0001f
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
             val slotRanges = listOf(
                 (0 until 10).toList(),
@@ -143,8 +129,8 @@ data class SelectricLayout(
                 listOf(1.5f) + List(7) { 1f } + 1.5f,
                 // Without a side key its width goes to the space bar.
                 listOf(
-                    1.4f, if (showsSideKey) 1.1f else 1.0f, if (showsSideKey) 1.0f else 0f,
-                    if (showsSideKey) 3.5f else 4.6f, 1.0f, 2.0f,
+                    1.4f, 1.0f, if (showsSideKey) 1.0f else 0f,
+                    if (showsSideKey) 3.9f else 4.9f, 1.0f, 1.7f,
                 ),
             )
             val faces = MutableList(slotCount) { LayoutRect.zero }
@@ -175,11 +161,17 @@ data class SelectricLayout(
         }
 
         fun hit(point: LayoutPoint): Int? {
-            if (badge.contains(point)) return null
             val row = (rows.indices).firstOrNull { hitBand(it).contains(point) } ?: return null
             return slotRanges[row].filter { !keys[it].isEmpty }
                 .minByOrNull { abs(keys[it].midX - point.x) - keys[it].width / 2 }
         }
+
+        /** R60 铭牌压印的基线（键床坐标）；横屏或末行下不足 14 时不画。 */
+        val engravingY: Float?
+            get() {
+                val last = keys[space].maxY
+                return if (compactLandscape || fullHeight - last < 14) null else last + 11
+            }
 
         /** 手指按住后越过原键命中格边界 8 dp 以内仍算原键。 */
         fun holds(slot: Int, point: LayoutPoint): Boolean {
@@ -232,7 +224,7 @@ data class SelectricLayout(
             fun landscapeRow(usable: Float): Float = 40 * min(1f, usable / 190)
 
             /** R50 竖屏手机开口高占原高的比例。 */
-            const val trimmedBay = 40f / 56
+            const val trimmedBay = 48f / 56
 
             /** Keep the shared artwork geometry for exports. Phone views can use the compact housing. */
             fun forDisplay(
@@ -274,21 +266,19 @@ data class SelectricLayout(
 
         /**
          * R57: the preview plate above a pressed key, in container points, placed once at
-         * finger-down. [pane] is the glass at the carriage's destination; a plate that would
-         * cover it moves aside once, to the nearer side or else the other.
+         * finger-down and never over the candidate bar, which ends at [barBottom]. [pane] is
+         * the glass at the carriage's destination; a plate that would cover it moves beside
+         * it once, to the nearer side or else the other.
          */
-        fun keyPreviewFrame(face: LayoutRect, containerWidth: Float, pane: LayoutRect? = null): LayoutRect {
+        fun keyPreviewFrame(face: LayoutRect, containerWidth: Float, barBottom: Float, pane: LayoutRect? = null): LayoutRect {
             val right = containerWidth - 3 - previewWidth
             var x = min(max(face.midX - previewWidth / 2, 3f), right)
-            val y = max(0f, face.minY - previewHeight - 3)
-            if (pane != null && y < pane.maxY && y + previewHeight > pane.minY) {
-                val need = (pane.width + previewWidth) / 2 + 1
-                val off = x + previewWidth / 2 - pane.midX
-                if (abs(off) < need) {
-                    val side = if (off < 0) -need else need
-                    x = pane.midX + side - previewWidth / 2
-                    if (x < 3 || x > right) x = pane.midX - side - previewWidth / 2
-                }
+            val y = max(barBottom, face.minY - previewHeight - 3)
+            if (pane != null && x < pane.maxX && x + previewWidth > pane.minX && y < pane.maxY && y + previewHeight > pane.minY) {
+                val before = pane.minX - previewWidth
+                val sides = listOf(before, pane.maxX)
+                val nearer = if (x + previewWidth / 2 < pane.midX) sides else sides.reversed()
+                x = nearer.firstOrNull { it in 3f..right } ?: x
             }
             return LayoutRect(x, y, previewWidth, previewHeight)
         }

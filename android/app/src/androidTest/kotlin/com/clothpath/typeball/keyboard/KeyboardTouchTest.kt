@@ -191,15 +191,6 @@ class KeyboardTouchTest {
     }
 
     @Test
-    fun badgeIsNotAnExtraKey() {
-        val badge = keybed().badge
-        assertTrue(!badge.isEmpty)
-        down(0, point(badge.midX, badge.midY))
-        up(0)
-        assertTrue(events.isEmpty())
-    }
-
-    @Test
     fun aShortTapStrikesThenReportsContactBeforeTheKey() {
         down(0, center("q"))
         up(0)
