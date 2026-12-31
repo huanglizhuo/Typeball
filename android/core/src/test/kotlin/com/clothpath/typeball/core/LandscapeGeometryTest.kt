@@ -1,5 +1,6 @@
 package com.clothpath.typeball.core
 
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,7 +27,7 @@ class LandscapeGeometryTest {
             val layout = raw.displayed()
             val bed = SelectricLayout.Keybed.forDisplay(layout.bed.size, true, false, layout.landscapeCompact)
             assertTrue(bed.compactLandscape)
-            assertFalse(bed.showsBadge)
+            assertNull(bed.engravingY)
             assertTrue(bed.usesVerticalBands)
             // R49：机芯右缘对齐 P 键、等比不拉伸，左边是候选条，两者同排且不重叠。
             val slot = bed.candidateSlot
@@ -41,7 +42,7 @@ class LandscapeGeometryTest {
             assertTrue(bed.bay.maxY < bed.keys[0].minY)
             assertTrue(bed.keys[31].maxY <= layout.bed.height + 0.01f)
             assertTrue("key height ${bed.keys[0].height}", bed.keys[0].height >= 21f)
-            assertTrue("key width ${bed.keys[0].width}", bed.keys[0].width <= 62f)
+            assertTrue("key width ${bed.keys[0].width}", bed.keys[0].width <= 65f)
             assertEquals(layout.bed.width / 2f, (bed.keys[0].minX + bed.keys[9].maxX) / 2f, 0.01f)
             assertTrue(kotlin.math.abs(bed.keys[0].width - bed.keys[9].width) < 0.001f)
             for (f in listOf(0f, 0.5f, 1f)) {

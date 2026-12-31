@@ -53,8 +53,6 @@ data class SelectricLayout(
         val slotRanges: List<List<Int>>
         /** The housing is drawn in bands because the bay, first row or second row moved (R18, 槽 34). */
         val usesVerticalBands: Boolean
-        val showsBadge: Boolean
-        val badge: LayoutRect
         val secondRowTen: Boolean = secondRowTen
         /** R50 竖屏手机：机芯开口裁矮，球不缩小，上下缘被外壳挡住。 */
         val trimmed: Boolean
@@ -72,12 +70,10 @@ data class SelectricLayout(
             val portraitPhone = w > 0 && w < 600 && h > w * 0.5f && h < w * 1.05f && !compactLandscape
             var bayHeight = 56 * sy
             var first = 76.65f * sy
-            var badgeInGap = true
             var scaleX = sx
             if (compactLandscape) {
-                // Phone landscape: no nameplate gap, capped horizontal scale so keys and rail stay proportionate.
-                badgeInGap = false
-                scaleX = min(sx, 1.85f)
+                // Phone landscape: capped horizontal scale so keys and rail stay proportionate.
+                scaleX = min(sx, 1.992f)
                 bayHeight = landscapeRow(h + landscapeGap)
                 first = bayHeight + landscapeGap
             } else if (portraitPhone && 51 * sy < 51) {
@@ -87,12 +83,7 @@ data class SelectricLayout(
                 val targetFirst = bottomSpace - 4 * 51
                 val minBayHeight = 0.85f * min(sy, sx) * 56
                 val minGap = 3.5f * sy
-                val minBadgeGap = 12.2f * sy
-                badgeInGap = false
-                if (targetFirst >= bayHeight + minBadgeGap) {
-                    first = targetFirst
-                    badgeInGap = true
-                } else if (targetFirst >= bayHeight + minGap) {
+                if (targetFirst >= bayHeight + minGap) {
                     first = targetFirst
                 } else {
                     bayHeight = max(minBayHeight, targetFirst - minGap)
@@ -101,10 +92,12 @@ data class SelectricLayout(
             }
             // The carrier keeps the untrimmed scale; the height saved goes to the four key rows.
             trimmed = trimPortraitBay && portraitPhone
-            val carrierBayHeight = bayHeight
+            val carrierBayHeight = if (trimmed) 56 * sy else bayHeight
             if (trimmed) {
-                bayHeight *= trimmedBay
-                first -= carrierBayHeight - bayHeight
+                // R60 键床坐标 390×286：开口 48，首行 56，行距 55，行间 5.7。
+                bayHeight = carrierBayHeight * trimmedBay
+                first = 56 * sy
+                rowGap = 5.7f * sy
             }
             val column = 362.7f * scaleX / 9.88f
             val gap = column * 0.12f
@@ -118,17 +111,16 @@ data class SelectricLayout(
             candidateSlot = if (!compactLandscape) LayoutRect.zero else
                 LayoutRect(left + gap / 2, 0f, max(0f, bayX - 6f - left - gap / 2), bayHeight)
             val bottomSpace = (76.65f + 4 * 51) * sy
-            var pitch = if (first != 76.65f * sy) (bottomSpace - first) / 4 else 51 * sy
+            var pitch = when {
+                trimmed -> 55 * sy
+                first != 76.65f * sy -> (bottomSpace - first) / 4
+                else -> 51 * sy
+            }
             if (compactLandscape) {
                 pitch = (h - first) / 4
                 rowGap = min(3.5f, pitch * 0.1f)
             }
             usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 76.65f * sy) > 0.0001f
-            showsBadge = badgeInGap
-            // Same source patch and centre as SelectricChassis.drawBadgePatch.
-            val badgeY = if (usesVerticalBands) (bayHeight + first - 1.6f * sy) / 2 else 66.25f * sy
-            badge = if (showsBadge) LayoutRect(164.35f * scaleX, badgeY - 5.25f * sy, 61f * scaleX, 10.5f * sy)
-                    else LayoutRect.zero
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
             val slotRanges = listOf(
                 (0 until 10).toList(),
@@ -143,8 +135,8 @@ data class SelectricLayout(
                 listOf(1.5f) + List(7) { 1f } + 1.5f,
                 // Without a side key its width goes to the space bar.
                 listOf(
-                    1.4f, if (showsSideKey) 1.1f else 1.0f, if (showsSideKey) 1.0f else 0f,
-                    if (showsSideKey) 3.5f else 4.6f, 1.0f, 2.0f,
+                    1.4f, 1.0f, if (showsSideKey) 1.0f else 0f,
+                    if (showsSideKey) 3.9f else 4.9f, 1.0f, 1.7f,
                 ),
             )
             val faces = MutableList(slotCount) { LayoutRect.zero }
@@ -175,11 +167,17 @@ data class SelectricLayout(
         }
 
         fun hit(point: LayoutPoint): Int? {
-            if (badge.contains(point)) return null
             val row = (rows.indices).firstOrNull { hitBand(it).contains(point) } ?: return null
             return slotRanges[row].filter { !keys[it].isEmpty }
                 .minByOrNull { abs(keys[it].midX - point.x) - keys[it].width / 2 }
         }
+
+        /** R60 铭牌压印的基线（键床坐标）；横屏或末行下不足 14 时不画。 */
+        val engravingY: Float?
+            get() {
+                val last = keys[space].maxY
+                return if (compactLandscape || fullHeight - last < 14) null else last + 11
+            }
 
         /** 手指按住后越过原键命中格边界 8 dp 以内仍算原键。 */
         fun holds(slot: Int, point: LayoutPoint): Boolean {
@@ -232,7 +230,7 @@ data class SelectricLayout(
             fun landscapeRow(usable: Float): Float = 40 * min(1f, usable / 190)
 
             /** R50 竖屏手机开口高占原高的比例。 */
-            const val trimmedBay = 40f / 56
+            const val trimmedBay = 48f / 56
 
             /** Keep the shared artwork geometry for exports. Phone views can use the compact housing. */
             fun forDisplay(
