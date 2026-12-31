@@ -752,3 +752,16 @@ T30 已由用户确认，由 Sonnet 5.6 实现；iOS 等用户确认 Android 效
 2. 撤销和粘贴按钮移到候选栏第三格，前两个词不再移动。外观为浅底圆角的次要按钮；“恢复 <拼音>”显示为撤销图标加原文，无障碍文本不变。
 
 `:app:assembleDebug`、`:core:compileTestKotlin`、`:app:compileDebugAndroidTestKotlin` 通过。按用户要求没有跑测试和 lint。
+
+### 5.17 R52–R60（T34–T39，2027-01-01，双端）
+
+1. 键帽条、机身、凹槽与深色版本由脚本重新生成（R52）；字球改为枪灰色金属，镜片只留一圈边线（R54）；击打、瞄准、墨带和换球按 R55–R58，换球 0.24 s，窗里一直有球，换球途中的击打在换球结束时落下。
+2. 裁矮后开口 48、首行 56、行距 55、行间 5.7；底行下方刻 TYPEBALL；角标、多字符文字与图标按 R53；拼音与候选同在一行，两种语言的候选都是 18 pt（R59、R60）。Android 的几何和字号公式与 iOS 相同，由 `testdata` 的共享向量核对。
+3. R53 把多字符文字的宽度限在键宽 0.72，320 dp 宽时“下一项”会缩到 0.95，`ReturnLegendTest` 改为：两字不缩，三字不小于 0.9（原 R19.2 要求都不缩）。
+
+实测：
+
+- iOS `TypeballTests` 421 项，0 失败。`TypeballInputUITests` 14 项，1 失败：`PerfHostAndCommitTests` 要求模拟器已在“设置”中添加 Typeball 键盘，所用模拟器没有添加，因此这一项本轮**未通过，也未在匹配前置下验证**。
+- Android `:core:test` 226 项，0 失败；`:app:assembleDebug`、`:app:assembleDebugAndroidTest` 通过。
+- Android 设备测试（`emulator-5554`，1920×1200 覆盖尺寸、动画缩放 0）174 项，22 失败。其中 `SelectricElementTest` 13 项因动画缩放为 0，设为 1 后 23/23 通过。其余 9 项（`LandscapePagesTest` 1、`TrialPageTest` 2、`LandscapeImeTest` 2、`TouchToCommitTest` 1、`KeyboardTouchTest` 2、`LoupeRasterTest` 1）在同一模拟器上用 2026-12-31 的旧构建运行也失败，未修。
+- 屏幕核对：iPhone 17e 模拟器竖屏、横屏、深浅色、中英文；两端录屏逐帧看过击打与换球。Android 平板尺寸只看了浅色，竖屏和深色只看了离屏渲染；iPad 只看了离屏渲染；真机未测。
