@@ -157,6 +157,9 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         invalidate()
     }
 
+    /** The glass at the running move's destination, in points. */
+    val paneAtRest: LayoutRect get() = keybed.pane(move?.to ?: fraction)
+
     fun followCaret(value: Float, animated: Boolean) {
         val target = min(1f, max(0f, value))
         if (animated && !reduceMotion && isAttachedToWindow) {

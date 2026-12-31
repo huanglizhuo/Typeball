@@ -29,6 +29,9 @@ internal data class TypeballFrame(
     val ink: Float,
     val slot: Int,
     val lens: Boolean = true,
+    val scale: Float = 1f,
+    /** R58: the other ball of an exchange, drawn in the same frame. */
+    val leaving: TypeballFrame? = null,
 )
 
 /**
@@ -302,24 +305,23 @@ private object Gpu {
             scene = program(SCENE_VERTEX, SCENE_FRAGMENT)
             downsample = program(FULLSCREEN_VERTEX, DOWNSAMPLE_FRAGMENT)
         }
-        val wheel = pose.wheel.rawValue
         // Loaded (and cached) before any state is bound: uploads change the bindings.
         val maps = listOf(
-            "satinStudio" to "satin", "frostStudio" to "face", "bevelStudio" to "edge",
-            "grainField" to "grain", "dieVisibility" to "$wheel-occlusion",
+            "satinStudio" to "satin", "frostStudio" to "face", "bevelStudio" to "edge", "grainField" to "grain",
         ).map { (uniform, name) ->
-            val color = name != "grain" && !name.endsWith("occlusion")
+            val color = name != "grain"
             uniform to texture(assets, "$art/typeball-$name.png", color, repeat = name == "grain")
         }
         val shell = mesh(assets, "$art/typeball-shell.bin")
-        val dies = mesh(assets, "$art/typeball-$wheel.bin")
+        class Ball(val pose: TypeballFrame, val occlusion: Int, val dies: Mesh)
+        val balls = listOfNotNull(pose, pose.leaving).map {
+            val wheel = it.wheel.rawValue
+            Ball(
+                it, texture(assets, "$art/typeball-$wheel-occlusion.png", color = false, repeat = false),
+                mesh(assets, "$art/typeball-$wheel.bin"),
+            )
+        }
 
-        // carriagePivot: translate, then pitch. ballNode: spin about its own polar axis.
-        val model = FloatArray(16)
-        Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, 0f, pose.offsetY, pose.offsetZ)
-        Matrix.rotateM(model, 0, Math.toDegrees(pose.pitch.toDouble()).toFloat(), 1f, 0f, 0f)
-        Matrix.rotateM(model, 0, Math.toDegrees(pose.spin.toDouble()).toFloat(), 0f, 1f, 0f)
         val projection = FloatArray(16)
         val half = Keybed.cameraSpan / 2
         val halfWidth = half * target.width / target.height
@@ -338,18 +340,29 @@ private object Gpu {
             glBindTexture(GL_TEXTURE_2D, id)
             glUniform1i(glGetUniformLocation(scene, uniform), unit)
         }
-        glUniformMatrix4fv(glGetUniformLocation(scene, "model"), 1, false, model, 0)
         glUniformMatrix4fv(glGetUniformLocation(scene, "projection"), 1, false, projection, 0)
-        glUniform4f(
-            glGetUniformLocation(scene, "pose"),
-            pose.spin, pose.pitch, -pose.offsetY, CAMERA_DISTANCE - pose.offsetZ,
-        )
-        glUniform1f(glGetUniformLocation(scene, "selectedSlot"), pose.slot.toFloat())
-        glUniform1f(glGetUniformLocation(scene, "inkAmount"), pose.ink)
         glUniform1f(glGetUniformLocation(scene, "lens"), if (pose.lens) 1f else 0f)
-        for (mesh in listOf(shell, dies)) {
-            glBindVertexArray(mesh.array)
-            glDrawElements(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0)
+        val visibility = maps.size
+        glUniform1i(glGetUniformLocation(scene, "dieVisibility"), visibility)
+        val model = FloatArray(16)
+        for (ball in balls) {
+            // carriagePivot: translate, then pitch. ballNode: spin about its own polar axis.
+            val it = ball.pose
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, 0f, it.offsetY, it.offsetZ)
+            Matrix.rotateM(model, 0, Math.toDegrees(it.pitch.toDouble()).toFloat(), 1f, 0f, 0f)
+            Matrix.rotateM(model, 0, Math.toDegrees(it.spin.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.scaleM(model, 0, it.scale, it.scale, it.scale)
+            glActiveTexture(GL_TEXTURE0 + visibility)
+            glBindTexture(GL_TEXTURE_2D, ball.occlusion)
+            glUniformMatrix4fv(glGetUniformLocation(scene, "model"), 1, false, model, 0)
+            glUniform4f(glGetUniformLocation(scene, "pose"), it.spin, it.pitch, -it.offsetY, CAMERA_DISTANCE - it.offsetZ)
+            glUniform1f(glGetUniformLocation(scene, "selectedSlot"), it.slot.toFloat())
+            glUniform1f(glGetUniformLocation(scene, "inkAmount"), it.ink)
+            for (mesh in listOf(shell, ball.dies)) {
+                glBindVertexArray(mesh.array)
+                glDrawElements(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0)
+            }
         }
         glBindVertexArray(0)
 

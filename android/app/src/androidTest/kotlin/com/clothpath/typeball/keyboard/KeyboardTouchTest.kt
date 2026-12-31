@@ -561,6 +561,17 @@ class KeyboardTouchTest {
     }
 
     @Test
+    fun aPlateStaysWhereItAppearedWhileTheCarriageMoves() {
+        host.run { keyboard.followCaret(0.05f, animated = false) }
+        down(0, center("y"))
+        val before = preview().plates.single().frame
+        host.run { keyboard.followCaret(0.95f, animated = true) }
+        host.idle(500)
+        host.run { assertEquals(before, preview().plates.single().frame) }
+        up(0)
+    }
+
+    @Test
     fun aPreviewShowsAtContactFollowsTheSlideAndGoesOnLift() {
         down(0, center("q"))
         assertEquals(listOf("q"), shown())
@@ -1016,7 +1027,7 @@ class KeyboardTouchTest {
         hold()
         assertEquals("nothing before the lift", emptyList<String>(), keys())
         assertEquals(1, events.count { it == "haptic" })
-        host.run { assertEquals(listOf("1"), keyboard.previews.map { it.second }) }
+        host.run { assertEquals(listOf("1"), keyboard.previews.map { it.text }) }
         // R28.3: moving within the key changes nothing.
         val (x, y) = center("q")
         move(0, x + 3 to y + 3)

@@ -25,6 +25,7 @@ import com.clothpath.typeball.keyboard.reduceMotion
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -58,23 +59,32 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         }
 
     private var activeWheel = TypeWheel.LETTERS
+    /** What the keyboard's rows ask for; a held symbol may show another wheel for a while. */
+    private var pageWheel = TypeWheel.LETTERS
+    /** The wheel waiting to come in: for the ribbon to clear, or for an exchange to finish. */
     private var pendingWheel: TypeWheel? = null
+    private var readyAt = 0.0
+    /** The selection was made for [pendingWheel], so its strike lands when that wheel has arrived. */
+    private var pendingSelected = false
     private var ink = SelectricInk()
     // Only one manual stroke is uncommitted. A second finger commits the first.
     private var previousInk: SelectricInk? = null
     private val visibleInk get() = if (previousInk == null) inkAmount else 0f
 
-    // start..stowed sinks to 1; stowed..rise holds and swaps; rise..end rises from upFrom to 0.
-    private class Exchange(
-        val start: Double, val stowed: Double, val rise: Double, val end: Double,
-        val from: Float, val upFrom: Float, var swapped: Boolean,
-    )
+    /**
+     * R58: the live ball and [other] pass end to end. The progress runs from [from] in
+     * [direction]: up, the live ball comes in from the top; down, it returns from below.
+     */
+    private class Exchange(val other: TypeballFrame, val from: Double, val direction: Int, val start: Double) {
+        fun progress(at: Double) =
+            (from + direction * (at - start) / SelectricMotion.exchangeDuration).coerceIn(0.0, 1.0)
+        val end = start + (if (direction > 0) 1 - from else from) * SelectricMotion.exchangeDuration
+    }
 
     private var exchange: Exchange? = null
+    private var exchangeProgress = 0.0
     private var awaitingStrike = false
     private var hasSelection = true
-    var dropDepth: Float = 0f
-        private set
 
     private var yaw = 0f
     private var tilt = 0f
@@ -82,12 +92,19 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
     private var initialTilt = 0f
     private var destinationYaw = 0f
     private var destinationTilt = 0f
+    private var carryYaw = 0f
+    private var carryTilt = 0f
     private var startTime = 0.0
     private var travelTime = 0.0
     private var sameKeyKick = 0f
 
-    private var strikeStart = 0.0
-    private var strikeActive = false
+    /** A strike runs out even when the ball turns elsewhere; [inks] while its die is still selected. */
+    private class Strike(val start: Double, val strength: Float, var inks: Boolean) {
+        val cues = SelectricStrikeCues()
+        val printing get() = strength == 1f
+    }
+
+    private val strikes = mutableListOf<Strike>()
     /** How strongly the selected die is lit. It stays until another die is selected (R23). */
     private var inkAmount = 0f
     /** Backspace prints nothing: the restored character lights when the ball has aimed. */
@@ -98,15 +115,14 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         private set
     var onSound: ((SelectricSound) -> Unit)? = null
     val escapementTime: Double?
-        get() = if (strikeActive && strikeStrength == 1f) strikeStart + SelectricMotion.escapement else null
-    private var cues = SelectricStrikeCues()
-    private var strikeStrength = 1f
+        get() = strikes.lastOrNull { it.printing }?.let { it.start + SelectricMotion.escapement }
 
     val isAnimating: Boolean
-        get() = exchange != null || pendingWheel != null || travelTime > 0 || strikeActive
+        get() = exchange != null || pendingWheel != null || travelTime > 0 || strikes.isNotEmpty()
 
     internal val currentWheel: TypeWheel get() = activeWheel
     internal val pendingExchangeWheel: TypeWheel? get() = pendingWheel
+    internal val isExchanging: Boolean get() = exchange != null
 
     // What the renderer draws: the equivalent of the SceneKit node transforms and material values.
     private var pose = TypeballFrame(TypeWheel.LETTERS, 0f, 0f, 0f, 0f, 0f, -1)
@@ -141,7 +157,7 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         }
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        installWheel(TypeWheel.LETTERS)
+        installWheel(TypeWheel.LETTERS, 0.0)
         applyTransforms()
     }
 
@@ -175,95 +191,124 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
     }
 
     fun setWheel(wheel: TypeWheel, animated: Boolean) {
-        val target = pendingWheel ?: activeWheel
-        if (wheel == target) return
+        // The same rows again must not take back a wheel a held symbol brought in.
+        if (animated && wheel == pageWheel) return
+        pageWheel = wheel
         val now = mediaTime()
         advance(now)
-        if (!animated || reduceMotion) {
+        if (animated) {
+            change(wheel, now)
+        } else if (wheel != activeWheel || pendingWheel != null || exchange != null) {
+            pendingWheel = wheel
+            settle()
+        }
+    }
+
+    /** Bring [wheel] into the window. The latest request wins. */
+    private fun change(wheel: TypeWheel, now: Double) {
+        if (wheel == (pendingWheel ?: activeWheel)) return
+        pendingSelected = false
+        if (reduceMotion) {
             pendingWheel = wheel
             settle()
             return
         }
         if (wheel == activeWheel) {
-            // 目标变回还没沉没/换上的球：取消换球，原地升回，不再多换一次。
             pendingWheel = null
-            if (dropDepth > 0f || exchange != null) scheduleExchange(now, riseOnly = true) else applyTransforms()
             return
         }
-        pendingWheel = wheel
-        scheduleExchange(now, readyAt = exchangeReadyAt(now))
-    }
-
-    /** 刚选的或正敲的字要等色带离纸（击打开始后约 0.14 s）才允许旧球下沉。 */
-    private fun exchangeReadyAt(now: Double): Double = when {
-        strikeActive && strikeStrength == 1f -> maxOf(now, strikeStart + 0.14)
-        awaitingStrike -> maxOf(now, startTime + travelTime - SelectricMotion.contact + 0.14)
-        else -> now
-    }
-
-    private fun scheduleExchange(now: Double, budget: Double? = null, readyAt: Double = now, riseOnly: Boolean = false) {
-        val from = dropDepth.coerceIn(0f, 1f)
-        val down = if (riseOnly) 0.0 else 0.13 * (1 - from)
-        val latch = if (riseOnly) 0.0 else 0.02
-        val up = if (riseOnly) 0.16 * from else 0.16
-        val total = down + latch + up
-        if (total <= 0.0001 || (budget != null && budget <= 0)) {
-            settle()
-            return
+        readyAt = exchangeReadyAt(now)
+        val current = exchange
+        if (current != null && wheel == current.other.wheel && readyAt <= now) {
+            // Back to the ball that is leaving: run backwards from where the pair is.
+            pendingWheel = null
+            val progress = current.progress(now)
+            exchange = Exchange(snapshot(), progress, -current.direction, now)
+            exchangeProgress = progress
+            installWheel(wheel, now, current.other)
+            applyTransforms()
+        } else {
+            pendingWheel = wheel
+            advance(now)
         }
-        val scale = budget?.let { minOf(1.0, it / total) } ?: 1.0
-        val start = if (budget != null) now else maxOf(now, readyAt)
-        val d = down * scale
-        val l = latch * scale
-        val u = up * scale
-        exchange = Exchange(
-            start = start, stowed = start + d, rise = start + d + l, end = start + d + l + u,
-            from = from, upFrom = if (riseOnly) from else 1f, swapped = riseOnly || pendingWheel == null,
-        )
+    }
+
+    /** 刚选的或正敲的字要等色带离纸才允许旧球离开。 */
+    private fun exchangeReadyAt(now: Double): Double {
+        var ready = now
+        for (strike in strikes) if (strike.printing) ready = max(ready, strike.start + SelectricMotion.clear)
+        if (awaitingStrike) ready = max(ready, startTime + travelTime - SelectricMotion.contact + SelectricMotion.clear)
+        return ready
     }
 
     private fun settle() {
-        pendingWheel?.let {
-            installWheel(it)
-            pendingWheel = null
-        }
+        pendingWheel?.let { if (it != activeWheel) installWheel(it, mediaTime()) }
+        pendingWheel = null
         exchange = null
-        dropDepth = 0f
         awaitingStrike = false
         applyTransforms()
     }
 
-    private fun installWheel(wheel: TypeWheel) {
+    private fun snapshot() = pose.copy(
+        wheel = activeWheel, spin = yaw, pitch = tilt, ink = visibleInk, leaving = null,
+    )
+
+    /** [from] is the pose of a ball that returns: it turns to its die from there. */
+    private fun installWheel(wheel: TypeWheel, now: Double, from: TypeballFrame? = null) {
         activeWheel = wheel
         pose = pose.copy(wheel = wheel)
+        // Strikes already under way were on the other ball.
+        for (strike in strikes) if (strike.start <= now) strike.inks = false
         val selected = ink.cell(wheel)
         val angles = selected ?: SelectricCharacterMap(wheel.home, wheel)
         // A strike still to come brings the ink itself.
         inkAmount = if (selected != null && !awaitingStrike && !inksOnArrival &&
-            !(strikeActive && strikeStrength == 1f)
+            strikes.none { it.inks && it.printing }
         ) 1f else 0f
         inksOnArrival = false
-        if (angles != null) {
-            yaw = angles.yaw
-            tilt = angles.tilt
-            highlight(angles, selected != null)
-        }
         travelTime = 0.0
+        sameKeyKick = 0f
+        if (angles == null) return
+        yaw = angles.yaw
+        tilt = angles.tilt
+        highlight(angles, selected != null)
+        if (from != null) {
+            yaw = from.spin
+            tilt = from.pitch
+            turnTo(angles, now, SelectricMotion.turnDuration(travel(angles)), 0f, 0f)
+        }
     }
 
     private fun highlight(cell: SelectricCharacterMap, inked: Boolean = true) {
         fallback.text = if (secure) "" else cell.glyph
         fallback.alpha = if (inked && previousInk == null) 1f else 0.25f
         pose = pose.copy(ink = visibleInk, slot = if (inked) cell.slot else -1)
-        renderer.show(pose)
+    }
+
+    /**
+     * R56: a held symbol brings in the wheel that carries it. A character on no wheel
+     * leaves the ball as it is.
+     */
+    fun reach(key: String, at: Double) {
+        if (secure) return
+        val wheels = listOf(pageWheel, pendingWheel ?: activeWheel) + preloadWheelsOrder
+        val wheel = wheels.firstOrNull { ink.find(key, it) != null } ?: return
+        if (wheel == (pendingWheel ?: activeWheel)) return
+        awaitingStrike = false
+        advance(at)
+        change(wheel, at)
     }
 
     /** Turn immediately, but keep the old print until the finger chooses its final key. */
-    fun preview(key: String, at: Double, duration: Double) {
+    fun preview(key: String, at: Double, duration: Double? = null, speed: Double = 1.0) {
         if (secure) return
         if (previousInk == null) previousInk = ink
         ink = SelectricInk()
-        if (!select(key, at, duration)) showRestingDie(at)
+        if (!select(key, at, duration, speed)) {
+            inkAmount = 0f
+            pose = pose.copy(slot = -1)
+            applyTransforms()
+        }
     }
 
     fun finishPreview(commit: Boolean, at: Double) {
@@ -274,6 +319,9 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
             applyTransforms()
         } else {
             ink = previous
+            awaitingStrike = false
+            advance(at)
+            change(pageWheel, at)
             showRestingDie(at)
         }
     }
@@ -303,15 +351,24 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         if (restored != null && !deferred && duration > 0) inksOnArrival = true
     }
 
-    /** 返回当前（或正在换去的）字球是否有这个字。 */
-    fun select(key: String, at: Double, duration: Double): Boolean {
+    /**
+     * 返回当前（或正在换去的）字球是否有这个字。[duration] 不给就按转角算（R55），
+     * [speed] 是连打加速。
+     */
+    fun select(key: String, at: Double, duration: Double? = null, speed: Double = 1.0): Boolean {
+        val home = key == FunctionKeyID.`return`
+        // The next letter brings back the page's wheel after a held symbol.
+        if (!home && !secure && ink.find(key, pageWheel) != null) {
+            advance(at)
+            change(pageWheel, at)
+        }
         val wheel = pendingWheel ?: activeWheel
-        if (key == FunctionKeyID.`return`) {
+        if (home) {
             ink = SelectricInk()
             awaitingStrike = false
             hasSelection = true
             SelectricCharacterMap(wheel.home, wheel)?.let {
-                aim(it, inked = false, now = at, duration = duration * 2.6)
+                aim(it, inked = false, now = at, duration = duration, speed = speed, stretch = 2.6)
             }
             return false
         }
@@ -322,8 +379,8 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         val angles = ink.select(key, wheel)
         hasSelection = angles != null
         if (angles == null) return false
-        awaitingStrike = duration > 0
-        aim(angles, inked = true, now = at, duration = duration, audible = true)
+        awaitingStrike = duration != 0.0 && !reduceMotion
+        aim(angles, inked = true, now = at, duration = duration, speed = speed, audible = true)
         return true
     }
 
@@ -336,137 +393,123 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         val angles = restored ?: SelectricCharacterMap(wheel.home, wheel) ?: return
         val reduced = reduceMotion
         val deferred = aim(angles, inked = restored != null, now = at, duration = if (reduced) 0.0 else 0.086)
-        if (deferred) {
-            // 换球装上目标字模时恢复的字直接是亮的；不在旧球上再做短冲程，也不留到达标记。
-            strikeActive = false
-            strikeDepth = 0f
-            ribbonLift = 0f
-            inksOnArrival = false
-            return
-        }
+        // 换球装上目标字模时恢复的字直接是亮的；不在旧球上再做短冲程，也不留到达标记。
+        if (deferred) return
         inksOnArrival = restored != null && inkAmount < 1f
-        if (!reduced) {
-            // A short take-up impulse, with no second print action.
-            strikeStart = at
-            strikeStrength = 0.44f
-            strikeActive = true
-        }
+        // A short take-up impulse, with no second print action.
+        if (!reduced) strikes.add(Strike(at, 0.44f, inks = false))
     }
 
-    /** 返回 true 表示这次瞄准被并入进行中的换球（换球装上时再对准）。 */
+    /** Shortest turn to [angles] from where the ball is, in radians. */
+    private fun travel(angles: SelectricCharacterMap): Double {
+        val delta = angles.yaw - yaw
+        return hypot(atan2(sin(delta), cos(delta)), angles.tilt - tilt).toDouble()
+    }
+
+    /** 返回 true 表示这次瞄准被并入等待中的换球（换球装上时再对准）。 */
     private fun aim(
-        angles: SelectricCharacterMap, inked: Boolean, now: Double, duration: Double, audible: Boolean = false,
+        angles: SelectricCharacterMap, inked: Boolean, now: Double, duration: Double?,
+        speed: Double = 1.0, stretch: Double = 1.0, audible: Boolean = false,
     ): Boolean {
         advance(now)
         inksOnArrival = false
-        exchange?.let {
-            if (duration <= 0) settle()
-            else if (now + duration < it.end || it.start > now) {
-                scheduleExchange(now, budget = duration, riseOnly = it.swapped || pendingWheel == null)
-            }
-            if (pendingWheel != null) {
-                // 新球在沉到底时按 ink 里的选中字装好；awaitingStrike 由调用方按是否有击打设置。
-                startTime = now
-                travelTime = 0.0
-                return true
-            }
+        if (pendingWheel != null) {
+            // 新球换上时按 ink 里的选中字装好；awaitingStrike 由调用方按是否有击打设置。
+            pendingSelected = true
+            startTime = now
+            travelTime = 0.0
+            return true
         }
-        strikeActive = false
-        strikeDepth = 0f
-        ribbonLift = 0f
+        val time = duration?.let { it * stretch }
+            ?: if (reduceMotion) 0.0 else SelectricMotion.turnDuration(travel(angles)) * stretch / speed
         // The same die struck again stays lit; without a turn it is lit at once.
         val held = angles.slot == pose.slot && inkAmount == 1f
-        inkAmount = if (inked && (held || duration <= 0)) 1f else 0f
-        inksOnArrival = false
+        if (!inked || angles.slot != pose.slot) for (strike in strikes) strike.inks = false
+        inkAmount = if (inked && (held || time <= 0)) 1f else 0f
         highlight(angles, inked)
+        // An interrupted turn goes on with its angular velocity.
+        var yawRate = 0.0
+        var tiltRate = 0.0
+        if (travelTime > 0) {
+            val t = ((now - startTime) / travelTime).coerceIn(0.0, 1.0)
+            yawRate = SelectricMotion.carriedTurnRate(initialYaw.toDouble(), destinationYaw.toDouble(), carryYaw.toDouble(), t) +
+                sameKeyKick * (PI * cos(PI * t) * (1 - t) - sin(PI * t))
+            tiltRate = SelectricMotion.carriedTurnRate(initialTilt.toDouble(), destinationTilt.toDouble(), carryTilt.toDouble(), t)
+            yawRate /= travelTime
+            tiltRate /= travelTime
+        }
+        turnTo(angles, now, time, (yawRate * time).toFloat(), (tiltRate * time).toFloat())
+        val turn = SelectricSound.rotation(destinationYaw - initialYaw, destinationTilt - initialTilt)
+        sameKeyKick = if (turn == null) 0.16f else 0f
+        if (audible && time > 0 && turn != null) onSound?.invoke(turn)
+        if (time <= 0) {
+            yaw = destinationYaw
+            tilt = destinationTilt
+        }
+        applyTransforms()
+        return false
+    }
+
+    private fun turnTo(angles: SelectricCharacterMap, now: Double, duration: Double, yawCarry: Float, tiltCarry: Float) {
         initialYaw = yaw
         initialTilt = tilt
         // Shortest angular path within ±π
         val delta = angles.yaw - yaw
-        val wrapped = atan2(sin(delta), cos(delta))
-        destinationYaw = yaw + wrapped
+        destinationYaw = yaw + atan2(sin(delta), cos(delta))
         destinationTilt = angles.tilt
-        val turn = SelectricSound.rotation(wrapped, destinationTilt - initialTilt)
-        sameKeyKick = if (turn == null) 0.16f else 0f
-        if (audible && duration > 0 && turn != null) onSound?.invoke(turn)
-        // Allow the selector to pass its detent slightly, then settle at impact.
+        carryYaw = yawCarry
+        carryTilt = tiltCarry
         travelTime = duration
         startTime = now
-        if (duration == 0.0) {
-            if (inked) inkAmount = 1f
-            highlight(angles, inked)
-            yaw = destinationYaw
-            tilt = destinationTilt
-            applyTransforms()
-        }
-        return false
     }
 
     fun strike(at: Double) {
         if (reduceMotion || !hasSelection) return
         // Input stays immediate. The die must be aligned at contact.
-        val alignment = startTime + travelTime
-        strikeStrength = 1f
-        // 尚未开始下沉的换球是在等这颗字敲完，不能把它的 end 当作击打的等待屏障。
-        val barrier = exchange?.takeIf { it.swapped || at >= it.start }?.end ?: at
-        strikeStart = max(at, max(alignment, barrier) - SelectricMotion.contact)
-        cues = SelectricStrikeCues()
-        strikeActive = true
-        awaitingStrike = false
-        strikeDepth = 0f
-        ribbonLift = 0f
-        // 正在等这颗字色带离纸才开始下沉的换球，以真实击打时间重排起点。
-        exchange?.let { current ->
-            if (!current.swapped && pendingWheel != null && current.start > at) {
-                scheduleExchange(now = at, readyAt = strikeStart + 0.14)
-            }
+        val arrival = exchange?.end
+        val barrier = if (pendingWheel != null && pendingSelected) {
+            max(readyAt, arrival ?: readyAt) + SelectricMotion.exchangeDuration
+        } else {
+            arrival ?: at
         }
+        val start = max(at, max(startTime + travelTime, barrier) - SelectricMotion.contact)
+        // The same print asked for again before it landed replaces itself.
+        strikes.removeAll { it.inks && it.printing && it.start + SelectricMotion.contact > at }
+        strikes.add(Strike(start, 1f, inks = true))
+        awaitingStrike = false
+        // 等这颗字敲完才换球：以真实击打时间重排。
+        if (pendingWheel != null && !pendingSelected) readyAt = max(readyAt, start + SelectricMotion.clear)
     }
 
     fun advance(to: Double) {
         var needsRender = false
-        exchange?.let { current ->
-            if (!current.swapped && to < current.stowed) {
-                val span = (current.stowed - current.start).coerceAtLeast(0.0001)
-                val u = ((to - current.start) / span).coerceIn(0.0, 1.0).toFloat()
-                // 先慢后快：平方缓入。
-                dropDepth = current.from + (1f - current.from) * (u * u)
-            } else {
-                if (!current.swapped) {
-                    current.swapped = true
-                    pendingWheel?.let { installWheel(it) }
-                    pendingWheel = null
-                }
-                if (to >= current.end) {
-                    exchange = null
-                    dropDepth = 0f
-                } else {
-                    val span = (current.end - current.rise).coerceAtLeast(0.0001)
-                    val t = ((to - current.rise) / span).coerceIn(0.0, 1.0)
-                    // 先快后慢：剩余行程 (1-u)^2，从 upFrom 单调降到 0。
-                    dropDepth = current.upFrom * ((1.0 - t) * (1.0 - t)).toFloat()
-                }
-            }
-            needsRender = true
-        }
 
-        if (strikeActive) {
-            val elapsed = to - strikeStart
-            val printing = strikeStrength == 1f
-            if (printing) cues.advance(elapsed)?.let { onSound?.invoke(it) }
-            strikeDepth = strikeStrength * SelectricMotion.strike(elapsed).toFloat()
-            ribbonLift = if (printing) SelectricMotion.ribbon(elapsed).toFloat() else 0f
-            if (printing && hasSelection) inkAmount = max(inkAmount, SelectricMotion.ink(elapsed).toFloat())
-            if (elapsed >= 0.212) strikeActive = false
+        if (strikes.isNotEmpty()) {
+            var up = 0f
+            var down = 0f
+            var lift = 0f
+            for (strike in strikes) {
+                val elapsed = to - strike.start
+                if (strike.printing) {
+                    strike.cues.advance(elapsed)?.let { onSound?.invoke(it) }
+                    lift = max(lift, SelectricMotion.ribbon(elapsed).toFloat())
+                    if (strike.inks && hasSelection) inkAmount = max(inkAmount, SelectricMotion.ink(elapsed).toFloat())
+                }
+                val depth = strike.strength * SelectricMotion.strike(elapsed).toFloat()
+                up = max(up, depth)
+                down = min(down, depth)
+            }
+            strikes.removeAll { to - it.start >= SelectricMotion.end }
+            strikeDepth = if (strikes.isEmpty()) 0f else up + down
+            ribbonLift = if (strikes.isEmpty()) 0f else lift
             needsRender = true
         }
 
         if (travelTime > 0) {
-            val t = min(1.0, max(0.0, (to - startTime) / travelTime)).toFloat()
-            val k = SelectricMotion.turn(t.toDouble()).toFloat()
-            val kick = sameKeyKick * sin(PI.toFloat() * t) * (1 - t)
-            yaw = initialYaw + (destinationYaw - initialYaw) * k + kick
-            tilt = initialTilt + (destinationTilt - initialTilt) * k
+            val t = min(1.0, max(0.0, (to - startTime) / travelTime))
+            val kick = sameKeyKick * (sin(PI * t) * (1 - t)).toFloat()
+            yaw = SelectricMotion.carriedTurn(initialYaw.toDouble(), destinationYaw.toDouble(), carryYaw.toDouble(), t).toFloat() + kick
+            tilt = SelectricMotion.carriedTurn(initialTilt.toDouble(), destinationTilt.toDouble(), carryTilt.toDouble(), t).toFloat()
             if (t >= 1) {
                 travelTime = 0.0
                 sameKeyKick = 0f
@@ -476,20 +519,54 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
             needsRender = true
         }
 
+        // A late frame may finish one exchange and be well into the next.
+        while (true) {
+            val current = exchange
+            if (current != null) {
+                exchangeProgress = current.progress(to)
+                needsRender = true
+                if (to < current.end) break
+                exchange = null
+                readyAt = max(readyAt, current.end)
+            }
+            val next = pendingWheel
+            if (next == null || to < readyAt) break
+            val leaving = snapshot()
+            pendingWheel = null
+            installWheel(next, readyAt)
+            exchange = Exchange(leaving, 0.0, 1, readyAt)
+            exchangeProgress = 0.0
+            needsRender = true
+        }
+
         if (needsRender) applyTransforms()
     }
 
     private fun applyTransforms() {
         // Orthographic projection needs a visible lift towards the ribbon at impact.
-        // Drop straight down by 2.25 scene units: the element view's bottom is the bay window's bottom,
-        // so the sunk ball is clipped by the view itself, never over the key caps.
-        val offsetY = strikeDepth * 0.048f + ribbonLift * 0.038f - dropDepth * 2.25f
+        val offsetY = strikeDepth * 0.048f + ribbonLift * 0.038f
         val offsetZ = -strikeDepth * 0.207f
         val nod = 0.089f * strikeDepth
-        pose = pose.copy(
+        val scale = 1 + 0.05f * max(0f, strikeDepth)
+        var live = pose.copy(
             wheel = activeWheel, spin = yaw, pitch = tilt - nod, offsetY = offsetY, offsetZ = offsetZ,
-            ink = visibleInk, lens = showsLoupe,
+            ink = visibleInk, lens = showsLoupe, scale = scale, leaving = null,
         )
+        exchange?.let {
+            // The ball's radius is one scene unit. The element view's edges clip both balls.
+            val spacing = SelectricMotion.exchangeSpacing
+            val moved = SelectricMotion.exchange(exchangeProgress) * spacing
+            val upper = (moved - spacing).toFloat()
+            val lower = moved.toFloat()
+            live = live.copy(
+                offsetY = offsetY - if (it.direction > 0) upper else lower,
+                leaving = it.other.copy(
+                    offsetY = offsetY - if (it.direction > 0) lower else upper,
+                    offsetZ = offsetZ, lens = showsLoupe, scale = scale,
+                ),
+            )
+        }
+        pose = live
         renderer.show(pose)
     }
 

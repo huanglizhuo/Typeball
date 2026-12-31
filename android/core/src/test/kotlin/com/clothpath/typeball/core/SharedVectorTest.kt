@@ -145,7 +145,7 @@ class SharedVectorTest {
         frames.forEachIndexed { i, case ->
             val k = case.getJSONArray("key")
             val key = LayoutRect(k.getDouble(0).toFloat(), k.getDouble(1).toFloat(), k.getDouble(2).toFloat(), k.getDouble(3).toFloat())
-            val frame = SelectricLayout.keyPreviewFrame(key, case.getFloat("containerWidth"), case.getFloat("barBottom"))
+            val frame = SelectricLayout.keyPreviewFrame(key, case.getFloat("containerWidth"))
             same(case.get("frame"), rect(frame), "key preview $i")
         }
     }
