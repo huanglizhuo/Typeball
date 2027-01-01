@@ -65,6 +65,9 @@
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
     <string name="learns_words">记住选过的词</string>
+    <string name="chinese_keyboard">中文键盘</string>
+    <string name="keyboard_full">全键盘</string>
+    <string name="keyboard_nine_key">九宫格</string>
     <string name="clear_learned">清除已学词语</string>
     <string name="clear_learned_confirm">再点一次确认清除</string>
     <string name="clear_learned_done">已清除</string>

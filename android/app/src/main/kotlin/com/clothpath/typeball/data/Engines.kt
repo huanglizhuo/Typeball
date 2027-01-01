@@ -10,6 +10,7 @@ import android.util.Log
 import com.clothpath.typeball.core.CandidateEngine
 import com.clothpath.typeball.core.DictionaryStatus
 import com.clothpath.typeball.core.EngineLoader
+import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.PinyinEngine
 import com.clothpath.typeball.core.RimeSession
 import com.clothpath.typeball.core.SqliteStore
@@ -74,11 +75,13 @@ object Engines {
         val settings = KeyboardSettings(app)
         val learns = settings.learnsWords
         val fuzzy = settings.fuzzyPinyin
+        // R69：九宫格方案只打中文时用，同会话的算法，免得键盘一连上就再换一次方案。
+        val nineKey = settings.nineKey && settings.language == InputLanguage.CHINESE
         thread(name = "EngineLoader") {
             val english = database?.let(::open)?.let { CandidateEngine(it, mixed = mixedWords()) }
             val engine = try {
                 NativeRimeSession.create(shared, File(app.filesDir, "Rime"))
-                    ?.let { PinyinEngine(it, learns, fuzzy) }
+                    ?.let { PinyinEngine(it, learns, fuzzy, nineKey) }
                     ?.takeIf { it.selectSchema() }
                     ?.also { it.nextTable = open(File(shared, "next.sqlite")) } // R44
             } catch (e: LinkageError) {

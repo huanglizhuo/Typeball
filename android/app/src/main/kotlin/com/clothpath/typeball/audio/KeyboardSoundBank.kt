@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
+import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.KeyboardSounds
 import com.clothpath.typeball.core.NineKey
 import com.clothpath.typeball.core.SelectricSound
@@ -125,6 +126,7 @@ class KeyboardSoundBank(context: Context) : KeyboardSounds {
             // R69: a nine-key sounds like a letter of its group; '1' is the separator key.
             ('2'..'9').forEach { put(NineKey.id(it), NineKey.groups.getValue(it)[1].toString()) }
             put(NineKey.id('1'), "apostrophe")
+            put(FunctionKeyID.clear, "delete") // 重输清掉拼音，听同退格
         }
     }
 }

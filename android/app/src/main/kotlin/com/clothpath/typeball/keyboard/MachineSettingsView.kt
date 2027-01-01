@@ -64,6 +64,8 @@ class MachineSettingsView(
 
     private val themes: RadioGroup
     private val language: RadioGroup
+    /** R69：中文键盘全键盘或九宫格。 */
+    private val chineseKeyboard: RadioGroup
     var onOpenClipboard: (() -> Unit)? = null
     /** R32.2: this view reads and writes the history setting itself. */
     private val clipboard = Clipboard(context)
@@ -172,6 +174,9 @@ class MachineSettingsView(
             }
         }
         card(R.string.section_chinese).let { group ->
+            chineseKeyboard = choices(group, R.string.chinese_keyboard, R.string.keyboard_full, R.string.keyboard_nine_key) {
+                actions.onNineKey?.invoke(it == 1)
+            }
             learnsWords = toggle(group, R.string.learns_words) { actions.onLearnsWords?.invoke(it) }
             divider(group)
             clearButton = button(group) { confirmation.tap() }
@@ -385,6 +390,7 @@ class MachineSettingsView(
         set(holdSymbols, settings.holdForSymbols)
         set(numbersOnly, settings.numberHintsOnly)
         enableNumberHints(settings.holdForSymbols)
+        select(chineseKeyboard, if (settings.nineKey) 1 else 0)
         set(learnsWords, settings.learnsWords)
         FuzzyPinyin.entries.zip(fuzzy).forEach { (group, toggle) -> set(toggle, group in settings.fuzzyPinyin) }
     }
