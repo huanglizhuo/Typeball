@@ -45,9 +45,9 @@ public final class KeyboardInputEngine {
 
     public init() {}
 
-    /// 当前页面键阵行（供 MechanicalKeyboardView.rows），语言与是否组词由控制器给出。
-    public func rows(language: InputLanguage, composing: Bool) -> [KeyRow] {
-        KeyboardLayout.rows(page: page, shift: shift, language: language, composing: composing)
+    /// 当前页面键阵行（供 MechanicalKeyboardView.rows），语言、是否组词与是否九宫格（R69）由控制器给出。
+    public func rows(language: InputLanguage, composing: Bool, nineKey: Bool = false) -> [KeyRow] {
+        KeyboardLayout.rows(page: page, shift: shift, language: language, composing: composing, nineKey: nineKey)
     }
 
     /// 控制器在上下文可能变化时调用。position 由宿主报告的内容组成（nil = 未提供），

@@ -20,6 +20,8 @@ public enum FunctionKeyID {
     public static let settings = "settings"
     /// Takes the globe socket when the system does not need its switch key.
     public static let language = "language"
+    /// R69 九宫格的“重输”：清掉未上屏的拼音。
+    public static let clear = "clear"
 }
 
 /// 一行按键：单字符键的 id 就是它输出的字符，字母 id 恒小写。
@@ -78,15 +80,20 @@ public enum KeyboardLayout {
             result[">"] = "》"
             result["［"] = "【"
             result["］"] = "】"
+            // R69.4：长按 1–9 打出该数字。
+            for digit in "123456789" { result[NineKey.id(digit)] = String(digit) }
         }
         return result
     }
 
+    /// R69：[nineKey] 只把中文的字母页换成九宫格（4 + 4 + 4 + 5 个键，槽 0…16，左列不占槽）。
     public static func rows(page: KeyboardPage, shift: ShiftState = .off,
-                            language: InputLanguage = .english, composing: Bool = false) -> [KeyRow] {
+                            language: InputLanguage = .english, composing: Bool = false,
+                            nineKey: Bool = false) -> [KeyRow] {
         let returnLabel = language == .chinese ? "返回" : "ABC"
         switch page {
         case .letters:
+            if language == .chinese, nineKey { return nineRows(composing: composing) }
             let separator = language == .chinese && composing
             return [
                 letterKeys("qwertyuiop", shift: shift),
@@ -121,5 +128,20 @@ public enum KeyboardLayout {
                           comma: "<", period: ">", extra: "\\"),
             ]
         }
+    }
+
+    /// R69.2：九宫格。'1' 组词时是分词键。
+    private static func nineRows(composing: Bool) -> [KeyRow] {
+        [
+            [(id: NineKey.id("1"), label: composing ? "分词" : "@#"), (id: NineKey.id("2"), label: "ABC"),
+             (id: NineKey.id("3"), label: "DEF"), (id: FunctionKeyID.delete, label: "⌫")],
+            [(id: NineKey.id("4"), label: "GHI"), (id: NineKey.id("5"), label: "JKL"),
+             (id: NineKey.id("6"), label: "MNO"), (id: FunctionKeyID.clear, label: "重输")],
+            [(id: NineKey.id("7"), label: "PQRS"), (id: NineKey.id("8"), label: "TUV"),
+             (id: NineKey.id("9"), label: "WXYZ"), (id: "0", label: "0")],
+            [(id: FunctionKeyID.symbols, label: "符"), (id: FunctionKeyID.numbers, label: "123"),
+             (id: FunctionKeyID.space, label: "space"), (id: FunctionKeyID.nextKeyboard, label: "切换键盘"),
+             (id: FunctionKeyID.`return`, label: "⏎")],
+        ]
     }
 }

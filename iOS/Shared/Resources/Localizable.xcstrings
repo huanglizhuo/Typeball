@@ -2255,6 +2255,29 @@
     }
    }
   },
+  "标点或读法": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Punctuation or readings"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "标点或读法"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "标点或读法"
+     }
+    }
+   }
+  },
   "校准系统键盘高度": {
    "extractionState": "manual",
    "localizations": {
@@ -2389,6 +2412,29 @@
      "stringUnit": {
       "state": "translated",
       "value": "深色"
+     }
+    }
+   }
+  },
+  "清除拼音，重输": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Clear the pinyin and retype"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "清除拼音，重输"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "清除拼音，重输"
      }
     }
    }
@@ -2665,6 +2711,29 @@
      "stringUnit": {
       "state": "translated",
       "value": "符号"
+     }
+    }
+   }
+  },
+  "符号，或分词": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Symbols, or split words"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "符号，或分词"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "符号，或分词"
      }
     }
    }

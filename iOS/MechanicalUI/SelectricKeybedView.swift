@@ -1,5 +1,10 @@
 import UIKit
 
+/// R53：铭文随键盘宽缩放；横屏用小一档的字号（R60）。
+func legendUnit(_ width: CGFloat, compactLandscape: Bool) -> CGFloat {
+    compactLandscape ? 1 : min(1.2, width / 390)
+}
+
 final class SelectricKeybedView: UIView {
     private let bay = UIView()
     private let bayMask = CAShapeLayer()
@@ -9,10 +14,12 @@ final class SelectricKeybedView: UIView {
     let element: SelectricElement
     private let glassPane = GlassPaneView()
     private let caps: [SelectricKeycapView]
+    /// R69：左列下面那一整条象牙帽，永不按下。
+    private let stripCap: SelectricKeycapView
     var sideKey = SelectricSideKey.globe {
         didSet {
+            // 藏着的侧键在排版里没有框，帽随之藏起，所以要重排。
             guard oldValue != sideKey else { return }
-            applySideKey()
             setNeedsLayout()
         }
     }
@@ -35,6 +42,8 @@ final class SelectricKeybedView: UIView {
         set { glassPane.erasing = newValue }
     }
     private(set) var secondRowCount = 9
+    /// R69：首行 4 个键的版式。
+    private(set) var nineKey = false
     private(set) var layout = SelectricLayout.Keybed.forDisplay(size: .zero)
     private var fraction: CGFloat = 0
     private var move: (from: CGFloat, to: CGFloat, start: CFTimeInterval, cue: SelectricSound?)?
@@ -65,6 +74,7 @@ final class SelectricKeybedView: UIView {
         support = UIImageView(image: plate("carrier"))
         ribbon = UIImageView(image: plate("ribbon"))
         caps = SelectricKeycapView.keybed()
+        stripCap = SelectricKeycapView.strip(sharing: caps)
         element = SelectricElement()
         super.init(frame: .zero)
         isUserInteractionEnabled = false
@@ -77,8 +87,9 @@ final class SelectricKeybedView: UIView {
         carriage.addSubview(ribbon)
         carriage.addSubview(element)
         addSubview(glassPane)
+        // R69：左列的帽在键帽下面，与 Android 的画序一样。
+        addSubview(stripCap)
         caps.forEach(addSubview)
-        applySideKey()
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -89,11 +100,7 @@ final class SelectricKeybedView: UIView {
         let dark = traitCollection.userInterfaceStyle == .dark
         guard dark != isDark else { return }
         isDark = dark
-        SelectricKeycapView.reload(caps, dark: dark)
-    }
-
-    private func applySideKey() {
-        caps[SelectricLayout.Keybed.globe].isHidden = sideKey == .hidden
+        SelectricKeycapView.reload(caps + [stripCap], dark: dark)
     }
 
     func setShiftState(_ state: ShiftState) {
@@ -103,13 +110,16 @@ final class SelectricKeybedView: UIView {
     /// R28 键面右上角的小字，按键 id。
     var hints: [String: String] = [:]
 
-    func configure(_ keys: KeyRow, secondRowCount: Int) {
+    func configure(_ keys: KeyRow, secondRowCount: Int, nineKey: Bool = false) {
         let labels = keys.isEmpty ? KeyboardLayout.rows(page: .letters).flatMap { $0 } : keys
-        if secondRowCount != self.secondRowCount {
+        if secondRowCount != self.secondRowCount || nineKey != self.nineKey {
             self.secondRowCount = secondRowCount
+            self.nineKey = nineKey
             setNeedsLayout()
             layoutIfNeeded()
         }
+        // R69：同一个槽在九宫格里可能是功能键，帽随版式换。
+        SelectricKeycapView.restyle(caps, nineKey: nineKey)
         for i in caps.indices {
             let item = labels.indices.contains(i) ? labels[i] : (id: FunctionKeyID.language, label: "英")
             caps[i].configure(id: item.id, legend: item.label, hint: hints[item.id])
@@ -120,14 +130,19 @@ final class SelectricKeybedView: UIView {
         super.layoutSubviews()
         layout = SelectricLayout.Keybed.forDisplay(
             size: bounds.size, sideKey: sideKey, secondRowCount: secondRowCount,
-            compactLandscape: compactLandscape
+            compactLandscape: compactLandscape, nineKey: nineKey
         )
-        caps[SelectricLayout.Keybed.extraRow1Key].isHidden = secondRowCount != 10
+        // R69：没有框的帽（第二排第十键、藏着的侧键、另一版式用不到的槽）在这里一并藏起：
+        // 帽自己不裁，空框时也不排子视图，不藏就会堆在左上角。
         for (i, cap) in caps.enumerated() {
             cap.frame = layout.keys.indices.contains(i) ? layout.keys[i] : .zero
-            cap.setLegendStyle(scale: layout.compactLandscape ? 1 : min(1.2, bounds.width / 390),
+            cap.isHidden = cap.frame.isEmpty
+            cap.setLegendStyle(scale: legendUnit(bounds.width, compactLandscape: layout.compactLandscape),
                                landscape: layout.compactLandscape)
         }
+        // R69：左列自己的一条帽，在键帽旁边。
+        stripCap.frame = layout.strip
+        stripCap.isHidden = stripCap.frame.isEmpty
         bay.frame = layout.bay
         let barHeight = bounds.height * 38 / 286
         let rx = openingCornerX(layout.bay, compactLandscape: layout.compactLandscape)

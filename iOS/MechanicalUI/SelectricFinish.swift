@@ -30,6 +30,10 @@ enum KeyboardColor {
     static let eraseGlass = UIColor(rgb: 0xd63428)
     static let latchOff = pair(UIColor(rgb: 0x172832), UIColor(rgb: 0x0e161c))
     static let previewInk = pair(UIColor(rgb: 0x1b2a33), UIColor(rgb: 0xf3ebdc))
+    /// R69.6 预览板九宫格字母下方的小字整组。
+    static let previewGroupInk = pair(UIColor(rgb: 0x1b2a33).withAlphaComponent(0.64), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.64))
+    /// R69.3 左列按下的那一项：比铭文淡，仍看得清。
+    static let readingHighlight = pair(UIColor(rgb: 0x19292e).withAlphaComponent(0.5), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.5))
 
     private static func inkAt(_ alpha: CGFloat) -> UIColor {
         pair(UIColor(rgb: 0x192932).withAlphaComponent(alpha), UIColor(rgb: 0xf3ebdc).withAlphaComponent(alpha))
@@ -327,10 +331,12 @@ final class SelectricKeycapView: UIView {
         case ivory, navy
         case enter = "return"
 
-        init(slot: Int) {
+        init(slot: Int, nineKey: Bool = false) {
+            // R69：九宫格的功能键在 3、7、12、13、15，回车在 16。
+            let navy = nineKey ? [3, 7, 12, 13, 15] : [19, 27, 28, 29]
             switch slot {
-            case 19, 27, 28, 29: self = .navy
-            case 31: self = .enter
+            case nineKey ? 16 : 31: self = .enter
+            case let index where navy.contains(index): self = .navy
             default: self = .ivory
             }
         }
@@ -364,6 +370,18 @@ final class SelectricKeycapView: UIView {
         }
     }
 
+    /// R69：左列下面那一整条象牙帽，永不按下；与键帽共用一份图。
+    static func strip(sharing caps: [SelectricKeycapView]) -> SelectricKeycapView {
+        SelectricKeycapView(shape: .ivory, frames: caps.first { $0.shape == .ivory }?.frames ?? [])
+    }
+
+    /// R69：换版式时整套帽按新槽位换形状，同一形状的帽共用一份图。
+    static func restyle(_ caps: [SelectricKeycapView], nineKey: Bool) {
+        var cache: [Shape: [UIImage]] = [:]
+        for cap in caps where cache[cap.shape] == nil { cache[cap.shape] = cap.frames }
+        for (slot, cap) in caps.enumerated() { cap.setShape(Shape(slot: slot, nineKey: nineKey), from: cache) }
+    }
+
     /// 换外观：整套键帽换图，旧的一套随赋值释放。
     static func reload(_ caps: [SelectricKeycapView], dark: Bool) {
         var cache: [Shape: [UIImage]] = [:]
@@ -373,7 +391,8 @@ final class SelectricKeycapView: UIView {
         }
     }
 
-    private let shape: Shape
+    /// R69：帽的形状跟槽位走；换了形状图与字色一起换。
+    private var shape: Shape
     private(set) var frames: [UIImage]
 
     private func show(_ new: [UIImage]) {
@@ -381,6 +400,16 @@ final class SelectricKeycapView: UIView {
         frameIndex = -1
         setNeedsLayout()
         updateTravel()
+    }
+
+    /// R69：同一个槽在九宫格里可能是功能键，帽随版式换，字色也跟着换。
+    private func setShape(_ new: Shape, from cache: [Shape: [UIImage]]) {
+        guard new != shape, let images = cache[new] else { return }
+        shape = new
+        show(images)
+        let ink = new == .ivory ? KeyboardColor.letterLegend : KeyboardColor.functionLegend
+        if currentKeyID != FunctionKeyID.space { label.textColor = ink }
+        icon.tintColor = ink
     }
     private let lower = UIImageView()
     private let upper = UIImageView()
@@ -477,7 +506,9 @@ final class SelectricKeycapView: UIView {
         currentLegend = legend
         icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(weight: .medium)) }
         label.text = symbol == nil ? legend : nil
-        if id == FunctionKeyID.space { label.textColor = KeyboardColor.spaceLegend }
+        // R69：同一个槽随版式换键（如 14 在九宫格是空格），字色按这次的键与帽重取。
+        label.textColor = id == FunctionKeyID.space ? KeyboardColor.spaceLegend
+            : (shape == .ivory ? KeyboardColor.letterLegend : KeyboardColor.functionLegend)
         setNeedsLayout()
     }
 
