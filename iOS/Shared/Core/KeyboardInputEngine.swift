@@ -45,20 +45,6 @@ public final class KeyboardInputEngine {
 
     public init() {}
 
-    /// R28 试打页的字母先上屏、长按时间到才换成符号：Shift 要退回打字母之前。
-    struct ShiftMemory {
-        let shift: ShiftState, autoShift: Bool, typedWhileHeld: Bool, spentPosition: String?
-    }
-    var shiftMemory: ShiftMemory {
-        get { ShiftMemory(shift: shift, autoShift: autoShift, typedWhileHeld: typedWhileHeld, spentPosition: spentPosition) }
-        set {
-            shift = newValue.shift
-            autoShift = newValue.autoShift
-            typedWhileHeld = newValue.typedWhileHeld
-            spentPosition = newValue.spentPosition
-        }
-    }
-
     /// 当前页面键阵行（供 MechanicalKeyboardView.rows），语言与是否组词由控制器给出。
     public func rows(language: InputLanguage, composing: Bool) -> [KeyRow] {
         KeyboardLayout.rows(page: page, shift: shift, language: language, composing: composing)

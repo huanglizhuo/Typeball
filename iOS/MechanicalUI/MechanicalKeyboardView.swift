@@ -67,8 +67,6 @@ public final class MechanicalKeyboardView: UIView {
         set { selectric.compactLandscape = newValue }
     }
     var onSymbolHold: (() -> Void)?
-    /// 试打页的字母触底时就已上屏，长按到时间要把它换成符号。
-    var onSymbolReplace: ((String) -> Void)?
     /// R29 在 ⌫ 上左滑：选中几个词；结束时删掉（true）或放弃。
     var onWordDelete: ((Int) -> Void)?
     var onWordDeleteEnd: ((Bool) -> Void)?
@@ -93,7 +91,6 @@ public final class MechanicalKeyboardView: UIView {
         didSet { rebuildAccessibilityElements() }
     }
 
-    public var confirmsAtImpact = false
     public let inputModeButton = UIButton(type: .custom)
 
     private var sideKey = SelectricSideKey.globe
@@ -846,9 +843,6 @@ public final class MechanicalKeyboardView: UIView {
                 selectricElement.preview(symbol, at: CACurrentMediaTime(), anyWheel: true)
                 stroke.symbol = symbol
                 startDisplayLink()
-            } else if confirmsAtImpact {
-                strikeSymbol(symbol)
-                onSymbolReplace?(symbol)
             }
         }
     }
@@ -1021,11 +1015,6 @@ public final class MechanicalKeyboardView: UIView {
                 if let impact = stroke.impact {
                     stroke.impact = nil
                     impact()
-                }
-                if confirmsAtImpact, !stroke.isProgrammatic, !stroke.keyCommitted,
-                   !stroke.inCursorMode, !stroke.repeatFired, stroke.keyID != FunctionKeyID.space,
-                   stroke.keyID != FunctionKeyID.delete {
-                    commitKey(stroke)
                 }
                 if stroke.isProgrammatic {
                     stroke.released = true

@@ -284,12 +284,8 @@ final class ControllerTests: XCTestCase {
         XCTAssertEqual(buffer.text, "你、", "顿号打断拼音")
         XCTAssertEqual(container.candidateBar.preedit, "")
 
-        // 中文长按 m 对应数字页的 ？，先上屏字母再换掉。
-        press("m")
+        // 中文长按 m 对应数字页的 ？。
         XCTAssertEqual(KeyboardLayout.holdSymbols(language: .chinese)["m"], "？")
-        container.keyboardView.onSymbolReplace?("？")
-        XCTAssertEqual(buffer.text, "你、？")
-        XCTAssertTrue(container.candidateBar.preedit.isEmpty)
 
         // 英文数字页的直撇号与双引号原样上屏。
         start("a", language: .english)
@@ -535,7 +531,6 @@ final class ControllerTests: XCTestCase {
 
     func testImpactDeleteUsingUpPinyinStopsRepeatUntilNextContact() {
         start("正文", language: .chinese)
-        XCTAssertFalse(container.keyboardView.confirmsAtImpact)
         press("n")
         XCTAssertEqual(container.candidateBar.preedit, "n")
         container.keyboardView.onKeyContact?("delete")

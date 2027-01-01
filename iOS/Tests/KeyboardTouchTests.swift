@@ -1484,7 +1484,6 @@ final class HoldAndWordDeleteTests: XCTestCase {
 
     func testTrialPageReplacesTheLetterAlreadyEntered() {
         start("Hi", host: .inAppDemo)
-        XCTAssertFalse(view.confirmsAtImpact)
         press("shift")
         hold("q")
         XCTAssertEqual(buffer.text, "Hi1")
