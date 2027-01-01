@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Typeball — 灵感源自 IBM Selectric 的机械字球输入法</title>
-  <meta name="description" content="Typeball 是一款灵感源自 IBM Selectric 球式打字机的机械输入法，支持 iOS 与 Android。每按一键，字球旋转、敲击、右移一格；左右拖拽字球即可精准移动光标。完全离线，不上传输入内容。">
+  <meta name="description" content="Typeball 是一款灵感源自 IBM Selectric 球式打字机的离线机械输入法，支持 iOS 与 Android。四颗真实可换金属字球、滑动光学放大镜窗、拖拽字球 1:1 移动光标、48 kHz 逐键采样。完全离线，不上传输入内容。">
   <meta property="og:title" content="Typeball — 机械字球输入法">
-  <meta property="og:description" content="每按一键，字球旋转敲击；左右拖拽字球，精准移动光标。支持 iOS 与 Android，完全离线保护隐私。">
+  <meta property="og:description" content="四颗真实可换金属字球、滑动光学放大镜窗、拖拽字球精准移动光标。支持 iOS 与 Android，完全离线保护隐私。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://typeball.clothpath.com/">
   <meta property="og:image" content="https://typeball.clothpath.com/assets/og-icon.png">
@@ -39,9 +39,9 @@
             <span class="dot"></span>
             <span data-i18n="hero_eyebrow">iOS &amp; Android · 离线机械字球输入法</span>
           </div>
-          <h1 data-i18n="hero_title">每一次击键，<br>都是一次<span class="accent">机械敲击</span></h1>
+          <h1 data-i18n="hero_title">每一次击键，<br>都是<span class="accent">真实机械</span></h1>
           <p class="hero-lead" data-i18n="hero_lead">
-            灵感源自经典的 IBM Selectric 球式打字机。按下按键，字球旋转到对应字母、向前敲击、再右移一格；按住字球左右拖拽，就能顺滑精准地移动光标。
+            灵感源自经典的 IBM Selectric 球式打字机。按下按键，金属字球在滑动光学放大镜窗后旋转、敲击、右移一格；切大小写、数字或符号真实沉降换球；直接拖拽字球就能 1:1 移动光标。
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" href="#download" data-i18n="cta_ios">
@@ -73,30 +73,54 @@
               <img src="/assets/typeball-mechanics.gif" alt="Typeball 球形字头打字动画">
             </video>
           </div>
-          <div class="visual-caption" data-i18n="hero_video_caption">实机渲染 · 字球旋转与敲击过程</div>
+          <div class="visual-caption" data-i18n="hero_video_caption">实机录制 · 滑动玻璃窗与 3D 金属字球</div>
         </div>
       </div>
     </section>
 
     <section class="section interactive-section" id="interactive">
       <div class="container">
-        <div class="section-head">
-          <span class="kicker" data-i18n="demo_kicker">LIVE DEMO</span>
-          <h2 data-i18n="demo_title">亲手试试：敲击字球，拖拽移动光标</h2>
-          <p data-i18n="demo_desc">点击下方键帽触发字球旋转敲击，或者直接按住金属字球左右拖动，感受 1:1 的精准光标定位。</p>
+        <div class="section-head row-between">
+          <div>
+            <span class="kicker" data-i18n="demo_kicker">LIVE DEMO</span>
+            <h2 data-i18n="demo_title">在线试打台：四颗字球、滑动放大镜与手势</h2>
+            <p data-i18n="demo_desc">体验与 App 一致的机械逻辑：切换 Shift / ?123 / =\< 观察真实沉降换球，直接拖拽字球移动光标，长按字母直出数字符号，或按住退格左滑删整词。</p>
+          </div>
+          <div class="demo-controls" role="toolbar" aria-label="Workbench options">
+            <div class="segmented" role="tablist" aria-label="Keyboard finish">
+              <button class="seg-btn active" data-demo-theme="light" type="button" data-i18n="theme_light">象牙白</button>
+              <button class="seg-btn" data-demo-theme="dark" type="button" data-i18n="theme_dark">石墨黑</button>
+            </div>
+            <button class="ctrl-pill active" id="loupeToggle" type="button" aria-pressed="true" data-i18n="ctrl_loupe">放大镜</button>
+            <button class="ctrl-pill active" id="soundToggle" type="button" aria-pressed="true" data-i18n="ctrl_sound">机械音</button>
+          </div>
         </div>
 
-        <div class="workbench" id="typeballDemo">
+        <div class="workbench" id="typeballDemo" data-theme="light">
           <div class="paper-window">
             <div class="paper-header">
               <span class="paper-label" data-i18n="demo_paper_label">稿纸 · 实时输入</span>
-              <span class="cursor-readout" id="cursorReadout">COL 13 / 13</span>
+              <div class="paper-meta">
+                <span class="wheel-readout" id="wheelReadout">WHEEL · UPPER</span>
+                <span class="cursor-readout" id="cursorReadout">COL 13 / 13</span>
+                <button class="paper-reset" id="paperReset" type="button" data-i18n="key_reset">重置</button>
+              </div>
             </div>
             <div class="paper-line" id="paperLine" aria-live="polite"></div>
             <div class="paper-ruler" aria-hidden="true"></div>
           </div>
 
-          <div class="selectric-bay-shell">
+          <!-- Authentic Typeball Selectric Chassis (Candidate Well + Trimmed Bay + Sliding Glass Pane + 4-Row Keybed) -->
+          <div class="chassis" id="selectricChassis">
+            <!-- Recessed Candidate / Status Strip -->
+            <div class="candidate-well" id="candidateWell" aria-live="polite">
+              <div class="cand-gear" aria-hidden="true">⚙</div>
+              <div class="cand-slots" id="candSlots">
+                <span class="cand-status" id="candStatus" data-i18n="cand_idle">拖拽金属字球或按住空格滑动，可 1:1 移动光标</span>
+              </div>
+            </div>
+
+            <!-- Trimmed Portrait Mechanical Bay (368:40) with Sliding Bevelled Glass Pane -->
             <div class="selectric-bay" id="carriageRail">
               <img class="bay-track" src="/assets/selectric/window-track.png" alt="" aria-hidden="true" draggable="false">
               <div
@@ -111,59 +135,26 @@
                 <img class="carriage-layer carriage-ribbon" id="carriageRibbon" src="/assets/selectric/window-ribbon.png" alt="" aria-hidden="true" draggable="false">
                 <div class="element-slot" id="elementSlot">
                   <canvas class="ball-canvas" id="ballCanvas" aria-hidden="true"></canvas>
-                  <canvas class="loupe-canvas" id="loupeCanvas" aria-hidden="true"></canvas>
+                  <canvas class="lens-edge-canvas" id="lensEdgeCanvas" aria-hidden="true"></canvas>
                   <img class="ball-img" id="ballImg" src="/assets/ball.png" alt="Selectric typeball" draggable="false">
                 </div>
               </div>
+              <canvas class="glass-pane-canvas" id="glassPaneCanvas" aria-hidden="true"></canvas>
             </div>
+
             <div class="bay-badge-row" aria-hidden="true">
-              <img class="bay-badge" src="/assets/selectric/badge.jpg" alt="TYPEBALL" draggable="false">
+              <span class="bay-nameplate">TYPEBALL</span>
             </div>
+
+            <!-- Key Preview Popover (R20 / R28) -->
+            <div class="key-preview" id="keyPreview" aria-hidden="true"></div>
+
+            <!-- Dynamic 4-Row Mechanical Keybed (aligned with KeyboardLayout.swift) -->
+            <div class="keybed" id="miniKeyboard" role="group" aria-label="Interactive Typeball mechanical keyboard"></div>
           </div>
 
           <div class="demo-tip" data-i18n="demo_tip">
-            提示：按住上方球形字头左右拖拽可移动光标，也可以直接点击按键或使用实体键盘输入。
-          </div>
-
-          <div class="mini-keyboard" id="miniKeyboard" role="group" aria-label="Interactive mechanical keys">
-            <div class="key-row">
-              <button class="mkey" data-key="Q" type="button">Q</button>
-              <button class="mkey" data-key="W" type="button">W</button>
-              <button class="mkey" data-key="E" type="button">E</button>
-              <button class="mkey" data-key="R" type="button">R</button>
-              <button class="mkey" data-key="T" type="button">T</button>
-              <button class="mkey" data-key="Y" type="button">Y</button>
-              <button class="mkey" data-key="U" type="button">U</button>
-              <button class="mkey" data-key="I" type="button">I</button>
-              <button class="mkey" data-key="O" type="button">O</button>
-              <button class="mkey" data-key="P" type="button">P</button>
-            </div>
-            <div class="key-row">
-              <button class="mkey" data-key="A" type="button">A</button>
-              <button class="mkey" data-key="S" type="button">S</button>
-              <button class="mkey" data-key="D" type="button">D</button>
-              <button class="mkey" data-key="F" type="button">F</button>
-              <button class="mkey" data-key="G" type="button">G</button>
-              <button class="mkey" data-key="H" type="button">H</button>
-              <button class="mkey" data-key="J" type="button">J</button>
-              <button class="mkey" data-key="K" type="button">K</button>
-              <button class="mkey" data-key="L" type="button">L</button>
-            </div>
-            <div class="key-row">
-              <button class="mkey" data-key="Z" type="button">Z</button>
-              <button class="mkey" data-key="X" type="button">X</button>
-              <button class="mkey" data-key="C" type="button">C</button>
-              <button class="mkey" data-key="V" type="button">V</button>
-              <button class="mkey" data-key="B" type="button">B</button>
-              <button class="mkey" data-key="N" type="button">N</button>
-              <button class="mkey" data-key="M" type="button">M</button>
-              <button class="mkey" data-key="!" type="button">!</button>
-            </div>
-            <div class="key-row">
-              <button class="mkey wide" data-key=" " type="button" data-i18n="key_space">空格</button>
-              <button class="mkey action" data-key="BACKSPACE" type="button" data-i18n="key_backspace">⌫ 删除</button>
-              <button class="mkey action" data-key="RESET" type="button" data-i18n="key_reset">重置</button>
-            </div>
+            提示：支持实体键盘直接敲击 · 长按字母键出角标数字符号 · 按住 ⌫ 左滑删整词 · 按住空格或金属字球左右拖拽移光标
           </div>
         </div>
       </div>
@@ -179,33 +170,33 @@
         <div class="feature-grid">
           <article class="card">
             <div class="card-num">01</div>
-            <h3 data-i18n="f1_title">球形字头敲击动画</h3>
-            <p data-i18n="f1_desc">由 Blender 精心建模与烘焙的金属字球。每敲击一个按键，字球迅速旋转至对应字符，完成敲击动作并随输入节奏右移。</p>
+            <h3 data-i18n="f1_title">四颗金属字球 · 真实沉降换球</h3>
+            <p data-i18n="f1_desc">由 Blender 建模烘焙的大写、小写、数字、符号四颗独立字球。切页或大小写时，字球真实下沉换球再升起，敲击的字模在滑动光学放大镜窗下呈现温暖象牙高光。</p>
           </article>
           <article class="card">
             <div class="card-num">02</div>
-            <h3 data-i18n="f2_title">拖拽字球移动光标</h3>
-            <p data-i18n="f2_desc">除了按住空格滑动，你还可以直接拖拽球形字头左右滑动，配合放大镜视野，在手机小屏幕上也能精确落点光标。</p>
+            <h3 data-i18n="f2_title">拖拽字球，1:1 移动光标</h3>
+            <p data-i18n="f2_desc">除了按住空格滑动，直接按住滑动玻璃窗里的金属字球左右拖拽即可 1:1 精准落点光标，字球同步静默转向光标前的字符。</p>
           </article>
           <article class="card">
             <div class="card-num">03</div>
             <h3 data-i18n="f3_title">中文拼音与英文混输</h3>
-            <p data-i18n="f3_desc">内置 librime 引擎与裁剪优化的万象词库。支持拼写容错（如 zhogn）、独立开关模糊音，中文模式下也能直接输入英文词。</p>
+            <p data-i18n="f3_desc">内置 librime 引擎与裁剪优化的万象词库。支持拼写容错（如 zhogn）、独立开关模糊音、可展开候选网格，中文模式下也能直接输入英文词。</p>
           </article>
           <article class="card">
             <div class="card-num">04</div>
-            <h3 data-i18n="f4_title">英文纠错与一键撤回</h3>
-            <p data-i18n="f4_desc">按空格时自动修正有把握的拼写错误；紧接着按下退格键即可立刻恢复原词，不打断你的打字心流。</p>
+            <h3 data-i18n="f4_title">英文即时提交与一键撤回</h3>
+            <p data-i18n="f4_desc">点选英文候选即时完整上屏，按空格自动修正有把握的拼写错误；紧接着按退格键或点恢复即可立刻撤回原词，不打断打字心流。</p>
           </article>
           <article class="card">
             <div class="card-num">05</div>
-            <h3 data-i18n="f5_title">机械声音、震动与手势</h3>
-            <p data-i18n="f5_desc">真实采样的机械按键音、触感震动与按键预览均可单独开关。支持长按字母出符号、按住退格左滑删整词。</p>
+            <h3 data-i18n="f5_title">48 kHz 机械音与效率手势</h3>
+            <p data-i18n="f5_desc">逐键真实采样机械音效、触感震动、按键预览与放大镜均可单独开关。支持长按字母直出数字符号、按住退格左滑删整词，试打台还可重播与分享稿纸图片。</p>
           </article>
           <article class="card">
             <div class="card-num">06</div>
             <h3 data-i18n="f6_title">完全离线，严守隐私</h3>
-            <p data-i18n="f6_desc">输入内容永不上传。Android 版无联网权限；iOS「完全访问」仅用于跨 App 声音、同步设置与一键粘贴，不开也能正常打字。</p>
+            <p data-i18n="f6_desc">输入内容永不上传，密码框自动停靠字球、隐藏按键预览。Android 版无联网权限；iOS「完全访问」仅用于跨 App 声音、同步设置与一键粘贴，不开也能打字。</p>
           </article>
         </div>
       </div>
@@ -219,8 +210,8 @@
             <h2 data-i18n="scr_title">浅色象牙白与深色石墨黑</h2>
           </div>
           <div class="segmented" role="tablist" aria-label="Theme preview">
-            <button class="seg-btn active" data-theme-preview="light" type="button" data-i18n="theme_light">浅色</button>
-            <button class="seg-btn" data-theme-preview="dark" type="button" data-i18n="theme_dark">深色</button>
+            <button class="seg-btn active" data-theme-preview="light" type="button" data-i18n="theme_light">象牙白</button>
+            <button class="seg-btn" data-theme-preview="dark" type="button" data-i18n="theme_dark">石墨黑</button>
           </div>
         </div>
 
