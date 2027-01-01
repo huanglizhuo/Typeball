@@ -175,7 +175,7 @@ class KeyboardDarkTest {
     @Test
     fun onlyTheSetInUseIsHeld() {
         val page = open(KeyboardTheme.LIGHT)
-        fun held() = (Art.cached + SelectricKeycap.cached).filter { "/window-" !in it }
+        fun held() = (Art.cached + SelectricKeycap.cached).filter { "/window-" !in it && "/nameplate" !in it }
         waitFor(page, "light art") { held().any { "/key-ivory" in it } }
         page.onActivity { it.container.actions.onTheme!!.invoke(KeyboardTheme.DARK) }
         waitFor(page, "dark art") { held().any { "/dark/key-ivory" in it } && held().any { "/dark/housing" in it } }

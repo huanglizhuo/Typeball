@@ -28,9 +28,6 @@ enum KeyboardColor {
     static let latchOn = UIColor(rgb: 0xff833d)
     static let latchOff = pair(UIColor(rgb: 0x172832), UIColor(rgb: 0x0e161c))
     static let previewInk = pair(UIColor(rgb: 0x1b2a33), UIColor(rgb: 0xf3ebdc))
-    /// R60 底沿压印与它下面的高光。
-    static let engraving = pair(UIColor(rgb: 0x8d8476), UIColor(rgb: 0x6a7074))
-    static let engravingLip = pair(UIColor.white.withAlphaComponent(0.55), UIColor.black.withAlphaComponent(0.8))
 
     private static func inkAt(_ alpha: CGFloat) -> UIColor {
         pair(UIColor(rgb: 0x192932).withAlphaComponent(alpha), UIColor(rgb: 0xf3ebdc).withAlphaComponent(alpha))
@@ -75,6 +72,9 @@ final class SelectricChassisView: UIView {
     }
 
     private var housingImage: UIImage?
+    /// R61 深浅色共用一张。
+    private let nameplate = TypewriterSkin.artwork("nameplate", extension: "png")
+        .flatMap { UIImage(contentsOfFile: $0.path) }
     private let rim = CAGradientLayer()
     private let well = SelectricCandidateWell()
     private var keybedLayout: SelectricLayout.Keybed?
@@ -91,7 +91,7 @@ final class SelectricChassisView: UIView {
             || keybedLayout?.bay != keybed.bay
             || keybedLayout?.compactLandscape != keybed.compactLandscape
             || keybedLayout?.trimmed != keybed.trimmed
-            || keybedLayout?.engravingBaseline != keybed.engravingBaseline
+            || keybedLayout?.nameplate != keybed.nameplate
         keybedLayout = keybed
         barHeight = metrics.bar.height
         castingHeight = metrics.casting.height
@@ -141,19 +141,8 @@ final class SelectricChassisView: UIView {
             } else {
                 drawBands(image, bed, into: context)
                 if bed.trimmed { drawTrimmedBay(image, bed, into: context) }
-                if let baseline = bed.engravingBaseline { drawEngraving(baseline: bedTop + baseline) }
+                if let plate = bed.nameplate { nameplate?.draw(in: plate.offsetBy(dx: 0, dy: bedTop)) }
             }
-        }
-    }
-
-    /// R60 铭牌：机身底沿的同色压印，高光在下 0.6 pt。
-    private func drawEngraving(baseline: CGFloat) {
-        let font = UIFont.systemFont(ofSize: 7.5 * min(1.2, bounds.width / 390), weight: .heavy)
-        for (color, drop) in [(KeyboardColor.engravingLip, CGFloat(0.6)), (KeyboardColor.engraving, 0)] {
-            let text = NSAttributedString(string: "TYPEBALL", attributes: [
-                .font: font, .kern: 2, .foregroundColor: color.resolvedColor(with: traitCollection)])
-            // 字距也加在末字后面，居中时去掉。
-            text.draw(at: CGPoint(x: (bounds.width - text.size().width + 2) / 2, y: baseline - font.ascender + drop))
         }
     }
 

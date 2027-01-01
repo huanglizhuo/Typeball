@@ -1,7 +1,5 @@
 package com.clothpath.typeball.keyboard
 
-import android.os.Build
-import android.graphics.Typeface
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -41,6 +39,8 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     private val rect = RectF()
     private val paneRect = RectF()
     private val pane = GlassPane()
+    /** R61: one picture for both modes. */
+    private val nameplate by lazy { Art.load(context, "nameplate") }
 
     var colors = KeyboardColors.LIGHT
         set(value) {
@@ -262,27 +262,13 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
             pane.draw(canvas, bounds.left, bounds.top)
         }
         val keys = keybed.keys
-        drawEngraving(canvas)
+        keybed.nameplate?.let {
+            rect.set(it, density)
+            canvas.drawArt(nameplate, rect, paint)
+        }
         // R53: text and icons follow the width, against the 390 pt reference.
         val unit = if (keybed.compactLandscape) 1f else min(1.2f, width / density / 390)
         caps.forEachIndexed { index, cap -> cap.draw(canvas, keys[index], density, unit, keybed.compactLandscape) }
-    }
-
-    private val engraving = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.SANS_SERIF, 800, false) else Typeface.DEFAULT_BOLD
-        textAlign = Paint.Align.CENTER
-    }
-
-    /** R60: the name, debossed in the casting's colour under the last row. */
-    private fun drawEngraving(canvas: Canvas) {
-        val baseline = keybed.engravingY ?: return
-        val points = 7.5f * min(1.2f, width / density / 390)
-        engraving.textSize = points * density
-        engraving.letterSpacing = 2 / points
-        engraving.color = colors.markHighlight
-        canvas.drawText("TYPEBALL", width / 2f, (baseline + 0.6f) * density, engraving)
-        engraving.color = colors.mark
-        canvas.drawText("TYPEBALL", width / 2f, baseline * density, engraving)
     }
 }
 

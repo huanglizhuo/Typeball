@@ -103,7 +103,6 @@ final class SelectricLayoutTests: XCTestCase {
             (320, 568, 0), (360, 780, 34), (375, 667, 0), (375, 812, 34),
             (390, 844, 34), (412, 915, 34), (430, 932, 34)
         ]
-        var sawEngravingAfterBands = false, sawNoneAfterBands = false
         for (w, screenH, safe) in phones {
             let body = SelectricLayout.phoneHeight(width: w, screenHeight: screenH)
             let total = body + safe
@@ -116,16 +115,15 @@ final class SelectricLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(bed.keys[0].minY - bed.bay.height, 3.5 * sy - 0.001)
             let unit = min(bed.bay.height / 56, bed.bay.width / 368)
             XCTAssertGreaterThanOrEqual(unit, 0.85 * min(sy, sx) - 0.0001)
-            let maxPitch = ((64 + 4 * 53) * sy - (0.85 * min(sy, sx) * 56 + 3.5 * sy)) / 4
-            if pitch < 53 - 0.0001 {
+            let maxPitch = ((71 + 4 * 52.5) * sy - (0.85 * min(sy, sx) * 56 + 3.5 * sy)) / 4
+            // R61：矮屏首行让位给行距 51。
+            let wanted = sy < 1 ? max(51, 52.5 * sy) : 52.5 * sy
+            if pitch < wanted - 0.0001 {
                 XCTAssertEqual(pitch, maxPitch, accuracy: 0.001, "width \(w)")
             } else {
-                XCTAssertEqual(pitch, max(53, 53 * sy), accuracy: 0.001)
+                XCTAssertEqual(pitch, wanted, accuracy: 0.001)
             }
-            if w == 390 { XCTAssertEqual(pitch, 53, accuracy: 0.001) }
-            if bed.usesVerticalBands {
-                if bed.engravingBaseline != nil { sawEngravingAfterBands = true } else { sawNoneAfterBands = true }
-            }
+            if w == 390 { XCTAssertEqual(pitch, 52.5, accuracy: 0.001) }
             for fraction in [CGFloat(-1), 0, 0.5, 1, 2] {
                 let c = bed.carriage(at: fraction), e = bed.elementFrame
                 let ballInBed = CGRect(x: bed.bay.minX + c.minX + e.minX,
@@ -138,7 +136,6 @@ final class SelectricLayoutTests: XCTestCase {
                 XCTAssertLessThanOrEqual(ballInBed.maxX, bed.bay.maxX + 0.001)
             }
         }
-        XCTAssertTrue(sawEngravingAfterBands && sawNoneAfterBands)
     }
 
     func testLandscapeAndIPadKeybedGeometryUnchanged() {
@@ -160,10 +157,10 @@ final class SelectricLayoutTests: XCTestCase {
                     XCTAssertEqual(bed.slotRanges, SelectricLayout.Keybed.slotRanges(secondRowCount: secondRowCount))
                     XCTAssertEqual(bed.slotRanges[3], [28, 32, 29, 30, 33, 31])
                     for r in 0..<4 {
-                        XCTAssertEqual(bed.rows[r].height, 53 * sy, accuracy: 0.0001)
+                        XCTAssertEqual(bed.rows[r].height, 52.5 * sy, accuracy: 0.0001)
                         for slot in bed.slotRanges[r] where !bed.keys[slot].isEmpty {
-                            XCTAssertEqual(bed.keys[slot].minY, (64 + CGFloat(r) * 53) * sy, accuracy: 0.0001)
-                            XCTAssertEqual(bed.keys[slot].height, 47.3 * sy, accuracy: 0.0001)
+                            XCTAssertEqual(bed.keys[slot].minY, (71 + CGFloat(r) * 52.5) * sy, accuracy: 0.0001)
+                            XCTAssertEqual(bed.keys[slot].height, 43.5 * sy, accuracy: 0.0001)
                         }
                     }
                 }
@@ -345,8 +342,8 @@ final class SelectricLayoutTests: XCTestCase {
         XCTAssertEqual(bed.bay.size, CGSize(width: 368, height: 56))
         XCTAssertEqual(bed.bay.minX + bed.carriage(at: 0).midX, 52, accuracy: 0.001)
         XCTAssertEqual(bed.bay.minX + bed.carriage(at: 1.0 / 18).midX, 67.8889, accuracy: 0.001)
-        XCTAssertEqual(bed.keys[0].midY + layout.bar.height, 125.65, accuracy: 0.001)
-        XCTAssertEqual(bed.keys[30].midY + layout.bar.height, 284.65, accuracy: 0.001)
+        XCTAssertEqual(bed.keys[0].midY + layout.bar.height, 130.75, accuracy: 0.001)
+        XCTAssertEqual(bed.keys[30].midY + layout.bar.height, 288.25, accuracy: 0.001)
         // R60: the bottom row is 1.4, 1, 1, 3.9, 1, 1.7 columns.
         let column = 362.7 / 9.88
         XCTAssertEqual(bed.keys[30].midX, (390 - 10 * column) / 2 + 5.35 * column, accuracy: 0.001)
@@ -533,13 +530,13 @@ final class SelectricLayoutTests: XCTestCase {
 
 
     func testCompressedGapBandsHaveNoEnamelSeam() throws {
-        // SE has no room for the engraving; 375x812 keeps it at a reduced gap. Measure the enamel
+        // SE has no room for the nameplate; 375x812 keeps it at a reduced gap. Measure the enamel
         // gap (bay bottom to row-0 top cap) on 8 px columns at scale 3.
-        for (w, sh, safe, expectEngraving) in [(375.0, 667.0, 0.0, false), (375.0, 812.0, 34.0, true)] {
+        for (w, sh, safe, expectPlate) in [(375.0, 667.0, 0.0, false), (375.0, 812.0, 34.0, true)] {
             let body = SelectricLayout.phoneHeight(width: w, screenHeight: sh)
             let metrics = SelectricLayout(size: CGSize(width: w, height: body + safe), clearance: safe)
             let kb = SelectricLayout.Keybed(size: metrics.bed.size, sideKey: .language)
-            XCTAssertEqual(kb.engravingBaseline != nil, expectEngraving)
+            XCTAssertEqual(kb.nameplate != nil, expectPlate)
             let chassis = SelectricChassisView()
             chassis.frame = CGRect(origin: .zero, size: metrics.casting.size)
             chassis.setGeometry(metrics, keybed: kb)
@@ -1327,7 +1324,7 @@ final class SlidingWindowAlignmentTests: XCTestCase {
             let bed = SelectricLayout.Keybed.forDisplay(size: layout.bed.size, sideKey: .globe, secondRowCount: 9,
                                                         compactLandscape: layout.landscapeCompact)
             XCTAssertTrue(bed.compactLandscape)
-            XCTAssertNil(bed.engravingBaseline)
+            XCTAssertNil(bed.nameplate)
             XCTAssertTrue(bed.usesVerticalBands)
             let slot = bed.candidateSlot
             XCTAssertEqual(bed.keys[9].maxX, bed.bay.maxX, accuracy: 0.01)
@@ -1349,19 +1346,47 @@ final class SlidingWindowAlignmentTests: XCTestCase {
         }
     }
 
-    /// R60：压印在末行下方，整个字高都不碰键、不出底沿。
-    func testEngravingStaysClearOfTheLastRow() {
-        for (w, screenH, safe) in [(320, 568, 0), (390, 844, 34), (440, 956, 34)] as [(CGFloat, CGFloat, CGFloat)] {
-            let size = SelectricLayout(size: CGSize(width: w, height: SelectricLayout.phoneHeight(width: w, screenHeight: screenH) + safe), clearance: safe).bed.size
-            let bed = SelectricLayout.Keybed.forDisplay(size: size)
-            guard let baseline = bed.engravingBaseline else {
-                XCTAssertLessThan(size.height - bed.keys[31].maxY, 14, "width \(w)")
-                continue
-            }
-            let font = UIFont.systemFont(ofSize: 7.5 * min(1.2, w / 390), weight: .heavy)
-            XCTAssertGreaterThan(baseline - font.capHeight, bed.keys[31].maxY + 2, "width \(w)")
-            XCTAssertLessThan(baseline, size.height, "width \(w)")
+    /// R61 390 × 286 基准键床：裁矮后开口 48、首行 63、行距 54.5、键高 45.5、末行底 272；裁前 56、71、52.5、43.5、272。
+    func testReferenceRowsAndNameplate() {
+        let size = CGSize(width: 390, height: 286)
+        for (bed, bay, first, pitch) in [(SelectricLayout.Keybed.forDisplay(size: size), 48.0, 63.0, 54.5),
+                                         (SelectricLayout.Keybed(size: size), 56.0, 71.0, 52.5)] as [(SelectricLayout.Keybed, CGFloat, CGFloat, CGFloat)] {
+            XCTAssertEqual(bed.bay.height, bay, accuracy: 0.001)
+            XCTAssertEqual(bed.keys[0].minY, first, accuracy: 0.001)
+            for r in 0..<4 { XCTAssertEqual(bed.rows[r].height, pitch, accuracy: 0.001) }
+            for slot in [0, 10, 19, 30] { XCTAssertEqual(bed.keys[slot].height, pitch - 9, accuracy: 0.001) }
+            XCTAssertEqual(bed.keys[31].maxY, 272, accuracy: 0.001)
+            let plate = bed.nameplate
+            XCTAssertEqual(plate?.width ?? 0, 152.0 / 3, accuracy: 0.001)
+            XCTAssertEqual(plate?.height ?? 0, 29.0 / 3, accuracy: 0.001)
+            XCTAssertEqual(plate?.midX ?? 0, 195, accuracy: 0.001)
+            XCTAssertEqual(plate?.midY ?? 0, (bay + first) / 2, accuracy: 0.001)
         }
+    }
+
+    /// R61：小牌在开口与首行之间，不压开口和键，不挡点击；矮屏与横屏没有。
+    func testNameplateSitsInTheGapAndNeverBlocksATouch() {
+        for (w, screenH, safe, expected) in [(320, 568, 0, false), (360, 780, 34, false), (375, 667, 0, false),
+                                             (375, 812, 34, true), (390, 844, 34, true), (412, 915, 34, true),
+                                             (430, 932, 34, true), (440, 956, 34, true)] as [(CGFloat, CGFloat, CGFloat, Bool)] {
+            let size = SelectricLayout(size: CGSize(width: w, height: SelectricLayout.phoneHeight(width: w, screenHeight: screenH) + safe), clearance: safe).bed.size
+            checkNameplate(SelectricLayout.Keybed.forDisplay(size: size), expected: expected, "\(w)x\(screenH)")
+        }
+        for (w, h, safe, expected) in [(768, 340, 20, true), (1024, 360, 20, true), (1366, 394, 20, true),
+                                       (844, 190, 12, false), (568, 160, 0, false)] as [(CGFloat, CGFloat, CGFloat, Bool)] {
+            let size = SelectricLayout(size: CGSize(width: w, height: h), clearance: safe).displayed().bed.size
+            checkNameplate(SelectricLayout.Keybed.forDisplay(size: size, compactLandscape: h < 215 ? true : nil),
+                           expected: expected, "\(w)x\(h)")
+        }
+    }
+
+    private func checkNameplate(_ bed: SelectricLayout.Keybed, expected: Bool, _ name: String) {
+        XCTAssertEqual(bed.nameplate != nil, expected, name)
+        guard let plate = bed.nameplate else { return }
+        XCTAssertGreaterThan(plate.minY, bed.bay.maxY, name)
+        XCTAssertLessThan(plate.maxY, bed.keys[0].minY, name)
+        XCTAssertFalse(bed.keys.contains { !$0.isEmpty && $0.intersects(plate) }, name)
+        XCTAssertTrue((0..<10).contains(bed.hit(CGPoint(x: plate.midX, y: plate.midY)) ?? -1), name)
     }
 
     func testDisplayedPortraitPhoneTrimsBayIntoTallerRows() {

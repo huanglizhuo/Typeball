@@ -24,9 +24,9 @@ internal object Art {
 
     private val cache = ConcurrentHashMap<String, Bitmap>()
 
-    /** R25: the dark set is in `dark/`; the carriage window is the same art in both. */
+    /** R25: the dark set is in `dark/`; the carriage window and the nameplate (R61) are the same art in both. */
     fun path(name: String, dark: Boolean): String =
-        "$DIRECTORY/${if (dark && !name.startsWith("window-")) "dark/$name" else name}.png"
+        "$DIRECTORY/${if (dark && !name.startsWith("window-") && name != "nameplate") "dark/$name" else name}.png"
 
     fun load(context: Context, name: String, dark: Boolean = false): Bitmap {
         val path = path(name, dark)
@@ -37,7 +37,7 @@ internal object Art {
 
     /** The paths in [paths] that belong to the set of the other mode. */
     fun otherSet(paths: Collection<String>, dark: Boolean) =
-        paths.filter { "/window-" !in it && ("/dark/" in it) != dark }
+        paths.filter { "/window-" !in it && "/nameplate" !in it && ("/dark/" in it) != dark }
 
     /**
      * R25: only the art of the mode in use stays. Nothing is recycled: a view may still
@@ -60,7 +60,7 @@ internal object Art {
 
     // ponytail: a list by hand; a piece missing from it is only decoded late, on the main thread.
     private val FIRST_FRAME = listOf(
-        "key-ivory", "key-navy", "key-return", "housing", "window-carrier", "window-ribbon"
+        "key-ivory", "key-navy", "key-return", "housing", "nameplate", "window-carrier", "window-ribbon"
     )
 }
 
