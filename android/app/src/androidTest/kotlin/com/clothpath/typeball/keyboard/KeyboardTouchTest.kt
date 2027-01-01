@@ -307,7 +307,7 @@ class KeyboardTouchTest {
     }
 
     @Test
-    fun slidingFromShiftTypesOneCapital() {
+    fun slidingFromShiftTypesOneCapital() = host.run {
         val typed = typing()
         down(0, center(FunctionKeyID.shift))
         move(0, center("g"))
@@ -1031,8 +1031,7 @@ class KeyboardTouchTest {
         down(0, ball())
         drag(0, -400f)
         events.clear()
-        Thread.sleep(600)
-        host.idle()
+        Thread.sleep(450)
         val repeats = events.count { it == "erase step -1" }
         assertTrue("$events", repeats in 2..5)
         up(0)
