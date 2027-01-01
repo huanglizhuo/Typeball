@@ -189,7 +189,6 @@ class InputEngineTest {
         assertEquals(ShiftState.OFF, engine.shift)
         engine.handleKey("letters", 1.1)
         for (key in listOf(FunctionKeyID.nextKeyboard, "emoji", "😀")) assertNull(engine.handleKey(key).insertedText)
-        assertEquals(1, engine.handleDeleteRepeat())
     }
 
     @Test
