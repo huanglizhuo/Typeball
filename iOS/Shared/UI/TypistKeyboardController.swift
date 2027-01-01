@@ -206,6 +206,12 @@ public final class TypistKeyboardController: NSObject {
             self.scheduleCursorSettle()
             self.container?.candidateBar.showCursorOffset(cursorOffset)
         }
+        container.keyboardView.endErase()
+        container.keyboardView.onEraseMode = { [weak self] active in
+            if active { self?.startErasing() } else { self?.finishErasing() }
+        }
+        container.keyboardView.onEraseStep = { [weak self] in self?.erase(by: $0) }
+        container.candidateBar.onTouch = { [weak container] in container?.keyboardView.endErase() }
         container.keyboardView.onKey = { [weak self] keyID in self?.handleKey(keyID) }
         container.keyboardView.onShiftHold = { [weak self] in self?.holdShift($0, slidToLetter: $1) }
         container.keyboardView.onKeyContact = { [weak self] keyID in self?.handleKeyContact(keyID) }
@@ -214,8 +220,12 @@ public final class TypistKeyboardController: NSObject {
             self?.playStrikeSound(sound.sample, gain: sound.gain)
         }
         container.keyboardView.onDeleteRepeat = { [weak self] heldFor in self?.handleDeleteRepeat(heldFor: heldFor) }
-        container.onCandidateSelected = { [weak self] index in self?.selectCandidate(at: index) }
+        container.onCandidateSelected = { [weak self] index in
+            self?.container?.keyboardView.endErase()
+            self?.selectCandidate(at: index)
+        }
         container.onPinyinCandidate = { [weak self] index in
+            self?.container?.keyboardView.endErase()
             guard let self, pinyinShown.indices.contains(index) else { self?.refreshCandidates(); return }
             let choice = pinyinShown[index]
             let letters = pinyin?.rawInput ?? ""
@@ -314,6 +324,7 @@ public final class TypistKeyboardController: NSObject {
     /// MechanicalKeyboardView 抬起提交（onKey）。
     public func handleKey(_ keyID: String) {
         dropCursorTrail()
+        container?.keyboardView.endErase()
         defer { showPage() }
         hideSwitchHint()
         if keyID == FunctionKeyID.language {
@@ -661,6 +672,7 @@ public final class TypistKeyboardController: NSObject {
     /// 整段一次插入，一步可撤销。
     private func insertPasted(_ text: String) {
         guard let proxy, !text.isEmpty else { return }
+        container?.keyboardView.endErase()
         finishPendingCompletion()
         clearUndo()
         Self.savedComposition = nil
@@ -683,6 +695,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func showClipboard() {
         guard let container else { return }
+        container.keyboardView.endErase()
         finishPendingCompletion()
         commitAsTyped()
         container.setClipboard(visible: true)
@@ -712,6 +725,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。
     private func setLanguage(_ new: InputLanguage) {
+        container?.keyboardView.endErase()
         if new != .chinese { Self.savedComposition = nil }
         finishPendingCompletion()
         clearUndo()
@@ -1234,12 +1248,29 @@ public final class TypistKeyboardController: NSObject {
         var releasedAt: TimeInterval?
         /// 字球上次指向的球与字，避免重复转动。
         var shown: String?
+        /// R63 删字记录：最后一次改动的时间（nil = 只移过光标）、经过的前文、可放回的字。
+        var editedAt: TimeInterval?
+        var history: [String] = []
+        var erased: [Character] = []
+        /// 记录用完、系统又不给前文时，已经试过一次退格。
+        var probed = false
     }
+    /// R63 删除模式这一次的状态。
+    private struct Erasing {
+        var count = 0
+        var deleted = false
+        /// pinyin 为真时这次只删放拼音字母（letters），不碰正文。
+        var pinyin = false
+        var letters: [String] = []
+    }
+    private var erasing: Erasing?
     private var cursorTrail: CursorTrail?
     private var cursorSettleCancel: (() -> Void)?
     private var isSteppingCursor = false
 
     private func startCursorTrail() {
+        // 删字还在等系统回报：记录原样留着，单点字球不能把它丢掉。
+        if cursorTrail?.editedAt != nil, cursorSettleCancel != nil { return }
         // 上一拖还没校准：系统多半还没跟上，接着用它的记录。
         let pending = cursorSettleCancel == nil ? nil : cursorTrail
         dropCursorTrail()
@@ -1292,6 +1323,9 @@ public final class TypistKeyboardController: NSObject {
 
     private func markStepped(_ moved: Int) -> Int {
         if moved != 0 {
+            cursorTrail?.editedAt = nil
+            cursorTrail?.history = []
+            cursorTrail?.erased = []
             cursorTrail?.stepped = true
             cursorTrail?.releasedAt = nil
         }
@@ -1309,11 +1343,12 @@ public final class TypistKeyboardController: NSObject {
 
     private func scheduleCursorSettle() {
         cursorSettleCancel?()
-        cursorSettleCancel = completionTicker(0.15) { [weak self] in self?.settleCursor() }
+        cursorSettleCancel = completionTicker(0.15) { [weak self] in self?.settleCursor(fromTimer: true) }
     }
 
     /// R62.3 读系统真实值校准。
-    private func settleCursor() {
+    private func settleCursor(fromTimer: Bool = false) {
+        if cursorTrail?.editedAt != nil { return settleErase(fromTimer: fromTimer) }
         cursorSettleCancel?()
         cursorSettleCancel = nil
         guard cursorTrail != nil, let before = proxy?.contextBefore else { return }
@@ -1328,12 +1363,206 @@ public final class TypistKeyboardController: NSObject {
     private func followCursorReport() {
         guard let trail = cursorTrail else { return }
         if let released = trail.releasedAt, nowProvider() - released > 1 { return dropCursorTrail() }
+        if trail.editedAt != nil { return settleErase() }
         // 还没走格：只更新记录，不转字球（R34.4）。
         if !trail.stepped { return readCursorTrail() }
         // 没有待校准就没有在途的移动，回报即真值。
         if cursorSettleCancel == nil { return settleCursor() }
         // 在途时不让回报改字；换了球才重新对准。
         if let before = trail.before ?? proxy?.contextBefore { showCursor(before, onlyIfChanged: true) }
+    }
+
+    // MARK: - 双击字球删除（R63）
+
+    private func startErasing() {
+        finishPendingCompletion()
+        startCursorTrail()
+        cursorTrail?.releasedAt = nil
+        cursorTrail?.erased = []
+        erasing = Erasing()
+        vibrateKey()
+        showEraseBar()
+    }
+
+    /// 任何方式退出都到这里。删过正文的留着记录，等系统值一致再给撤销。
+    private func finishErasing() {
+        guard erasing != nil else { return }
+        erasing = nil
+        container?.candidateBar.showCursorMode(false)
+        guard cursorTrail?.editedAt != nil else { return dropCursorTrail() }
+        cursorTrail?.releasedAt = nowProvider()
+        settleErase()
+    }
+
+    private func showEraseBar() {
+        let count = proxy?.isSecureTextEntry == true ? 0 : erasing?.count ?? 0
+        container?.candidateBar.showEraseMode(deleted: count)
+    }
+
+    private func erase(by steps: Int) {
+        // 扣着的键还没进引擎：拖动无效。
+        guard erasing != nil, held.isEmpty else { return }
+        isSteppingCursor = true
+        defer { isSteppingCursor = false }
+        for _ in 0..<abs(steps) {
+            guard steps < 0 ? eraseBackward() : putBack() else { break }
+            erasing?.count += steps < 0 ? 1 : -1
+            vibrateKey()
+        }
+        showEraseBar()
+    }
+
+    private func eraseBackward() -> Bool {
+        if let pinyin, pinyin.isComposing {
+            erasing?.pinyin = true
+            let old = pinyin.rawInput
+            editPinyin { $0.deleteBackward() }
+            erasing?.letters.append(String(old.dropFirst(pinyin.rawInput.count)))
+            showPinyinErase()
+            return true
+        }
+        guard erasing?.pinyin == false, let proxy else { return false }
+        if cursorTrail == nil {
+            cursorTrail = CursorTrail()
+            readCursorTrail()
+        }
+        // 有选区：删的是选区，记录作废，等校准后接手系统值（R63.5）。
+        if proxy.hasSelection {
+            cursorTrail?.before = nil
+            cursorTrail?.erased = []
+            cursorTrail?.history = []
+        }
+        // 记录非空就信记录（段首系统可能给 nil 或 ""）；没有记录才是普通退格。
+        if cursorTrail?.before == "" {
+            // 记录用完：系统说空就是到头；还有改动在途就等校准。
+            if proxy.contextBefore == "" || cursorSettleCancel != nil { return false }
+            if proxy.contextBefore != nil {
+                readCursorTrail()
+            } else if cursorTrail?.probed == true {
+                return false
+            } else {
+                // 没确认到头：退一次格试试，不记录，也不连着试。
+                cursorTrail?.probed = true
+            }
+        }
+        if erasing?.deleted == false {
+            erasing?.deleted = true
+            clearUndo()
+            Self.savedComposition = nil
+            automaticBoundary = nil
+            spaceShortcut.reset()
+            contactContext = nil
+            digitMark = nil
+        }
+        if let character = cursorTrail?.before?.popLast() {
+            cursorTrail?.erased.append(character)
+            cursorTrail?.probed = false
+        }
+        editErasing {
+            proxy.deleteBackward()
+            step(-1)
+            if proxy.contextBefore == "" { column = 0 }
+        }
+        return true
+    }
+
+    private func putBack() -> Bool {
+        if erasing?.pinyin == true {
+            guard let pinyin, let letters = erasing?.letters.popLast() else { return false }
+            editPinyin { $0.restore($0.rawInput + letters) }
+            showPinyinErase()
+            return true
+        }
+        guard let character = cursorTrail?.erased.popLast() else { return false }
+        cursorTrail?.before?.append(character)
+        editErasing {
+            proxy?.insertText(String(character))
+            countInsert(String(character))
+        }
+        return true
+    }
+
+    private func editErasing(_ edit: () -> Void) {
+        // 历次状态里要有改动前的那个：迟到的回报就靠它认出来。
+        if let before = cursorTrail?.before, cursorTrail?.history.isEmpty == true {
+            var old = before
+            if let last = cursorTrail?.erased.last { old.append(last) }
+            cursorTrail?.history = [old]
+        }
+        cursorTrail?.editedAt = nowProvider()
+        cursorTrail?.stepped = true
+        if let before = cursorTrail?.before { cursorTrail?.history.append(before) }
+        willPerformKey?(FunctionKeyID.delete)
+        isEditingCandidate = true
+        forgetUnknownContext()
+        edit()
+        isEditingCandidate = false
+        didPerformKey?()
+        candidateContextSnapshot = nil
+        refreshCandidates()
+        showCursor(cursorTrail?.before ?? proxy?.contextBefore)
+        scheduleCursorSettle()
+    }
+
+    private func showPinyinErase() {
+        var letters = pinyin?.rawInput ?? ""
+        while letters.hasSuffix("'") { letters.removeLast() }
+        refreshCandidates()
+        showCursor(letters.isEmpty ? proxy?.contextBefore : letters)
+    }
+
+    /// R63.10 系统值与记录对账：一致就续用，较早状态算迟到（最多 1 s），其余算应用改了字。
+    private func settleErase(fromTimer: Bool = false) {
+        guard var trail = cursorTrail, let editedAt = trail.editedAt else { return }
+        let system = proxy?.contextBefore
+        // 一方因截短只是另一方的末尾也算一致；系统为 "" 只认记录也空。
+        func agrees(_ record: String) -> Bool {
+            guard let system else { return record.isEmpty }
+            return system == record || !system.isEmpty && (system.hasSuffix(record) || record.hasSuffix(system))
+        }
+        var paragraph = false
+        if let record = trail.before {
+            // 记录停在换行后、系统给 nil 或 ""：是段首，不是应用改了字。
+            paragraph = system?.isEmpty != false && record.hasSuffix("\n")
+            let older = system != record && system.map(trail.history.contains) == true
+            if paragraph || !older && (record.isEmpty || agrees(record)) {
+                if let system, system.count > record.count { trail.before = system }
+            } else {
+                // system 为 nil 时可能只是迟到。
+                let late = older || system == nil || trail.history.contains(where: agrees)
+                if late, nowProvider() - editedAt < 1 { return }
+                trail.before = system
+                trail.history = []
+                trail.erased = []
+            }
+        } else {
+            // 没有记录：只在 150 ms 计时到了才接手系统值；还没落地就接着等（计时器是重复的），最多 1 s。
+            if cursorSettleCancel != nil, !fromTimer { return }
+            if let system, proxy?.hasSelection != true {
+                trail.before = system
+            } else if nowProvider() - editedAt < 1 {
+                return
+            }
+        }
+        cursorSettleCancel?()
+        cursorSettleCancel = nil
+        cursorTrail = trail
+        if system == "" {
+            column = 0
+            if host == .keyboardExtension { container?.keyboardView.followCaret(0, animated: true) }
+        }
+        showCursor(paragraph ? trail.before : system, onlyIfChanged: true)
+        if trail.releasedAt != nil { offerEraseUndo() }
+    }
+
+    /// R63.7 一次恢复全部；校验与删词撤销相同。
+    private func offerEraseUndo() {
+        guard let erased = cursorTrail?.erased else { return }
+        dropCursorTrail()
+        guard !erased.isEmpty, let proxy, !proxy.isSecureTextEntry else { return }
+        undo = CandidateUndo(original: String(erased.reversed()), inserted: "", before: "",
+            after: proxy.contextAfter, document: proxy.documentID)
+        updateUndo(appending: "")
     }
 
     // MARK: - 字球计步（R34）
@@ -1345,6 +1574,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func restartBall() {
         dropCursorTrail()
+        container?.keyboardView.endErase()
         column = 0
         lastKnownContext = nil
     }
@@ -1710,6 +1940,7 @@ public final class TypistKeyboardController: NSObject {
         container?.showCandidateUndo(nil) {}
     }
     func restoreCandidate() {
+        container?.keyboardView.endErase()
         guard let change = undo, matches(change) else { clearUndo(); return }
         restore(change)
     }
@@ -1843,6 +2074,7 @@ public final class TypistKeyboardController: NSObject {
     /// 键盘收起：停止声音（计划要求收起后无循环声）。
     public func keyboardWillDisappear() {
         dropCursorTrail()
+        container?.keyboardView.endErase()
         hideSwitchHint()
         endWordDelete(commit: false)
         clipboardTimer?.invalidate()
@@ -1969,6 +2201,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func toggleSettingsPanel() {
         guard let container else { return }
+        container.keyboardView.endErase()
         if container.isSettingsPanelVisible {
             container.setSettingsPanel(visible: false)
             return

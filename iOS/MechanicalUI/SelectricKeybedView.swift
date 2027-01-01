@@ -29,6 +29,11 @@ final class SelectricKeybedView: UIView {
             glassPane.isHidden = !newValue || layout.bay.isEmpty
         }
     }
+    /// R63 删除模式：玻璃窗的边变橙色。
+    var erasing: Bool {
+        get { glassPane.erasing }
+        set { glassPane.erasing = newValue }
+    }
     private(set) var secondRowCount = 9
     private(set) var layout = SelectricLayout.Keybed.forDisplay(size: .zero)
     private var fraction: CGFloat = 0
@@ -249,6 +254,9 @@ private final class GlassPaneView: UIView {
         }
     }
     private var paneWidth: CGFloat = 0
+    var erasing = false {
+        didSet { if oldValue != erasing { setNeedsDisplay() } }
+    }
     private var cornerX: CGFloat = 0
     private var cornerY: CGFloat = 0
     private var openingSize: CGSize = .zero
@@ -296,8 +304,10 @@ private final class GlassPaneView: UIView {
         }
         let rim = CGPath(roundedRect: pane.insetBy(dx: 0.7, dy: 0.7), cornerWidth: max(0, cornerX - 0.6),
                          cornerHeight: max(0, cornerY - 0.6), transform: nil)
+        let orange = KeyboardColor.latchOn
         fill(rim.copy(strokingWithWidth: 1.3, lineCap: .butt, lineJoin: .round, miterLimit: 10),
-             [(0, glass(226, 238, 246, 0.92)), (0.45, glass(196, 212, 224, 0.42)), (1, glass(214, 228, 238, 0.62))],
+             erasing ? [(0, orange), (1, orange)]
+                 : [(0, glass(226, 238, 246, 0.92)), (0.45, glass(196, 212, 224, 0.42)), (1, glass(214, 228, 238, 0.62))],
              to: CGPoint(x: pane.minX, y: pane.maxY))
     }
 }

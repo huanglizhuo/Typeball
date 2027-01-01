@@ -159,6 +159,7 @@ class TypistKeyboardContainerView(context: Context) :
         }
         addView(candidateBar)
         candidateBar.onExpand = { onToggleCandidateGrid?.invoke() }
+        candidateBar.onTouch = { keyboardView.endErase() }
         candidateBar.onLoadMore = { onMorePinyin?.invoke() }
         candidateBar.onRetry = { onRetryDictionary?.invoke() }
         candidateBar.settings.setOnClickListener {
@@ -392,6 +393,7 @@ class TypistKeyboardContainerView(context: Context) :
 
     override fun showCursorOffset(offset: Int) = candidateBar.showCursorOffset(offset)
     override fun showCursorMode(active: Boolean) = candidateBar.showCursorMode(active)
+    override fun showEraseMode(deleted: Int) = candidateBar.showEraseMode(deleted)
 
     override val canHoldToSwitch: Boolean get() = keyboardView.onSwitchInputMethod != null
     override fun showBallHint() = candidateBar.showHint(R.string.ball_hint)

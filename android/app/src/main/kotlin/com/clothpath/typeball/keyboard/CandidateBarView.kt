@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.RotateDrawable
 import android.text.TextUtils
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -82,6 +83,15 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
     var onRetry: (() -> Unit)? = null
 
     var onUndo: (() -> Unit)? = null
+    /** R63.2: a finger on the strip. The view it lands on is chosen before this changes anything. */
+    var onTouch: (() -> Unit)? = null
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouch?.invoke()
+        return handled
+    }
+
     /** The printed strip's height. The view may be taller, so a candidate is tall enough to touch. */
     var stripHeight = 0
     var landscapeCompact = false
@@ -199,6 +209,13 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         cursorLabel.text = context.getString(R.string.cursor_hint)
         cursorShown = active
         updateVisibility()
+    }
+
+    /** R63.8: the hint, or how many characters this drag has deleted. */
+    fun showEraseMode(deleted: Int) {
+        showCursorMode(true)
+        cursorLabel.text =
+            if (deleted > 0) context.getString(R.string.erase_count, deleted) else context.getString(R.string.erase_hint)
     }
 
     fun showCursorOffset(offset: Int) {

@@ -227,16 +227,22 @@ class TypingSession(
         keyboard.onDeleteSlide = ::slideDelete
         keyboard.onDeleteSlideEnd = ::endSlide
         slide = null
+        keyboard.endErase()
+        erase = null
+        keyboard.onEraseMode = { active -> if (active) startErasing() else finishErasing() }
+        keyboard.onEraseStep = ::eraseBy
         container.onStrike = { keyID, programmatic ->
             if (programmatic) playStrikeSound(keyID, strikeGain(keyID))
         }
         keyboard.onMechanism = { playStrikeSound(it.sample, it.gain) }
         container.onDeleteRepeat = { handleDeleteRepeat() }
         container.onCandidateSelected = {
+            endErase()
             typed()
             selectCandidate(it)
         }
         container.onPinyinCandidate = { index ->
+            endErase()
             val choice = pinyinShown.getOrNull(index)
             val letters = pinyin?.rawInput.orEmpty()
             val text = choice?.let { entry ->
@@ -307,6 +313,7 @@ class TypingSession(
     /** 抬起提交（onKey）。 */
     fun handleKey(keyID: String) {
         hideSwitchHint()
+        endErase()
         if (keyID == FunctionKeyID.language) {
             setLanguage(if (language == InputLanguage.CHINESE) InputLanguage.ENGLISH else InputLanguage.CHINESE)
             offerSwitchHint()
@@ -586,6 +593,7 @@ class TypingSession(
     private fun followField() {
         if (proxy?.documentID == columnDocument) return
         columnDocument = proxy?.documentID
+        endErase()
         column = 0
         contextSeen = null
     }
@@ -601,6 +609,7 @@ class TypingSession(
 
     /** 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。 */
     private fun setLanguage(new: InputLanguage) {
+        endErase()
         if (new != InputLanguage.CHINESE) keptComposition = null
         finishPendingCompletion()
         clearUndo()
@@ -1075,6 +1084,123 @@ class TypingSession(
         undoExpiry = scheduler.schedule(6.0) { clearUndo() }
     }
 
+    // MARK: - 双击字球删除（R63）
+
+    /** This delete drag. The text before the caret is read at once, so it needs no record. */
+    private class Erasing(val document: UUID?, var before: String?) {
+        var count = 0
+        var deleted = false
+        /** True: this drag only takes pinyin letters (and gives them back), never the text. */
+        var pinyin = false
+        val letters = ArrayList<String>()
+        val erased = ArrayList<String>()
+    }
+
+    private var erase: Erasing? = null
+
+    private fun endErase() {
+        container?.keyboardView?.endErase()
+    }
+
+    private fun startErasing() {
+        finishPendingCompletion()
+        erase = Erasing(proxy?.documentID, proxy?.contextBefore)
+        vibrate()
+        showErasing()
+    }
+
+    /** Every way out ends here; what was deleted and not put back gets one undo. */
+    private fun finishErasing() {
+        val done = erase ?: return
+        erase = null
+        container?.showCursorMode(false)
+        val proxy = proxy ?: return
+        if (done.erased.isEmpty() || traits.isPassword || proxy.documentID != done.document) return
+        undo = CandidateUndo(done.erased.asReversed().joinToString(""), "", "", proxy.contextAfter, proxy.documentID)
+        updateUndo("")
+    }
+
+    private fun showErasing() {
+        container?.showEraseMode(if (traits.isPassword) 0 else erase?.count ?: 0)
+    }
+
+    private fun eraseBy(steps: Int) {
+        val erase = erase ?: return
+        // 扣着的键还没进引擎：拖动无效。
+        if (held.isNotEmpty()) return
+        for (step in 0 until abs(steps)) {
+            if (!(if (steps < 0) eraseBackward(erase) else putBack(erase))) break
+            erase.count += if (steps < 0) 1 else -1
+            vibrate()
+        }
+        showErasing()
+    }
+
+    private fun eraseBackward(erase: Erasing): Boolean {
+        val composing = pinyin?.takeIf { it.isComposing }
+        if (composing != null) {
+            erase.pinyin = true
+            val old = composing.rawInput
+            composed(composing) { composing.deleteBackward() }
+            erase.letters.add(old.drop(composing.rawInput.length))
+            showErasedPinyin(composing)
+            return true
+        }
+        if (erase.pinyin) return false
+        val proxy = proxy ?: return false
+        val before = proxy.contextBefore
+        if (before == "") return false
+        if (!erase.deleted) {
+            erase.deleted = true
+            typed()
+            clearUndo()
+            keptComposition = null
+            automaticBoundary = null
+            spaceShortcut.reset()
+            contactContext = null
+            wordContacts.clear()
+            digitMark = null
+        }
+        // 有选区或应用不给前文：退化为退格，不能放回（R63.5）。
+        val character = before?.lastGrapheme()
+        if (character != null) erase.erased.add(character) else erase.erased.clear()
+        editErasing(erase) {
+            replacingUnknown()
+            delete()
+        }
+        return true
+    }
+
+    private fun putBack(erase: Erasing): Boolean {
+        if (erase.pinyin) {
+            val composer = pinyin ?: return false
+            val letters = erase.letters.removeLastOrNull() ?: return false
+            composed(composer) { composer.restore(composer.rawInput + letters) }
+            showErasedPinyin(composer)
+            return true
+        }
+        val character = erase.erased.removeLastOrNull() ?: return false
+        editErasing(erase) { insert(character) }
+        return true
+    }
+
+    private fun editErasing(erase: Erasing, edit: () -> Unit) {
+        willPerformKey?.invoke(FunctionKeyID.delete)
+        isEditingCandidate = true
+        edit()
+        isEditingCandidate = false
+        erase.before = proxy?.contextBefore
+        didPerformKey?.invoke()
+        candidateContextSnapshot = null
+        refreshCandidates()
+        container?.keyboardView?.showCursorCharacter(proxy?.contextBefore.takeUnless { traits.isPassword })
+    }
+
+    private fun showErasedPinyin(composer: PinyinEngine) {
+        refreshCandidates()
+        container?.keyboardView?.showCursorCharacter(composer.rawInput.trimEnd('\'').ifEmpty { proxy?.contextBefore })
+    }
+
     /**
      * R32.1: shows the paste button for [seconds]. [done] is told when it was used, or when
      * typing dismissed it; a button that only timed out or was covered tells nothing.
@@ -1109,6 +1235,7 @@ class TypingSession(
     /** R32: [value] goes in at the caret as one insertion with one undo step. */
     fun paste(value: String) {
         val proxy = proxy ?: return
+        endErase()
         finishPendingCompletion()
         typed()
         replay(takeHeld(), asTyped = true)
@@ -1193,6 +1320,8 @@ class TypingSession(
                 container?.showDeleteSelection(null)
             }
         }
+        // R63: the app changed the text under the delete drag; nothing is left to put back.
+        erase?.let { if (proxy?.contextBefore != it.before) it.erased.clear() }
         automaticBoundary?.let {
             if (proxy?.contextBefore != it.first || proxy?.documentID != it.second) automaticBoundary = null
         }
@@ -1576,6 +1705,7 @@ class TypingSession(
     }
 
     fun restoreCandidate() {
+        endErase()
         val change = undo
         if (change == null || !matches(change)) {
             clearUndo()
@@ -1670,6 +1800,7 @@ class TypingSession(
 
     /** 键盘收起：停止声音；[keepPinyin] 时组词中的拼音最多保留一分钟供同一位置恢复，其余未完成状态丢弃。 */
     fun keyboardWillDisappear(keepPinyin: Boolean = true) {
+        endErase()
         val composing = pinyin?.takeIf { it.isComposing }
         val before = proxy?.contextBefore
         val keeps = keepPinyin && (composing != null || held.isNotEmpty()) && before != null && mayLearn &&
@@ -1767,6 +1898,7 @@ class TypingSession(
 
     private fun toggleSettingsPanel() {
         val container = container ?: return
+        endErase()
         if (container.isSettingsPanelVisible) {
             container.setSettingsPanel(visible = false)
             return

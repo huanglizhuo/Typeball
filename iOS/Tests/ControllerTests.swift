@@ -902,11 +902,22 @@ final class LateHost: TypistTextProxy {
     var isSecureTextEntry: Bool { secure }
     var contextBefore: String? { before }
     var contextAfter: String? { after }
+    var hasSelection = false
     private(set) var moves: [Int] = []
 
     init(_ before: String?, _ after: String? = nil) { (self.before, self.after) = (before, after) }
-    func insertText(_ text: String) { before = (before ?? "") + text }
-    func deleteBackward() { if before?.isEmpty == false { before?.removeLast() } }
+    /// true：删和插也要等 land() 才到文档。
+    var late = false
+    private var queued: [() -> Void] = []
+    private(set) var deletes = 0
+    private func edit(_ change: @escaping () -> Void) { if late { queued.append(change) } else { change() } }
+    func land() { queued.forEach { $0() }; queued = [] }
+    func discardQueued() { queued = [] }
+    func insertText(_ text: String) { edit { [unowned self] in before = (before ?? "") + text } }
+    func deleteBackward() {
+        deletes += 1
+        edit { [unowned self] in if before?.isEmpty == false { before?.removeLast() } }
+    }
     func moveCursor(by steps: Int) { moves.append(steps) }
 }
 
@@ -924,8 +935,9 @@ final class BallDragTests: XCTestCase {
         super.tearDown()
     }
 
-    private func start(_ before: String?, _ after: String? = nil, capitalizing: Bool = false) {
-        KeyboardSettings().language = .english
+    private func start(_ before: String?, _ after: String? = nil, capitalizing: Bool = false,
+                       language: InputLanguage = .english) {
+        KeyboardSettings().language = language
         host = LateHost(before, after)
         if capitalizing { host.autocapitalizationType = .sentences }
         controller = TypistKeyboardController(host: .keyboardExtension, pinyin: { $2(PinyinEngineTests.engine) })
@@ -946,6 +958,264 @@ final class BallDragTests: XCTestCase {
         controller.textDidChange()
     }
     private func rest() { ticker.advance(to: ticker.now + 0.15) }
+
+    // MARK: 双击字球删除（R63）
+
+    private func begin() { view.onEraseMode?(true) }
+    private func end() { view.onEraseMode?(false) }
+    private func erase(_ steps: Int) { view.onEraseStep?(steps) }
+    private var undoTitle: String? { container.candidateBar.undoTitle }
+    private var barTexts: [String] {
+        container.candidateBar.subviews.compactMap { $0 as? UILabel }.filter { !$0.isHidden }.compactMap(\.text)
+    }
+    private func restoreTitle(_ text: String) -> String { String(localized: "恢复 \(text)") }
+    private var eraseHint: String { String(localized: "左滑删除 · 右滑恢复") }
+
+    func testEraseLeftAndPutBackRightThenOneUndo() {
+        start("hello")
+        var taps = 0
+        controller.hapticFeedback = { taps += 1 }
+        begin()
+        XCTAssertEqual(barTexts, [eraseHint])
+        erase(-3)
+        XCTAssertEqual(host.text, "he")
+        erase(1)
+        XCTAssertEqual(host.text, "hel")
+        XCTAssertEqual(barTexts, ["⌫  2"])
+        XCTAssertEqual(taps, 5, "进入一次、每字一次")
+        erase(-2)
+        erase(1)
+        XCTAssertEqual(host.text, "he")
+        XCTAssertEqual(shown.last, "he", "字球指向新的光标前字")
+        end()
+        XCTAssertEqual(undoTitle, restoreTitle("llo"))
+        controller.restoreCandidate()
+        XCTAssertEqual(host.text, "hello")
+    }
+
+    func testEraseStopsAtTheStartAndPutBackRunsOut() {
+        start("ab")
+        var taps = 0
+        controller.hapticFeedback = { taps += 1 }
+        begin()
+        erase(-5)
+        XCTAssertEqual(host.deletes, 2)
+        erase(5)
+        XCTAssertEqual(host.text, "ab")
+        XCTAssertEqual(taps, 5)
+        end()
+        XCTAssertNil(undoTitle, "全放回了就没有可撤销的")
+    }
+
+    func testOnlyADoubleTapIsNotAnEdit() {
+        start("ab")
+        controller.pasteOffered("cd", sensitive: true)
+        let paste = undoTitle
+        XCTAssertNotNil(paste)
+        begin()
+        end()
+        XCTAssertEqual(undoTitle, paste)
+    }
+
+    func testEraseAgainstALateHostAndALateReport() {
+        start("hello")
+        host.late = true
+        begin()
+        erase(-3)
+        XCTAssertEqual(shown.last, "he")
+        host.before = "hell" // 迟到的中间状态。
+        controller.textDidChange()
+        XCTAssertEqual(shown.last, "he")
+        erase(3)
+        XCTAssertEqual(shown.last, "hello")
+        host.before = "hello"
+        host.land()
+        XCTAssertEqual(host.text, "hello")
+    }
+
+    func testTheRecordRunsOutInATruncatedContextAndGoesOnAfterTheSettle() {
+        start("cd")
+        host.late = true
+        begin()
+        erase(-3)
+        XCTAssertEqual(host.deletes, 2, "记录里没有的字不删")
+        host.land()
+        host.before = "ab" // 系统窗口之外还有字。
+        rest()
+        erase(-1)
+        XCTAssertEqual(host.deletes, 3)
+        host.land()
+        erase(3)
+        host.land()
+        XCTAssertEqual(host.text, "abcd")
+    }
+
+    func testAnAppEditSwitchesToTheRealValue() {
+        start("hello")
+        host.late = true
+        begin()
+        erase(-2)
+        host.discardQueued()
+        host.before = "xyz"
+        controller.textDidChange()
+        XCTAssertEqual(shown.last, "xyz")
+        erase(1)
+        host.land()
+        XCTAssertEqual(host.text, "xyz", "应用改过字就没有可放回的")
+        erase(-1)
+        host.land()
+        XCTAssertEqual(host.text, "xy")
+    }
+
+    func testUndoWaitsForTheHostAndRestoresEveryCharacter() {
+        let text = "a中\n👨‍👩‍👧b"
+        start(text)
+        host.late = true
+        begin()
+        erase(-4)
+        end()
+        XCTAssertNil(undoTitle)
+        host.land()
+        rest()
+        XCTAssertEqual(host.text, "a")
+        XCTAssertEqual(undoTitle, restoreTitle("中⏎👨‍👩‍👧b"))
+        host.late = false
+        controller.restoreCandidate()
+        XCTAssertEqual(host.text, text)
+    }
+
+    func testNoUndoWhenTheHostNeverAgrees() {
+        start("hello")
+        host.late = true
+        begin()
+        erase(-2)
+        end()
+        now = 1.1
+        rest()
+        XCTAssertNil(undoTitle)
+        host.land()
+        controller.textDidChange()
+        XCTAssertNil(undoTitle)
+    }
+
+    func testASecureFieldShowsNeitherUndoNorText() {
+        start("secret")
+        host.secure = true
+        begin()
+        erase(-2)
+        XCTAssertEqual(barTexts, [eraseHint])
+        erase(1)
+        XCTAssertEqual(host.text, "secre")
+        end()
+        XCTAssertNil(undoTitle)
+        XCTAssertEqual(shown.compactMap { $0 }, [])
+    }
+
+    func testWithoutContextEachStepIsABackspaceThatCannotBePutBack() {
+        start(nil)
+        begin()
+        erase(-2)
+        erase(2)
+        end()
+        XCTAssertEqual(host.deletes, 2)
+        XCTAssertNil(host.before)
+        XCTAssertNil(undoTitle)
+    }
+
+    func testASelectionMadeMidDragIsDeletedAsABackspace() {
+        start("abc")
+        begin()
+        erase(-1)
+        (host.before, host.hasSelection) = (nil, true)
+        erase(-1)
+        erase(2)
+        end()
+        XCTAssertEqual(host.deletes, 2)
+        XCTAssertNil(host.before)
+        XCTAssertNil(undoTitle)
+    }
+
+    func testAfterASelectionTheSettledContextIsRecorded() {
+        start(nil)
+        host.hasSelection = true
+        begin()
+        erase(-1)
+        (host.before, host.hasSelection) = ("hello world", false)
+        rest()
+        erase(-2)
+        erase(1)
+        XCTAssertEqual(host.text, "hello worl")
+        end()
+        XCTAssertEqual(undoTitle, restoreTitle("d"))
+    }
+
+    func testAReleaseAfterASelectionWaitsForTheHost() {
+        start(nil)
+        host.hasSelection = true
+        begin()
+        erase(-1)
+        end()
+        controller.textDidChange() // 还是选区：不接手。
+        (host.before, host.hasSelection) = ("ab", false)
+        rest()
+        XCTAssertEqual(shown.last, "ab")
+        XCTAssertNil(undoTitle)
+    }
+
+    func testALateValueStopsBeingLateAfterOneSecond() {
+        start("hello")
+        host.late = true
+        begin()
+        erase(-2)
+        end()
+        host.before = "hell"
+        rest()
+        now = 1.1
+        rest()
+        XCTAssertEqual(shown.last, "hell")
+        XCTAssertNil(undoTitle)
+    }
+
+    func testAParagraphStartKeepsTheRecord() {
+        start("ab\ncd")
+        begin()
+        erase(-2)
+        host.before = ""
+        controller.textDidChange()
+        erase(-1)
+        XCTAssertEqual(host.deletes, 3)
+        erase(3)
+        XCTAssertEqual(host.text, "\ncd")
+    }
+
+    func testAnUnconfirmedStartAllowsOneBackspaceOnly() {
+        start("x")
+        begin()
+        erase(-1)
+        host.before = nil
+        rest()
+        erase(-1)
+        rest()
+        erase(-3)
+        XCTAssertEqual(host.deletes, 2)
+    }
+
+    func testPinyinIsErasedAndPutBackWithoutTouchingTheText() {
+        start("前", language: .chinese)
+        controller.handleKey("n")
+        controller.handleKey("i")
+        let typed = container.candidateBar.preedit
+        XCTAssertFalse(typed.isEmpty)
+        begin()
+        erase(-5)
+        XCTAssertEqual(container.candidateBar.preedit, "")
+        XCTAssertEqual(host.deletes, 0)
+        erase(5)
+        XCTAssertEqual(container.candidateBar.preedit, typed)
+        end()
+        XCTAssertEqual(host.text, "前")
+        XCTAssertNil(undoTitle)
+    }
 
     func testEachStepShowsTheNewCharacterThoughTheHostIsStale() {
         start("abcd")

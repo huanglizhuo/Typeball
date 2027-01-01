@@ -1266,6 +1266,29 @@
     }
    }
   },
+  "左滑删除 · 右滑恢复": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Slide left to delete · right to restore"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "左滑删除 · 右滑恢复"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "左滑删除 · 右滑恢复"
+     }
+    }
+   }
+  },
   "左右滑动移动光标": {
    "extractionState": "manual",
    "localizations": {

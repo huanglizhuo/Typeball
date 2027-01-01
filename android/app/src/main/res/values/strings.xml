@@ -86,6 +86,8 @@
     <string name="undo_insert">Undo insert</string>
     <string name="undo_restore">Restore %1$s</string>
     <string name="cursor_hint">Slide to move the cursor</string>
+    <string name="erase_hint">Slide left to delete · right to restore</string>
+    <string name="erase_count">⌫  %d</string>
     <string name="language_key_zh" translatable="false">中</string>
     <string name="language_key_en" translatable="false">En</string>
     <string name="cursor_left">Move cursor left</string>

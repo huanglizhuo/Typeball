@@ -100,6 +100,20 @@ final class CandidateBarView: UIView {
     private var hinting = false
     var showsSwitchHint: Bool { hinting }
 
+    /// R63.8 删除模式的提示与已删字数。
+    func showEraseMode(deleted: Int) {
+        showCursorMode(true)
+        cursorLabel.text = deleted > 0 ? "⌫  \(deleted)" : String(localized: "左滑删除 · 右滑恢复")
+    }
+
+    /// R63.2 点候选栏任何地方都结束删除模式。
+    var onTouch: (() -> Void)?
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        if hit != nil { onTouch?() }
+        return hit
+    }
+
     func showCursorMode(_ active: Bool) {
         hideSwitchHint()
         cursorLabel.text = String(localized: "左右滑动移动光标")

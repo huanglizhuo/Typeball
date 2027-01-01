@@ -6,6 +6,8 @@ public protocol TypistTextProxy: AnyObject {
     /// 光标前上下文；宿主不给上下文时为 nil。
     var contextBefore: String? { get }
     var contextAfter: String? { get }
+    /// 有选区时退格删的是选区，删字记录不能算它（R63.5）。
+    var hasSelection: Bool { get }
     var documentID: UUID? { get }
     var keyboardType: UIKeyboardType { get }
     var returnKeyType: UIReturnKeyType { get }
@@ -22,6 +24,7 @@ public protocol TypistTextProxy: AnyObject {
 extension TypistTextProxy {
     public var documentID: UUID? { nil }
     public var contextAfter: String? { nil }
+    public var hasSelection: Bool { false }
     public var keyboardType: UIKeyboardType { .default }
     public var returnKeyType: UIReturnKeyType { .default }
     public var isSecureTextEntry: Bool { false }
@@ -50,6 +53,7 @@ public final class TextViewProxy: NSObject, TypistTextProxy {
         let end = NSMaxRange(textView.selectedRange)
         return end <= text.length ? text.substring(from: end) : nil
     }
+    public var hasSelection: Bool { textView.selectedRange.length > 0 }
     public var keyboardType: UIKeyboardType { textView.keyboardType }
     public var returnKeyType: UIReturnKeyType { textView.returnKeyType }
     public var isSecureTextEntry: Bool { textView.isSecureTextEntry }
