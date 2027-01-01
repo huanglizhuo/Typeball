@@ -24,7 +24,7 @@ object KeyboardLayout {
     private val backToLettersZh = Key(FunctionKeyID.letters, "返回")
 
     /** R28：长按字母给同槽位的数字页字符，另加中文标点页放不下的几个；按 id 查，不限字母页。
-     *  R67.4：中文另有九宫格的长按数字。 */
+     *  R69.4：中文另有九宫格的长按数字。 */
     fun holdSymbols(language: InputLanguage = InputLanguage.ENGLISH): Map<String, String> =
         if (language == InputLanguage.CHINESE) chineseHolds else englishHolds
 
@@ -44,7 +44,7 @@ object KeyboardLayout {
     }
 
     /** 生成指定页面的键阵行，按槽号顺序：0…33 同旧槽位，第二排第十键在末尾槽 34（字母页没有）。
-     *  R67：[nineKey] 只把中文的字母页换成九宫格（4 + 4 + 4 + 5 个键，槽 0…16，左列不占槽）。 */
+     *  R69：[nineKey] 只把中文的字母页换成九宫格（4 + 4 + 4 + 5 个键，槽 0…16，左列不占槽）。 */
     fun rows(
         page: KeyboardPage,
         shift: ShiftState = ShiftState.OFF,
@@ -89,7 +89,7 @@ object KeyboardLayout {
         }
     }
 
-    /** R67.2：九宫格。'1' 组词时是分词键。 */
+    /** R69.2：九宫格。'1' 组词时是分词键。 */
     private fun nineRows(composing: Boolean): List<KeyRow> = listOf(
         listOf(Key(NineKey.id('1'), if (composing) "分词" else "@#"), Key(NineKey.id('2'), "ABC"), Key(NineKey.id('3'), "DEF"), delete),
         listOf(Key(NineKey.id('4'), "GHI"), Key(NineKey.id('5'), "JKL"), Key(NineKey.id('6'), "MNO"), Key(FunctionKeyID.clear, "重输")),

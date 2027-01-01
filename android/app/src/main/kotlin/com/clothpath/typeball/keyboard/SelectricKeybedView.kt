@@ -91,11 +91,11 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
 
     private var labels: KeyRow = emptyList()
     private var tenInSecondRow = false
-    /** R67：首行 4 个键的版式。 */
+    /** R69：首行 4 个键的版式。 */
     private var nineKeyLayout = false
     /** 侧键（地球 / 中英）的槽；九宫格里是 15。 */
     private val sideSlot get() = if (nineKeyLayout) SelectricLayout.Keybed.nineKeyGlobe else SelectricLayout.Keybed.globe
-    /** R67：左列下面那一整条象牙帽，永不按下。 */
+    /** R69：左列下面那一整条象牙帽，永不按下。 */
     private val stripCap = SelectricKeycap(context, SelectricKeycap.Shape.IVORY)
 
     var showsSideKey = true
@@ -313,7 +313,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         }
         // R53: text and icons follow the width, against the 390 pt reference.
         val unit = legendUnit(width / density, keybed.compactLandscape)
-        // R67: the strip's own cap, under the keys beside it.
+        // R69: the strip's own cap, under the keys beside it.
         if (keybed.nineKey) stripCap.draw(canvas, keybed.strip, density, unit)
         caps.forEachIndexed { index, cap -> cap.draw(canvas, keys[index], density, unit, keybed.compactLandscape) }
     }

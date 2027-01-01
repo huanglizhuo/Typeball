@@ -89,7 +89,7 @@ interface TypingKeyboardView {
 
     /** 手指落键触感；系统关闭触感时由 View 自身决定是否震动。 */
     fun performKeyHaptic() {}
-    /** R67：'1'…'9' → 球该转到的字符；null：'1' 不动球，其余用组内第二个字母。 */
+    /** R69：'1'…'9' → 球该转到的字符；null：'1' 不动球，其余用组内第二个字母。 */
     var onPredict: ((Char) -> Char?)?
         get() = null
         set(value) {}
@@ -169,9 +169,9 @@ interface TypingContainer {
     fun showCursorOffset(offset: Int) {}
     /** R63.8: the delete mode's hint, or its count; [showCursorMode] false gives the strip back. */
     fun showEraseMode(deleted: Int) {}
-    /** R67 九宫格左列：当前音节的读法；空列表显示标点。 */
+    /** R69 九宫格左列：当前音节的读法；空列表显示标点。 */
     fun setReadings(readings: List<String>) {}
-    /** R67 点了左列的一个读法，不敲击。 */
+    /** R69 点了左列的一个读法，不敲击。 */
     var onReading: ((Int) -> Unit)?
         get() = null
         set(value) {}

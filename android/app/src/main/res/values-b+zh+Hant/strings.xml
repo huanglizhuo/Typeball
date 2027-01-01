@@ -104,6 +104,9 @@
     <string name="key_next_keyboard">切换键盘</string>
     <string name="key_language">切换中英文</string>
     <string name="key_return">换行</string>
+    <string name="key_clear">清除拼音，重輸</string>
+    <string name="key_nine_one">符號，或分詞</string>
+    <string name="readings_strip">標點或讀法</string>
     <string name="switch_input_method">切换输入法</string>
     <string name="shift_on">已开启</string>
     <string name="shift_locked">已锁定</string>

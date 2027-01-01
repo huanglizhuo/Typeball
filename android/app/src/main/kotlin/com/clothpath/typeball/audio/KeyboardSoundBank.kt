@@ -122,7 +122,7 @@ class KeyboardSoundBank(context: Context) : KeyboardSounds {
                 "+ plus = equal _ underscore \\ backslash | bar ~ tilde < less > greater € euro £ sterling " +
                 "¥ yen · middot • bullet"
             punctuation.split(" ").chunked(2).forEach { put(it[0], it[1]) }
-            // R67: a nine-key sounds like a letter of its group; '1' is the separator key.
+            // R69: a nine-key sounds like a letter of its group; '1' is the separator key.
             ('2'..'9').forEach { put(NineKey.id(it), NineKey.groups.getValue(it)[1].toString()) }
             put(NineKey.id('1'), "apostrophe")
         }

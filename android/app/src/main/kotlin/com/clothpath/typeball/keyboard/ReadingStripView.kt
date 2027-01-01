@@ -11,7 +11,7 @@ import android.widget.TextView
 import com.clothpath.typeball.R
 
 /**
- * R67.3: the nine-key's left column. Punctuation when nothing is composed, else the readings
+ * R69.3: the nine-key's left column. Punctuation when nothing is composed, else the readings
  * of the syllable being decided. A native scroll view, so TalkBack reads and scrolls it itself.
  */
 internal class ReadingStripView(context: Context) : ScrollView(context) {
@@ -57,14 +57,14 @@ internal class ReadingStripView(context: Context) : ScrollView(context) {
         rebuild()
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Four rows fill the strip, however tall it is.
-        val item = MeasureSpec.getSize(heightMeasureSpec) / VISIBLE_ITEMS
-        if (item > 0 && item != itemHeight) {
-            itemHeight = item
-            for (row in rows) row.layoutParams.height = item
-        }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    /** R69.11: an item's height in pixels, given with the frame (a key row in landscape). A new one is a turn of
+     *  the screen: the rows follow and the strip goes back to the top. */
+    fun setItemHeight(pixels: Int) {
+        if (pixels <= 0 || pixels == itemHeight) return
+        itemHeight = pixels
+        scrollTo(0, 0)
+        for (row in rows) row.layoutParams.height = pixels
+        column.forceLayout() // measured again by the place() that follows
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -103,8 +103,7 @@ internal class ReadingStripView(context: Context) : ScrollView(context) {
     private companion object {
         /** 17 dp, like a legend on the caps. */
         const val TEXT_SIZE = 17f
-        const val VISIBLE_ITEMS = 4
-        /** R67.3：没有拼音时的标点，点一个等于按 26 键的同一个标点键。 */
+        /** R69.3：没有拼音时的标点，点一个等于按 26 键的同一个标点键。 */
         val PUNCTUATION = listOf("，", "。", "？", "！", "、", "：", "；", "…")
     }
 }

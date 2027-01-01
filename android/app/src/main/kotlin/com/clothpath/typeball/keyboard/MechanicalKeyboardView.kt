@@ -98,7 +98,7 @@ class MechanicalKeyboardView(context: Context) :
     private val eraseIdle = Runnable { endErase() }
     override var onDeleteSlide: ((Int) -> Unit)? = null
     override var onDeleteSlideEnd: ((Boolean) -> Unit)? = null
-    /** R67：'1'…'9' → 球该转到的字符；没给时 '1' 不动球，其余用组内第二个字母。 */
+    /** R69：'1'…'9' → 球该转到的字符；没给时 '1' 不动球，其余用组内第二个字母。 */
     override var onPredict: ((Char) -> Char?)? = null
 
     /** R28: the 长按输入符号 setting: the hold and the hints. */
@@ -139,7 +139,7 @@ class MechanicalKeyboardView(context: Context) :
         }
 
     /** A character key under a finger; [finger] stays the same for as long as it is that key.
-     *  R67: a nine-key's [text] is the character its ball turns to; [group] is its letters, under it. */
+     *  R69.6: a nine-key's [text] is the character its ball turns to, as a capital; [group] is its letters, under it. */
     class Preview(val finger: Any, val face: LayoutRect, val text: String, val group: String? = null)
 
     val previews: List<Preview>
@@ -149,9 +149,9 @@ class MechanicalKeyboardView(context: Context) :
                 // Function keys have word IDs and nothing on the ball; a held symbol shows instead.
                 if (!stroke.previews || stroke.released || !stroke.showsOnBall) return@mapNotNull null
                 val key = flatKeys.getOrNull(stroke.slot) ?: return@mapNotNull null
-                // R67: a nine-key's plate shows the character its ball turns to, its group under it.
+                // R69.6: a nine-key's plate shows the character its ball turns to, as a capital, its group under it.
                 val nine = NineKey.digit(stroke.keyID) != null
-                val ball = stroke.ball?.let(::cased)?.toString()
+                val ball = stroke.ball?.uppercaseChar()?.toString()
                 val character = stroke.symbol ?: if (nine) ball ?: return@mapNotNull null else key.label
                 val group = key.label.takeIf { nine && stroke.symbol == null }
                 slotRect(stroke.slot)?.let { Preview(stroke, it, character, group) }
@@ -242,7 +242,7 @@ class MechanicalKeyboardView(context: Context) :
     }
 
     internal val secondRowTen: Boolean get() = rows.getOrNull(3)?.size == 7
-    /** R67：首行 4 个键，识别方法同 [secondRowTen]。 */
+    /** R69：首行 4 个键，识别方法同 [secondRowTen]。 */
     internal val nineKey: Boolean get() = rows.getOrNull(0)?.size == 4
 
     val hasPendingReplayImpact: Boolean
@@ -272,7 +272,7 @@ class MechanicalKeyboardView(context: Context) :
     // Interaction and animation state
 
     private inner class KeyStroke(val slot: Int, val keyID: String) {
-        /** R67：字球为这根手指转到的字符，落指（先提交按着的键）或滑到别的键时算一次；功能键没有。 */
+        /** R69：字球为这根手指转到的字符，落指（先提交按着的键）或滑到别的键时算一次；功能键没有。 */
         val ball: Char? = ballCharacter(keyID)
         var depth = 0f
         var travelProgress = 0.0
@@ -300,7 +300,7 @@ class MechanicalKeyboardView(context: Context) :
         /** R28: held long enough; this goes in instead of the letter. */
         var symbol: String? = null
         var holdSymbol: String? = null
-        /** R67：球上有这根手指的预览（字符，或没有字符的 '1' 长按出的数字），抬起时要收掉。 */
+        /** R69：球上有这根手指的预览（字符，或没有字符的 '1' 长按出的数字），抬起时要收掉。 */
         val showsOnBall: Boolean get() = ball != null || symbol != null
         /** 按下事件的时间（uptimeMillis），长按按它算。 */
         var pressedAt = 0L
@@ -436,17 +436,14 @@ class MechanicalKeyboardView(context: Context) :
     }
 
     private fun isLetter(id: String) = id.length == 1 && id[0] in 'a'..'z'
-    /** R67：九宫格的字母键滑键时与字母同样对待（给按住的 Shift）；邻键纠错仍只算 a–z。 */
+    /** R69：九宫格的字母键滑键时与字母同样对待（给按住的 Shift）；邻键纠错仍只算 a–z。 */
     private fun typesLetter(id: String) = isLetter(id) || (NineKey.digit(id)?.let { it > '1' } == true)
 
-    /** R67：这个键落指时字球转到的字符；单字符键是自己，'1' 没有试算结果就没有。 */
+    /** R69：这个键落指时字球转到的字符；单字符键是自己，'1' 没有试算结果就没有。 */
     private fun ballCharacter(keyID: String): Char? {
         val digit = NineKey.digit(keyID) ?: return keyID.singleOrNull()
         return onPredict?.invoke(digit) ?: NineKey.groups[digit]?.get(1)
     }
-
-    /** 键面与预览的大小写规则。 */
-    private fun cased(ball: Char): Char = if (shiftState == ShiftState.OFF) ball.lowercaseChar() else ball.uppercaseChar()
 
     private fun neighbor(slot: Int, x: Float): String? {
         val key = flatKeys.getOrNull(slot) ?: return null
@@ -485,7 +482,7 @@ class MechanicalKeyboardView(context: Context) :
     }
 
     /**
-     * R67: a key of this keyboard that has no cap here (the strip's punctuation), as a finger
+     * R69: a key of this keyboard that has no cap here (the strip's punctuation), as a finger
      * tapped it: contact, the ball's turn and strike, then [onKey] once. No cap moves.
      */
     fun tapKey(id: String) {
@@ -819,7 +816,7 @@ class MechanicalKeyboardView(context: Context) :
 
     private fun fireStrike(stroke: KeyStroke, now: Double) {
         stroke.strikeFired = true
-        // R67: a nine-key feeds like a printing key when it has a character on the ball.
+        // R69: a nine-key feeds like a printing key when it has a character on the ball.
         selectric.prepareFeed(stroke.ball?.toString() ?: stroke.keyID)
         onStrike?.invoke(stroke.keyID, stroke.isProgrammatic)
         if (stroke.ball != null) selectricElement.strike(at = now)
@@ -888,7 +885,7 @@ class MechanicalKeyboardView(context: Context) :
         stroke.symbol = symbol
         if (symbol != null) onLongPress?.invoke()
         if (symbol != null) selectricElement.reach(symbol, mediaTime())
-        // R67: back to the stroke's character; a '1' without one gives the ball back.
+        // R69: back to the stroke's character; a '1' without one gives the ball back.
         val shown = symbol ?: stroke.ball?.toString()
         if (shown != null) selectricElement.preview(shown, mediaTime(), 0.0) else selectricElement.finishPreview(false, mediaTime())
         onPreviewsChanged?.invoke()
@@ -1126,7 +1123,7 @@ class MechanicalKeyboardView(context: Context) :
                 FunctionKeyID.nextKeyboard -> context.getString(R.string.key_next_keyboard)
                 FunctionKeyID.language -> context.getString(R.string.key_language)
                 FunctionKeyID.clear -> context.getString(R.string.key_clear)
-                // R67：念键面（如 ABC）；'1' 的键面随组词变，给它一个固定的名字。
+                // R69：念键面（如 ABC）；'1' 的键面随组词变，给它一个固定的名字。
                 NineKey.id('1') -> context.getString(R.string.key_nine_one)
                 FunctionKeyID.`return` -> if (key.label == "⏎") context.getString(R.string.key_return) else key.label
                 else -> key.label.ifEmpty { key.id }
@@ -1223,7 +1220,7 @@ class MechanicalKeyboardView(context: Context) :
         const val BALL_KEY = "typeballCursor"
 
         fun pageName(rows: List<KeyRow>) = when (rows.firstOrNull()?.firstOrNull()?.id) {
-            // R67: the nine-key rows are the letters page.
+            // R69: the nine-key rows are the letters page.
             null, "q", NineKey.id('1') -> KeyboardPage.LETTERS
             "1" -> KeyboardPage.NUMBERS
             else -> KeyboardPage.SYMBOLS
@@ -1234,8 +1231,7 @@ class MechanicalKeyboardView(context: Context) :
             return when (first.id) {
                 "1" -> TypeWheel.NUMBERS
                 "q" -> if (first.label == "Q") TypeWheel.LETTERS else TypeWheel.LOWERCASE
-                // R67: the nine-key wheel comes with T49; until then the small letters.
-                NineKey.id('1') -> TypeWheel.LOWERCASE
+                NineKey.id('1') -> TypeWheel.NINE_KEY
                 else -> TypeWheel.SYMBOLS
             }
         }

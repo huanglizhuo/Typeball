@@ -323,7 +323,7 @@ internal class SelectricKeycap(private val context: Context, shape: Shape) {
         IVORY("ivory"), NAVY("navy"), ENTER("return");
 
         companion object {
-            /** R67：九宫格的功能键在 3、7、12、13、15，回车在 16。 */
+            /** R69：九宫格的功能键在 3、7、12、13、15，回车在 16。 */
             operator fun invoke(slot: Int, nineKey: Boolean = false) = when (slot) {
                 in (if (nineKey) setOf(3, 7, 12, 13, 15) else setOf(19, 27, 28, 29)) -> NAVY
                 if (nineKey) 16 else 31 -> ENTER
@@ -332,7 +332,7 @@ internal class SelectricKeycap(private val context: Context, shape: Shape) {
         }
     }
 
-    /** R67：同一个槽在九宫格里可能是功能键，帽随版式换。 */
+    /** R69：同一个槽在九宫格里可能是功能键，帽随版式换。 */
     var shape: Shape = shape
         set(value) {
             field = value

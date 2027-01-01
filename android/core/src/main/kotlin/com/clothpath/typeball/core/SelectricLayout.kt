@@ -57,7 +57,7 @@ data class SelectricLayout(
         val secondRowTen: Boolean = secondRowTen
         /** R50 竖屏手机：机芯开口裁矮，球不缩小，上下缘被外壳挡住。 */
         val trimmed: Boolean
-        /** R67 九宫格的左列（读法 / 标点），键区坐标，前三行那么高；其他版式为空。 */
+        /** R69 九宫格的左列（读法 / 标点），键区坐标，前三行那么高；其他版式为空。 */
         val strip: LayoutRect
         /** 侧键（地球 / 中英）所在的槽；九宫格里是 [nineKeyGlobe]。 */
         val sideKeySlot: Int = if (nineKey) nineKeyGlobe else globe
@@ -123,7 +123,7 @@ data class SelectricLayout(
             }
             usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 71 * sy) > 0.0001f
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
-            // R67 九宫格：每行的槽号就是视觉顺序，左列不占槽。
+            // R69 九宫格：每行的槽号就是视觉顺序，左列不占槽。
             val slotRanges = if (nineKey) {
                 listOf((0 until 4).toList(), (4 until 8).toList(), (8 until 12).toList(), (12 until 17).toList())
             } else {
@@ -178,7 +178,7 @@ data class SelectricLayout(
                 LayoutRect((w - plateWidth) / 2, (bayHeight + first - plateHeight) / 2, plateWidth, plateHeight)
             keys = faces
             rows = bands
-            // R67：左列占第一列的前三行，内缩与键面相同。
+            // R69：左列占第一列的前三行，内缩与键面相同。
             strip = if (nineKey) LayoutRect(left + gap / 2, first, 1.7f * column - gap, 3 * pitch - rowGap) else LayoutRect.zero
             fullHeight = h
             columnPitch = column
@@ -195,8 +195,8 @@ data class SelectricLayout(
         fun hit(point: LayoutPoint): Int? {
             val row = (rows.indices).firstOrNull { hitBand(it).contains(point) } ?: return null
             val slots = slotRanges[row]
-            // R67：九宫格左列占前三行，那里的点不归最近的键。
-            if (nineKey && row < rows.lastIndex && point.x < keys[slots.first()].minX) return null
+            // R69.11：九宫格左列占前三行；它与首列键之间的缝归最近的一侧。
+            if (nineKey && row < rows.lastIndex && point.x < (strip.maxX + keys[slots.first()].minX) / 2) return null
             return slots.filter { !keys[it].isEmpty }
                 .minByOrNull { abs(keys[it].midX - point.x) - keys[it].width / 2 }
         }
@@ -262,7 +262,7 @@ data class SelectricLayout(
             ) = Keybed(size, showsSideKey, secondRowTen, compactLandscape, trimPortraitBay = true, nineKey = nineKey)
 
             const val globe = 29
-            /** R67：九宫格里换键盘键所在的槽。 */
+            /** R69：九宫格里换键盘键所在的槽。 */
             const val nineKeyGlobe = 15
             const val space = 30
             const val comma = 32

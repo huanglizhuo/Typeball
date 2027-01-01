@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
@@ -20,7 +21,7 @@ import kotlin.math.roundToInt
  * no touches, is silent for TalkBack, and showing a plate is a redraw, never a layout.
  */
 internal class KeyPreviewView(context: Context) : View(context) {
-    /** [frame] is in points, in this view. R67: [group] is the nine-key's letters, small under the character. */
+    /** [frame] is in points, in this view. R69: [group] is the nine-key's letters, small under the character. */
     data class Plate(val frame: LayoutRect, val text: String, val group: String? = null)
 
     var plates: List<Plate> = emptyList()
@@ -40,6 +41,8 @@ internal class KeyPreviewView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = bitmapPaint()
     private val rect = RectF()
+    /** R69.6: the ink of the plate's two lines, to centre them. */
+    private val bounds = Rect()
     /** The plate with its border and shadow, drawn once per size in pixels. */
     private val backs = HashMap<Pair<Int, Int>, Bitmap>()
     private val margin = ceil(SHADOW_ROOM * density).toInt()
@@ -79,22 +82,28 @@ internal class KeyPreviewView(context: Context) : View(context) {
             }
             paint.color = colors.plateInk
             paint.textAlign = Paint.Align.CENTER
-            // R67: a nine-key's character sits a little higher, its group small under it.
             val group = plate.group
-            val middle = top + height / 2f - (if (group != null) 5f else 0f) * density
-            val baseline = if (letter) middle + 7.4f * density else font.baseline(middle - 1.5f * density, size)
-            canvas.drawText(plate.text, left + width / 2f, baseline, paint)
-            if (group != null) {
-                size = 10.5f * density
-                apply()
-                val wide = paint.measureText(group)
-                if (wide > room) {
-                    size *= room / wide
-                    apply()
-                }
-                paint.color = rgb(colors.plateInk and 0xffffff, 0.64f)
-                canvas.drawText(group, left + width / 2f, font.baseline(top + height * 0.76f, size), paint)
+            val middle = top + height / 2f
+            if (group == null) {
+                val baseline = if (letter) middle + 7.4f * density else font.baseline(middle - 1.5f * density, size)
+                canvas.drawText(plate.text, left + width / 2f, baseline, paint)
+                continue
             }
+            // R69.6: a nine-key's capital centred on its ink and the group under it, each clear of the skirt
+            // (the face ends 5.4 above the plate's bottom), whatever the keyboard's orientation.
+            val centre = left + width / 2f
+            paint.getTextBounds(plate.text, 0, plate.text.length, bounds)
+            canvas.drawText(plate.text, centre, top + height * 0.37f - (bounds.top + bounds.bottom) / 2f, paint)
+            size = 10.5f * density
+            apply()
+            val wide = paint.measureText(group)
+            if (wide > room) {
+                size *= room / wide
+                apply()
+            }
+            paint.color = rgb(colors.plateInk and 0xffffff, 0.64f)
+            paint.getTextBounds(group, 0, group.length, bounds)
+            canvas.drawText(group, centre, top + height * 0.74f - (bounds.top + bounds.bottom) / 2f, paint)
         }
     }
 
