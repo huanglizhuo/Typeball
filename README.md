@@ -4,23 +4,9 @@
 
 设计灵感来源于 IBM Selectric 球式打字机的机械打字机键盘，支持 iOS 和 Android。每按一个键，字球就转到那个字母，敲下去，再右移一格。
 
-<table>
-  <tr>
-    <th></th>
-    <th>首页</th>
-    <th>试打页</th>
-  </tr>
-  <tr>
-    <th>iOS</th>
-    <td><img src="Design/Previews/Screenshots/ios-home-light.webp" width="190" alt="iOS 首页"></td>
-    <td><img src="Design/Previews/Screenshots/ios-typing-light.webp" width="190" alt="iOS 试打页"></td>
-  </tr>
-  <tr>
-    <th>Android</th>
-    <td><img src="Design/Previews/Screenshots/android-home-light.webp" width="190" alt="Android 首页"></td>
-    <td><img src="Design/Previews/Screenshots/android-typing-light.webp" width="190" alt="Android 试打页"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="Design/Previews/Typeball-Demo-iOS.gif" width="320" alt="打字演示：拖动字球改错字，双击字球删除再找回">
+</p>
 
 ## 功能
 
@@ -48,7 +34,7 @@ iOS 的“完全访问”是可选的，用于在其他 App 里播放按键音�
 | `testdata/` | 两端共用的测试向量，由 iOS 测试生成 |
 | `Design/Typeball/` | 字球、键帽与机械窗口的 Blender 源文件及导出脚本 |
 | `Design/Typeball/Icon/` | 应用图标原图与首页标志的 SVG；`export.sh` 写出两端的 PNG |
-| `Design/Previews/` | 预览图与视频；`Screenshots/` 是上面的 App 截图 |
+| `Design/Previews/` | 演示动图与视频；`Screenshots/` 是 App 截图 |
 
 `.blend` 文件由 Git LFS 管理，克隆前先运行 `git lfs install`。
 
