@@ -535,6 +535,34 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertTrue(container.grid.visibleCells.allSatisfy { $0.frame.height >= 32 })
     }
 
+    /// 横屏候选栏从 landscapeGap 起，网格排在它的点击区之下，第一行顶上的点按不归候选栏。
+    func testLandscapeGridStartsBelowTheBarTouchArea() throws {
+        for (width, height) in [(844, 190), (740, 180), (568, 160)] {
+            let host = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: width, height: height))
+            host.layoutIfNeeded()
+            host.setPinyin(preedit: "yi", candidates: (0..<60).map { "字\($0)" })
+            host.setExpanded(true)
+            host.layoutIfNeeded()
+            host.grid.layoutIfNeeded()
+            let bar = host.candidateBar
+            XCTAssertTrue(bar.landscapeCompact)
+            XCTAssertGreaterThanOrEqual(host.grid.frame.minY, bar.frame.minY + bar.touchHeight)
+            let cell = try XCTUnwrap(host.grid.cellForItem(at: IndexPath(item: 0, section: 0)))
+            for x in [bar.convert(bar.expand.center, to: host).x, host.grid.convert(cell.center, to: host).x] {
+                let hit = try XCTUnwrap(host.hitTest(CGPoint(x: x, y: host.grid.frame.minY + 1), with: nil))
+                XCTAssertFalse(hit.isDescendant(of: bar), "\(width)×\(height) x=\(x)")
+            }
+            // 剪贴板开在同一处，返回键的顶边同样不归候选栏。
+            host.setExpanded(false)
+            host.setPinyin(preedit: "", candidates: [])
+            host.setClipboard(visible: true)
+            host.clipboard.layoutIfNeeded()
+            let close = host.clipboard.close.convert(host.clipboard.close.bounds, to: host)
+            let hit = try XCTUnwrap(host.hitTest(CGPoint(x: close.maxX - 2, y: close.minY + 1), with: nil))
+            XCTAssertTrue(hit.isDescendant(of: host.clipboard.close), "\(width)×\(height)")
+        }
+    }
+
     func testLoadingMoreAppendsWithoutMovingTheGrid() {
         start()
         type("yi")

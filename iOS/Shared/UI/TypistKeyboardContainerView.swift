@@ -749,6 +749,7 @@ public final class TypistKeyboardContainerView: UIView {
             keyboardView.hideKeyPreviews()
         }
         clipboard.isHidden = !visible
+        gridPaper.isHidden = !visible && !isExpanded
         keyboardView.isHidden = visible || isExpanded || isSettingsPanelVisible
         if !visible { clipboard.cancelClear() }
         setNeedsLayout()
@@ -912,17 +913,17 @@ public final class TypistKeyboardContainerView: UIView {
         }
         keyboardView.frame = metrics.bed
         keyboardView.layoutIfNeeded()
-        let top = metrics.landscapeCompact ? metrics.bar.maxY : metrics.bar.minY + candidateBar.touchHeight
+        // 网格排在候选栏的点击区之下（横屏的候选栏从 landscapeGap 起，比 bar.maxY 低）；纸底仍从 bar.maxY 接起。
+        let top = candidateBar.frame.minY + candidateBar.touchHeight
         grid.frame = CGRect(x: 8, y: top, width: max(0, bounds.width - 16), height: max(0, metrics.bed.maxY - top - 4))
-        gridPaper.frame = metrics.landscapeCompact
-            ? grid.frame
-            : CGRect(x: 8, y: metrics.bar.maxY + 1, width: grid.frame.width,
-                     height: max(0, grid.frame.maxY - metrics.bar.maxY - 1))
+        let paperTop = metrics.bar.maxY + (metrics.landscapeCompact ? 0 : 1)
+        gridPaper.frame = CGRect(x: 8, y: paperTop, width: grid.frame.width,
+                                 height: max(0, grid.frame.maxY - paperTop))
         let compact = metrics.landscapeCompact || metrics.bar.height < 30
         let cell: CGFloat = compact ? 34 : 44
         grid.style = CandidateList.Style(size: compact ? 17 : 20, textY: 0, textHeight: cell,
                                          highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 12)
-        clipboard.frame = gridPaper.frame
+        clipboard.frame = metrics.landscapeCompact ? grid.frame : gridPaper.frame
         panel?.frame = bounds
         panel?.bottomClearance = bottomClearance
     }
