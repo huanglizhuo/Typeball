@@ -179,12 +179,6 @@ public final class KeyboardInputEngine {
         typedWhileHeld = false
     }
 
-    /// 长按退格的一次连删脉冲。返回需要删除的字符数（0/1）。
-    @discardableResult
-    public func handleDeleteRepeat(at time: TimeInterval = KeyboardInputEngine.currentTime()) -> Int {
-        1
-    }
-
     /// 回到初始状态（字母页、shift 关闭）。
     public func reset() {
         page = .letters

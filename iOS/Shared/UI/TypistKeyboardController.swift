@@ -1046,7 +1046,7 @@ public final class TypistKeyboardController: NSObject {
             // 宿主回报的上下文与上次删除不符（连删太快、上下文迟到）：退回一次只删一字。
             count = 1
         }
-        guard count > 0, engine.handleDeleteRepeat() > 0 else { return }
+        guard count > 0 else { return }
         willPerformKey?(FunctionKeyID.delete)
         defer { didPerformKey?() }
         deleteText(count)
