@@ -3,8 +3,8 @@ import Foundation
 /// R69 九宫格：把打的键对回首选的读音，只做文字处理。librime 的预编辑是已转换的字加按原样打的键，
 /// 注释是首选的完整拼音（字典的写法，音节间空格）。结果里每个键恰好一个字母，' 原样保留。
 enum PinyinReading {
-    /// 声母简拼；其余的单个字母也算简拼。
-    private static let initials: Set<String> = ["zh", "ch", "sh"]
+    /// 声母简拼；其余的单个字母也算简拼。同长的读法里排在音节之后，按这个顺序（同 Kotlin）。
+    private static let initials = ["zh", "ch", "sh"]
 
     /// 最长的音节有六个字母。
     private static let longestSyllable = 6
@@ -51,8 +51,16 @@ enum PinyinReading {
         where syllable.count > 1 && syllable.count <= keys.count && matches(syllable, keys.prefix(syllable.count)) {
             matched.append(syllable)
         }
-        // 长的在前，同长按字母序（Kotlin 的音节表就是这个顺序）。
-        matched.sort { $0.count != $1.count ? $0.count > $1.count : $0 < $1 }
+        // 长的在前；同长先是音节（字母序），再是 zh、ch、sh。
+        matched.sort { a, b in
+            if a.count != b.count { return a.count > b.count }
+            switch (initials.firstIndex(of: a), initials.firstIndex(of: b)) {
+            case let (x?, y?): return x < y
+            case (nil, _?): return true
+            case (_?, nil): return false
+            default: return a < b
+            }
+        }
         let first = shown.flatMap { text -> String? in
             guard let initial = text.first, text.count > 1 || starting.contains(initial) else { return nil }
             return text

@@ -38,12 +38,15 @@ final class SettingsViewController: UIViewController {
         // 试打页每次出现都重读设置并配置引擎，这里只需写入。
         controls.actions.onLearnsWords = { [weak self] in self?.settings.learnsWords = $0 }
         controls.actions.onFuzzy = { [weak self] in self?.settings.fuzzyPinyin = $0 }
+        controls.actions.onNineKey = { [weak self] in self?.settings.nineKey = $0 }
         controls.actions.onOpenPrivacy = { [weak self] in self?.navigationController?.pushViewController(SettingsDetailViewController(kind: .privacy), animated: true) }
         controls.actions.onOpenAbout = { [weak self] in self?.navigationController?.pushViewController(SettingsDetailViewController(kind: .about), animated: true) }
         controls.actions.onClearWords = { [weak self] done in
             guard let self else { return done(false) }
             settings.forgetKeptWords()
-            PinyinLoader.shared.load(learns: settings.learnsWords, fuzzy: settings.fuzzyPinyin) { [settings] engine in
+            // 九宫格方案只打中文时用，同会话的算法，免得试打页一连上就再换一次方案。
+            let nineKey = settings.nineKey && settings.language == .chinese
+            PinyinLoader.shared.load(learns: settings.learnsWords, fuzzy: settings.fuzzyPinyin, nineKey: nineKey) { [settings] engine in
                 let cleared = engine?.clearLearnedWords() == true
                 // 引擎清除失败也记时间：键盘据此清它自己那份撤销过的词和词典。
                 settings.recordLearnedWordsClear(writable: true)

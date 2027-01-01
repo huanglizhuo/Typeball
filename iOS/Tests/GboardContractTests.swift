@@ -68,8 +68,9 @@ final class GboardContractTests: XCTestCase {
                 let folded = SelectricCharacterMap.fold(hold)
                 XCTAssertTrue(allGlyphs.contains(folded), "hold \(hold) (folded \(folded)) not on any wheel")
             }
+            // R69.4：长按 1–9 打出数字的键 id 是 nine1…nine9，不止一个字符。
             for source in holdIDs(language) {
-                XCTAssertEqual(source.count, 1)
+                XCTAssertTrue(source.count == 1 || NineKey.digit(source) != nil, source)
             }
         }
     }
@@ -90,7 +91,7 @@ final class GboardContractTests: XCTestCase {
         proxy.autocapitalizationType = .sentences
         proxy.keyboardType = .default
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in done(pinyin) }
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, _, done in done(pinyin) }
         controller.attach(container: container, proxy: proxy)
         container.layoutIfNeeded()
         return (controller, container, proxy)
@@ -629,7 +630,7 @@ final class GboardContractTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         var settings = KeyboardSettings(local: defaults, shared: nil)
         settings.language = .english
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in done(nil) }
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, _, done in done(nil) }
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
         let proxy = TextBuffer()
         controller.attach(container: container, proxy: proxy)

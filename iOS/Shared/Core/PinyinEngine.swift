@@ -381,10 +381,10 @@ final class PinyinEngine {
         for _ in rawInput where !state.candidates.isEmpty {
             if let text = select(0) { return text }
         }
-        if nineKey {  // librime 会把数字原样上屏：改为上屏所示的拼音（R69.9）
+        if nineKey {  // librime 会把数字原样上屏：改为上屏所示的拼音（R69.9），不带锁定读法时加的 '
             let (head, rest) = PinyinReading.split(state.preedit)
             reset()
-            return head + rest
+            return head + rest.replacingOccurrences(of: "'", with: "")
         }
         let raw = rawInput
         _ = api.commit_composition?(session)
@@ -532,7 +532,8 @@ final class PinyinEngine {
 /// R42：引擎在后台线程创建，回主线程交付，之后只在主线程使用。已经建好就当场回调；
 /// 同时到来的请求并入正在进行的一次；失败不缓存。load 只在主线程调用。
 final class PinyinLoader {
-    typealias Load = (_ learns: Bool, _ fuzzy: Set<FuzzyPinyin>, _ completion: @escaping (PinyinEngine?) -> Void) -> Void
+    typealias Load = (_ learns: Bool, _ fuzzy: Set<FuzzyPinyin>, _ nineKey: Bool,
+                      _ completion: @escaping (PinyinEngine?) -> Void) -> Void
 
     static let shared = PinyinLoader { PinyinEngine.bundled(learns: $0, fuzzy: $1, nineKey: $2) }
 
@@ -556,11 +557,6 @@ final class PinyinLoader {
                 callbacks.forEach { $0(made) }
             }
         }
-    }
-
-    /// 按函数取用 load 的调用方（如默认参数）对不上带默认值的参数表，走这个。
-    func load(learns: Bool, fuzzy: Set<FuzzyPinyin>, completion: @escaping (PinyinEngine?) -> Void) {
-        load(learns: learns, fuzzy: fuzzy, nineKey: false, completion: completion)
     }
 }
 

@@ -42,6 +42,8 @@ final class LocalizationTests: XCTestCase {
         "text.contains(\"你好\") ? \"你好\"": "识别用户打出的内容",
         "\"返回\"": "中文 Gboard 键面铭文，非界面文案",
         "\"分词\"": "中文分词键铭文，仅中文键盘显示",
+        "\"重输\"": "九宫格“重输”键铭文，仅中文键盘显示",
+        "\"符\"": "九宫格符号键铭文，仅中文键盘显示",
     ]
 
     func testNoChineseLiteralIsLeftInInterfaceCode() throws {

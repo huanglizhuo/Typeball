@@ -77,7 +77,8 @@ public final class TypistKeyboardController: NSObject {
         var isCorrection = false
         var isPaste = false
         /// R43：非空时撤销的是拼音上屏，original 是拼音，回到组合里而不是正文。
-        var pinyin: (neighbors: [Character?], mark: Int, learned: Bool)?
+        /// R69：raw 是交给引擎的原文，original 是候选栏所示的字母。
+        var pinyin: (neighbors: [Character?], mark: Int, learned: Bool, raw: String)?
     }
     /// R41：数字后先上半角的标点和当时的光标前文。
     private struct DigitMark {
@@ -225,6 +226,12 @@ public final class TypistKeyboardController: NSObject {
         container.keyboardView.onMechanism = { [weak self] sound in
             self?.playStrikeSound(sound.sample, gain: sound.gain)
         }
+        // R69.5 落指试算：'1' 组词时是隔音符；词库没载入时没有结果，视图转组内第二个字母。
+        container.keyboardView.onPredict = { [weak self] digit in
+            guard let self, self.nineKeyActive else { return nil }
+            if digit == "1" { return self.isComposing ? "'" : nil }
+            return self.pinyin?.predict(digit)
+        }
         container.keyboardView.onDeleteRepeat = { [weak self] heldFor in self?.handleDeleteRepeat(heldFor: heldFor) }
         container.onCandidateSelected = { [weak self] index in
             self?.container?.keyboardView.endErase()
@@ -232,18 +239,21 @@ public final class TypistKeyboardController: NSObject {
         }
         container.onPinyinCandidate = { [weak self] index in
             self?.container?.keyboardView.endErase()
-            guard let self, pinyinShown.indices.contains(index) else { self?.refreshCandidates(); return }
-            let choice = pinyinShown[index]
-            let letters = pinyin?.rawInput ?? ""
+            guard let self, self.pinyinShown.indices.contains(index) else { self?.refreshCandidates(); return }
+            let choice = self.pinyinShown[index]
+            // R69：letters 是候选栏所示的字母，raw 是交给引擎的原文；全键盘两者相同。
+            let raw = self.pinyin?.rawInput ?? "", letters = self.pinyin?.letters ?? "", comment = self.pinyin?.state.comment ?? ""
             let text: String? = if let correction = choice.correction {
-                pinyin?.select(correction)
+                self.pinyin?.select(correction)
             } else if let index = choice.index {
-                pinyin?.select(index)
+                self.pinyin?.select(index)
             } else {
                 choice.word
             }
-            guard let text else { refreshCandidates(); return }
-            commitConverted(text, letters: letters, learned: choice.index != nil || choice.correction != nil)
+            guard let text else { self.refreshCandidates(); return }
+            self.commitConverted(text, letters: letters, learned: choice.index != nil || choice.correction != nil, raw: raw)
+            // R69.5 点首选：不敲，球静默转到末字拼音的首字母；别的候选没有读法，球不动。
+            if choice.index == 0, let initial = self.lastSyllableInitial(comment) { self.showCursor(String(initial)) }
         }
         container.actions.onLanguage = { [weak self] in
             // 设置面板改的是长期选择，不只是当前输入框。
@@ -259,6 +269,26 @@ public final class TypistKeyboardController: NSObject {
         container.actions.onFuzzy = { [weak self] in
             self?.settings.fuzzyPinyin = $0
             self?.reloadSettings()
+        }
+        container.actions.onNineKey = { [weak self] in
+            guard let self else { return }
+            // R69：数字和字母对不上，没上屏的拼音先按所示字母上屏，再换键盘。“恢复”存的是旧键盘的原文，一并作废。
+            self.container?.keyboardView.endErase()
+            self.clearUndo()
+            self.commitAsTyped()
+            self.settings.nineKey = $0
+            self.reloadSettings()
+        }
+        container.onReading = { [weak self] index in
+            guard let self else { return }
+            self.dismissPasteOffer()
+            self.container?.keyboardView.endErase()
+            self.editPinyin { $0.lock(index) }
+            self.refreshCandidates()
+            // 锁定后所示字母以 ' 结尾：转到它前面那个字母。
+            var letters = self.pinyin?.letters ?? ""
+            while letters.hasSuffix("'") { letters.removeLast() }
+            self.showCursor(letters.isEmpty ? self.proxy?.contextBefore : letters)
         }
         container.actions.onClearWords = { [weak self] done in
             guard let self else { return done(false) }
@@ -313,7 +343,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func currentRows() -> [KeyRow] {
         let composing = isChinese && (pinyin?.isComposing == true || !heldLetters.isEmpty)
-        return engine.rows(language: language, composing: composing)
+        return engine.rows(language: language, composing: composing, nineKey: nineKeyActive)
     }
 
     var inputLanguage: InputLanguage { language }
@@ -337,10 +367,16 @@ public final class TypistKeyboardController: NSObject {
             offerSwitchHint()
             return
         }
+        // R69.4 “重输”不碰正文：走在撤销和补字前面，没有拼音时什么也不做。
+        if keyID == FunctionKeyID.clear {
+            clearComposing()
+            return
+        }
         finishPendingCompletion()
-        // R32.1 开始打字就收起粘贴按钮。
+        // R32.1 开始打字就收起粘贴按钮。R69：'1' 不组词时是换页键，同 Shift 一样留着它。
         if ![FunctionKeyID.shift, FunctionKeyID.numbers, FunctionKeyID.letters, FunctionKeyID.symbols,
-             FunctionKeyID.settings].contains(keyID) { dismissPasteOffer() }
+             FunctionKeyID.settings].contains(keyID),
+           !(keyID == NineKey.id("1") && !isComposing) { dismissPasteOffer() }
         if keyID == FunctionKeyID.delete, let change = pendingCorrection, matches(change) {
             willPerformKey?(keyID)
             restore(change)
@@ -361,7 +397,7 @@ public final class TypistKeyboardController: NSObject {
         willPerformKey?(keyID)
         defer { didPerformKey?() }
         defer { if keyID == FunctionKeyID.space { returnToLetters() } }
-        let event = engine.handleKey(keyID)
+        let event = nineKeyEvent(keyID) ?? engine.handleKey(keyID)
         if event.insertedText?.first.map({ $0.isASCII && $0.isLetter }) == true { lettersTyped += 1 }
         // R41：改全角要赶在扣住、组词和上屏之前。
         if event.deleteCount > 0 { digitMark = nil }
@@ -373,6 +409,17 @@ public final class TypistKeyboardController: NSObject {
             return
         }
         inputDirectly(event, keyID: keyID, before: before, tapped: tapped)
+    }
+
+    /// R69：九宫格的键。字母键的事件带组内第二个字母（词库没载入时球也转去它），进引擎的却是数字，
+    /// 见 handlePinyin；'1' 组词时是分词，否则打开符号页。别的键返回 nil。
+    private func nineKeyEvent(_ keyID: String) -> InputEvent? {
+        guard let digit = NineKey.digit(keyID) else { return nil }
+        if digit > "1", let letter = NineKey.groups[digit]?.dropFirst().first {
+            return InputEvent(insertedText: String(letter))
+        }
+        if isComposing { return InputEvent(insertedText: "'") }
+        return engine.handleKey(FunctionKeyID.symbols)
     }
 
     /// 不经拼音的直接输入。
@@ -494,7 +541,8 @@ public final class TypistKeyboardController: NSObject {
             forgetTypingContext()
             // 扣着键时能删的只有末尾的拼音：它前面的还没上屏。
             let composing = !held.isEmpty || pinyin?.isComposing == true
-            let context = !held.isEmpty ? heldLetters : composing ? pinyin?.rawInput ?? "" : proxy?.contextBefore ?? ""
+            // R69：显示的是所示字母，不是交给引擎的数字。
+            let context = !held.isEmpty ? heldLetters : composing ? pinyin?.letters ?? "" : proxy?.contextBefore ?? ""
             wordDeletion = WordDeletion(composing: composing, context: context, after: proxy?.contextAfter,
                 document: proxy?.documentID,
                 steps: composing ? [context.count].filter { $0 > 0 } : Self.wordDeleteSteps(contextBefore: context))
@@ -674,6 +722,10 @@ public final class TypistKeyboardController: NSObject {
     private var language: InputLanguage { fieldLanguage ?? settings.language }
     /// 加载中的中文还是中文：不出英文候选、不自动大写。
     private var isChinese: Bool { language == .chinese && (pinyin != nil || isLoadingPinyin) }
+    /// R69：设置开了、在打中文、输入框不强制英文才是九宫格；引擎的方案和键盘的排版都看它。
+    private var nineKeyActive: Bool { isChinese && !isEnglishField && settings.nineKey }
+    /// 有未上屏的拼音：引擎在组词，或加载中扣着键。
+    private var isComposing: Bool { pinyin?.isComposing == true || !held.isEmpty }
 
     /// 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。
     private func setLanguage(_ new: InputLanguage) {
@@ -693,6 +745,11 @@ public final class TypistKeyboardController: NSObject {
         // 按语言键时扣住的字母已经上屏；走到这里还扣着的，是换到了强制英文的输入框。
         if language != .chinese { held = [] }
         if !isChinese { pinyin?.reset() }
+        // R69：方案跟着语言、输入框和设置走，先于排版和候选。换了输入框时也到这里，旧拼音不能上屏：
+        // 这里不提交，方案真换了就由 configure 丢掉它。英文不换方案（来回换费时间）。
+        if isChinese {
+            pinyin?.configure(learns: settings.learnsWords, fuzzy: settings.fuzzyPinyin, nineKey: nineKeyActive)
+        }
         container?.keyboardView.setLanguage(language)
         showPage()
         onLanguageChanged?(language)
@@ -717,22 +774,45 @@ public final class TypistKeyboardController: NSObject {
            composing || character.isLowercase {
             if !composing { compositionStart = (proxy?.contextBefore, proxy?.documentID) }
             pinyinNeighbors = neighbors(pinyin.rawInput.count) + [neighbor]
-            editPinyin { $0.type(Character(character.lowercased())) }
+            editPinyin { pinyin in
+                // R69：九宫格的字母键进引擎的是数字，事件里带的是组内第二个字母；'1' 仍是分词。
+                pinyin.type(NineKey.digit(keyID).flatMap { $0 > "1" ? $0 : nil } ?? Character(character.lowercased()))
+            }
             refreshCandidates()
             return true
         }
         if composing {
             switch keyID {
-            case FunctionKeyID.return: commitPinyin(pinyin.rawInput)
+            case FunctionKeyID.return: commitPinyin(typedLetters(pinyin.letters))
             default:
-                let letters = pinyin.rawInput, learned = englishFirst == nil
+                // R69：letters 是候选栏所示的字母，raw 是交给引擎的原文；全键盘两者相同。
+                let raw = pinyin.rawInput, letters = pinyin.letters, comment = pinyin.state.comment
+                let learned = englishFirst == nil
                 let converted = commitFirst()
                 let mark = keyID == FunctionKeyID.space ? "" : ChinesePunctuation.convert(text, after: converted)
-                commitConverted(converted, letters: letters, mark: mark, learned: learned)
+                commitConverted(converted, letters: letters, mark: mark, learned: learned, raw: raw)
+                // R69.5 空格上屏：敲出末字拼音的首字母。全键盘没有注释，不敲。
+                if keyID == FunctionKeyID.space, !isReplaying, let initial = lastSyllableInitial(comment) {
+                    container?.keyboardView.animateCompletionCharacter(initial)
+                }
             }
             return true
         }
         return commitPunctuation(event)
+    }
+
+    /// R69.5：首选注释（完整拼音）末一个音节的首字母；没有注释返回 nil。
+    private func lastSyllableInitial(_ comment: String) -> Character? {
+        comment.split(separator: " ").last?.first
+    }
+
+    /// R69.4 “重输”：清掉未上屏的拼音或扣住的键，不碰正文；没有拼音时什么也不做。
+    private func clearComposing() {
+        if let pinyin, pinyin.isComposing { editPinyin { $0.reset() } }
+        else if !held.isEmpty { held = [] }
+        else { return }
+        refreshCandidates()
+        showCursor(proxy?.contextBefore)
     }
 
     /// 没在组词时的中文标点。
@@ -756,16 +836,25 @@ public final class TypistKeyboardController: NSObject {
     }
 
     /// 拼音转换上屏，并给出「恢复 <拼音>」（R43）。learned：经 librime 上屏，可能刚记住了词。
-    private func commitConverted(_ converted: String, letters: String, mark: String = "", learned: Bool) {
-        let kept = neighbors(letters.count)
+    /// R69：letters 是候选栏所示的字母，raw 是交给引擎的原文；全键盘两者相同（nil 即 letters）。
+    private func commitConverted(_ converted: String, letters: String, mark: String = "", learned: Bool,
+                                 raw: String? = nil) {
+        let raw = raw ?? letters
+        let kept = neighbors(raw.count)
         if mark.isEmpty { container?.keyboardView.clearPrintedDie() }
         commitPinyin(converted + mark, typing: mark)
         // R43.4 原样上屏的不给恢复；密码框里不把拼音显示出来。
-        guard converted != letters, let proxy, !proxy.isSecureTextEntry else { return }
+        guard converted != letters, converted != typedLetters(letters), let proxy, !proxy.isSecureTextEntry else { return }
         clearUndo()
         undo = CandidateUndo(original: letters, inserted: "", before: "", after: proxy.contextAfter,
-            document: proxy.documentID, pinyin: (kept, mark.count, learned && pinyin?.learns == true))
+            document: proxy.documentID, pinyin: (kept, mark.count, learned && pinyin?.learns == true, raw))
         updateUndo(appending: converted + mark)
+    }
+
+    /// R69：按原文进正文的拼音。问引擎而不问键盘：字母是它给的，九宫格里 ' 是锁定读法时它加的，用户没打过，
+    /// 不进正文；全键盘的是用户打的，照留。
+    private func typedLetters(_ letters: String) -> String {
+        pinyin?.nineKey == true ? letters.replacingOccurrences(of: "'", with: "") : letters
     }
 
     /// 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。
@@ -821,7 +910,8 @@ public final class TypistKeyboardController: NSObject {
         let letters = pinyin?.rawInput ?? ""
         // 已经选掉一部分（预编辑里有汉字）时不给英文。
         let untouched = !composition.preedit.isEmpty && composition.preedit.allSatisfy(\.isASCII) && !letters.contains("'")
-        let offers = untouched ? candidates.englishOffers(letters) : (nil, nil)
+        // R69.9：九宫格打的数字对不出英文词，也不做邻键纠错。
+        let offers = untouched && !nineKeyActive ? candidates.englishOffers(letters) : (nil, nil)
         var shown: [PinyinChoice] = EnglishMix.merge(letters, chinese: composition.candidates, offers: offers)
             .map { ($0.word, $0.index, nil) }
         guard let found = pinyin?.corrections(neighbors: neighbors(letters.count)) else { return shown }
@@ -858,7 +948,7 @@ public final class TypistKeyboardController: NSObject {
     private func loadPinyin() {
         guard pinyin == nil, !isLoadingPinyin else { return }
         isLoadingPinyin = true
-        loadEngine(settings.learnsWords, settings.fuzzyPinyin) { [weak self] in self?.pinyinLoaded($0) }
+        loadEngine(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive) { [weak self] in self?.pinyinLoaded($0) }
     }
 
     private func pinyinLoaded(_ engine: PinyinEngine?) {
@@ -947,9 +1037,9 @@ public final class TypistKeyboardController: NSObject {
         }
     }
 
-    /// 要在拼音之后放别的东西（换语言、粘贴）：组合按字母上屏，扣住的键也是。
+    /// 要在拼音之后放别的东西（换语言、粘贴）：组合按所示字母上屏，扣住的键也是。
     private func commitAsTyped() {
-        if let pinyin, pinyin.isComposing { commitPinyin(pinyin.rawInput) }
+        if let pinyin, pinyin.isComposing { commitPinyin(typedLetters(pinyin.letters)) }
         let keys = held
         held = []
         replay(keys, asTyped: true)
@@ -968,8 +1058,12 @@ public final class TypistKeyboardController: NSObject {
             return
         }
         let learns = settings.learnsWords, fuzzy = settings.fuzzyPinyin
-        if pinyin.isComposing, learns != pinyin.learns || fuzzy != pinyin.fuzzy { commitPinyin(pinyin.rawInput) }
-        pinyin.configure(learns: learns, fuzzy: fuzzy)
+        // 英文时不动九宫格方案（同 applyLanguage）；回到中文时再换。
+        let nineKey = isChinese ? nineKeyActive : pinyin.nineKey
+        if pinyin.isComposing, learns != pinyin.learns || fuzzy != pinyin.fuzzy || nineKey != pinyin.nineKey {
+            commitPinyin(typedLetters(pinyin.letters))
+        }
+        pinyin.configure(learns: learns, fuzzy: fuzzy, nineKey: nineKey)
         // App 与键盘各有一份词典：App 里清除过的，键盘在这里跟着清。
         if host == .keyboardExtension { settings.applyPendingClear { pinyin.clearLearnedWords() } }
     }
@@ -979,9 +1073,9 @@ public final class TypistKeyboardController: NSObject {
         Self.savedComposition = nil
         settings.forgetKeptWords()
         retryPinyin()
-        loadEngine(settings.learnsWords, settings.fuzzyPinyin) { [weak self] engine in
+        loadEngine(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive) { [weak self] engine in
             guard let self, engine != nil, let pinyin else { return done(false) }
-            if pinyin.isComposing { commitPinyin(pinyin.rawInput) }
+            if pinyin.isComposing { commitPinyin(typedLetters(pinyin.letters)) }
             let cleared = pinyin.clearLearnedWords()
             if cleared { settings.recordLearnedWordsClear(writable: fullAccessProvider?() ?? true) }
             refreshCandidates()
@@ -1070,7 +1164,7 @@ public final class TypistKeyboardController: NSObject {
     /// R33.5 字球对准拼音里剩下的最后一个字母（字球上没有 '）；拼音删完就看正文。
     private func aimBallAfterPinyinDelete() {
         guard let pinyin else { return }
-        var letters = pinyin.rawInput
+        var letters = pinyin.letters
         while letters.hasSuffix("'") { letters.removeLast() }
         container?.keyboardView.backspace(context: pinyin.isComposing ? letters : proxy?.contextBefore)
     }
@@ -1453,7 +1547,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     private func showPinyinErase() {
-        var letters = pinyin?.rawInput ?? ""
+        var letters = pinyin?.letters ?? ""
         while letters.hasSuffix("'") { letters.removeLast() }
         refreshCandidates()
         showCursor(letters.isEmpty ? proxy?.contextBefore : letters)
@@ -1616,6 +1710,7 @@ public final class TypistKeyboardController: NSObject {
         if !held.isEmpty { composition.preedit = heldText }
         pinyinShown = mixed(composition)
         container?.setPinyin(preedit: composition.preedit, candidates: pinyinShown.map(\.word))
+        showReadings()
         container?.candidateBar.isUnavailable = language == .chinese && pinyin == nil && !isLoadingPinyin
         if isChinese, engine.page == .letters || !composition.preedit.isEmpty {
             predictionTask?.cancel()
@@ -1662,6 +1757,11 @@ public final class TypistKeyboardController: NSObject {
         }
     }
 
+    /// R69.3 左列：九宫格组词时是当前音节的读法，其余是标点；列表没变视图自己不动。
+    private func showReadings() {
+        container?.setReadings(nineKeyActive && pinyin?.isComposing == true ? pinyin?.readings ?? [] : [])
+    }
+
     /// 只给候选栏符号快捷项用：一次上屏，成对时光标停在中间，不留撤销。
     private func insertSymbolShortcut(_ text: String) {
         guard proxy != nil else { return }
@@ -1671,9 +1771,9 @@ public final class TypistKeyboardController: NSObject {
         if !held.isEmpty || isLoadingPinyin { commitAsTyped() }
         settleDigitMark(before: text)
         if isChinese, let pinyin, pinyin.isComposing {
-            let letters = pinyin.rawInput, learned = englishFirst == nil
+            let raw = pinyin.rawInput, letters = pinyin.letters, learned = englishFirst == nil
             let converted = commitFirst()
-            commitConverted(converted, letters: letters, mark: text, learned: learned)
+            commitConverted(converted, letters: letters, mark: text, learned: learned, raw: raw)
         } else {
             commitPinyin(text, typing: text)
         }
@@ -1914,7 +2014,7 @@ public final class TypistKeyboardController: NSObject {
         automaticBoundary = nil
         spaceShortcut.reset()
         if let made = change.pinyin {
-            restoreComposition(change, made.neighbors, mark: made.mark, learned: made.learned)
+            restoreComposition(change, made.neighbors, mark: made.mark, learned: made.learned, raw: made.raw)
             return
         }
         isEditingCandidate = true
@@ -1933,8 +2033,9 @@ public final class TypistKeyboardController: NSObject {
         refreshCandidates()
     }
 
-    /// R43：删掉刚上屏的文字，拼音、候选和邻键记录回到组合里。
-    private func restoreComposition(_ change: CandidateUndo, _ neighbors: [Character?], mark: Int, learned: Bool) {
+    /// R43：删掉刚上屏的文字，拼音、候选和邻键记录回到组合里。raw：R69 交给引擎的原文，不是所示的字母。
+    private func restoreComposition(_ change: CandidateUndo, _ neighbors: [Character?], mark: Int, learned: Bool,
+                                    raw: String) {
         guard let pinyin, let proxy else { return }
         willPerformKey?("")
         isEditingCandidate = true
@@ -1942,7 +2043,7 @@ public final class TypistKeyboardController: NSObject {
         // R34：拼音字母敲下时计过步，只退回标点的。
         step(-mark)
         if learned { pinyin.revertLearning() }
-        pinyin.restore(change.original)
+        pinyin.restore(raw)
         pinyinNeighbors = neighbors
         compositionStart = (proxy.contextBefore, proxy.documentID)
         lastCommit = ""
@@ -1967,8 +2068,13 @@ public final class TypistKeyboardController: NSObject {
     /// 测试注入的播音闭包；nil 时交给 `soundBank`。
     var soundPlayer: ((String, Float) -> Void)?
 
+    /// 单字符的键（字母、数字、标点）是打字；R69 九宫格的字母键 nine2…nine9 也算，不当功能键。
+    private func isLetterKey(_ keyID: String) -> Bool {
+        keyID.count == 1 || NineKey.digit(keyID).map { $0 > "1" } == true
+    }
+
     private func playKeySound(_ keyID: String) {
-        let gain: Float = keyID.count == 1 && !UIAccessibility.isReduceMotionEnabled ? 0.46 : 0.62
+        let gain: Float = isLetterKey(keyID) && !UIAccessibility.isReduceMotionEnabled ? 0.46 : 0.62
         playStrikeSound(keyID, gain: gain)
     }
 
@@ -1994,8 +2100,17 @@ public final class TypistKeyboardController: NSObject {
     private func playStrikeSound(_ keyID: String, gain: Float) {
         guard audioActive, settings.soundEnabled else { return }
         if let fullAccessProvider, !fullAccessProvider() { return }
+        // R69：nine2…nine9 同组内第二个字母，nine1 同隔音符，“重输”同退格。
+        let keyID = Self.soundKey(keyID)
         if let soundPlayer { soundPlayer(keyID, gain); return }
         soundBank.play(keyID: keyID, gain: gain)
+    }
+
+    private static func soundKey(_ keyID: String) -> String {
+        if let digit = NineKey.digit(keyID) {
+            return digit == "1" ? "'" : NineKey.groups[digit].map { String($0.dropFirst().prefix(1)) } ?? keyID
+        }
+        return keyID == FunctionKeyID.clear ? FunctionKeyID.delete : keyID
     }
 
     /// 音效预启（键盘唤起、用户打开开关后调用）：
@@ -2098,6 +2213,14 @@ public final class TypistKeyboardController: NSObject {
         let elapsed = now - saved.at
         guard elapsed >= 0, elapsed <= 60, settings.learnedWordsClearedAt == saved.clearedAt,
               isChinese, pinyin?.isComposing != true, held.isEmpty else {
+            Self.savedComposition = nil
+            return
+        }
+        // R69：九宫格打的数字出了九宫格就没有意义，丢弃；反过来全键盘的字母在九宫格里照打。
+        let nineTyped = saved.held.isEmpty
+            ? saved.raw.contains { ("2"..."9").contains($0) }
+            : saved.held.contains { if case .key(_, let id, _) = $0 { return NineKey.digit(id) != nil } else { return false } }
+        if nineTyped && !nineKeyActive {
             Self.savedComposition = nil
             return
         }

@@ -169,7 +169,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(en, expectedEN)
 
         let zh = KeyboardLayout.holdSymbols(language: .chinese)
-        XCTAssertEqual(zh.count, 32)
+        XCTAssertEqual(zh.count, 41)
         for (key, value) in expectedEN where !["k", "l", "z", "x", "c", "v", "b", "n", "m"].contains(key) {
             XCTAssertEqual(zh[key], value)
         }
