@@ -29,7 +29,7 @@ final class SelectricKeybedView: UIView {
             glassPane.isHidden = !newValue || layout.bay.isEmpty
         }
     }
-    /// R63 删除模式：玻璃窗的边变橙色。
+    /// R63 删除模式：整块玻璃窗染红。
     var erasing: Bool {
         get { glassPane.erasing }
         set { glassPane.erasing = newValue }
@@ -250,12 +250,26 @@ final class SelectricKeybedView: UIView {
 private final class GlassPaneView: UIView {
     var paneLeft: CGFloat = 0 {
         didSet {
-            if abs(oldValue - paneLeft) > 0.01 { setNeedsDisplay() }
+            guard abs(oldValue - paneLeft) > 0.01 else { return }
+            setNeedsDisplay()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            tint.position.x = paneLeft
+            CATransaction.commit()
         }
     }
     private var paneWidth: CGFloat = 0
+    /// R63 删除色盖在画好的玻璃上；只有透明度做动画，半途反向从当前值接着走。
+    private let tint = CAShapeLayer()
     var erasing = false {
-        didSet { if oldValue != erasing { setNeedsDisplay() } }
+        didSet {
+            guard oldValue != erasing else { return }
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.12)
+            CATransaction.setDisableActions(UIAccessibility.isReduceMotionEnabled)
+            tint.opacity = erasing ? 1 : 0
+            CATransaction.commit()
+        }
     }
     private var cornerX: CGFloat = 0
     private var cornerY: CGFloat = 0
@@ -267,6 +281,11 @@ private final class GlassPaneView: UIView {
         backgroundColor = .clear
         isUserInteractionEnabled = false
         contentMode = .redraw
+        tint.fillColor = KeyboardColor.eraseGlass.withAlphaComponent(0.3).cgColor
+        tint.strokeColor = KeyboardColor.eraseGlass.cgColor
+        tint.lineWidth = 2
+        tint.opacity = 0
+        layer.addSublayer(tint)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -277,6 +296,13 @@ private final class GlassPaneView: UIView {
         self.paneWidth = paneWidth
         self.cornerX = min(rx, paneWidth / 2)
         self.cornerY = min(ry, openingSize.height / 2)
+        // 玻璃窗与开口同圆角、不出两端，不必再裁。
+        let pane = CGRect(x: 0, y: 0, width: paneWidth, height: openingSize.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tint.path = CGPath(roundedRect: pane.insetBy(dx: 1, dy: 1), cornerWidth: max(0, cornerX - 1),
+                           cornerHeight: max(0, cornerY - 1), transform: nil)
+        CATransaction.commit()
         setNeedsDisplay()
     }
 
@@ -304,10 +330,8 @@ private final class GlassPaneView: UIView {
         }
         let rim = CGPath(roundedRect: pane.insetBy(dx: 0.7, dy: 0.7), cornerWidth: max(0, cornerX - 0.6),
                          cornerHeight: max(0, cornerY - 0.6), transform: nil)
-        let orange = KeyboardColor.latchOn
         fill(rim.copy(strokingWithWidth: 1.3, lineCap: .butt, lineJoin: .round, miterLimit: 10),
-             erasing ? [(0, orange), (1, orange)]
-                 : [(0, glass(226, 238, 246, 0.92)), (0.45, glass(196, 212, 224, 0.42)), (1, glass(214, 228, 238, 0.62))],
+             [(0, glass(226, 238, 246, 0.92)), (0.45, glass(196, 212, 224, 0.42)), (1, glass(214, 228, 238, 0.62))],
              to: CGPoint(x: pane.minX, y: pane.maxY))
     }
 }

@@ -1,5 +1,6 @@
 package com.clothpath.typeball.keyboard
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -39,13 +40,36 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     private val rect = RectF()
     private val paneRect = RectF()
     private val pane = GlassPane()
-    /** R63 删除模式：玻璃窗的边变橙色。 */
+    /** R63 删除模式：整块玻璃窗染红。 */
     var erasing = false
         set(value) {
             if (field == value) return
             field = value
+            fade.cancel()
+            val target = if (value) 1f else 0f
+            if (reduceMotion || !isAttachedToWindow) {
+                eraseStrength = target
+                invalidate()
+            } else {
+                // From the current strength, so a reversal halfway does not jump.
+                fade.setFloatValues(eraseStrength, target)
+                fade.start()
+            }
+        }
+    private var eraseStrength = 0f
+    private val fade = ValueAnimator().apply {
+        duration = 120
+        addUpdateListener {
+            eraseStrength = it.animatedValue as Float
             invalidate()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        fade.cancel()
+        eraseStrength = if (erasing) 1f else 0f
+        super.onDetachedFromWindow()
+    }
     /** R61: one picture for both modes. */
     private val nameplate by lazy { Art.load(context, "nameplate") }
 
@@ -266,7 +290,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         canvas.restore()
         if (element.showsLoupe && !keybed.bay.isEmpty) {
             val bounds = paneBounds
-            pane.draw(canvas, bounds.left, bounds.top, if (erasing) colors.latchOn else null)
+            pane.draw(canvas, bounds.left, bounds.top, colors.eraseGlass, eraseStrength)
         }
         val keys = keybed.keys
         keybed.nameplate?.let {
@@ -290,7 +314,9 @@ private class GlassPane {
     private val rim = Path()
     private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val erasingRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val eraseRim = Path()
+    private val eraseFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val eraseRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var halfWidth = 0f
     private var halfHeight = 0f
 
@@ -312,13 +338,18 @@ private class GlassPane {
             -w + inset, -h + inset, w - inset, h - inset,
             max(0f, cornerX - 0.6f * density), max(0f, cornerY - 0.6f * density), Path.Direction.CW,
         )
+        eraseRim.rewind()
+        eraseRim.addRoundRect(
+            -w + density, -h + density, w - density, h - density,
+            max(0f, cornerX - density), max(0f, cornerY - density), Path.Direction.CW,
+        )
+        eraseRimPaint.strokeWidth = 2 * density
         val edge = Color.argb(26, 255, 255, 255)
         val middle = Color.argb(4, 255, 255, 255)
         tintPaint.shader = LinearGradient(
             -w, 0f, w, 0f, intArrayOf(edge, middle, middle, edge), floatArrayOf(0f, 0.05f, 0.95f, 1f), Shader.TileMode.CLAMP,
         )
         rimPaint.strokeWidth = 1.3f * density
-        erasingRimPaint.strokeWidth = rimPaint.strokeWidth
         rimPaint.shader = LinearGradient(
             0f, -h, 0f, h,
             intArrayOf(Color.argb(235, 226, 238, 246), Color.argb(107, 196, 212, 224), Color.argb(158, 214, 228, 238)),
@@ -326,13 +357,20 @@ private class GlassPane {
         )
     }
 
-    fun draw(canvas: Canvas, left: Float, top: Float, erasingColor: Int?) {
+    fun draw(canvas: Canvas, left: Float, top: Float, eraseColor: Int, eraseStrength: Float) {
         canvas.save()
         canvas.clipPath(opening)
         canvas.translate(left + halfWidth, top + halfHeight)
         canvas.drawPath(window, tintPaint)
-        erasingColor?.let { erasingRimPaint.color = it }
-        canvas.drawPath(rim, if (erasingColor == null) rimPaint else erasingRimPaint)
+        canvas.drawPath(rim, rimPaint)
+        if (eraseStrength > 0) {
+            eraseFillPaint.color = eraseColor
+            eraseFillPaint.alpha = (0.3f * 255 * eraseStrength).roundToInt()
+            canvas.drawPath(window, eraseFillPaint)
+            eraseRimPaint.color = eraseColor
+            eraseRimPaint.alpha = (255 * eraseStrength).roundToInt()
+            canvas.drawPath(eraseRim, eraseRimPaint)
+        }
         canvas.restore()
     }
 }

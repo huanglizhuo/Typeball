@@ -26,6 +26,8 @@ enum KeyboardColor {
     /// 字母键右上角的长按提示：比字母淡，键面上仍 ≥ 4.5:1。
     static let hintLegend = pair(UIColor(rgb: 0x465359), UIColor(rgb: 0xd8d2c6))
     static let latchOn = UIColor(rgb: 0xff833d)
+    /// R63 删除模式的玻璃窗。
+    static let eraseGlass = UIColor(rgb: 0xd63428)
     static let latchOff = pair(UIColor(rgb: 0x172832), UIColor(rgb: 0x0e161c))
     static let previewInk = pair(UIColor(rgb: 0x1b2a33), UIColor(rgb: 0xf3ebdc))
 
