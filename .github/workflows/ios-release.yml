@@ -14,7 +14,7 @@ on:
       marketing_version:
         description: "CFBundleShortVersionString (matches App Store Connect version)"
         type: string
-        default: "1.0"
+        default: "1.0.0"
       build_number:
         description: "Optional CFBundleVersion override (defaults to github.run_number)"
         type: string
@@ -25,17 +25,19 @@ env:
 
 jobs:
   archive-and-upload:
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64, typeball]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build tools (xcodegen, cmake)
+      - name: Check build tools
         run: |
-          brew install xcodegen cmake
-          if [ "${{ inputs.mode }}" = "release" ]; then
-            brew install asc
-          fi
+          for tool in xcodegen cmake asc; do
+            if ! command -v "$tool" > /dev/null; then
+              echo "::error::$tool is not on PATH on this runner."
+              exit 1
+            fi
+          done
 
       - name: Cache iOS librime.xcframework
         id: cache-librime-ios
@@ -84,8 +86,8 @@ jobs:
             echo "::error::Missing ASC_PRIVATE_KEY, ASC_KEY_ID, or ASC_ISSUER_ID in GitHub repository secrets."
             exit 1
           fi
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          printf '%s' "$ASC_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          umask 077
+          printf '%s' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
 
       - name: Create ExportOptions.plist
         run: |
@@ -115,7 +117,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           ARCHIVE_PATH="$RUNNER_TEMP/Typeball.xcarchive"
 
           xcodebuild archive \
@@ -143,7 +145,8 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY_PATH: /Users/runner/.appstoreconnect/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          ASC_PRIVATE_KEY_PATH: ${{ runner.temp }}/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          ASC_BYPASS_KEYCHAIN: "1"
           MARKETING_VERSION: ${{ inputs.marketing_version }}
           BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
         run: |
@@ -158,4 +161,4 @@ jobs:
 
       - name: Clean up ASC key
         if: always()
-        run: rm -rf "$HOME/.appstoreconnect/private_keys"
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

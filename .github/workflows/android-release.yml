@@ -23,7 +23,7 @@ jobs:
   build-apk:
     # build-pinyin-data.sh uses librime's macOS universal binary + shasum/clang,
     # so running on macOS lets both pinyin-data and Android NDK builds run natively.
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64, typeball]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,10 +34,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install build tools (cmake)
-        run: brew install cmake
-
-      - name: Set up Android SDK, NDK, and CMake
+      - name: Check build tools (cmake, Android SDK, NDK)
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           if [ -z "$SDK_ROOT" ]; then
@@ -45,15 +42,22 @@ jobs:
           fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install \
-            "ndk;28.2.13676358" \
-            "cmake;3.31.5" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" > /dev/null
-          "$SDKMANAGER" --install "platforms;android-37" > /dev/null || \
-            "$SDKMANAGER" --channel=3 --install "platforms;android-37" > /dev/null || true
+          missing=0
+          if ! command -v cmake > /dev/null; then
+            echo "::error::cmake is not on PATH on this runner."
+            missing=1
+          fi
+          for dir in ndk/28.2.13676358 cmake/3.31.5 build-tools/36.0.0; do
+            if [ ! -d "$SDK_ROOT/$dir" ]; then
+              echo "::error::Missing $SDK_ROOT/$dir"
+              missing=1
+            fi
+          done
+          if ! ls -d "$SDK_ROOT"/platforms/android-37* > /dev/null 2>&1; then
+            echo "::error::Missing $SDK_ROOT/platforms/android-37*"
+            missing=1
+          fi
+          exit $missing
 
       - name: Cache pinyin data
         id: cache-pinyin
@@ -88,6 +92,7 @@ jobs:
             echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing."
             exit 1
           fi
+          umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/typeball-release.jks
           cat > android/keystore.properties <<EOF
           storeFile=typeball-release.jks
@@ -96,12 +101,9 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
       - name: Build signed Release APK
         working-directory: android
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: ./gradlew :app:assembleRelease --no-daemon -PversionCode=${{ github.run_number }}
 
       - name: Package APK & SHA256
         run: |
