@@ -72,7 +72,7 @@ final class ShiftReviewTests: XCTestCase {
 
         let proxy = ShiftReviewProxy()
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
-        let controller = TypistKeyboardController(settings: settings, pinyin: { _, _, done in done(nil) })
+        let controller = TypistKeyboardController(settings: settings, pinyin: { _, _, _, done in done(nil) })
         controller.attach(container: container, proxy: proxy)
         container.layoutIfNeeded()
         container.keyboardView.layoutIfNeeded()
@@ -118,7 +118,7 @@ final class ShiftReviewTests: XCTestCase {
         let proxy = ShiftReviewProxy()
         proxy.text = "hello "
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { _, _, done in done(nil) })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { _, _, _, done in done(nil) })
         controller.attach(container: container, proxy: proxy)
         container.layoutIfNeeded()
         container.keyboardView.layoutIfNeeded()
@@ -199,7 +199,7 @@ final class ShiftReviewTests: XCTestCase {
         proxy.text = "hello world"
         proxy.cursor = 11
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { _, _, done in done(nil) })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { _, _, _, done in done(nil) })
         controller.attach(container: container, proxy: proxy)
         container.layoutIfNeeded()
         container.keyboardView.layoutIfNeeded()

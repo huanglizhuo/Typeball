@@ -25,6 +25,8 @@ final class SettingsActions {
     var onLoupe: ((Bool) -> Void)?
     var onLearnsWords: ((Bool) -> Void)?
     var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
+    /// R69：中文键盘改用九宫格（true）或全键盘。
+    var onNineKey: ((Bool) -> Void)?
     /// 清除已学词语；引擎可能还在加载，是否成功经回调给出。
     var onClearWords: ((@escaping (Bool) -> Void) -> Void)?
     var onClipboardHistory: ((Bool) -> Void)?
@@ -80,6 +82,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private var clearTimer: Timer?
     private let learnsWords = UISwitch()
     private let fuzzy = FuzzyPinyin.allCases.map { _ in UISwitch() }
+    /// R69：中文键盘全键盘或九宫格。
+    private let chineseKeyboard = UISegmentedControl(items: [String(localized: "全键盘"), String(localized: "九宫格")])
 
     private let inApp: Bool
     private let appearance: Appearance
@@ -186,6 +190,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
         on(numberHintsOnly) { $0.actions.onNumberHintsOnly?($0.numberHintsOnly.isOn) }
         on(learnsWords) { $0.actions.onLearnsWords?($0.learnsWords.isOn) }
+        on(chineseKeyboard) { $0.actions.onNineKey?($0.chineseKeyboard.selectedSegmentIndex == 1) }
         for toggle in fuzzy {
             on(toggle) { $0.actions.onFuzzy?(Set(zip(FuzzyPinyin.allCases, $0.fuzzy).filter { $0.1.isOn }.map(\.0))) }
         }
@@ -215,7 +220,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     /// 分段控件字体随字号放大并设上限；大字号下放到标题下面。
     func applyTypography() {
         let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 14), maximumPointSize: 20, compatibleWith: traitCollection)
-        for selector in [language, themes] {
+        for selector in [language, themes, chineseKeyboard] {
             selector.backgroundColor = appearance.page
             selector.selectedSegmentTintColor = appearance.keyFace
             selector.setTitleTextAttributes([.foregroundColor: appearance.ink, .font: font], for: .normal)
@@ -368,7 +373,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
                      row(String(localized: "长按输入符号"), holdForSymbols),
                      row(String(localized: "只显示数字角标"), numberHintsOnly)]
         let looks = [row(String(localized: "外观"), themes)]
-        let chinese = [row(String(localized: "记住选过的词"), learnsWords), row(nil, clearWords)]
+        let chinese = [row(String(localized: "中文键盘"), chineseKeyboard), row(String(localized: "记住选过的词"), learnsWords),
+                       row(nil, clearWords)]
         let fuzzyRows = zip(FuzzyPinyin.allCases, fuzzy).map { row($0.title, $1) }
         let calibrationGroup = Group(kind: .calibration, title: String(localized: "工作台"), rows: [calibrationCell])
         let links = Group(kind: .links, title: nil, rows: [privacyRow, aboutRow])
@@ -472,6 +478,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         numberHintsOnly.isOn = settings.numberHintsOnly
         enableNumberHints(settings.holdForSymbols)
         learnsWords.isOn = settings.learnsWords
+        chineseKeyboard.selectedSegmentIndex = settings.nineKey ? 1 : 0
         cancelClipboardOff()
         clipboardHistory.isOn = settings.clipboardHistory
         for (group, toggle) in zip(FuzzyPinyin.allCases, fuzzy) { toggle.isOn = settings.fuzzyPinyin.contains(group) }

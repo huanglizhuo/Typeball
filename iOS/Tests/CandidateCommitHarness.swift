@@ -88,7 +88,7 @@ enum CandidateCommitHarness {
                                       after: scenario["after"] as? String ?? "")
         if let window = scenario["partialWindow"] as? Int, window > 0 { proxy.partialWindow = window }
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 258))
-        let controller = TypistKeyboardController(host: .keyboardExtension, settings: settings, pinyin: { $2(nil) })
+        let controller = TypistKeyboardController(host: .keyboardExtension, settings: settings, pinyin: { $3(nil) })
         controller.attach(container: container, proxy: proxy)
         controller.setSoundEnabled(false)
         controller.hapticFeedback = {}

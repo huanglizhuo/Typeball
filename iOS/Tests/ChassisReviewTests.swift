@@ -32,7 +32,7 @@ final class ChassisReviewTests: XCTestCase {
         settings.hapticsEnabled = false
         settings.theme = .light
 
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in done(nil) }
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, _, done in done(nil) }
         controllers.append(controller)
         let container = TypistKeyboardContainerView(frame: CGRect(origin: .zero, size: size))
         let proxy = TextBuffer()

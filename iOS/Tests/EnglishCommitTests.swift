@@ -17,7 +17,7 @@ final class EnglishCommitTests: XCTestCase {
         proxy = ScriptedHostProxy(text: text, after: after)
         proxy.partialWindow = partialWindow
         container.keyboardView.onFollowCaret = nil
-        controller = TypistKeyboardController(host: host, settings: settings, pinyin: { $2(nil) })
+        controller = TypistKeyboardController(host: host, settings: settings, pinyin: { $3(nil) })
         controller.attach(container: container, proxy: proxy)
         controller.setSoundEnabled(false)
         controller.hapticFeedback = {}

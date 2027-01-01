@@ -108,6 +108,12 @@ public struct KeyboardSettings {
         }
     }
 
+    /// R69 中文键盘用九宫格，默认全键盘。
+    var nineKey: Bool {
+        get { flag("clothtype.nineKey") ?? false }
+        nonmutating set { write(newValue, "clothtype.nineKey") }
+    }
+
     /// 最近一次清除已学词语的时间；没清除过为 nil。
     var learnedWordsClearedAt: TimeInterval? { read("clothtype.learnedWordsClearedAt") as? TimeInterval }
     /// 本进程的词典清到了哪一次。只存本地，不共享。

@@ -50,7 +50,7 @@ final class PinyinInterfaceTests: XCTestCase {
         var settings = keyboardStore
         settings.language = .chinese
         settings.setSoundEnabled(false)
-        controller = TypistKeyboardController(host: host, settings: settings) { [unowned self] _, _, done in
+        controller = TypistKeyboardController(host: host, settings: settings) { [unowned self] _, _, _, done in
             done(available ? engine : nil)
         }
         controller.attach(container: container, proxy: proxy)
@@ -161,7 +161,7 @@ final class PinyinInterfaceTests: XCTestCase {
         var settings = keyboardStore
         settings.language = .chinese
         settings.setSoundEnabled(false)
-        controller = TypistKeyboardController(settings: settings) { _, _, done in finish = done }
+        controller = TypistKeyboardController(settings: settings) { _, _, _, done in finish = done }
         controller.attach(container: container, proxy: proxy)
         controller.keyboardWillDisappear()
         let late = try XCTUnwrap(PinyinEngine(dataDirectory: PinyinEngineTests.data,
@@ -321,7 +321,7 @@ final class PinyinInterfaceTests: XCTestCase {
         var settings = keyboardStore
         settings.language = .chinese
         settings.setSoundEnabled(false)
-        let second = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in $2(engine) }
+        let second = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in $3(engine) }
         second.nowProvider = { clock }
         second.attach(container: newContainer, proxy: proxy)
         proxy.docID = UUID() // documentIdentifier 在真机收起后也会变，周围文字未变即可
@@ -332,7 +332,7 @@ final class PinyinInterfaceTests: XCTestCase {
         // 模拟进程被杀：进程内内存清空后不再恢复。
         second.keyboardWillDisappear()
         TypistKeyboardController.clearProcessSavedCompositionForTesting()
-        let third = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in $2(engine) }
+        let third = TypistKeyboardController(host: .keyboardExtension, settings: settings) { [unowned self] in $3(engine) }
         third.nowProvider = { clock }
         third.attach(container: newContainer, proxy: proxy)
         third.keyboardWillAppear()
@@ -988,7 +988,7 @@ final class PinyinLoadingTests: XCTestCase {
         engine.reset()
         buffer.text = ""
         finish = nil
-        controller = TypistKeyboardController(host: host, settings: stored) { [unowned self] _, _, done in
+        controller = TypistKeyboardController(host: host, settings: stored) { [unowned self] _, _, _, done in
             if ready { done(engine) } else { finish = done }
         }
         controller.attach(container: container, proxy: buffer)
@@ -1075,7 +1075,7 @@ final class PinyinLoadingTests: XCTestCase {
             stored.setSoundEnabled(false)
             stored.learnsWords = true
             buffer.text = ""
-            controller = TypistKeyboardController(host: .inAppDemo, settings: stored) { [unowned self] _, _, done in
+            controller = TypistKeyboardController(host: .inAppDemo, settings: stored) { [unowned self] _, _, _, done in
                 engine.configure(learns: true, fuzzy: [])
                 done(engine)
             }
@@ -1371,7 +1371,7 @@ final class PinyinLoadingTests: XCTestCase {
 
     func testClearingWhileLoadingWaitsAndNeverSucceedsWithoutAnEngine() {
         var waiting: [(PinyinEngine?) -> Void] = []
-        controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in waiting.append(done) }
+        controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, _, done in waiting.append(done) }
         controller.attach(container: container, proxy: buffer)
         var result: Bool?
         container.actions.onClearWords? { result = $0 }

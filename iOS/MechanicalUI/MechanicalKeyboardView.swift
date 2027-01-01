@@ -443,7 +443,9 @@ public final class MechanicalKeyboardView: UIView {
     }
 
     func animateKey(_ id: String, ballKey: String? = nil, speed: Double = 1.0, impact: @escaping () -> Void) {
-        guard let slot = flatKeys.firstIndex(where: { $0.id == id }) else {
+        // R69：九宫格里字母所在的键（空格上屏后敲的那个）：这页上没有这个键就走它那一组的键。
+        let slot = flatKeys.firstIndex { $0.id == id } ?? groupSlot(id)
+        guard let slot else {
             onStrokeBegan?(id)
             onProgrammaticStrike?(id)
             onStrike?(id)
@@ -456,6 +458,13 @@ public final class MechanicalKeyboardView: UIView {
         stroke.speed = max(0.25, speed)
         stroke.impact = impact
         beginStroke(stroke)
+    }
+
+    /// R69：字母 id 在九宫格里所在的键的槽；这页上没有那个键返回 nil。
+    private func groupSlot(_ id: String) -> Int? {
+        guard id.count == 1, let letter = id.lowercased().first,
+              let key = NineKey.groups.first(where: { $0.value.contains(letter) })?.key else { return nil }
+        return flatKeys.firstIndex { $0.id == NineKey.id(key) }
     }
 
     /// R69：左列的标点在这里没有键帽，当作手指点了 26 键的同一个标点键：接触、转球、击打，再 onKey 一次。没有键帽下沉。

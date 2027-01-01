@@ -15,7 +15,7 @@ final class ControllerTests: XCTestCase {
         buffer.text = text
         buffer.keyboardType = type
         PinyinEngineTests.engine?.reset()
-        controller = TypistKeyboardController(pinyin: { $2(PinyinEngineTests.engine) })
+        controller = TypistKeyboardController(pinyin: { $3(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
         container.layoutIfNeeded()
     }
@@ -204,7 +204,7 @@ final class ControllerTests: XCTestCase {
         settings.automaticWordSpace = true
         let proxy = ScriptedHostProxy(text: "")
         controller = TypistKeyboardController(host: .keyboardExtension, settings: settings,
-                                              pinyin: { $2(PinyinEngineTests.engine) })
+                                              pinyin: { $3(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: proxy)
         return proxy
     }
@@ -600,7 +600,7 @@ final class BallStepTests: XCTestCase {
             let new = Int((fraction * 18).rounded())
             if new != cell { cell = new; moved.append(new) }
         }
-        controller = TypistKeyboardController(host: host, pinyin: { $2(PinyinEngineTests.engine) })
+        controller = TypistKeyboardController(host: host, pinyin: { $3(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
         controller.setSoundEnabled(false)
         controller.hapticFeedback = {}
@@ -935,7 +935,7 @@ final class BallDragTests: XCTestCase {
         KeyboardSettings().language = language
         host = LateHost(before, after)
         if capitalizing { host.autocapitalizationType = .sentences }
-        controller = TypistKeyboardController(host: .keyboardExtension, pinyin: { $2(PinyinEngineTests.engine) })
+        controller = TypistKeyboardController(host: .keyboardExtension, pinyin: { $3(PinyinEngineTests.engine) })
         controller.completionTicker = ticker.factory
         controller.nowProvider = { [unowned self] in now }
         controller.attach(container: container, proxy: host)

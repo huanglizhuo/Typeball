@@ -961,7 +961,7 @@ final class DarkKeyboardTests: XCTestCase {
         PinyinEngineTests.engine?.reset()
         let buffer = TextBuffer()
         let controller = TypistKeyboardController(host: .inAppDemo, settings: settings,
-                                                  pinyin: { $2(PinyinEngineTests.engine) })
+                                                  pinyin: { $3(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
         container.layoutIfNeeded()
         controller.handleKey("n")
@@ -1042,7 +1042,7 @@ final class BottomRowTests: XCTestCase {
         PinyinEngineTests.engine?.reset()
         settings.language = .chinese
         controller = TypistKeyboardController(host: .inAppDemo, settings: settings,
-                                              pinyin: { $2(PinyinEngineTests.engine) })
+                                              pinyin: { $3(PinyinEngineTests.engine) })
         container.showsLanguageKey = true
         controller.attach(container: container, proxy: buffer)
         container.layoutIfNeeded()
@@ -1134,7 +1134,7 @@ final class BottomRowTests: XCTestCase {
     func testLanguageKeyTapAndLongPressPerFieldType() {
         var switches = 0
         for host in [TypistKeyboardController.Host.inAppDemo, .keyboardExtension] {
-            let controller = TypistKeyboardController(host: host, settings: settings, pinyin: { $2(PinyinEngineTests.engine) })
+            let controller = TypistKeyboardController(host: host, settings: settings, pinyin: { $3(PinyinEngineTests.engine) })
             // 试打页不给切换键盘的动作。
             if host == .keyboardExtension { controller.switchKeyboard = { switches += 1 } }
             controller.attach(container: container, proxy: buffer)
@@ -1510,7 +1510,7 @@ final class SlidingWindowAlignmentTests: XCTestCase {
         var settings = KeyboardSettings(local: defaults, shared: nil)
         settings.language = .english
         settings.animatesCompletions = false
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in done(nil) }
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, _, done in done(nil) }
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
         let buffer = TextBuffer()
         buffer.text = "my poc"

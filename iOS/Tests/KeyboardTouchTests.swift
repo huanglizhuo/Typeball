@@ -527,7 +527,7 @@ final class KeyboardTouchTests: XCTestCase {
         settings.language = .english
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         let buffer = TextBuffer()
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $2(nil) })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $3(nil) })
         controller.attach(container: container, proxy: buffer)
         container.layoutIfNeeded()
         container.keyboardView.layoutIfNeeded()
@@ -656,7 +656,7 @@ final class KeyboardTouchTests: XCTestCase {
         settings.language = .english
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         let buffer = TextBuffer()
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $2(nil) })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $3(nil) })
         var count = 0
         controller.hapticFeedback = { count += 1 }
         controller.attach(container: container, proxy: buffer)
@@ -840,7 +840,7 @@ final class KeyboardTouchTests: XCTestCase {
         settings.language = .english
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         let field = UITextView()
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $2(nil) })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: settings, pinyin: { $3(nil) })
         controller.attach(container: container, proxy: TextViewProxy(textView: field))
         container.layoutIfNeeded()
         let keyboard = container.keyboardView
@@ -963,7 +963,7 @@ final class KeyboardTouchTests: XCTestCase {
             settings.hapticsEnabled = haptics
             let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
             container.showsLanguageKey = true
-            let controller = TypistKeyboardController(host: .keyboardExtension, settings: settings, pinyin: { $2(nil) })
+            let controller = TypistKeyboardController(host: .keyboardExtension, settings: settings, pinyin: { $3(nil) })
             var ticks = 0, switches = 0
             controller.hapticFeedback = { ticks += 1 }
             controller.switchKeyboard = { switches += 1 }
@@ -977,7 +977,7 @@ final class KeyboardTouchTests: XCTestCase {
         }
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 286))
         container.showsLanguageKey = true
-        let controller = TypistKeyboardController(host: .inAppDemo, settings: KeyboardSettings(suiteName: suite), pinyin: { $2(nil) })
+        let controller = TypistKeyboardController(host: .inAppDemo, settings: KeyboardSettings(suiteName: suite), pinyin: { $3(nil) })
         controller.attach(container: container, proxy: TextViewProxy(textView: UITextView()))
         container.layoutIfNeeded()
         XCTAssertNotNil(languageElement(container.keyboardView))
@@ -1217,10 +1217,12 @@ extension KeyboardTouchTests {
             "n": "！", "m": "？",
         ]
         chinese.merge(["。": "…", "_": "—", "<": "《", ">": "》", "［": "【", "］": "】"]) { _, new in new }
+        // R69.4：长按 1–9 打出该数字。
+        for digit in "123456789" { chinese[NineKey.id(digit)] = String(digit) }
         XCTAssertEqual(KeyboardLayout.holdSymbols(language: .english), english)
         XCTAssertEqual(KeyboardLayout.holdSymbols(language: .english).count, 26)
         XCTAssertEqual(KeyboardLayout.holdSymbols(language: .chinese), chinese)
-        XCTAssertEqual(KeyboardLayout.holdSymbols(language: .chinese).count, 32)
+        XCTAssertEqual(KeyboardLayout.holdSymbols(language: .chinese).count, 41)
     }
 
     func testHoldEntersTheSymbolOnLiftInPlaceOfTheLetter() {
@@ -1405,7 +1407,7 @@ final class HoldAndWordDeleteTests: XCTestCase {
         settings.holdForSymbols = true
         buffer.text = text
         PinyinEngineTests.engine?.reset()
-        controller = TypistKeyboardController(host: host, pinyin: { $2(PinyinEngineTests.engine) })
+        controller = TypistKeyboardController(host: host, pinyin: { $3(PinyinEngineTests.engine) })
         controller.attach(container: container, proxy: buffer)
         controller.setSoundEnabled(false)
         controller.hapticFeedback = { [unowned self] in haptics += 1 }
