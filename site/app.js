@@ -519,8 +519,10 @@ import {
     ensureLoop();
   }
 
+  const CARRIAGE_COLUMNS = 18; // Matches TypistKeyboardController.swift: CGFloat(column) / 18
+
   function caretFraction() {
-    return text.length === 0 ? 0 : cursor / Math.max(1, text.length);
+    return Math.min(1, Math.max(0, cursor / CARRIAGE_COLUMNS));
   }
 
   // Candidate / status strip
@@ -1028,7 +1030,7 @@ import {
     dragLastX = e.clientX;
 
     const track = Math.max(1, bayWidth - 2 * PANE_HALF_WIDTH * unit);
-    const stepPx = Math.max(14, track / Math.max(1, text.length));
+    const stepPx = Math.max(14, track / CARRIAGE_COLUMNS);
     dragRemainder += dx;
     const steps = Math.trunc(dragRemainder / stepPx);
     if (steps !== 0) {
