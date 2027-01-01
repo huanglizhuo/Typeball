@@ -8,7 +8,7 @@ Typing
 
 Gestures
 • Drag the typeball, or hold the space bar and slide, to move the cursor.
-• Hold Delete and slide left to select whole words, slide back right to keep some of them, then lift to delete.
+• Slide left from Delete to select whole words, slide back right to keep some of them, then lift to delete.
 
 Feel
 • The typeball and the keys move as you type.
