@@ -47,7 +47,8 @@ deploy() { # data dir holding yaml + dictionaries -> <dir>/build
     && ! grep -q '^E' "$work/deploy.log" || { cat "$work/deploy.log" >&2; exit 1; }
 }
 
-# The 16 schemas and the default.yaml that lists them, from the one source schema.
+# The 32 schemas and the default.yaml that lists them, from the one source schema: full pinyin,
+# and the nine-key variant of each (R69) that also spells every syllable in digits.
 schemas() { # destination
   python3 -I - "$src" "$1" <<'PY'
 import sys
@@ -59,6 +60,33 @@ base, default = read("clothtype_pinyin.schema.yaml"), read("default.yaml")
 def swap(text, old, new):
     assert text.count(old) == 1, f"expected exactly one {old!r}"
     return text.replace(old, new)
+
+
+def find(lines, start):
+    # where the one line starting with [start] is
+    hits = [i for i, line in enumerate(lines) if line.startswith(start)]
+    assert len(hits) == 1, f"expected exactly one line starting {start!r}"
+    return hits[0]
+
+
+# Nine-key: every spelling is also derived in digits, one key per letter, under a "#" mark that
+# only the new copies carry. Each xform converts the first letter after the digits read so far,
+# so one round converts one letter; the longest syllable has six.
+T9_KEYS, T9_GROUPS = "23456789", "abc def ghi jkl mno pqrs tuv wxyz".split()
+T9_RULES = ["derive/^(.+)$/#$1/"]
+for _ in range(6):
+    T9_RULES += [f"xform/^#([2-9]*)[{group}]/#${{1}}{digit}/" for digit, group in zip(T9_KEYS, T9_GROUPS)]
+T9_RULES.append("xform/^#//")
+
+
+def nine_key(text):  # the nine-key schema of a full-pinyin one
+    text = swap(text, "  alphabet: zyxwvutsrqponmlkjihgfedcba\n", "  alphabet: zyxwvutsrqponmlkjihgfedcba23456789\n")
+    lines = text.split("\n")
+    del lines[find(lines, "    - derive/ng$/gn/")]  # ng and gn are the same keys: ambiguous in digits
+    at = find(lines, "    - abbrev/^([zcs]h).+$/$1/")  # the last spelling rule
+    lines[at + 1:at + 1] = [f"    - {rule}" for rule in T9_RULES]
+    return swap("\n".join(lines), "  dictionary: clothtype_pinyin\n",
+                "  dictionary: clothtype_pinyin\n  spelling_hints: 50\n  always_show_comments: true\n")
 
 
 # librime halves a spelling's weight per "fuzz" step. One step is not enough: a common fuzzy
@@ -79,15 +107,23 @@ FUZZY = {
     "n": [r"fuzz/([aei])ng$/$1n/", r"fuzz/([aei])n$/$1ng/"],      # an/ang en/eng in/ing
     "l": [r"fuzz/^n/l/", r"fuzz/^l/n/"],                          # n/l
 }
+
+
+def variants(name, text):
+    # the schema and its copy without a user dictionary
+    return (name, text), (name + "_private", swap(text, "enable_user_dict: true", "enable_user_dict: false"))
+
+
 listed = []
 for fuzzy in ("", "z", "n", "l", "zn", "zl", "nl", "znl"):
-    prism = "clothtype_pinyin" + ("_" + fuzzy if fuzzy else "")
+    suffix = "_" + fuzzy if fuzzy else ""
+    prism, t9 = "clothtype_pinyin" + suffix, "clothtype_t9" + suffix
     rules = "".join(f"    - {line}\n" for letter in fuzzy for rule in FUZZY[letter] for line in ranked_below(rule))
     schema = swap(base, "    # FUZZY\n", rules)
     schema = swap(schema, "  dictionary: clothtype_pinyin\n",
                   f"  dictionary: clothtype_pinyin\n  prism: {prism}\n")
-    private = swap(schema, "enable_user_dict: true", "enable_user_dict: false")
-    for name, text in ((prism, schema), (prism + "_private", private)):
+    nine = swap(nine_key(schema), f"  prism: {prism}\n", f"  prism: {t9}\n")
+    for name, text in variants(prism, schema) + variants(t9, nine):
         text = swap(text, "schema_id: clothtype_pinyin\n", f"schema_id: {name}\n")
         open(f"{out}/{name}.schema.yaml", "w", encoding="utf-8").write(text)
         listed.append(f"  - schema: {name}\n")
@@ -171,6 +207,7 @@ build() {
   mkdir -p "$out/build"
   # The keyboard never runs maintenance, so it only ever reads build/.
   cp "$d/build/default.yaml" "$d/build/"clothtype_pinyin*.schema.yaml "$d/build/"clothtype_pinyin*.prism.bin \
+    "$d/build/"clothtype_t9*.schema.yaml "$d/build/"clothtype_t9*.prism.bin \
     "$d/build/clothtype_pinyin.table.bin" "$out/build/"
   next_table
   echo "weight >= $min_weight:"

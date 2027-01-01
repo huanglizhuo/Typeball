@@ -7,8 +7,8 @@ import java.io.File
  * singleton: call everything from the main thread only.
  */
 object RimeNative {
-    /** First page of the current composition. */
-    class Context(val preedit: String, val candidates: List<String>)
+    /** First page of the current composition; [comment] is the first candidate's, empty without one. */
+    class Context(val preedit: String, val comment: String, val candidates: List<String>)
 
     init {
         System.loadLibrary("rimejni")
@@ -52,11 +52,11 @@ object RimeNative {
     /** Text committed since the last call (get_commit + free_commit), or null. */
     fun getCommit(session: Long): String? = nativeGetCommit(session)?.let { String(it, Charsets.UTF_8) }
 
-    /** get_context + free_context in one crossing, or null if there is none. */
+    /** get_context + free_context in one crossing, or null if there is none: [preedit, comment, candidate 0, ...]. */
     fun getContext(session: Long): Context? {
         val items = nativeGetContext(session) ?: return null
         val strings = items.map { String(it, Charsets.UTF_8) }
-        return Context(strings[0], strings.drop(1))
+        return Context(strings[0], strings.getOrElse(1) { "" }, strings.drop(2))
     }
 
     /** commit_text_preview with candidate [index] highlighted, or null. */

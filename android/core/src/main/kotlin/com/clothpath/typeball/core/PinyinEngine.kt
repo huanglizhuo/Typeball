@@ -22,7 +22,8 @@ enum class FuzzyPinyin(val letter: String) {
  * PinyinEngine makes. Main thread only.
  */
 interface RimeSession {
-    class Context(val preedit: String, val candidates: List<String>)
+    /** [comment]: 首选候选的注释，九宫格方案里是它的完整拼音。 */
+    class Context(val preedit: String, val candidates: List<String>, val comment: String = "")
 
     /**
      * False if [schema] cannot be loaded. The session then stays on it anyway, converting and
@@ -56,6 +57,7 @@ class PinyinEngine(
     private val rime: RimeSession,
     learns: Boolean = true,
     fuzzy: Set<FuzzyPinyin> = emptySet(),
+    nineKey: Boolean = false,
 ) {
     /** R44 后续词表，随引擎在后台打开；缺了就不联想。 */
     var nextTable: SqliteStore? = null
@@ -75,6 +77,8 @@ class PinyinEngine(
         val preedit: String = "",
         val candidates: List<String> = emptyList(),
         val hasMore: Boolean = false,
+        /** 九宫格首选的完整拼音（音节间空格）；全键盘为空。 */
+        val comment: String = "",
     )
 
     /** R21 邻键纠错的一项：换过一个字母的拼音，以及它的第 [index] 个候选（能转换整串）。 */
@@ -91,6 +95,10 @@ class PinyinEngine(
     var fuzzy: Set<FuzzyPinyin> = fuzzy.toSet()
         private set
 
+    /** R69 九宫格：打的是数字，所示的是对回去的字母。 */
+    var nineKey: Boolean = nineKey
+        private set
+
     /** Password and no-learning fields set this to false; it wins over [configure]. */
     var fieldAllowsLearning = true
         set(value) = switching { field = value }
@@ -98,10 +106,11 @@ class PinyinEngine(
     /** Whether commits are remembered now: the user's choice and the field's. */
     val learns: Boolean get() = userLearns && fieldAllowsLearning
 
-    /** 切换是否记词与模糊音；方案有变化时放弃正在进行的组合。 */
-    fun configure(learns: Boolean, fuzzy: Set<FuzzyPinyin>) = switching {
+    /** 切换是否记词、模糊音与九宫格；方案有变化时放弃正在进行的组合。 */
+    fun configure(learns: Boolean, fuzzy: Set<FuzzyPinyin>, nineKey: Boolean = false) = switching {
         userLearns = learns
         this.fuzzy = fuzzy.toSet()
+        this.nineKey = nineKey
     }
 
     /** 追加下一批候选。 */
@@ -126,7 +135,8 @@ class PinyinEngine(
 
     private fun schema(fuzzy: Set<FuzzyPinyin>): String {
         val letters = FuzzyPinyin.letters(fuzzy)
-        return "clothtype_pinyin" + (if (letters.isEmpty()) "" else "_$letters") + if (learns) "" else "_private"
+        return "clothtype_" + (if (nineKey) "t9" else "pinyin") +
+            (if (letters.isEmpty()) "" else "_$letters") + if (learns) "" else "_private"
     }
 
     /**
@@ -146,9 +156,42 @@ class PinyinEngine(
     val isComposing: Boolean get() = rawInput.isNotEmpty()
     val rawInput: String get() = rime.getInput()
 
-    /** 接收 a–z 与隔音符；引擎不受理时返回 false。 */
+    /** 接收 a–z、2–9 与隔音符；引擎不受理时返回 false。 */
     fun type(character: Char): Boolean {
         if (character.code >= 128 || !rime.processKey(character.code)) return false
+        refresh()
+        return true
+    }
+
+    /** 九宫格：[state.preedit] 去掉空格，一个键一个字母（含 '）；全键盘等于 [rawInput]。 */
+    val letters: String get() = if (nineKey) shownLetters else rawInput
+
+    /** 九宫格当前音节能锁定的读法（R69.3）；全键盘或没有待定音节时为空。 */
+    val readings: List<String> get() = if (nineKey) shownReadings else emptyList()
+
+    // 上次 refresh 时的原文与所示字母：已转换的部分沿用选中前所示的字母。
+    private var shownRaw = ""
+    private var shownLetters = ""
+    private var shownReadings = emptyList<String>()
+    private var shownRun: IntRange? = null
+
+    /** R69.5 试算按下 [key] 后 [letters] 的末字母；组合与 [state] 不变，librime 不受理时为 null。 */
+    fun predict(key: Char): Char? {
+        if (!nineKey || key !in '2'..'9') return null
+        val before = rawInput
+        if (!rime.processKey(key.code)) return null
+        val context = rime.getContext()
+        rime.setInput(before)
+        return context?.let { shown(it, before + key).letters }?.lastOrNull()
+    }
+
+    /** R69.3 锁定 [readings] 的一项：当前音节的数字换成它的字母并加 '，之后的候选照它来。 */
+    fun lock(index: Int): Boolean {
+        val reading = readings.getOrNull(index) ?: return false
+        val raw = rawInput
+        val run = shownRun ?: return false
+        val rest = raw.substring(run.first + reading.length)
+        rime.setInput(raw.substring(0, run.first) + reading + (if (rest.startsWith('\'')) "" else "'") + rest)
         refresh()
         return true
     }
@@ -171,6 +214,7 @@ class PinyinEngine(
      * 借用当前会话，查完把原拼音打回去，组合与候选不变。
      */
     fun corrections(neighbors: List<Char?>): Corrections? {
+        if (nineKey) return null // R69.9：九宫格不做邻键纠错
         val typed = rawInput
         if (!untouched || neighbors.size != typed.length || '\'' in typed || EnglishMix.isFullPinyin(typed)) return null
         val swaps = neighbors.mapIndexedNotNull { at, neighbor ->
@@ -242,6 +286,11 @@ class PinyinEngine(
         repeat(rawInput.length) {
             if (state.candidates.isNotEmpty()) select(0)?.let { return it }
         }
+        if (nineKey) { // librime 会把数字原样上屏：改为上屏所示的拼音
+            val (head, rest) = PinyinReading.split(state.preedit)
+            reset()
+            return head + rest
+        }
         val raw = rawInput
         rime.commitComposition()
         val text = rime.getCommit() ?: raw
@@ -266,12 +315,57 @@ class PinyinEngine(
     }
 
     private fun refresh() {
-        state = rime.getContext()?.let {
-            State(it.preedit, it.candidates, it.candidates.isNotEmpty() && hasCandidate(it.candidates.size))
-        } ?: State()
+        val context = rime.getContext()
+        val raw = rawInput
+        val shown = if (nineKey) context?.let { shown(it, raw) } else null
+        val hasMore = context != null && context.candidates.isNotEmpty() && hasCandidate(context.candidates.size)
+        state = when {
+            context == null -> State()
+            shown == null -> State(context.preedit, context.candidates, hasMore)
+            else -> State(shown.preedit, context.candidates, hasMore, context.comment)
+        }
+        shownRaw = if (shown == null) "" else raw
+        shownLetters = shown?.letters.orEmpty()
+        shownRun = shown?.run
+        shownReadings = shown?.run?.let { PinyinReading.readings(raw.substring(it), shown.current) }.orEmpty()
     }
 
     private fun hasCandidate(index: Int) = rime.candidates(index, 1).isNotEmpty()
+
+    /** 九宫格一次组合所示的东西：候选栏的拼音、所示字母、当前音节和它现在显示的读法。 */
+    private class Shown(val preedit: String, val letters: String, val run: IntRange?, val current: String?)
+
+    /**
+     * 九宫格：[raw] 是交给 librime 的原文。预编辑里已转换的头占开头几个键，沿用之前所示的字母；
+     * 其余的键按首选注释对回去，正好一个键一个字母。
+     */
+    private fun shown(context: RimeSession.Context, raw: String): Shown {
+        val (head, tail) = PinyinReading.split(context.preedit)
+        val converted = if (head.isEmpty()) 0 else (raw.length - tail.length).coerceIn(0, raw.length)
+        val reading = PinyinReading.reading(raw.substring(converted), context.comment)
+        val kept = when {
+            converted == 0 -> ""
+            shownRaw.startsWith(raw.take(converted)) -> shownLetters.take(converted)
+            else -> PinyinReading.greedy(raw.take(converted)).replace(" ", "")
+        }
+        // 当前音节：已转换部分之后的第一个数字起，到 ' 、字母或末尾。
+        val first = (converted until raw.length).firstOrNull { raw[it] in '2'..'9' }
+        val run = first?.let { start ->
+            val end = (start + 1..raw.length).first { it == raw.length || raw[it] !in '2'..'9' }
+            start until end
+        }
+        return Shown(head + reading, kept + reading.replace(" ", ""), run, run?.let { shownAt(reading, it.first - converted) })
+    }
+
+    /** 所示读音里第 [key] 个键所在的那一段（不含 '），没有返回 null。 */
+    private fun shownAt(reading: String, key: Int): String? {
+        var at = 0
+        for (token in PIECES.findAll(reading).map { it.value }) {
+            if (key < at + token.length) return token.substring((key - at).coerceAtLeast(0)).takeIf { it != "'" }
+            at += token.length
+        }
+        return null
+    }
 
     private companion object {
         const val BATCH = 50
@@ -280,6 +374,9 @@ class PinyinEngine(
         const val SCANNED = 10
 
         const val BACKSPACE = 0xff08
+
+        /** 所示读音里的一段：音节的字母，或一个 '。 */
+        val PIECES = Regex("[a-z]+|'")
     }
 }
 

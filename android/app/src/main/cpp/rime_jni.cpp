@@ -127,15 +127,16 @@ JNI(jbyteArray, nativeCommitPreview)(JNIEnv* env, jobject, jlong session, jint i
   return text;
 }
 
-// [preedit, candidate 0, candidate 1, ...], or null without a context.
+// [preedit, comment, candidate 0, candidate 1, ...]: the comment is the first candidate's, empty
+// without one. Null without a context.
 JNI(jobjectArray, nativeGetContext)(JNIEnv* env, jobject, jlong session) {
   RIME_STRUCT(RimeContext, context);
   if (!api()->get_context(session, &context)) return nullptr;
   const int count = context.menu.num_candidates;
-  jobjectArray out = env->NewObjectArray(count + 1, env->FindClass("[B"), nullptr);
-  for (int i = 0; out && i <= count; ++i) {
-    jbyteArray item = bytes(env, i == 0 ? context.composition.preedit
-                                        : context.menu.candidates[i - 1].text);
+  jobjectArray out = env->NewObjectArray(count + 2, env->FindClass("[B"), nullptr);
+  const char* items[] = {context.composition.preedit, count > 0 ? context.menu.candidates[0].comment : nullptr};
+  for (int i = 0; out && i < count + 2; ++i) {
+    jbyteArray item = bytes(env, i < 2 ? items[i] : context.menu.candidates[i - 2].text);
     env->SetObjectArrayElement(out, i, item);
     env->DeleteLocalRef(item);
   }
