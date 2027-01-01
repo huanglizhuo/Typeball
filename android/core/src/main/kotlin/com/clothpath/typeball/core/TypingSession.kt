@@ -1012,6 +1012,14 @@ class TypingSession(
         )
     }
 
+    /** 正文被整段改动：自动空格、连按空格和落点记录作废。 */
+    private fun forgetTyping() {
+        automaticBoundary = null
+        spaceShortcut.reset()
+        contactContext = null
+        wordContacts.clear()
+    }
+
     private fun endSlide(delete: Boolean) {
         val done = slide ?: return
         slide = null
@@ -1029,10 +1037,7 @@ class TypingSession(
         isEditingCandidate = true
         delete(done.text.graphemeCount())
         isEditingCandidate = false
-        automaticBoundary = null
-        spaceShortcut.reset()
-        contactContext = null
-        wordContacts.clear()
+        forgetTyping()
         candidateContextSnapshot = null
         container?.keyboardView?.backspace(proxy.contextBefore)
         didPerformKey?.invoke()
@@ -1116,10 +1121,7 @@ class TypingSession(
             typed()
             clearUndo()
             keptComposition = null
-            automaticBoundary = null
-            spaceShortcut.reset()
-            contactContext = null
-            wordContacts.clear()
+            forgetTyping()
             digitMark = null
         }
         // 有选区或应用不给前文：退化为退格，不能放回（R63.5）。
@@ -1211,10 +1213,7 @@ class TypingSession(
         val readable = proxy.contextBefore != null
         insert(value)
         isEditingCandidate = false
-        automaticBoundary = null
-        spaceShortcut.reset()
-        contactContext = null
-        wordContacts.clear()
+        forgetTyping()
         candidateContextSnapshot = null
         syncAutoShift()
         refreshCandidates()
@@ -1226,9 +1225,7 @@ class TypingSession(
     }
 
     private fun deleteRepeatCount(before: String?, wordMode: Boolean): Int {
-        if (before == null) return 1
-        if (before.isEmpty()) return 1
-        if (!wordMode) return 1
+        if (before.isNullOrEmpty() || !wordMode) return 1
         if (before.lastGrapheme()!!.isNewline) return 1
         val lastNewline = before.indexOfLast { it.toString().isNewline }
         val line = if (lastNewline >= 0) before.substring(lastNewline + 1) else before
