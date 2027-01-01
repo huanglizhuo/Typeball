@@ -140,10 +140,10 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
         }
     }
     doLast {
-        // Password and no-learning fields rely on these.
+        // Password and no-learning fields rely on these: full pinyin and nine-key, 8 fuzzy sets each.
         val private = output.dir("pinyin-data/build").get().asFile.listFiles().orEmpty()
             .filter { it.name.endsWith("_private.schema.yaml") }
-        check(private.size == 8 && private.all { "enable_user_dict: false" in it.readText() }) {
+        check(private.size == 16 && private.all { "enable_user_dict: false" in it.readText() }) {
             "The pinyin data lacks its schemas without a user dictionary: run iOS/Scripts/build-pinyin-data.sh"
         }
     }

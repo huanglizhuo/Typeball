@@ -154,7 +154,7 @@ class NativeRimeSession private constructor(private var id: Long) : RimeSession 
     override fun clearComposition() = RimeNative.clearComposition(id)
     override fun getCommit() = RimeNative.getCommit(id)
     override fun commitPreview(index: Int) = RimeNative.commitPreview(id, index)
-    override fun getContext() = RimeNative.getContext(id)?.let { RimeSession.Context(it.preedit, it.candidates) }
+    override fun getContext() = RimeNative.getContext(id)?.let { RimeSession.Context(it.preedit, it.candidates, it.comment) }
 
     companion object {
         // 方案和用户词典保留旧名，学过的词才还在。
