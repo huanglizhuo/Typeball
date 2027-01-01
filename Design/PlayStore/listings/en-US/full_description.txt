@@ -1,0 +1,30 @@
+Typeball is a typewriter-style keyboard for English and Chinese Pinyin. Above the keys, a mechanical typeball turns to each character, strikes and steps forward, as on a golf-ball electric typewriter.
+
+Typing
+• Pinyin and English together: type English words without leaving Chinese mode.
+• Pinyin initials and some common slips are understood (zhogn for zhong). Fuzzy pinyin is optional.
+• English autocorrect fixes confident typos when you press Space. Press Delete right away to get your own word back.
+• Hold a letter for a number or symbol. The numbers page has a decimal point.
+
+Gestures
+• Drag the typeball, or hold the space bar and slide, to move the cursor.
+• Hold Delete and slide left to select whole words, slide back right to keep some of them, then lift to delete.
+
+Feel
+• The typeball and the keys move as you type.
+• Mechanical key sounds, vibration, key preview and magnifier can each be turned off.
+• Light and dark looks, or follow the system.
+• A typing desk inside the app lets you try the keyboard before you turn it on, replay what you typed and share the page as a picture.
+
+Turn on the keyboard
+1. Open Typeball, tap “Turn on the keyboard”, then “Open Settings”.
+2. Turn on Typeball in the system keyboard settings and confirm the system’s prompts.
+3. Back in the app, tap “Switch keyboard” and choose Typeball. You can also tap the keyboard icon in the navigation bar while a keyboard is open.
+
+Privacy
+• Typeball has no internet permission. What you type is never uploaded, no data is collected and no account is needed.
+• Words you choose are remembered on your device. You can turn this off or clear them in Settings.
+• To offer a paste button, the keyboard looks at what you just copied. Copied text is kept only if you turn on Clipboard history, and only on your device.
+• In password fields it does not learn words or offer to paste.
+
+Open-source and dictionary licenses are listed in the app, on the About page.
