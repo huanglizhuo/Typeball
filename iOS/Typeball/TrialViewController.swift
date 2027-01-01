@@ -572,10 +572,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
                 do { try await clock.sleep(until: next) } catch { return }
                 guard !Task.isCancelled else { return }
                 // Let the platen reach its detent before starting the next stroke.
-                if self.paper.isFeeding {
-                    while self.paper.isFeeding {
-                        do { try await clock.sleep(for: .milliseconds(5)) } catch { return }
-                    }
+                while self.paper.isFeeding {
+                    do { try await clock.sleep(for: .milliseconds(5)) } catch { return }
                     next = clock.now
                 }
                 let started = clock.now

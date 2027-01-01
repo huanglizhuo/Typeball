@@ -182,10 +182,11 @@ final class CandidateBarView: UIView {
         layoutPinyin()
         pinyinRow.show(pinyin, restart: restart)
     }
+    private var barHeight: CGFloat { stripHeight > 0 ? stripHeight : bounds.height }
     private func layoutPaste() {
         guard let pasteControl else { return }
         let slot = words[2].frame
-        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let h = barHeight
         let size = pasteControl.intrinsicContentSize
         let width = min(max(slot.width - 4, 44), size.width)
         let height = min(max(h - 4, 28), size.height)
@@ -194,7 +195,7 @@ final class CandidateBarView: UIView {
     }
     private func layoutUndo() {
         let slot = words[2].frame
-        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let h = barHeight
         let baseFont = wordFont(strong: false)
         let textSize = baseFont.pointSize * 0.85
         let pad: CGFloat = 7
@@ -231,7 +232,7 @@ final class CandidateBarView: UIView {
     }
     /// 印候选的纸条：竖屏是机壳图上的开口，横屏是整条凹槽。
     var strip: CGRect {
-        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let h = barHeight
         if landscapeCompact { return CGRect(x: 0, y: 0, width: bounds.width, height: h) }
         let unit = bounds.width / 390, line = h / 38
         return CGRect(x: 12.7 * unit, y: 4.5 * line, width: 364.6 * unit, height: 29 * line)
@@ -375,8 +376,10 @@ final class CandidateBarView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // 两种排法的收尾相同。
+        defer { layoutPaste(); layoutDividers(); layoutPinyin() }
         if landscapeCompact { layoutLandscapeBar(); return }
-        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let h = barHeight
         let unit = bounds.width / 390, line = h / 38
         // 图标中心对准原四个方格的中心（x 31）；矮栏图标不超过纸条内高的 0.75。
         settings.frame = CGRect(x: 0, y: 0, width: 51 * unit, height: h)
@@ -393,12 +396,9 @@ final class CandidateBarView: UIView {
         deletionCountLabel.font = .systemFont(ofSize: min(13, wordFont(strong: false).pointSize), weight: .semibold)
         deletionCountLabel.frame = CGRect(x: 54 * unit, y: 0, width: countW, height: h)
         deletionLabel.frame = CGRect(x: 56 * unit + countW, y: 0, width: max(0, 299 * unit - countW), height: h)
-        layoutPaste()
-        layoutDividers()
-        layoutPinyin()
     }
     private func layoutLandscapeBar() {
-        let h = stripHeight > 0 ? stripHeight : bounds.height
+        let h = barHeight
         let rightLimit = max(0, bounds.width - 44)
         settings.frame = CGRect(x: 0, y: 0, width: 44, height: h)
         let side = min(18, h * 0.68)
@@ -415,9 +415,6 @@ final class CandidateBarView: UIView {
         deletionCountLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         deletionCountLabel.frame = CGRect(x: slotStart, y: 0, width: countW, height: h)
         deletionLabel.frame = CGRect(x: slotStart + countW, y: 0, width: max(0, rightLimit - slotStart - countW), height: h)
-        layoutPaste()
-        layoutDividers()
-        layoutPinyin()
     }
     private func wordFont(strong: Bool) -> UIFont {
         .systemFont(ofSize: fontSize(18), weight: strong ? .semibold : .regular)
@@ -679,7 +676,6 @@ final class CandidateCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        highlight.backgroundColor = KeyboardColor.highlight
         highlight.isUserInteractionEnabled = false
         contentView.addSubview(highlight)
         button.setTitleColor(KeyboardColor.ink, for: .normal)

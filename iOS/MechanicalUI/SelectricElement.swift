@@ -179,7 +179,6 @@ final class SelectricElement: UIView {
             applyTransforms()
         }
     }
-    private var materials: [SCNMaterial] { [ballMaterial] }
     var escapementTime: CFTimeInterval? {
         strikes.last { $0.strength == 1 }.map { $0.start + SelectricMotion.escapement }
     }
@@ -253,11 +252,11 @@ final class SelectricElement: UIView {
         guard let map = TypeWheelAssetCache.makeTexture(name, color: color, loader: textureLoader) else { return false }
         let property = SCNMaterialProperty(contents: map)
         studioMaps[key] = property
-        for material in materials { material.setValue(property, forKey: key) }
+        ballMaterial.setValue(property, forKey: key)
         return true
     }
 
-    private static let lensRadius: Float = 0.56
+    fileprivate static let lensRadius: Float = 0.56
 
     // Fixed plano-convex button ground into the glass: 2x in the middle, squeezed at its rim.
     // Matches Android TypeballRenderer SCENE_VERTEX.
@@ -485,10 +484,8 @@ final class SelectricElement: UIView {
         tilt = back.tilt
         inkedSlot = back.slot
         inkAmount = back.ink
-        for material in materials {
-            material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
-            material.setValue(NSNumber(value: Float(back.slot)), forKey: "selectedSlot")
-        }
+        ballMaterial.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
+        ballMaterial.setValue(NSNumber(value: Float(back.slot)), forKey: "selectedSlot")
         ex.backward.toggle()
         ex.zero = ex.backward ? now + u * SelectricMotion.exchangeDuration : now - u * SelectricMotion.exchangeDuration
         exchange = ex
@@ -531,7 +528,7 @@ final class SelectricElement: UIView {
         }
         if let occlusion = assets.occlusion {
             let property = SCNMaterialProperty(contents: occlusion)
-            for material in materials { material.setValue(property, forKey: "dieVisibility") }
+            ballMaterial.setValue(property, forKey: "dieVisibility")
         }
         diesNode.geometry = assets.mesh
         scnView.isHidden = ballNode.geometry == nil || assets.mesh == nil || scnView.device == nil
@@ -559,10 +556,8 @@ final class SelectricElement: UIView {
         inkedSlot = slot
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        for material in materials {
-            material.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
-            material.setValue(NSNumber(value: Float(slot)), forKey: "selectedSlot")
-        }
+        ballMaterial.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
+        ballMaterial.setValue(NSNumber(value: Float(slot)), forKey: "selectedSlot")
         SCNTransaction.commit()
     }
 
@@ -915,7 +910,7 @@ private final class LensEdgeView: UIView {
     }
 
     static func makeImage(width: Int, height: Int, scale: CGFloat) -> UIImage? {
-        let lensRadius: Float = 0.56
+        let lensRadius = SelectricElement.lensRadius
         let px = Float(SelectricLayout.Keybed.cameraSpan) / Float(height)
         let ulx: Float = -0.6, uly: Float = 0.8
         let halfW = Float(width) * 0.5
