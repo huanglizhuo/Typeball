@@ -21,6 +21,61 @@ final class PinyinEngineTests: XCTestCase {
 
     private func type(_ text: String) { for character in text { XCTAssertTrue(engine.type(character)) } }
 
+    // MARK: - 挂起时不持锁（0xDEAD10CC）
+
+    /// 本进程是否还开着用户词典的 LOCK。同进程用 F_GETLK 看不到自己的锁，所以查描述符。
+    static func holdsUserLock() -> Bool {
+        let suffix = "\(user.lastPathComponent)/clothtype_pinyin.userdb/LOCK"
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        return (0..<getdtablesize()).contains {
+            fcntl($0, F_GETPATH, &path) == 0 && String(cString: path).hasSuffix(suffix)
+        }
+    }
+
+    func testCloseReleasesTheLockAndKeepsCompositionAndLearnedWords() throws {
+        XCTAssertTrue(engine.clearLearnedWords())
+        XCTAssertFalse(Self.holdsUserLock())
+        let original = first("pangqiuzhe")
+        let phrase = teach("pangqiuzhe")
+        XCTAssertNotEqual(phrase, original)
+        XCTAssertTrue(Self.holdsUserLock())
+        engine.close()
+        XCTAssertFalse(Self.holdsUserLock())
+        XCTAssertEqual(first("pangqiuzhe"), phrase)
+
+        type("nihao")
+        engine.close()
+        XCTAssertFalse(Self.holdsUserLock())
+        XCTAssertEqual(engine.rawInput, "nihao")
+        XCTAssertEqual(engine.state.preedit, "ni hao")
+        XCTAssertEqual(engine.commitFirst(), "你好")
+
+        // 逐词选了一半时关掉：选择丢了，旧下标不能拿去选新列表。
+        type("nihao")
+        XCTAssertNil(engine.select(try XCTUnwrap(engine.state.candidates.firstIndex(of: "你"))))
+        engine.close()
+        XCTAssertNil(engine.select(0))
+        XCTAssertEqual(engine.state.preedit, "ni hao")
+    }
+
+    func testExpiringActivityClosesAndTypingResumes() {
+        var blocks: [(Bool) -> Void] = []
+        let previous = engine.expiringActivity
+        engine.close()
+        engine.expiringActivity = { blocks.append($0) }
+        defer { engine.expiringActivity = previous }
+        type("niha")
+        XCTAssertEqual(blocks.count, 1)
+        guard let block = blocks.first else { return }
+        let waiting = expectation(description: "活动随 close 结束"), expired = expectation(description: "到期")
+        DispatchQueue.global().async { block(false); waiting.fulfill() }
+        DispatchQueue.global().async { block(true); expired.fulfill() }
+        wait(for: [waiting, expired], timeout: 5)
+        XCTAssertFalse(Self.holdsUserLock())
+        type("o")
+        XCTAssertEqual(engine.commitFirst(), "你好")
+    }
+
     /// R44 打包进应用的后续词表。
     func testBundledNextWords() throws {
         let table = try XCTUnwrap(engine.nextTable)

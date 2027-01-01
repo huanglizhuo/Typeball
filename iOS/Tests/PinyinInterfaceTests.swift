@@ -135,6 +135,42 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertFalse(bar.pinyin.contains("你好"))
     }
 
+    // MARK: - 挂起时不持锁（0xDEAD10CC）
+
+    func testNoUserDictionaryLockAfterDismissOrHostBackground() {
+        start()
+        for name in [Notification.Name.NSExtensionHostWillResignActive, .NSExtensionHostDidEnterBackground,
+                     UIApplication.didEnterBackgroundNotification] {
+            proxy.text = ""
+            type("ni")
+            XCTAssertTrue(PinyinEngineTests.holdsUserLock())
+            NotificationCenter.default.post(name: name, object: nil)
+            XCTAssertFalse(PinyinEngineTests.holdsUserLock(), name.rawValue)
+            type("hao")
+            controller.handleKey(FunctionKeyID.space)
+            XCTAssertEqual(proxy.text, "你好", name.rawValue)
+        }
+        type("ni")
+        controller.keyboardWillDisappear()
+        XCTAssertFalse(PinyinEngineTests.holdsUserLock())
+    }
+
+    func testEngineLoadedAfterDismissHoldsNoLock() throws {
+        engine.close()
+        var finish: ((PinyinEngine?) -> Void)?
+        var settings = keyboardStore
+        settings.language = .chinese
+        settings.setSoundEnabled(false)
+        controller = TypistKeyboardController(settings: settings) { _, _, done in finish = done }
+        controller.attach(container: container, proxy: proxy)
+        controller.keyboardWillDisappear()
+        let late = try XCTUnwrap(PinyinEngine(dataDirectory: PinyinEngineTests.data,
+                                              userDirectory: PinyinEngineTests.user))
+        XCTAssertFalse(PinyinEngineTests.holdsUserLock(), "建引擎")
+        finish?(late)
+        XCTAssertFalse(PinyinEngineTests.holdsUserLock(), "交付之后")
+    }
+
     // MARK: - R14 收起后保留拼音
 
     func testKeptPinyinRestoresWithinMinuteAndKeepsExpandedGridClosed() {

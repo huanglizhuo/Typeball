@@ -50,7 +50,16 @@ final class PinyinEngine {
     private(set) var fuzzy: Set<FuzzyPinyin> = []
     private let api: RimeApi
     private let userDirectory: URL
+    /// 0 表示已关闭。记词方案的会话开着时持有 userdb/LOCK 的文件锁，带着它被挂起会被系统杀掉
+    /// （0xDEAD10CC），所以只在用到时打开，收起、退后台、断言到期时 close()。
     private var session: RimeSessionId = 0
+    /// close() 时留下的原拼音，下次打开时打回去。
+    private var suspended = ""
+    private var released: DispatchSemaphore?
+    /// 系统要挂起进程前以 true 再调一次闭包；测试可替换。
+    var expiringActivity: (@escaping (Bool) -> Void) -> Void = {
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "rime userdb", using: $0)
+    }
     private static let batch = 50
 
     /// 一开始就按 learns 与 fuzzy 选方案：不记词时从不加载记词方案，也不必加载两次。
@@ -91,10 +100,44 @@ final class PinyinEngine {
         api.setup?(&traits)
         api.initialize?(&traits)
 
+        // 这里在后台线程：只检查方案能读，不建会话，所以加载完成时不持锁。
+        guard readable(plainSchema) else { return nil }
+    }
+
+    deinit { close() }
+
+    /// 释放会话与用户词典的文件锁；组合与 state 保留，下次用到时自动重开。
+    func close() {
+        guard session != 0 else { return }
+        suspended = rawInput
+        _ = api.destroy_session?(session)
+        session = 0
+        released?.signal()
+        released = nil
+    }
+
+    // ponytail: 重开约 30 ms、进程内首次约 90 ms（模拟器实测），都落在按键上；若能感觉到，改在 keyboardWillAppear 里预开。
+    private func open() {
+        guard session == 0 else { return }
         session = api.create_session?() ?? 0
-        guard session != 0, selectSchema() else {
-            _ = api.destroy_session?(session)
-            return nil
+        guard session != 0 else { return }
+        holdAssertion()
+        selectSchema()
+        guard !suspended.isEmpty else { return }
+        let shown = state.candidates.count
+        retype(suspended)
+        suspended = ""
+        refresh()
+        while state.candidates.count < shown, state.hasMore { loadMore() }
+    }
+
+    /// 兜底：不经过任何生命周期回调的挂起。会话开着时占一个后台活动，到期就关。
+    private func holdAssertion() {
+        let released = DispatchSemaphore(value: 0)
+        self.released = released
+        expiringActivity { [weak self] expired in
+            guard expired else { return released.wait() }
+            DispatchQueue.main.sync { self?.close() }
         }
     }
 
@@ -104,12 +147,13 @@ final class PinyinEngine {
         self.learns = learns
         self.fuzzy = fuzzy
         reset()
-        selectSchema()
+        if session != 0 { selectSchema() }
     }
 
     /// 追加下一批候选。
     func loadMore() {
         guard state.hasMore else { return }
+        open()
         state.candidates += candidates(from: state.candidates.count, limit: Self.batch)
         state.hasMore = !candidates(from: state.candidates.count, limit: 1).isEmpty
     }
@@ -117,8 +161,9 @@ final class PinyinEngine {
     /// 删除已学词语（内置词库和其他文件不动），之后按原配置继续可用。正在进行的组合会丢弃。
     @discardableResult
     func clearLearnedWords() -> Bool {
-        // 会话持有打开的 LevelDB：先销毁会话让它关闭，删完再重建。
-        api.cleanup_all_sessions?()
+        // 会话持有打开的 LevelDB：先销毁会话让它关闭；下次用到时重建。
+        reset()
+        close()
         var removed = true
         do {
             let files = try FileManager.default.contentsOfDirectory(at: userDirectory, includingPropertiesForKeys: nil)
@@ -126,10 +171,7 @@ final class PinyinEngine {
                 try FileManager.default.removeItem(at: file)
             }
         } catch { removed = false }
-        session = api.create_session?() ?? 0
-        let loaded = selectSchema()
-        refresh()
-        return removed && loaded
+        return removed
     }
 
     /// 当前配置的方案；加载不了时退回同样记词状态的无模糊音方案。都不行则停在不可用的方案上：
@@ -138,15 +180,20 @@ final class PinyinEngine {
     private func selectSchema() -> Bool {
         let suffix = learns ? "" : "_private"
         let letters = FuzzyPinyin.allCases.filter(fuzzy.contains).map(\.rawValue).joined()
-        // 方案和用户词典保留改名前的名字，与 Android 一致，学过的词才还在。
-        let plain = "clothtype_pinyin" + suffix
-        let wanted = letters.isEmpty ? plain : "clothtype_pinyin_" + letters + suffix
-        return select(wanted) || select(plain)
+        let wanted = letters.isEmpty ? plainSchema : "clothtype_pinyin_" + letters + suffix
+        return select(wanted) || select(plainSchema)
     }
+
+    /// 方案和用户词典保留改名前的名字，与 Android 一致，学过的词才还在。
+    private var plainSchema: String { "clothtype_pinyin" + (learns ? "" : "_private") }
 
     private func select(_ schema: String) -> Bool {
         // 方案不存在时 select_schema 也返回成功，所以再读一遍配置确认。
         guard api.select_schema?(session, schema) != 0 else { return false }
+        return readable(schema)
+    }
+
+    private func readable(_ schema: String) -> Bool {
         var config = RimeConfig()
         guard api.schema_open?(schema, &config) != 0 else { return false }
         defer { _ = api.config_close?(&config) }
@@ -167,25 +214,30 @@ final class PinyinEngine {
     var isComposing: Bool { !rawInput.isEmpty }
 
     var rawInput: String {
-        api.get_input?(session).map { String(cString: $0) } ?? ""
+        session == 0 ? suspended : api.get_input?(session).map { String(cString: $0) } ?? ""
     }
 
     /// 接收 a–z 与隔音符；引擎不受理时返回 false。
     @discardableResult
     func type(_ character: Character) -> Bool {
+        open()
         guard let code = character.asciiValue, api.process_key?(session, Int32(code), 0) != 0 else { return false }
         refresh()
         return true
     }
 
     func deleteBackward() {
+        open()
         _ = api.set_input?(session, String(rawInput.dropLast()))
         refresh()
     }
 
     /// 选择候选；整串拼音都转换完时返回要上屏的文字，否则继续选剩余部分。
     func select(_ index: Int) -> String? {
-        guard state.candidates.indices.contains(index),
+        let shown = state.candidates
+        open()
+        // 重开后丢了逐词选择，列表可能不同：不能按旧下标选。
+        guard state.candidates == shown, shown.indices.contains(index),
               api.select_candidate?(session, index) != 0 else { return nil }
         let text = takeCommit()
         refresh()
@@ -196,7 +248,8 @@ final class PinyinEngine {
     /// 借用当前会话，查完把原拼音打回去，组合与候选不变。
     func corrections(neighbors: [Character?]) -> Corrections? {
         let typed = rawInput
-        guard untouched, neighbors.count == typed.count, !typed.contains("'"), !EnglishMix.isFullPinyin(typed) else { return nil }
+        // 关着时不为查纠错重开：退后台后的界面刷新也会走到这里。
+        guard session != 0, untouched, neighbors.count == typed.count, !typed.contains("'"), !EnglishMix.isFullPinyin(typed) else { return nil }
         let swaps = neighbors.enumerated().compactMap { at, neighbor -> (syllables: Int, at: Int, letters: String)? in
             guard let neighbor else { return nil }
             var letters = Array(typed)
@@ -226,6 +279,7 @@ final class PinyinEngine {
 
     /// 按纠正后的拼音上屏，学不学跟当前方案走。
     func select(_ correction: Correction) -> String? {
+        open()
         guard untouched else { return nil }
         let typed = rawInput
         retype(correction.letters)
@@ -270,6 +324,7 @@ final class PinyinEngine {
 
     /// 用首选转换剩余拼音；无候选的部分按原文上屏。
     func commitFirst() -> String {
+        open()
         // 每次选择至少消耗一个字母，因此循环次数以输入长度为界。
         for _ in rawInput where !state.candidates.isEmpty {
             if let text = select(0) { return text }
@@ -289,11 +344,14 @@ final class PinyinEngine {
 
     /// R43.1：把上屏前的整串拼音打回去，之前的逐词选择不保留。
     func restore(_ letters: String) {
+        suspended = ""
+        open()
         retype(letters)
         refresh()
     }
 
     func reset() {
+        suspended = ""
         api.clear_composition?(session)
         refresh()
     }

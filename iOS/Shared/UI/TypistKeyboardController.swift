@@ -141,8 +141,16 @@ public final class TypistKeyboardController: NSObject {
         loadEngine = pinyin
         self.soundBank = KeyboardSoundBank()
         super.init()
+        // 扩展收到宿主的通知，App 内试打页收到自己的。
+        for name in [Notification.Name.NSExtensionHostWillResignActive, .NSExtensionHostDidEnterBackground,
+                     UIApplication.didEnterBackgroundNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(closePinyin), name: name, object: nil)
+        }
         loadPinyin()
     }
+
+    /// 挂起时不能持有用户词典的锁；下次按键时引擎自己重开。
+    @objc private func closePinyin() { pinyin?.close() }
 
     /// R24 切到系统的下一个输入法。只有键盘扩展提供，须在 attach 之前设置。
     var switchKeyboard: (() -> Void)?
@@ -2038,6 +2046,7 @@ public final class TypistKeyboardController: NSObject {
         clearUndo()
         container?.setExpanded(false)
         pinyin?.reset()
+        pinyin?.close()
         showPage()
         container?.setPinyin(preedit: "", candidates: [])
         forgetTypingContext()
