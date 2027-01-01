@@ -905,15 +905,18 @@ final class LateHost: TypistTextProxy {
     var late = false
     private var queued: [() -> Void] = []
     private(set) var deletes = 0
+    /// 按顺序记下到达宿主的移动与编辑。
+    var log: [String] = []
     private func edit(_ change: @escaping () -> Void) { if late { queued.append(change) } else { change() } }
     func land() { queued.forEach { $0() }; queued = [] }
     func discardQueued() { queued = [] }
-    func insertText(_ text: String) { edit { [unowned self] in before = (before ?? "") + text } }
+    func insertText(_ text: String) { log.append("insert \(text)"); edit { [unowned self] in before = (before ?? "") + text } }
     func deleteBackward() {
         deletes += 1
+        log.append("delete")
         edit { [unowned self] in if before?.isEmpty == false { before?.removeLast() } }
     }
-    func moveCursor(by steps: Int) { moves.append(steps) }
+    func moveCursor(by steps: Int) { moves.append(steps); log.append("move \(steps)") }
 }
 
 final class BallDragTests: XCTestCase {
@@ -931,11 +934,11 @@ final class BallDragTests: XCTestCase {
     }
 
     private func start(_ before: String?, _ after: String? = nil, capitalizing: Bool = false,
-                       language: InputLanguage = .english) {
+                       language: InputLanguage = .english, kind: TypistKeyboardController.Host = .keyboardExtension) {
         KeyboardSettings().language = language
         host = LateHost(before, after)
         if capitalizing { host.autocapitalizationType = .sentences }
-        controller = TypistKeyboardController(host: .keyboardExtension, pinyin: { $2(PinyinEngineTests.engine) })
+        controller = TypistKeyboardController(host: kind, pinyin: { $2(PinyinEngineTests.engine) })
         controller.completionTicker = ticker.factory
         controller.nowProvider = { [unowned self] in now }
         controller.attach(container: container, proxy: host)
@@ -959,6 +962,8 @@ final class BallDragTests: XCTestCase {
     private func begin() { view.onEraseMode?(true) }
     private func end() { view.onEraseMode?(false) }
     private func erase(_ steps: Int) { view.onEraseStep?(steps) }
+    /// R68 手指停在滑轨端点外已走完第一步，之后又停了 heldFor 秒。
+    private func hold(_ direction: Int, _ heldFor: TimeInterval) { view.onEraseHold?(direction, heldFor) }
     private var undoTitle: String? { container.candidateBar.undoTitle }
     private var barTexts: [String] {
         container.candidateBar.subviews.compactMap { $0 as? UILabel }.filter { !$0.isHidden }.compactMap(\.text)
@@ -1217,7 +1222,10 @@ final class BallDragTests: XCTestCase {
         grab()
         step(-1); step(-1); step(1)
         XCTAssertEqual(shown, ["abc", "ab", "abc"])
-        XCTAssertEqual(host.moves, [-1, -1, 1])
+        // R67：第一步立即发；后两步在 0.1 s 内相抵，到点也不再发。
+        XCTAssertEqual(host.moves, [-1])
+        ticker.advance(to: 0.1)
+        XCTAssertEqual(host.moves, [-1])
     }
 
     func testALateReportMidDragKeepsTheCharacter() {
@@ -1298,7 +1306,9 @@ final class BallDragTests: XCTestCase {
         step(-5)
         host.before = "xyz" // 系统窗口之外还有字。
         step(-3)
-        XCTAssertEqual(host.moves, [-2, -3])
+        XCTAssertEqual(host.moves, [-2], "R67：第一步立即发，紧接着的第二步先攒着")
+        ticker.advance(to: 0.1)
+        XCTAssertEqual(host.moves, [-2, -3], "到点合成一次发出")
         XCTAssertEqual(shown, [""], "超出记录后等回报")
         report("uvw")
         XCTAssertEqual(shown, ["", "uvw"])
@@ -1341,5 +1351,345 @@ final class BallDragTests: XCTestCase {
         XCTAssertEqual(Array(shown.dropFirst(before)), ["Hi. "])
         report("Hi. ", "Yo")
         XCTAssertEqual(shown.count, before + 1, "没换球就不再对准")
+    }
+
+    // MARK: 移动合并发送（R67）
+
+    func testTheFirstStepGoesAtOnceThenStepsMergeEveryTenthOfASecondAndTheTimerStops() {
+        start("abcdef")
+        grab()
+        step(-1)
+        XCTAssertEqual(host.moves, [-1], "第一步立即发")
+        step(-1); step(1); step(-1)
+        XCTAssertEqual(host.moves, [-1], "0.1 s 内的步先攒着")
+        XCTAssertEqual(shown, ["abcde", "abcd", "abcde", "abcd"], "字球仍每步立即反应")
+        ticker.advance(to: 0.12)
+        XCTAssertEqual(host.moves, [-1, -1], "到点把净步数合成一次")
+        step(-1); step(-1)
+        ticker.advance(to: 0.17)
+        XCTAssertEqual(host.moves, [-1, -1], "两次发送之间至少隔 0.1 s")
+        step(-1)
+        ticker.advance(to: 0.22)
+        XCTAssertEqual(host.moves, [-1, -1, -3])
+        ticker.advance(to: 0.31)
+        XCTAssertEqual(host.moves, [-1, -1, -3], "没有新步就停表")
+        step(1)
+        XCTAssertEqual(host.moves, [-1, -1, -3, 1], "停表之后的第一步又立即发")
+        lift()
+    }
+
+    func testOppositeStepsCancelButAnUnknownRecordSendsTheOldStepsBeforeReversing() {
+        start("abc", "def")
+        grab()
+        step(1); step(-1); step(1)
+        XCTAssertEqual(host.moves, [1])
+        ticker.advance(to: 0.1)
+        XCTAssertEqual(host.moves, [1], "正反相抵，净值为 0 不发")
+        lift()
+        // 记录未知（有选区）：越界的步可能被宿主裁掉，反向时先发旧的再累加新的。
+        start(nil)
+        grab()
+        step(1); step(-1)
+        step(1)
+        XCTAssertEqual(host.moves, [1, -1], "反向时先把攒着的发出去")
+        ticker.advance(to: ticker.now + 0.1)
+        XCTAssertEqual(host.moves, [1, -1, 1], "新方向的步到点再发")
+        lift()
+    }
+
+    func testLiftingSendsWhatIsPendingAndStopsTheTimerSoTheNextDragStartsAtOnce() {
+        start("abcdef")
+        grab()
+        step(-1); step(-1); step(-1)
+        XCTAssertEqual(host.moves, [-1])
+        lift()
+        XCTAssertEqual(host.moves, [-1, -2], "抬手立即发出")
+        ticker.advance(to: 0.5)
+        XCTAssertEqual(host.moves, [-1, -2], "抬手后停表")
+        grab()
+        step(-1)
+        XCTAssertEqual(host.moves, [-1, -2, -1], "下一次拖动的第一步立即发")
+        lift()
+    }
+
+    func testEditsSendThePendingMovesFirst() {
+        start("abcdef")
+        grab()
+        step(-1); step(-1); step(-1)
+        view.onKey?("x")
+        XCTAssertEqual(host.log, ["move -1", "move -2", "insert x"], "按键：移动先于插入")
+        XCTAssertEqual(host.text, "abcdefx")
+        grab()
+        step(-1); step(-1); step(-1)
+        host.log = []
+        controller.handleKey(FunctionKeyID.delete)
+        XCTAssertEqual(host.log, ["move -2", "delete"], "删除：移动先到")
+        grab()
+        step(-1); step(-1); step(-1)
+        host.log = []
+        controller.pasteOffered("P", sensitive: true)
+        XCTAssertEqual(host.log, ["move -2", "insert P"], "粘贴：移动先到")
+        grab()
+        step(-1); step(-1); step(-1)
+        host.log = []
+        view.onKeyContact?("a")
+        XCTAssertEqual(host.log, ["move -2"], "手指碰到键就先发出")
+    }
+
+    func testAFieldChangeDismissingAndReattachingDropPendingSteps() {
+        start("abcdef")
+        host.documentID = UUID()
+        controller.textDidChange()
+        grab()
+        step(-1); step(-1)
+        XCTAssertEqual(host.moves, [-1])
+        host.documentID = UUID()
+        controller.textDidChange() // 换输入框。
+        ticker.advance(to: 0.5)
+        XCTAssertEqual(host.moves, [-1], "换输入框：未发的丢弃，计时器走过也不再发")
+        grab()
+        step(-1); step(-1)
+        XCTAssertEqual(host.moves, [-1, -1])
+        controller.keyboardWillDisappear()
+        ticker.advance(to: 1)
+        XCTAssertEqual(host.moves, [-1, -1], "收起键盘：未发的丢弃")
+        controller.keyboardWillAppear()
+        grab()
+        step(-1); step(-1)
+        XCTAssertEqual(host.moves, [-1, -1, -1])
+        controller.attach(container: container, proxy: host)
+        ticker.advance(to: 2)
+        XCTAssertEqual(host.moves, [-1, -1, -1], "重新接入宿主：未发的丢弃")
+    }
+
+    func testTheSettleIsCountedFromTheLastSendNotTheLastStep() {
+        start("abcd")
+        grab()
+        step(-1) // 立即发；校准排在 0.15。
+        ticker.advance(to: 0.09)
+        step(-1) // 攒着。
+        ticker.advance(to: 0.1) // 发出；校准改排在 0.25。
+        report("xyz")
+        XCTAssertEqual(shown.last, "ab")
+        ticker.advance(to: 0.24)
+        XCTAssertEqual(shown.last, "ab", "离最后一步已过 150 ms，但校准从最后一次发送算")
+        report("xyz")
+        XCTAssertEqual(shown.last, "ab", "还有在途的移动时回报不改字")
+        ticker.advance(to: 0.25)
+        XCTAssertEqual(shown.last, "xyz", "最后一次发送后 150 ms 才校准")
+    }
+
+    func testTheTrialPageMovesEveryStepAtOnce() {
+        start("abc", "def", kind: .inAppDemo)
+        grab()
+        step(-1); step(-1); step(1)
+        XCTAssertEqual(host.moves, [-1, -1, 1])
+        ticker.advance(to: 0.3)
+        XCTAssertEqual(host.moves, [-1, -1, 1])
+        lift()
+    }
+
+    func testAMoveThatIsNotADragStillGoesAtOnce() {
+        start("ab", "cd")
+        controller.handleKey(FunctionKeyID.numbers)
+        controller.placeCandidatesForTesting([CandidateItem(word: "《》", deleteCount: 0, insertText: "《》")])
+        controller.selectCandidate(at: 0)
+        XCTAssertEqual(host.log, ["insert 《》", "move -1"], "成对符号后退一格立即发")
+    }
+
+    func testAKeyContactMidDragDropsTheRecordAndTheBallWaitsForTheReport() {
+        start("abcdef")
+        grab()
+        step(-1); step(-1)
+        XCTAssertEqual(shown, ["abcde", "abcd"])
+        view.onKeyContact?("a") // 碰到别的键：先发出未发的步，丢掉记录。
+        XCTAssertEqual(host.moves, [-1, -1])
+        step(-1); step(-1); step(-1) // 宿主还停在 abcdef。
+        XCTAssertEqual(shown, ["abcde", "abcd"], "没有记录就不按滞后的系统值取字（R62.5）")
+        XCTAssertEqual(host.moves, [-1, -1, -1], "格照走、照发")
+        report("ab", "cdef")
+        XCTAssertEqual(shown.last, "ab", "回报之后才转")
+    }
+
+    func testHoldingPastTheLeftEndStopsAtTheStartWhileTheHostStillShowsTheOldPosition() {
+        start("abcde")
+        grab()
+        step(-1); step(-1); step(-1); step(-4)
+        step(-1); step(-1); step(-2)
+        XCTAssertEqual(shown.last, "")
+        ticker.advance(to: 0.1)
+        XCTAssertEqual(host.moves, [-1, -4], "记录走完就停，不把没跟上的系统值当成截断")
+        XCTAssertEqual(host.moves.reduce(0, +), -5)
+        XCTAssertEqual(barTexts, ["←  5"], "候选栏的格数也是 5")
+        report("")
+        ticker.advance(to: 0.25)
+        step(-1); step(-1)
+        ticker.advance(to: 0.5)
+        XCTAssertEqual(host.moves, [-1, -4], "宿主跟上文首后照旧是 0")
+    }
+
+    func testHoldingPastTheRightEndStopsAtTheEndWhileTheHostStillShowsTheOldPosition() {
+        start("", "abcde")
+        grab()
+        step(1); step(1); step(1); step(4)
+        step(1); step(1); step(2)
+        XCTAssertEqual(shown.last, "abcde")
+        ticker.advance(to: 0.1)
+        XCTAssertEqual(host.moves, [1, 4], "记录走完就停，不把没跟上的系统值当成截断")
+        XCTAssertEqual(barTexts, ["5  →"])
+        report("abcde", "")
+        ticker.advance(to: 0.25)
+        step(1); step(1)
+        ticker.advance(to: 0.5)
+        XCTAssertEqual(host.moves, [1, 4], "宿主跟上文末后照旧是 0")
+    }
+
+    func testARecordThatRanOutWaitsForTheSettleWhileTheHostStillShowsTheOldWindow() {
+        start("cd", "") // 系统窗口只给到 cd，前面其实还有 ab。
+        grab()
+        step(-2)
+        step(-1)
+        ticker.advance(to: 0.1)
+        XCTAssertEqual(host.moves, [-2], "系统还停在 cd：等校准，不转未知")
+        XCTAssertEqual(shown.last, "")
+        report("ab", "")
+        ticker.advance(to: 0.15)
+        XCTAssertEqual(shown.last, "ab", "校准读到新窗口")
+        step(-1)
+        XCTAssertEqual(host.moves, [-2, -1], "校准后接着走，不卡死")
+        XCTAssertEqual(shown.last, "a")
+    }
+
+    func testTheBallIsNotZeroedAtTheStartWhileTheHostHasNotMovedYet() {
+        var cells: [Int] = []
+        container.keyboardView.onFollowCaret = { cells.append(Int(($0 * 18).rounded())) }
+        start("", "abc") // 光标在文首。
+        grab()
+        XCTAssertEqual(cells.last, 0)
+        step(1); step(1); step(-1)
+        XCTAssertEqual(cells.last, 1, "宿主还停在文首，字球按记录停在 +1，不归零")
+        step(-1)
+        XCTAssertEqual(cells.last, 0, "回到文首照旧归零")
+        lift()
+    }
+
+    // MARK: 端点停留加速（R68）
+
+    func testHeldEraseTakesOneCharacterBeforeASecondThenAWordWithItsTrailingSpace() {
+        start("hello world again")
+        var taps = 0, wills = 0, dids = 0
+        controller.hapticFeedback = { taps += 1 }
+        controller.willPerformKey = { _ in wills += 1 }
+        controller.didPerformKey = { dids += 1 }
+        begin()
+        let timers = ticker.createdTimers, aimed = shown.count
+        hold(-1, 0.9)
+        XCTAssertEqual(host.text, "hello world agai", "不满 1 s 删 1 字")
+        hold(-1, 1.0)
+        XCTAssertEqual(host.text, "hello world ", "满 1 s 删一个词：剩下的 agai")
+        XCTAssertEqual(barTexts, ["⌫  5"], "计数逐字正确")
+        hold(-1, 1.0)
+        XCTAssertEqual(host.text, "hello ", "词后的空格一起删")
+        hold(-1, 1.0)
+        XCTAssertEqual(host.text, "")
+        XCTAssertEqual(taps, 5, "进入一次；之后每次不论几个字只震一次")
+        XCTAssertEqual(wills, 4)
+        XCTAssertEqual(dids, 4)
+        XCTAssertEqual(ticker.createdTimers - timers, 4, "每次只安排一次校准")
+        XCTAssertEqual(shown.count - aimed, 4, "每次只对准一次字球")
+    }
+
+    func testHeldEraseTakesPunctuationOneAtATimeAndALineBreakAlone() {
+        start("cd.\nab")
+        begin()
+        hold(-1, 1.2)
+        XCTAssertEqual(host.text, "cd.\n", "行末的词一起删")
+        hold(-1, 1.2)
+        XCTAssertEqual(host.text, "cd.", "换行单独删")
+        hold(-1, 1.2)
+        XCTAssertEqual(host.text, "cd", "标点逐个删")
+        hold(-1, 1.2)
+        XCTAssertEqual(host.text, "")
+    }
+
+    func testHeldPutBackTakesThreeAfterASecondWhileADragPutsBackOneByOne() {
+        start("one two three")
+        var taps = 0
+        controller.hapticFeedback = { taps += 1 }
+        begin()
+        hold(-1, 0.999)
+        XCTAssertEqual(host.text, "one two thre")
+        hold(1, 0.999)
+        XCTAssertEqual(host.text, "one two three", "不满 1 s 放回 1 字")
+        hold(1, 1.0)
+        XCTAssertEqual(host.text, "one two three", "没有删掉的字就什么都不放回")
+        XCTAssertEqual(taps, 3, "一个都没放回就不震")
+        hold(-1, 1.0)
+        XCTAssertEqual(host.text, "one two ", "满 1 s 删掉 three")
+        XCTAssertEqual(barTexts, ["⌫  5"])
+        hold(1, 1.0)
+        XCTAssertEqual(host.text, "one two thr", "满 1 s 一次放回 3 字")
+        XCTAssertEqual(barTexts, ["⌫  2"])
+        XCTAssertEqual(taps, 5, "删一次震一次，放回一次震一次")
+        erase(1)
+        XCTAssertEqual(host.text, "one two thre", "滑轨内仍逐字放回")
+        XCTAssertEqual(taps, 6, "滑轨内每字一次")
+        end()
+        XCTAssertEqual(undoTitle, restoreTitle("e"))
+        controller.restoreCandidate()
+        XCTAssertEqual(host.text, "one two three")
+    }
+
+    func testAHeldPutBackStopsWhenNothingIsLeftAndCountsWhatItDid() {
+        start("hello")
+        var taps = 0
+        controller.hapticFeedback = { taps += 1 }
+        begin()
+        erase(-2)
+        hold(1, 1.0)
+        XCTAssertEqual(host.text, "hello", "只剩两个字可放回：放两个就停")
+        XCTAssertEqual(taps, 4, "进入、滑轨两字各一次、整批一次")
+        hold(1, 1.0)
+        XCTAssertEqual(host.text, "hello")
+        XCTAssertEqual(taps, 4, "一个都没放回就不震")
+    }
+
+    func testALateReportFromInsideAHeldEraseIsStillLate() {
+        start("one two three")
+        host.late = true
+        begin()
+        hold(-1, 1.0) // 5 个删除在途。
+        host.discardQueued()
+        host.before = "one two thre" // 迟到：词中间的状态。
+        controller.textDidChange()
+        host.before = "one two " // 宿主落地后的值。
+        erase(1)
+        host.land()
+        XCTAssertEqual(host.text, "one two t", "记录没被清空，仍能逐个放回（先放最后删的 t）")
+    }
+
+    func testAHeldEraseIsAlwaysOneCharacterWithoutARecordWithASelectionOrInPinyin() {
+        start(nil)
+        begin()
+        hold(-1, 1.5); hold(-1, 1.5)
+        XCTAssertEqual(host.deletes, 2, "没有记录：每次一格退格")
+        start("hello world")
+        host.hasSelection = true
+        begin()
+        hold(-1, 1.5); hold(-1, 1.5)
+        XCTAssertEqual(host.deletes, 2, "有选区：每次一字")
+        start("前", language: .chinese)
+        controller.handleKey("n")
+        controller.handleKey("i")
+        begin()
+        hold(-1, 1.5)
+        XCTAssertEqual(container.candidateBar.preedit, "n", "组拼音时只删一个字母")
+        hold(-1, 1.5)
+        XCTAssertEqual(container.candidateBar.preedit, "")
+        hold(-1, 1.5)
+        XCTAssertEqual(host.text, "前")
+        XCTAssertEqual(host.deletes, 0, "拼音删完不接着删正文")
+        hold(1, 1.5)
+        XCTAssertEqual(container.candidateBar.preedit, "n", "拼音也逐个放回")
     }
 }

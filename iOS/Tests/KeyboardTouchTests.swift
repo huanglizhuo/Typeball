@@ -84,6 +84,7 @@ final class KeyboardTouchTests: XCTestCase {
     private func watchErase() {
         view.onEraseMode = { [unowned self] in events.append("erase \($0)") }
         view.onEraseStep = { [unowned self] in events.append("erase step \($0)") }
+        view.onEraseHold = { [unowned self] in events.append("erase hold \($0) \($1)") }
         view.onCursorStep = { [unowned self] in events.append("cursor step \($0)") }
     }
     private func ball() -> FakeTouch {
@@ -224,10 +225,60 @@ final class KeyboardTouchTests: XCTestCase {
         drag(finger, -400)
         events = []
         wait(0.6)
-        let repeats = events.filter { $0 == "erase step -1" }.count
-        // 0.26 s 后每 0.085 s 一步约 5 步；移光标的 0.05 s 会有 7 步以上。
-        XCTAssertGreaterThanOrEqual(repeats, 2)
-        XCTAssertLessThanOrEqual(repeats, 5)
+        let holds = events.filter { $0.hasPrefix("erase hold") }
+        // 0.26 s 后每 0.085 s 一次约 4–5 次；移光标的 0.05 s 会有 7 次以上。
+        XCTAssertGreaterThanOrEqual(holds.count, 2)
+        XCTAssertLessThanOrEqual(holds.count, 5)
+        XCTAssertTrue(holds.allSatisfy { $0.hasPrefix("erase hold -1 ") }, "停在左端只往左删")
+        XCTAssertFalse(events.contains { $0.hasPrefix("erase step") }, "端点外不走滑轨内的每步回调")
+        // R68.1 停留时间从第一步算起：第一步为 0，之后单调递增。
+        let held = holds.map { Double($0.split(separator: " ")[3])! }
+        XCTAssertEqual(held, held.sorted())
+        XCTAssertLessThan(held.first ?? 1, 0.05)
+        up(finger)
+    }
+
+    func testOverdragCursorStepsGrowAfterOneAndTwoSeconds() {
+        XCTAssertEqual(MechanicalKeyboardView.overdragCursorSteps(heldFor: 0), 1)
+        XCTAssertEqual(MechanicalKeyboardView.overdragCursorSteps(heldFor: 0.999), 1)
+        XCTAssertEqual(MechanicalKeyboardView.overdragCursorSteps(heldFor: 1), 2)
+        XCTAssertEqual(MechanicalKeyboardView.overdragCursorSteps(heldFor: 1.999), 2)
+        XCTAssertEqual(MechanicalKeyboardView.overdragCursorSteps(heldFor: 2), 4)
+        XCTAssertEqual(MechanicalKeyboardView.overdragCursorSteps(heldFor: 5), 4)
+    }
+
+    func testHoldingPastTheEndSpeedsUpAfterASecondAndRestartsFromOne() {
+        var steps: [Int] = []
+        view.onCursorStep = { steps.append($0) }
+        let lens = view.loupeBounds, track = view.railTrack
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+        finger.withPoint(CGPoint(x: start.x + track + 40, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        let out = steps.count // 这一下拖动本身在滑轨内走出的格。
+        wait(0.6)
+        XCTAssertGreaterThanOrEqual(steps.count - out, 3)
+        XCTAssertEqual(Set(steps.dropFirst(out)), [1], "停留不满 1 s 每次 1 格")
+        let slow = steps.count
+        wait(0.8) // 距第一步超过 1 s，不到 2 s。
+        XCTAssertTrue(steps.dropFirst(slow).contains(2), "满 1 s 每次 2 格")
+        XCTAssertTrue(steps.dropFirst(slow).allSatisfy { $0 == 1 || $0 == 2 }, "不满 2 s 不出 4 格")
+
+        // 回到滑轨内立即停（这一下拖动本身可能走出几格）。
+        finger.withPoint(CGPoint(x: start.x + track - 24, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        let back = steps.count
+        wait(0.15)
+        XCTAssertEqual(steps.count, back, "回到滑轨内立即停")
+
+        // 再越出：之后的连步从 1 格重新开始。
+        finger.withPoint(CGPoint(x: start.x + track + 40, y: start.y))
+        view.touchesMoved([finger], with: nil)
+        let again = steps.count
+        wait(0.5)
+        XCTAssertTrue(steps.dropFirst(again).allSatisfy { $0 == 1 }, "再越出从 1 格重新开始 \(steps.dropFirst(again))")
+        XCTAssertGreaterThanOrEqual(steps.count - again, 2)
         up(finger)
     }
 
