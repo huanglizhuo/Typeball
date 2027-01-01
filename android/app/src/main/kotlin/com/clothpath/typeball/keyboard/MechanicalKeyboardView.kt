@@ -999,7 +999,9 @@ class MechanicalKeyboardView(context: Context) :
             it.released && if (spring) it.releaseOrigin != null && it.travelProgress >= 1 else it.depth <= 0.001f
         }
 
-        renderActiveMotion(now)
+        val slotDepths = HashMap<Int, Float>()
+        for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)
+        selectric.render(slotDepths, now)
         if (touchPendingFirstFrame) {
             touchPendingFirstFrame = false
             KeyboardPerfTrace.mark(KeyboardPerfEvent.KEY_DOWN_FIRST_FRAME)
@@ -1013,12 +1015,6 @@ class MechanicalKeyboardView(context: Context) :
             it.removeFrameCallback(frame)
             it.postFrameCallback(frame)
         }
-    }
-
-    private fun renderActiveMotion(now: Double) {
-        val slotDepths = HashMap<Int, Float>()
-        for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)
-        selectric.render(slotDepths, now)
     }
 
     /** Holds keys at [depth] of their travel; for tests and screenshots. */

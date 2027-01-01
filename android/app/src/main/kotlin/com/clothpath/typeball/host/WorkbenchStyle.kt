@@ -251,6 +251,10 @@ fun Activity.backBar(title: String) = alignedToolbar().apply {
     this.title = title
     titleIsHeading()
     setTitleTextColor(getColor(R.color.workbench_ink))
+    addBackButton(this)
+}
+
+internal fun Activity.addBackButton(bar: Toolbar) = with(bar) {
     setNavigationIcon(R.drawable.ic_chevron_backward)
     navigationIcon?.setTint(getColor(R.color.workbench_action))
     navigationContentDescription = getString(R.string.back)

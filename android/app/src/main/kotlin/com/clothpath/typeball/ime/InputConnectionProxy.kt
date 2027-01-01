@@ -185,11 +185,7 @@ class InputConnectionProxy(private val context: Context, private val connection:
             return
         }
         val length = cached.substring(maxOf(0, cached.length - CLUSTER)).lastGrapheme()!!.length
-        if (!connection.deleteSurroundingText(length, 0)) { refused(); return }
-        cached.setLength(cached.length - length)
-        if (selStart >= 0) expect(maxOf(0, selStart - length))
-        refill()
-        onEdit()
+        deleteBefore(connection, cached, length)
     }
 
     override fun deleteBackward(count: Int) {
@@ -208,7 +204,12 @@ class InputConnectionProxy(private val context: Context, private val connection:
             return
         }
         val length = cached.length - cached.toString().dropLastGraphemes(count).length
-        if (length <= 0 || !connection.deleteSurroundingText(length, 0)) { refused(); return }
+        if (length <= 0) { refused(); return }
+        deleteBefore(connection, cached, length)
+    }
+
+    private fun deleteBefore(connection: InputConnection, cached: StringBuilder, length: Int) {
+        if (!connection.deleteSurroundingText(length, 0)) { refused(); return }
         cached.setLength(cached.length - length)
         if (selStart >= 0) expect(maxOf(0, selStart - length))
         refill()
