@@ -439,6 +439,11 @@
 3. 底行权重 `[1.4, 1.0, 1.0, 3.9, 1.0, 1.7]`；没有地球键时 `[1.4, 1.0, 0, 4.9, 1.0, 1.7]`。地球图标 17.5、`?123` 15 pt。
 4. 横屏键区横向比例上限 1.85→1.992（844 宽时键区 726，x 59…785）。
 
+**R61 看过实物后的调整（2027-01-01，用户意见；改 R52.6、R54.1、R54.3、R60.1、R60.2）**
+1. 铭牌回到观察窗与首行键之间：评审前那块深蓝底、银边、浅字的 `TYPEBALL` 小牌。图由 `housing.py` 从同一个 git blob 裁出，存为 `selectric/nameplate.png`（152×29 px，即 50.7×9.7 pt，圆角外透明），深浅色、两端共用。等比画，比例 `min(宽/390, 高/286)`，水平居中，竖直在开口下沿与首行键顶的正中。这道缝不足 `12.2·sy` 或横屏时不画。铭牌只是装饰，不挡点击。底沿压印及 `engravingBaseline`、`engravingY`、相关颜色删除；机身图不变。
+2. 键变矮，行间变宽。键床坐标（390×286，裁矮后）：开口 48、首行 63、行距 54.5、行间 9、键高 45.5，末行键底 272。裁前首行 71、行距 52.5。矮屏（`sy < 1`）首行取 `min(71·sy, 281·sy − 4·51)`；它到开口的缝小于 `3.5·sy` 时再按原规则缩开口。横屏不变。
+3. 球面恢复评审前（`3d94abc` 之前）的样子：深蓝金属、字模颜色、接缝明暗，以及中央 0.56 半径的磨边圆镜片和它的弧形高光。两端仍共用一套贴图。玻璃窗的一圈边（R54.2）、击打与换球（R55–R58）不变。
+
 ## 2. 技术方案与接口约定
 
 ### 2.1 拼音方案（iOS、Android 共用数据）
@@ -527,6 +532,8 @@ PinyinEngine
 | T37 | R54，双端 | 着色器与贴图：`SelectricElement.swift`（`metalFinish`、`lensGeometry`、`LensEdgeView`）、`GlassPaneView`、`TypeballRenderer.kt`、`bake-typeball-metal.py` | 无 |
 | T38 | R53、R59、R60，iOS | `SelectricLayout.swift`、`SelectricFinish.swift`、`TypistKeyboardContainerView.swift` | T34、T35 |
 | T39 | R53、R59、R60，Android | `SelectricLayout.kt`、`SelectricFinish.kt`、`CandidateBarView.kt`、`LabelView.kt` | T34、T36 |
+| T40 | R61.1、R61.2，双端 | `SelectricLayout`、`SelectricFinish`、`housing.py`、`nameplate.png`、共享向量 | T38、T39 |
+| T41 | R61.3，双端 | `SelectricElement.swift`、`TypeballRenderer.kt`、`bake-typeball-metal.py`、两张贴图 | T37 |
 
 顺序：T1–T4 并行 → 审查、合并、回归 → T5、T6、T7 并行 → 审查、合并（T7 与 T5、T6 改到同一批文件，冲突由主模型处理）→ T8 → 审查、合并 → 本轮验收（R1–R17）。
 
