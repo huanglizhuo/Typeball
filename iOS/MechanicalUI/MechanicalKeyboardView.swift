@@ -11,6 +11,7 @@ public final class MechanicalKeyboardView: UIView {
             let nextPage: KeyboardPage = nextWheel == .numbers ? .numbers : nextWheel == .symbols ? .symbols : .letters
             let pageChanged = nextPage != currentPage
             currentPage = nextPage
+            if pageChanged { endErase() }
             // 长按换走的球，换页时也要回来。
             if nextWheel != currentWheel || selectricElement.activeWheel != nextWheel {
                 currentWheel = nextWheel
@@ -44,6 +45,16 @@ public final class MechanicalKeyboardView: UIView {
     public var onLetterContact: ((String, String?) -> Void)?
     public var onCursorMode: ((Bool) -> Void)?
     public var onCursorStep: ((Int) -> Void)?
+    /// R63 删除模式进出；模式里字球的每一步走 onEraseStep（负删、正放回），不走光标回调。
+    public var onEraseMode: ((Bool) -> Void)?
+    public var onEraseStep: ((Int) -> Void)?
+    private(set) var isErasing = false
+    static let eraseTapDuration: TimeInterval = 0.25
+    static let eraseTapGap: TimeInterval = 0.3
+    var eraseIdleDelay: TimeInterval = 3
+    /// 够格当第一下的那次单点抬起的时间。
+    private var eraseTapAt: TimeInterval?
+    private var eraseIdleTimer: Timer?
     /// R28 长按字母输入符号（设置开关）：开着时字母键面带小提示。
     var holdForSymbols = false { didSet { if holdForSymbols != oldValue { configureKeys() } } }
     var numberHintsOnly = false { didSet { if numberHintsOnly != oldValue { configureKeys() } } }
@@ -211,6 +222,10 @@ public final class MechanicalKeyboardView: UIView {
         var dragStartFraction: CGFloat = 0
         /// 越出滑轨端点的方向：-1 左、+1 右、0 在滑轨内；非 0 时按这里复用 holdTimer 做光标连步。
         var overdragDirection = 0
+        /// R63：这根手指在删字；进入模式的那一下；走过格。
+        var erases = false
+        var entersErase = false
+        var stepped = false
 
         init(slot: Int, keyID: String, ballKey: String? = nil) {
             self.slot = slot
@@ -488,13 +503,17 @@ public final class MechanicalKeyboardView: UIView {
 
     public override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
-        if newWindow == nil { hideKeyPreviews() }
+        if newWindow == nil {
+            endErase()
+            hideKeyPreviews()
+        }
     }
 
     // MARK: - Touch Handling
 
     /// 键区被别的界面盖住：按着的手指作废，之后抬起不再打字。
     func cancelTouches() {
+        endErase()
         for stroke in touchStrokes.values { liftStroke(stroke, commit: false) }
         touchStrokes.removeAll()
     }
@@ -514,9 +533,52 @@ public final class MechanicalKeyboardView: UIView {
         let cursor = stroke.inCursorMode
         if cursor {
             stroke.inCursorMode = false
-            onCursorMode?(false)
+            if !stroke.erases { onCursorMode?(false) }
         }
         releaseStroke(stroke, commit: commit && !cursor)
+    }
+
+    // MARK: R63 删除模式
+
+    /// 唯一的出口：玻璃窗边、计时器、按着的手指和控制器一起复原。
+    public func endErase() {
+        eraseTapAt = nil
+        guard isErasing else { return }
+        isErasing = false
+        eraseIdleTimer?.invalidate()
+        eraseIdleTimer = nil
+        // 还按着字球的手指到抬起前不再起作用。
+        for stroke in touchStrokes.values where stroke.erases {
+            cancelTimers(stroke)
+            stroke.inCursorMode = false
+            if stroke.dragsTypeball {
+                stroke.dragsTypeball = false
+                displayedCaretFraction = caretFraction
+                selectric.followCaret(caretFraction, animated: true)
+                startDisplayLink()
+            }
+        }
+        selectric.erasing = false
+        onEraseMode?(false)
+    }
+
+    private func ballStep(_ stroke: KeyStroke, _ steps: Int) {
+        stroke.stepped = true
+        (stroke.erases ? onEraseStep : onCursorStep)?(steps)
+    }
+
+    /// 字球上的手指抬起（未作废）：单点备作第一下；删除模式里决定退出还是等 3 s。
+    private func ballLifted(_ stroke: KeyStroke, at time: TimeInterval) {
+        let tap = !stroke.stepped && time - stroke.pressedAt <= Self.eraseTapDuration
+        guard stroke.erases else {
+            if tap, touchStrokes.isEmpty, inputModeStroke == nil { eraseTapAt = time }
+            return
+        }
+        guard isErasing else { return }
+        if stroke.stepped || (tap && !stroke.entersErase) { return endErase() }
+        eraseIdleTimer = Self.commonTimer(eraseIdleDelay) { [weak self] _ in
+            self?.endErase()
+        }
     }
 
     @objc private func contactInputMode() {
@@ -530,6 +592,7 @@ public final class MechanicalKeyboardView: UIView {
         let stroke = KeyStroke(slot: slot, keyID: FunctionKeyID.nextKeyboard)
         stroke.keyCommitted = true
         stroke.strikeFired = true
+        endErase()
         commitHeldStrokes(at: event?.timestamp ?? CACurrentMediaTime())
         inputModeStroke = stroke
         activeStrokes.append(stroke)
@@ -562,14 +625,34 @@ public final class MechanicalKeyboardView: UIView {
                 stroke.dragStartX = pt.x
                 stroke.dragStartFraction = displayedCaretFraction
                 stroke.lastCursorX = pt.x
+                stroke.pressedAt = touch.timestamp
+                let alone = touchStrokes.isEmpty && inputModeStroke == nil
+                if !alone { endErase() }
+                // R63.1：单点抬起后 0.3 s 内再按，按下即进入。
+                if alone, !isErasing, let tap = eraseTapAt, touch.timestamp - tap <= Self.eraseTapGap {
+                    stroke.entersErase = true
+                }
+                eraseTapAt = nil
+                stroke.erases = isErasing || stroke.entersErase
                 touchStrokes[ObjectIdentifier(touch)] = stroke
                 selectric.followDragFraction(displayedCaretFraction)
-                onCursorMode?(true)
+                if !stroke.erases {
+                    onCursorMode?(true)
+                    continue
+                }
+                eraseIdleTimer?.invalidate()
+                eraseIdleTimer = nil
+                if stroke.entersErase {
+                    isErasing = true
+                    selectric.erasing = true
+                    onEraseMode?(true)
+                }
                 continue
             }
             guard let hit = hitTestSlot(at: pt), flatKeys.indices.contains(hit.slot) else { continue }
             let key = flatKeys[hit.slot]
             if key.id == FunctionKeyID.nextKeyboard { continue }
+            endErase()
 
             let stroke = KeyStroke(slot: hit.slot, keyID: key.id)
             stroke.neighborID = hit.neighbor
@@ -594,6 +677,8 @@ public final class MechanicalKeyboardView: UIView {
             guard let stroke = touchStrokes[tid] else { continue }
             let pt = touch.location(in: self)
 
+            // 删除模式中途结束后，字球上的手指不再起作用。
+            if stroke.erases && !stroke.inCursorMode { continue }
             if stroke.inCursorMode {
                 let dx = pt.x - stroke.lastCursorX
                 stroke.lastCursorX = pt.x
@@ -603,7 +688,7 @@ public final class MechanicalKeyboardView: UIView {
                 let steps = Int((stroke.cursorRemainder / Self.cursorStepPoints).rounded(.toNearestOrEven))
                 if steps != 0 {
                     stroke.cursorRemainder -= CGFloat(steps) * Self.cursorStepPoints
-                    onCursorStep?(steps)
+                    ballStep(stroke, steps)
                 }
                 if stroke.dragsTypeball {
                     let track = max(1, selectric.layout.carriage(at: 1).midX - selectric.layout.carriage(at: 0).midX)
@@ -679,11 +764,14 @@ public final class MechanicalKeyboardView: UIView {
         for touch in touches {
             guard let stroke = touchStrokes.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
             dropEarlySymbol(stroke, at: touch.timestamp)
+            let ball = stroke.keyID == "typeballCursor" && stroke.inCursorMode
             liftStroke(stroke, commit: !stroke.repeatFired)
+            if ball { ballLifted(stroke, at: touch.timestamp) }
         }
     }
 
     public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        endErase()
         for touch in touches {
             guard let stroke = touchStrokes.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
             liftStroke(stroke, commit: false)
@@ -851,13 +939,15 @@ public final class MechanicalKeyboardView: UIView {
                 timer.invalidate()
                 return
             }
-            self.onCursorStep?(stroke.overdragDirection)
-            stroke.holdTimer = Self.commonTimer(Self.overdragRepeatInterval, repeats: true) { [weak self, weak stroke] t in
+            self.ballStep(stroke, stroke.overdragDirection)
+            // R63.4：删字用退格连删的节奏。
+            let interval = stroke.erases ? Self.deleteRepeatInterval : Self.overdragRepeatInterval
+            stroke.holdTimer = Self.commonTimer(interval, repeats: true) { [weak self, weak stroke] t in
                 guard let self, let stroke, !stroke.released, stroke.inCursorMode, stroke.overdragDirection != 0 else {
                     t.invalidate()
                     return
                 }
-                self.onCursorStep?(stroke.overdragDirection)
+                self.ballStep(stroke, stroke.overdragDirection)
             }
         }
     }

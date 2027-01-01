@@ -78,6 +78,159 @@ final class KeyboardTouchTests: XCTestCase {
         view.touchesEnded([finger], with: nil)
     }
     private func cancel(_ finger: FakeTouch) { view.touchesCancelled([finger], with: nil) }
+
+    // MARK: 双击字球删除（R63）
+
+    private func watchErase() {
+        view.onEraseMode = { [unowned self] in events.append("erase \($0)") }
+        view.onEraseStep = { [unowned self] in events.append("erase step \($0)") }
+        view.onCursorStep = { [unowned self] in events.append("cursor step \($0)") }
+    }
+    private func ball() -> FakeTouch {
+        let finger = FakeTouch()
+        finger.point = CGPoint(x: view.loupeBounds.midX, y: view.loupeBounds.midY)
+        clock += 0.01
+        finger.time = clock
+        view.touchesBegan([finger], with: nil)
+        return finger
+    }
+    private func drag(_ finger: FakeTouch, _ dx: CGFloat) {
+        finger.point.x += dx
+        finger.time = max(finger.time, clock)
+        view.touchesMoved([finger], with: nil)
+    }
+    private func tapBall() { up(ball()) }
+    private var erasing: [String] { events.filter { $0.hasPrefix("erase") || $0.hasPrefix("cursor") } }
+
+    func testDoubleTapThenDragInTheSamePressErases() {
+        watchErase()
+        tapBall()
+        events = []
+        let finger = ball()
+        drag(finger, -36)
+        up(finger)
+        XCTAssertEqual(erasing, ["erase true", "erase step -3", "erase false"])
+        XCTAssertFalse(view.isErasing)
+    }
+
+    func testDoubleTapLiftThenDragErases() {
+        watchErase()
+        tapBall()
+        tapBall()
+        XCTAssertTrue(view.isErasing)
+        wait(0.5)
+        events = []
+        let finger = ball()
+        drag(finger, -24)
+        drag(finger, 12)
+        up(finger)
+        XCTAssertEqual(erasing, ["erase step -2", "erase step 1", "erase false"])
+    }
+
+    func testOnlyAQuickStillAloneFirstTapArms() {
+        watchErase()
+        let slow = ball()
+        clock += 0.3
+        up(slow)
+        tapBall()
+        XCTAssertFalse(view.isErasing, "第一下按得久")
+
+        clock += 1
+        let moved = ball()
+        drag(moved, -24)
+        up(moved)
+        tapBall()
+        XCTAssertFalse(view.isErasing, "第一下拖动过")
+
+        clock += 1
+        tapBall()
+        clock += 0.35
+        tapBall()
+        XCTAssertFalse(view.isErasing, "第二下太晚")
+
+        clock += 1
+        tapBall()
+        up(down("a"))
+        tapBall()
+        XCTAssertFalse(view.isErasing, "中间按过键")
+
+        clock += 1
+        let held = down("a")
+        tapBall()
+        up(held)
+        tapBall()
+        XCTAssertFalse(view.isErasing, "还有别的手指")
+        XCTAssertFalse(events.contains("erase true"))
+    }
+
+    func testEraseModeEndsAfterThreeIdleSecondsButNotUnderAFinger() {
+        watchErase()
+        XCTAssertEqual(view.eraseIdleDelay, 3)
+        view.eraseIdleDelay = 0.05
+        tapBall()
+        let finger = ball()
+        wait(0.4)
+        XCTAssertTrue(view.isErasing, "按着不算超时")
+        up(finger)
+        XCTAssertTrue(view.isErasing)
+        wait(0.1)
+        XCTAssertFalse(view.isErasing)
+        XCTAssertEqual(events.last, "erase false")
+    }
+
+    func testASingleTapACancelAndAPageChangeEndEraseMode() {
+        watchErase()
+        tapBall()
+        tapBall()
+        tapBall()
+        XCTAssertFalse(view.isErasing, "再单点一下")
+
+        clock += 1
+        tapBall()
+        cancel(ball())
+        XCTAssertFalse(view.isErasing, "触摸被取消")
+
+        tapBall()
+        tapBall()
+        view.cancelTouches()
+        XCTAssertFalse(view.isErasing, "键区被盖住")
+
+        tapBall()
+        tapBall()
+        up(down(FunctionKeyID.numbers))
+        XCTAssertFalse(view.isErasing, "换页")
+    }
+
+    func testAKeyPressMidDragEndsEraseAndLeavesTheBallFingerDead() {
+        watchErase()
+        tapBall()
+        let finger = ball()
+        drag(finger, -12)
+        events = []
+        let key = down("a")
+        XCTAssertEqual(events.first, "erase false", "先结束删除")
+        drag(finger, -48)
+        wait(0.4)
+        up(finger)
+        up(key)
+        XCTAssertEqual(erasing, ["erase false"])
+        XCTAssertTrue(events.contains("key a"))
+    }
+
+    func testHeldPastTheEndErasesAtTheBackspaceRate() {
+        watchErase()
+        tapBall()
+        let finger = ball()
+        drag(finger, -400)
+        events = []
+        wait(0.6)
+        let repeats = events.filter { $0 == "erase step -1" }.count
+        // 0.26 s 后每 0.085 s 一步约 5 步；移光标的 0.05 s 会有 7 步以上。
+        XCTAssertGreaterThanOrEqual(repeats, 2)
+        XCTAssertLessThanOrEqual(repeats, 5)
+        up(finger)
+    }
+
     private func move(_ finger: FakeTouch, to id: String) {
         finger.point = center(id)
         finger.time = max(finger.time, clock)
