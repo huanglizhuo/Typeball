@@ -81,9 +81,11 @@ object FunctionKeyID {
     const val settings = "settings"
     /** Takes the globe socket when the system does not need its switch key. */
     const val language = "language"
+    /** R69 九宫格的“重输”：清掉未上屏的拼音。 */
+    const val clear = "clear"
 
     internal val allIDs: Set<String> = setOf(
-        shift, delete, space, `return`, numbers, letters, symbols, nextKeyboard, settings, language,
+        shift, delete, space, `return`, numbers, letters, symbols, nextKeyboard, settings, language, clear,
     )
 }
 

@@ -49,7 +49,7 @@ class HoldAndSlideTest {
             assertEquals(symbol, zh[id])
         }
         assertEquals(26, en.size)
-        assertEquals(32, zh.size)
+        assertEquals(41, zh.size)
     }
 
     /** R28.4: 长按结果按 id 给出，组词中先上首选再上它。 */

@@ -77,6 +77,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         set(value) {
             field = value
             for (cap in caps) cap.colors = value
+            stripCap.colors = value
             invalidate()
         }
 
@@ -90,12 +91,18 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
 
     private var labels: KeyRow = emptyList()
     private var tenInSecondRow = false
+    /** R69：首行 4 个键的版式。 */
+    private var nineKeyLayout = false
+    /** 侧键（地球 / 中英）的槽；九宫格里是 15。 */
+    private val sideSlot get() = if (nineKeyLayout) SelectricLayout.Keybed.nineKeyGlobe else SelectricLayout.Keybed.globe
+    /** R69：左列下面那一整条象牙帽，永不按下。 */
+    private val stripCap = SelectricKeycap(context, SelectricKeycap.Shape.IVORY)
 
     var showsSideKey = true
         set(value) {
             if (field == value) return
             field = value
-            caps[SelectricLayout.Keybed.globe].isHidden = !value
+            applyLabels()
             relayout()
         }
     var keybed = SelectricLayout.Keybed.forDisplay(LayoutSize(0f, 0f))
@@ -141,19 +148,25 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     fun legend(slot: Int) = caps[slot].legend
     fun legendScale(slot: Int) = caps[slot].legendScale
 
-    fun configure(keys: KeyRow, secondRowTen: Boolean = tenInSecondRow) {
+    fun configure(keys: KeyRow, secondRowTen: Boolean = tenInSecondRow, nineKey: Boolean = nineKeyLayout) {
         val next = keys.ifEmpty { KeyboardLayout.rows(KeyboardPage.LETTERS).flatten() }
-        val changedTen = secondRowTen != tenInSecondRow
+        val changed = secondRowTen != tenInSecondRow || nineKey != nineKeyLayout
         tenInSecondRow = secondRowTen
+        nineKeyLayout = nineKey
         labels = next
         applyLabels()
-        if (changedTen) relayout() else invalidate()
+        if (changed) relayout() else invalidate()
     }
 
+    /** 隐藏只在这里决定：换了版式，上次藏下的帽要回来。 */
     private fun applyLabels() {
-        labels.zip(caps).forEach { (key, cap) -> cap.configure(key.id, key.label, hints[key.id]) }
+        labels.zip(caps).forEachIndexed { slot, (key, cap) ->
+            cap.shape = SelectricKeycap.Shape(slot, nineKeyLayout)
+            cap.configure(key.id, key.label, hints[key.id])
+        }
         for (slot in labels.size until caps.size) caps[slot].isHidden = true
         caps[SelectricLayout.Keybed.tenthKey].isHidden = !tenInSecondRow
+        caps[sideSlot].isHidden = !showsSideKey
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = relayout()
@@ -162,6 +175,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         keybed = SelectricLayout.Keybed.forDisplay(
             LayoutSize(width / density, height / density), showsSideKey, tenInSecondRow,
             compactLandscape = compactLandscape ?: (width > height * 2.2f && height < 195f * density),
+            nineKey = nineKeyLayout,
         )
         caps[SelectricLayout.Keybed.tenthKey].isHidden = !tenInSecondRow
         val side = keybed.elementFrame
@@ -298,10 +312,16 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
             canvas.drawArt(nameplate, rect, paint)
         }
         // R53: text and icons follow the width, against the 390 pt reference.
-        val unit = if (keybed.compactLandscape) 1f else min(1.2f, width / density / 390)
+        val unit = legendUnit(width / density, keybed.compactLandscape)
+        // R69: the strip's own cap, under the keys beside it.
+        if (keybed.nineKey) stripCap.draw(canvas, keybed.strip, density, unit)
         caps.forEachIndexed { index, cap -> cap.draw(canvas, keys[index], density, unit, keybed.compactLandscape) }
     }
 }
+
+/** R53: text and icons follow the width, against the 390 pt reference. */
+internal fun legendUnit(widthDp: Float, compactLandscape: Boolean): Float =
+    if (compactLandscape) 1f else min(1.2f, widthDp / 390)
 
 /**
  * The window in front of the ball, drawn around its own centre in carrier units.
