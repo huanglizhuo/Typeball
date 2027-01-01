@@ -265,8 +265,10 @@ class TypistKeyboardContainerView(context: Context) :
                 (next.bed.minX + slot.minX) * density, next.bed.minY * density, slot.width * density, bar.height * density,
             )
             val bottomPad = ((if (systemDock) bottomClearance + 12f else bottomClearance) * density).roundToInt()
-            grid.setPadding(0, 0, 0, bottomPad)
-            clips.setPadding(0, 0, 0, bottomPad)
+            // The bar ends below `bar.maxY`, where the grid and clips start.
+            val covered = candidateBar.bottom - floor(next.bar.maxY * density).toInt()
+            grid.setPadding(0, covered, 0, bottomPad)
+            clips.setPadding(0, covered, 0, bottomPad)
         } else {
             candidateBar.place(bar.minX * density, bar.minY * density, bar.width * density, touch * density)
             // From the bar's pixel edge: rounded on its own, the first row can sit 1 px under the bar.
