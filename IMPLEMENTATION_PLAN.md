@@ -772,3 +772,10 @@ T30 已由用户确认，由 Sonnet 5.6 实现；iOS 等用户确认 Android 效
 - Android `:core:test` 226 项，0 失败；`:app:assembleDebug`、`:app:assembleDebugAndroidTest` 通过。
 - Android 设备测试（`emulator-5554`，1920×1200 覆盖尺寸、动画缩放 0）174 项，22 失败。其中 `SelectricElementTest` 13 项因动画缩放为 0，设为 1 后 23/23 通过。其余 9 项（`LandscapePagesTest` 1、`TrialPageTest` 2、`LandscapeImeTest` 2、`TouchToCommitTest` 1、`KeyboardTouchTest` 2、`LoupeRasterTest` 1）在同一模拟器上用 2026-12-31 的旧构建运行也失败，未修。
 - 屏幕核对：iPhone 17e 模拟器竖屏、横屏、深浅色、中英文；两端录屏逐帧看过击打与换球。Android 平板尺寸只看了浅色，竖屏和深色只看了离屏渲染；iPad 只看了离屏渲染；真机未测。
+
+### 5.18 R61（T40、T41，2027-01-01）
+
+- 铭牌回到观察窗下，键行按新几何排布，球面与圆镜片恢复到 `3d94abc` 之前。和旧画面逐像素比对，选中时完全相同，静止时相差超过 8 级的只有 2 个像素；击打时只多了 R56 的动作。
+- 按用户要求不跑全量测试。T40 跑了 iOS 布局、机壳、共享向量共 47 项，0 失败；T41 在合并前跑过一次 `TypeballTests`，421 项，0 失败；两条分支上 Android `:core:test` 各通过一次，App 与设备测试包都能编译。合并后只编译并装到 iPhone 17e 模拟器，由用户试用。
+- 没有跑：Android 设备测试（含改过的 `KeyboardDarkTest`、`SelectricElementTest`），合并后的整套测试，真机。Android 画面没有看过。
+- 键盘区域较矮时（如 375×667、360×780）缝不足 `12.2·sy`，不显示铭牌。
