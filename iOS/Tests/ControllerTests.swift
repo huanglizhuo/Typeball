@@ -979,6 +979,34 @@ final class BallDragTests: XCTestCase {
         XCTAssertEqual(shown.count, 3, "以后的回报不转字球")
     }
 
+    func testAReportAfterAStaleSettleIsTakenThoughTheFingerRests() {
+        start("abcd")
+        grab()
+        step(-1)
+        rest() // 系统还没跟上。
+        report("ab", "cd")
+        XCTAssertEqual(shown.last, "ab")
+    }
+
+    func testAReportBeforeTheFirstStepOnlyRefreshesTheRecord() {
+        start("abcd")
+        grab()
+        report("xyz", "")
+        XCTAssertEqual(shown, [])
+        step(-1)
+        XCTAssertEqual(shown, ["xy"])
+    }
+
+    func testGrabbingAgainBeforeTheSettleKeepsTheRecord() {
+        start("abcd")
+        grab()
+        step(-1)
+        lift()
+        grab()
+        step(-1)
+        XCTAssertEqual(shown, ["abc", "ab"])
+    }
+
     func testKeyContactCancelsTheSettle() {
         start("abcd")
         grab()

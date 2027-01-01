@@ -1205,7 +1205,6 @@ public final class TypistKeyboardController: NSObject {
 
     public func textDidChange() {
         guard !isEditingCandidate else { return }
-        let wheel = container?.keyboardView.ballWheel
         if undo != nil && !undoMatches { clearUndo() }
         if let pending = digitMark,
            proxy?.contextBefore != pending.context || proxy?.documentID != pending.document { digitMark = nil }
@@ -1221,7 +1220,7 @@ public final class TypistKeyboardController: NSObject {
         refreshCandidates()
         attemptKeptCompositionRestore()
         // 自己走格时调的（试打页在移动里同步回调）不算系统回报。
-        if !isSteppingCursor { followCursorReport(rewheeled: wheel != container?.keyboardView.ballWheel) }
+        if !isSteppingCursor { followCursorReport() }
     }
 
     // MARK: - 拖动光标（R62）
@@ -1233,7 +1232,7 @@ public final class TypistKeyboardController: NSObject {
         var after = ""
         var stepped = false
         var releasedAt: TimeInterval?
-        /// 字球上次指向的字，避免重复转动。
+        /// 字球上次指向的球与字，避免重复转动。
         var shown: String?
     }
     private var cursorTrail: CursorTrail?
@@ -1241,9 +1240,20 @@ public final class TypistKeyboardController: NSObject {
     private var isSteppingCursor = false
 
     private func startCursorTrail() {
+        // 上一拖还没校准：系统多半还没跟上，接着用它的记录。
+        let pending = cursorSettleCancel == nil ? nil : cursorTrail
         dropCursorTrail()
-        let before = proxy?.contextBefore
-        cursorTrail = CursorTrail(before: before, after: proxy?.contextAfter ?? "")
+        if let pending {
+            cursorTrail = CursorTrail(before: pending.before, after: pending.after, shown: pending.shown)
+        } else {
+            cursorTrail = CursorTrail()
+            readCursorTrail()
+        }
+    }
+
+    private func readCursorTrail() {
+        cursorTrail?.before = proxy?.contextBefore
+        cursorTrail?.after = proxy?.contextAfter ?? ""
     }
 
     private func releaseCursorTrail() {
@@ -1290,7 +1300,8 @@ public final class TypistKeyboardController: NSObject {
 
     private func showCursor(_ context: String?, onlyIfChanged: Bool = false) {
         let context = proxy?.isSecureTextEntry == true ? nil : context
-        let aim = SelectricInk.aim(before: context).map { "\($0.lit) \($0.scalar)" } ?? ""
+        let wheel = container.map { "\($0.keyboardView.ballWheel)" } ?? ""
+        let aim = wheel + (SelectricInk.aim(before: context).map { " \($0.lit) \($0.scalar)" } ?? "")
         if onlyIfChanged, aim == cursorTrail?.shown { return }
         cursorTrail?.shown = aim
         container?.keyboardView.showCursorCharacter(context: context)
@@ -1302,31 +1313,27 @@ public final class TypistKeyboardController: NSObject {
     }
 
     /// R62.3 读系统真实值校准。
-    private func settleCursor(rewheeled: Bool = false) {
+    private func settleCursor() {
         cursorSettleCancel?()
         cursorSettleCancel = nil
         guard cursorTrail != nil, let before = proxy?.contextBefore else { return }
-        cursorTrail?.before = before
-        cursorTrail?.after = proxy?.contextAfter ?? ""
+        readCursorTrail()
         if before.isEmpty {
             column = 0
             if host == .keyboardExtension { container?.keyboardView.followCaret(0, animated: true) }
         }
-        showCursor(before, onlyIfChanged: !rewheeled)
+        showCursor(before, onlyIfChanged: true)
     }
 
-    private func followCursorReport(rewheeled: Bool) {
+    private func followCursorReport() {
         guard let trail = cursorTrail else { return }
-        if let released = trail.releasedAt {
-            if nowProvider() - released > 1 { return dropCursorTrail() }
-            if cursorSettleCancel == nil { return settleCursor(rewheeled: rewheeled) }
-        }
-        if let before = trail.before {
-            // 拖动中不让回报改字；换了球才重新对准。
-            if rewheeled { showCursor(before) }
-        } else if let before = proxy?.contextBefore {
-            showCursor(before, onlyIfChanged: !rewheeled)
-        }
+        if let released = trail.releasedAt, nowProvider() - released > 1 { return dropCursorTrail() }
+        // 还没走格：只更新记录，不转字球（R34.4）。
+        if !trail.stepped { return readCursorTrail() }
+        // 没有待校准就没有在途的移动，回报即真值。
+        if cursorSettleCancel == nil { return settleCursor() }
+        // 在途时不让回报改字；换了球才重新对准。
+        if let before = trail.before ?? proxy?.contextBefore { showCursor(before, onlyIfChanged: true) }
     }
 
     // MARK: - 字球计步（R34）
