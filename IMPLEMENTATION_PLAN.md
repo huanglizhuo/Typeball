@@ -501,12 +501,14 @@
 - R66.4 只在内容变化时画，静止时不占 GPU。
 - R66.5 是否采用由真机决定：在同一台 iPhone SE 上，与只做 R65 的版本比，一次打开的内存峰值至少低 10 MB，且打开不变慢。达不到就不合入。
 
-### R67 九宫格中文键盘（仅 Android，2027-01-02）
+### R69 九宫格中文键盘（Android 与 iOS，2027-01-02）
+
+先做 Android，审阅合入后 iOS 照同一份需求和接口移植；两端行为一致，差别只有 R69.12 列出的几处。
 
 九宫格打的是数字，字母由引擎猜，所以字球怎么转要单独定。**总则：字球永远指向候选栏所示拼音的最后一个字母**，也就是 librime 首选的读法。前面的字母因后续按键改了读法时，只改候选栏，不重新敲击。读法是暂时的：按 `6` 首选是“哦 o”，球先到 O，再按 `4` 才读成 `ni`、球到 I。
 
-- R67.1 设置“中文键盘：全键盘 / 九宫格”，默认全键盘。只影响中文的字母页；英文、密码框、网址框、邮箱框仍用 26 键，数字页和符号页仍是现有的页。键盘总高、候选栏、球窗都不变。
-- R67.2 布局，五列四行，两侧的列窄（1.7 格），字母键宽（2.2 格）：
+- R69.1 设置“中文键盘：全键盘 / 九宫格”，默认全键盘。只影响中文的字母页；英文、密码框、网址框、邮箱框仍用 26 键，数字页和符号页仍是现有的页。键盘总高、候选栏、球窗都不变。
+- R69.2 布局，五列四行，两侧的列窄（1.7 格），字母键宽（2.2 格）：
 
 ```
 ┌──────┬────────┬────────┬────────┬──────┐
@@ -520,9 +522,9 @@
 └──────┴──────┴────────────┴───────┴─────┘
 ```
 
-- R67.3 左列是一条可上下滚动的窄条。没有拼音时是标点 `，。？！、：；…`，点一个等于按 26 键的同一个标点键。有拼音时是当前音节的读法（`64` → `ni`、`mi`、`m`、`n`、`o`），点一个就锁定这个读法。当前音节是第一个还没定读法的音节。
-- R67.4 `1` 键：没有拼音时打开符号页；有拼音时键面变“分词”，打入隔音符 `'`。“重输”清掉未上屏的拼音，不碰正文；没有拼音时什么也不做。长按 `1`–`9` 打出该数字（受现有“长按输入符号”开关控制），角标沿用现有样式。
-- R67.5 字球联动：
+- R69.3 左列是一条可上下滚动的窄条。没有拼音时是标点 `，。？！、：；…`，点一个等于按 26 键的同一个标点键。有拼音时是当前音节的读法（`64` → `ni`、`mi`、`m`、`n`、`o`），点一个就锁定这个读法。当前音节是第一个还没定读法的音节。
+- R69.4 `1` 键：没有拼音时打开符号页；有拼音时键面变“分词”，打入隔音符 `'`。“重输”清掉未上屏的拼音，不碰正文；没有拼音时什么也不做。长按 `1`–`9` 打出该数字（受现有“长按输入符号”开关控制），角标沿用现有样式。
+- R69.5 字球联动：
   - 手指落下：先试算按下这个键后的读法，球立刻转到那个字母，不上墨；候选栏不变。
   - 键到底：敲击与发声，同现在。手指抬起：上墨，候选栏更新为同一个读法。
   - 滑到另一个键：按新键重新试算、重新转。
@@ -530,11 +532,24 @@
   - 分词：敲 `'`。退格：同现有删拼音，球回到剩余拼音的末字母。
   - 空格上屏：敲出末字拼音的首字母。点候选：球静默转到末字拼音的首字母。
   - 例，“你好”按 `6 4 4 2 6 空格`：候选栏 `o`、`ni`、`ni h`、`ni ha`、`ni hao`；球 O I H A O，再敲 H。
-- R67.6 按键预览：大字是试算出的字母，下方一行小字是整组（`N` 与 `MNO`）。
-- R67.7 九宫格专用字球，42 个字模，同组字母和它的数字相邻，数字、逗号、句号、问号、叹号、顿号、隔音符都不用换球。只有进出九宫格、进出数字页或符号页时换球，沿用现有的换球动作。
-- R67.8 词库没载入时：球转到该键的中间字母，照样敲击和发声；按键暂存，载入后补上，同现有规则。
-- R67.9 回车上屏、复制、撤销提示里出现的都是候选栏所示的拼音字母，不出现数字。九宫格里不做邻键纠错（R21），不给英文词（R31）；模糊音、记词、清除已学词语、收起保留拼音（R14）照常。
-- R67.10 移动光标、减弱动态效果、密码框、读屏的规则不变；读屏念键名用键面文字（如“ABC”），`1`、“重输”、左列各有名称。
+- R69.6 按键预览：大字是试算出的字母，下方一行小字是整组（`N` 与 `MNO`）。
+- R69.7 九宫格专用字球，42 个字模，同组字母和它的数字相邻，数字、逗号、句号、问号、叹号、顿号、隔音符都不用换球。只有进出九宫格、进出数字页或符号页时换球，沿用现有的换球动作。
+- R69.8 词库没载入时：球转到该键的中间字母，照样敲击和发声；按键暂存，载入后补上，同现有规则。
+- R69.9 回车上屏、复制、撤销提示里出现的都是候选栏所示的拼音字母，不出现数字。九宫格里不做邻键纠错（R21），不给英文词（R31）；模糊音、记词、清除已学词语、收起保留拼音（R14）照常。
+- R69.10 移动光标、减弱动态效果、密码框、读屏的规则不变；读屏念键名用键面文字（如“ABC”），`1`、“重输”、左列各有名称。
+
+- R69.11 横屏（手机 `compactLandscape`，键区高约 190）：
+  - 键盘总高、候选条与机芯并排、行高、列宽、左右留白都与 26 键横屏相同；九宫格仍是四行，左列占前三行。键面约 33 高、字母键约 160 宽（844 宽的手机）。
+  - 左列横屏一屏显示 3 项，每项正好对齐一行键，字号不随宽度放大；竖屏一屏 4 项。多出的上下滚动。点按高度两种方向都不小于 33。
+  - 键面字用横屏的小一档字号，`PQRS`、`WXYZ`、`分词`、`重输` 都要完整、居中、不缩成看不清的字。角标沿用 R60 隐藏；长按 `1`–`9` 出数字照旧。
+  - 预览板的大小和位置用现有规则；“大字 + 小字整组”两行在横屏也不能互相压住或出界，第一行键的板子不能盖住拼音与候选。
+  - 候选网格、设置面板、剪贴板盖住键区时左列一起隐藏，收起后恢复。
+  - 组词中旋转屏幕：拼音、读法列表、已锁定的读法、字球朝向都保留，左列回到顶部。
+  - 左列与字母键之间的缝归最近的一侧；两侧留白不触发任何键。
+- R69.12 iOS 的差别：
+  - 底行第 4 键沿用 26 键的规则：系统要求时是地球键（`inputModeButton` 盖在该键上），否则是中英键，隐藏时宽度并给空格。
+  - 九宫格字球只在第一次用到时载入，不进后台预载（R65.5）；`.bin` 照旧映射文件。九宫格方案只在设置打开且输入中文时选用。
+  - 拖字球、滑轨删除（R62、R63，以及另一分支的移动合并与边缘加速）不改。
 
 依据（2027-01-02，Mac 上的草稿测量，不是手机数据）：3000 个常用词里，落键时的字母与最终字母相同的占 70%（用组内首字母只有 24%），整词打完时 96% 全对；每键查询中位 0.04 ms，最长 6.7 ms。
 
@@ -598,18 +613,20 @@ Android 的 `TypeballRenderer.kt` 已是同一颗球的无引擎版本，算式�
 | 网格 | `.bin` 为 UInt32 顶点数 + 32 字节顶点（位置、法线、uv）+ UInt16 索引。优先把文件 `mmap` 后用 `makeBuffer(bytesNoCopy:)` 直接给 GPU，文件页不计入扩展的内存；做不到再复制 |
 | 共享 | 设备、命令队列、管线每个进程一份；网格和贴图跟随 `SelectricElement` 释放 |
 
-### 2.5 九宫格（R67，仅 Android）
+### 2.5 九宫格（R69）
 
-**数据**：新增方案 `clothtype_t9` + `_模糊音字母` + `_private`，命名规则同 2.1，共 16 个方案、8 份 prism，与全拼共用 table 和用户词典 `clothtype_pinyin`。由 `build-pinyin-data.sh` 从同一份源方案生成：字母表加 `23456789`，拼写规则末尾把每个拼写再派生一份全数字拼写；去掉 `ng→gn` 的手误规则；打开 `spelling_hints: 50` 与 `always_show_comments: true`，候选注释就是完整拼音。产物放 `iOS/Vendor/pinyin-data-t9/build/`，不进 `pinyin-data/`，iOS 包不变；Android 构建时并入 assets 的 `pinyin-data/build/`。
+接口以 Kotlin 写出；Swift 用同名同义的写法（见本节末尾）。
+
+**数据**：新增方案 `clothtype_t9` + `_模糊音字母` + `_private`，命名规则同 2.1，共 16 个方案、8 份 prism，与全拼共用 table 和用户词典 `clothtype_pinyin`。由 `build-pinyin-data.sh` 从同一份源方案生成：字母表加 `23456789`，拼写规则末尾把每个拼写再派生一份全数字拼写；去掉 `ng→gn` 的手误规则；打开 `spelling_hints: 50` 与 `always_show_comments: true`，候选注释就是完整拼音。产物与全拼的放在一起：`iOS/Vendor/pinyin-data/build/`，两端共用，不另建目录。Android 构建时的私有方案检查由 8 改为 16。
 
 librime 实测行为：`64426` 的预编辑是 `64 426`、首选注释 `ni hao`；选了“你”以后预编辑是 `你426`，注释只对应剩余部分 `hao`；字母与数字可混打（`ni'426`）。
 
-**共用常量** `core/NineKey.kt`（T47、T48 各自原样建这个文件，合并时内容相同）：
+**共用常量** `core/NineKey.kt`（T51、T48 各自原样建这个文件，合并时内容相同；Swift 版由 T52 建）：
 
 ```kotlin
 package com.clothpath.typeball.core
 
-/** R67 九宫格的键。键 id 不是单个字符，长按打出的数字才不会和点按混淆。 */
+/** R69 九宫格的键。键 id 不是单个字符，长按打出的数字才不会和点按混淆。 */
 object NineKey {
     val groups = mapOf(
         '2' to "abc", '3' to "def", '4' to "ghi", '5' to "jkl",
@@ -623,7 +640,7 @@ object NineKey {
 }
 ```
 
-**引擎**（T47，`PinyinEngine`）：
+**引擎**（T51，`PinyinEngine`）：
 
 ```kotlin
 fun configure(learns: Boolean, fuzzy: Set<FuzzyPinyin>, nineKey: Boolean = false)
@@ -651,9 +668,23 @@ TypingContainer.onReading: ((Int) -> Unit)?
 
 九宫格的 `rows` 是 4 + 4 + 4 + 5 个键，展平后的下标就是槽号 0…16：`nine1 nine2 nine3 delete / nine4 nine5 nine6 clear / nine7 nine8 nine9 0 / symbols numbers space nextKeyboard return`。左列不占槽。识别方法同 `secondRowTen`：首行 4 个键。
 
-**字球**（T49）：`TypeWheel.NINE_KEY("nine-key", …)`，三圈 `,.?!1abc2def3'`、`ghi40jkl5mno6、`、`pqrs7tuv8wxyz9`，归位字 `k`。素材放 `android/app/src/main/assets/selectric/`，不进 iOS。
+**字球**（T49）：`TypeWheel.NINE_KEY("nine-key", …)`，三圈 `,.?!1abc2def3'`、`ghi40jkl5mno6、`、`pqrs7tuv8wxyz9`，归位字 `k`。素材放 `iOS/MechanicalUI/selectric/`，与其他球一样两端共用，由 `export_app.sh --wheels` 一并导出。
 
-**设置键**：`clothtype.nineKey`，Bool，默认 false。
+**设置键**：`clothtype.nineKey`，Bool，默认 false，两端同名。
+
+**Swift 接口**（T52–T55）：
+
+```swift
+enum NineKey { static let groups: [Character: String]; static func id(_ digit: Character) -> String; static func digit(_ id: String) -> Character? }
+TypeWheel.nineKey = "nine-key"                                   // 排在 allCases 最后
+PinyinEngine: init(…, nineKey: Bool = false); configure(learns:fuzzy:nineKey:)
+state.comment; var letters: String; var readings: [String]; func lock(_ index: Int) -> Bool; func predict(_ key: Character) -> Character?
+KeyboardLayout.rows(page:shift:language:composing:nineKey: Bool = false); FunctionKeyID.clear
+Keybed.nineKey / Keybed.strip: CGRect; forDisplay(…, nineKey: Bool = false)
+MechanicalKeyboardView.onPredict: ((Character) -> Character?)?
+TypistKeyboardContainerView.setReadings(_: [String]); onReading: ((Int) -> Void)?
+KeyboardSettings.nineKey; SettingsActions.onNineKey
+```
 
 ## 3. 任务划分
 
@@ -707,10 +738,14 @@ TypingContainer.onReading: ((Int) -> Unit)?
 | T44 | R63.8 红色玻璃窗，双端 | iOS 与 Android 的 `SelectricKeybedView`、`SelectricFinish.swift`、`KeyboardColors.kt` | T43 |
 | T45 | R65，仅 iOS | `KeyboardViewController.swift`、`SelectricElement.swift` 的预载列表、`project.yml`（测试目标）、新测试 | 无 |
 | T46 | R66，仅 iOS | `SelectricElement.swift`、`TypeballRenderer.swift`、`Typeball.metal`、`project.yml`、引用 SceneKit 的测试、`Design/Typeball/README.md` | 无；合入在 T45 之后，且须达到 R66.5 |
-| T47 | R67 引擎与数据，仅 Android | `build-pinyin-data.sh`、`.gitignore`、`android-release.yml`、`android/app/build.gradle.kts`、`rime_jni.cpp`、`RimeNative.kt`、`Engines.kt`、`PinyinEngine.kt`、`NineKey.kt` | 无 |
-| T48 | R67 布局、键帽、左列、预览、触摸，仅 Android | `NineKey.kt`、`KeyboardLayout.kt`、`Types.kt`、`TypingPorts.kt`、`SelectricLayout.kt` 的 `Keybed`、`MechanicalKeyboardView`、`SelectricKeybedView`、`SelectricFinish`、`KeyPreviewView`、`TypistKeyboardContainerView`、新的左列视图 | 无 |
-| T49 | R67.7 九宫格字球，仅 Android | `TypeWheel.kt`、`Design/Typeball` 的导出脚本、`android/app/src/main/assets/selectric/` | 无 |
-| T50 | R67 联动与设置，仅 Android | `TypingSession.kt`、`TypingPorts.kt`、`KeyboardSettings.kt`、`MachineSettingsView.kt`、字符串资源、`wheelName` | T47、T48、T49 |
+| T48 | R69（含 R69.11 横屏）布局、键帽、左列、预览、触摸，仅 Android | `NineKey.kt`、`KeyboardLayout.kt`、`Types.kt`、`TypingPorts.kt`、`SelectricLayout.kt` 的 `Keybed`、`MechanicalKeyboardView`、`SelectricKeybedView`、`SelectricFinish`、`KeyPreviewView`、`TypistKeyboardContainerView`、新的左列视图 | 无 |
+| T49 | R69.7 九宫格字球，仅 Android | `TypeWheel.kt`、`Design/Typeball` 的导出脚本、素材（T52 改为两端共用） | 无 |
+| T50 | R69 联动与设置，仅 Android | `TypingSession.kt`、`TypingPorts.kt`、`KeyboardSettings.kt`、`MachineSettingsView.kt`、字符串资源、`wheelName` | T51、T48、T49 |
+| T51 | R69 数据（两端共用）与 Android 引擎 | `build-pinyin-data.sh`、`android/app/build.gradle.kts`、`rime_jni.cpp`、`RimeNative.kt`、`Engines.kt`、`PinyinEngine.kt`、`PinyinReading.kt`、`NineKey.kt` | 无 |
+| T52 | 九宫格字球改为两端共用，iOS 基础常量 | `Design/Typeball` 导出脚本与说明、`iOS/MechanicalUI/selectric/`、`iOS/Shared/Core/{TypeWheel,NineKey}.swift`、`SelectricElement.swift` 的载入时机、列出四个球的 iOS 测试 | T49 |
+| T53 | R69 引擎，仅 iOS：照 T51 审阅后的 Kotlin 移植 | `PinyinEngine.swift`、新 `PinyinReading.swift` | T51、T52 |
+| T54 | R69（含横屏）布局、键帽、左列、预览、触摸，仅 iOS：照 T48 审阅后的 Kotlin 移植 | `KeyboardLayout.swift`、`KeyboardInputEngine.swift`、`SelectricLayout.swift` 的 `Keybed`、`MechanicalKeyboardView.swift`、`SelectricKeybedView.swift`、`SelectricFinish.swift`、`TypistKeyboardContainerView.swift`、新左列视图 | T48、T52 |
+| T55 | R69 联动与设置，仅 iOS：照 T50 审阅后的 Kotlin 移植 | `TypistKeyboardController.swift`、`KeyboardSettings.swift`、`MachineSettingsView.swift`、`SettingsViewController.swift`、`Localizable.xcstrings`、`SelectricElement.swift` | T50、T53、T54 |
 
 顺序：T1–T4 并行 → 审查、合并、回归 → T5、T6、T7 并行 → 审查、合并（T7 与 T5、T6 改到同一批文件，冲突由主模型处理）→ T8 → 审查、合并 → 本轮验收（R1–R17）。
 
@@ -724,7 +759,7 @@ T45、T46 已由用户确认，由 Sonnet 5.6 实现，各在一份独立的仓�
 
 暂不做（用户已确认）：草稿无法保存时的警告、表情输入、系统文本替换与联系人姓名、三档键盘高度、启动动画只播一次。
 
-T47–T50 由 opencode（GLM 5.4）实现，最多三个并行，各用一个 worktree；Claude 规划、审阅、合并。按用户要求不写也不跑测试，只编译，用户自己在手机上测。
+T48–T55 由 opencode（GLM 5.4）实现，最多三个并行，各用一个 worktree；Claude 规划、审阅、合并。按用户要求不写也不跑测试，只编译，用户自己在手机上测。
 
 ## 4. 验收
 
