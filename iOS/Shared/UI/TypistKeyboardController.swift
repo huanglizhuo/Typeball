@@ -457,6 +457,13 @@ public final class TypistKeyboardController: NSObject {
         isEditingCandidate = false
     }
 
+    /// 正文或光标被别处改动：补的空格、连按空格与点触邻键的记录都作废。
+    private func forgetTypingContext() {
+        automaticBoundary = nil
+        spaceShortcut.reset()
+        contactContext = nil
+    }
+
     // MARK: - 左滑按词删除（R29）
 
     private struct WordDeletion {
@@ -476,9 +483,7 @@ public final class TypistKeyboardController: NSObject {
             finishPendingCompletion()
             clearUndo()
             Self.savedComposition = nil
-            automaticBoundary = nil
-            contactContext = nil
-            spaceShortcut.reset()
+            forgetTypingContext()
             // 扣着键时能删的只有末尾的拼音：它前面的还没上屏。
             let composing = !held.isEmpty || pinyin?.isComposing == true
             let context = !held.isEmpty ? heldLetters : composing ? pinyin?.rawInput ?? "" : proxy?.contextBefore ?? ""
@@ -617,9 +622,7 @@ public final class TypistKeyboardController: NSObject {
         finishPendingCompletion()
         clearUndo()
         Self.savedComposition = nil
-        automaticBoundary = nil
-        spaceShortcut.reset()
-        contactContext = nil
+        forgetTypingContext()
         commitAsTyped()
         willPerformKey?("")
         settleDigitMark(before: text)
@@ -1388,9 +1391,7 @@ public final class TypistKeyboardController: NSObject {
             erasing?.deleted = true
             clearUndo()
             Self.savedComposition = nil
-            automaticBoundary = nil
-            spaceShortcut.reset()
-            contactContext = nil
+            forgetTypingContext()
             digitMark = nil
         }
         if let character = cursorTrail?.before?.popLast() {
@@ -1574,9 +1575,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func shiftCursor(by steps: Int, counting moved: Int) {
         clearUndo()
-        automaticBoundary = nil
-        spaceShortcut.reset()
-        contactContext = nil
+        forgetTypingContext()
         digitMark = nil
         proxy?.moveCursor(by: steps)
         step(moved)
@@ -1800,7 +1799,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func typeNextCharacter() {
         guard completionContextMatches, !pendingText.isEmpty else { stopCompletion(); return }
-        if host == .inAppDemo, let ch = pendingText.first, let keyboard = container?.keyboardView {
+        if let ch = pendingText.first, let keyboard = container?.keyboardView {
             keyboard.animateKey(ch == " " ? "space" : ch.lowercased(), speed: 1.4) { [weak self] in
                 guard let self, self.completionContextMatches, self.pendingText.first == ch else { return }
                 self.insertNextCharacter(animate: false)
@@ -2020,16 +2019,16 @@ public final class TypistKeyboardController: NSObject {
         clipboardTimer = nil
         container?.setClipboard(visible: false)
         // R14：组词中的拼音只保存在内存，供一分钟内回到同一位置时恢复。
+        var kept: (raw: String, held: [Held])?
         if isChinese, let pinyin, pinyin.isComposing {
-            Self.savedComposition = SavedComposition(raw: pinyin.rawInput, before: proxy?.contextBefore,
-                after: proxy?.contextAfter, document: proxy?.documentID, at: nowProvider(),
-                clearedAt: settings.learnedWordsClearedAt)
+            kept = (pinyin.rawInput, [])
         } else if !held.isEmpty, proxy?.isSecureTextEntry != true, proxy?.autocorrectionType != .no {
-            Self.savedComposition = SavedComposition(raw: "", held: held, before: proxy?.contextBefore,
+            kept = ("", held)
+        }
+        Self.savedComposition = kept.map {
+            SavedComposition(raw: $0.raw, held: $0.held, before: proxy?.contextBefore,
                 after: proxy?.contextAfter, document: proxy?.documentID, at: nowProvider(),
                 clearedAt: settings.learnedWordsClearedAt)
-        } else {
-            Self.savedComposition = nil
         }
         isDismissed = true
         digitMark = nil
@@ -2041,13 +2040,11 @@ public final class TypistKeyboardController: NSObject {
         pinyin?.reset()
         showPage()
         container?.setPinyin(preedit: "", candidates: [])
-        contactContext = nil
-        automaticBoundary = nil
+        forgetTypingContext()
         predictionTask?.cancel()
         candidateItems = []
         candidateContextSnapshot = nil
         lastNumeric = nil
-        spaceShortcut.reset()
         resetDeleteRepeatHold()
         stopCompletion()
         container?.keyboardView.hideKeyPreviews()
