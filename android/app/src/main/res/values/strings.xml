@@ -66,6 +66,9 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="learns_words">Remember chosen words</string>
+    <string name="chinese_keyboard">Chinese keyboard</string>
+    <string name="keyboard_full">Full keyboard</string>
+    <string name="keyboard_nine_key">9-key</string>
     <string name="clear_learned">Clear learned words</string>
     <string name="clear_learned_confirm">Tap again to clear</string>
     <string name="clear_learned_done">Cleared</string>

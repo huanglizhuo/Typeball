@@ -55,6 +55,10 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = FuzzyPinyin.parse(store.getString("clothtype.fuzzyPinyin", null))
         set(value) = store.edit().putString("clothtype.fuzzyPinyin", FuzzyPinyin.letters(value)).apply()
 
+    /** R69 中文键盘用九宫格，默认全键盘。 */
+    override var nineKey: Boolean
+        get() = store.getBoolean("clothtype.nineKey", false)
+        set(value) = store.edit().putBoolean("clothtype.nineKey", value).apply()
 
     /** Cached switches as last read or set: another instance's writes wait for [reload]. */
     private val switches = HashMap<String, Boolean>()

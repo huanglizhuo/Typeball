@@ -286,10 +286,10 @@ class PinyinEngine(
         repeat(rawInput.length) {
             if (state.candidates.isNotEmpty()) select(0)?.let { return it }
         }
-        if (nineKey) { // librime 会把数字原样上屏：改为上屏所示的拼音
+        if (nineKey) { // librime 会把数字原样上屏：改为上屏所示的拼音，不带锁定读法时加的 '
             val (head, rest) = PinyinReading.split(state.preedit)
             reset()
-            return head + rest
+            return head + rest.replace("'", "")
         }
         val raw = rawInput
         rime.commitComposition()

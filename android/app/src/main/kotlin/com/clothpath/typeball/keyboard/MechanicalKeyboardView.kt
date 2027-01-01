@@ -467,7 +467,8 @@ class MechanicalKeyboardView(context: Context) :
     }
 
     override fun animateKey(id: String, speed: Double, impact: () -> Unit) {
-        val slot = flatKeys.indexOfFirst { it.id == id }
+        // R69: a letter of a nine-key group (the strike after space commits) goes through that group's key.
+        val slot = flatKeys.indexOfFirst { it.id == id }.let { if (it >= 0) it else groupSlot(id) }
         if (slot < 0) {
             onStrokeBegan?.invoke(id)
             onStrike?.invoke(id, true)
@@ -479,6 +480,13 @@ class MechanicalKeyboardView(context: Context) :
         stroke.speed = max(0.25, speed)
         stroke.impact = impact
         beginStroke(stroke)
+    }
+
+    /** R69：字母 [id] 在九宫格里所在的键的槽；这页上没有那个键返回 -1。 */
+    private fun groupSlot(id: String): Int {
+        val letter = id.lowercase().singleOrNull() ?: return -1
+        val key = NineKey.groups.entries.firstOrNull { letter in it.value }?.key ?: return -1
+        return flatKeys.indexOfFirst { it.id == NineKey.id(key) }
     }
 
     /**

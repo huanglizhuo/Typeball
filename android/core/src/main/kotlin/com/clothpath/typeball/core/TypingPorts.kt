@@ -45,6 +45,11 @@ interface TypingSettings {
     var switchHintCount: Int
     var fuzzyPinyin: Set<FuzzyPinyin>
 
+    /** R69：中文的字母页用九宫格。 */
+    var nineKey: Boolean
+        get() = false
+        set(value) {}
+
     /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
     fun reload()
 }
@@ -110,6 +115,8 @@ class SettingsActions {
     var onHoldForSymbols: ((Boolean) -> Unit)? = null
     var onLearnsWords: ((Boolean) -> Unit)? = null
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
+    /** R69：中文键盘改用九宫格（true）或全键盘。 */
+    var onNineKey: ((Boolean) -> Unit)? = null
     /** False if the words could not be cleared. */
     var onClearLearnedWords: ((done: (Boolean) -> Unit) -> Unit)? = null
 }

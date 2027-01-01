@@ -34,6 +34,7 @@ class SettingsActivity : WorkbenchActivity() {
         controls.actions.onHoldForSymbols = { settings.holdForSymbols = it }
         controls.actions.onLearnsWords = { settings.learnsWords = it }
         controls.actions.onFuzzyPinyin = { settings.fuzzyPinyin = it }
+        controls.actions.onNineKey = { settings.nineKey = it }
         // The keyboard applies both when it next appears; clearing needs the engine now.
         Engines.load(this) {}
         controls.actions.onClearLearnedWords = { done ->

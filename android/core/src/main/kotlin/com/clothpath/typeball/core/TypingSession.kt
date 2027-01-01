@@ -91,7 +91,11 @@ class TypingSession(
         val pinyin: Converted? = null,
     )
 
-    private data class Converted(val neighbors: List<Char?>, val mark: Int, val learned: Boolean)
+    private data class Converted(
+        val neighbors: List<Char?>, val mark: Int, val learned: Boolean,
+        /** R69：交给引擎的原文；[CandidateUndo.original] 是候选栏所示的字母。 */
+        val raw: String,
+    )
 
     /** R41：数字后先上半角的标点和当时的光标前文。 */
     private data class DigitMark(val mark: String, val full: String, val context: String, val document: UUID?)
@@ -107,6 +111,8 @@ class TypingSession(
     private var pinyinShown: List<EnglishMix.Entry> = emptyList()
     /** R21：组合里每个字母落点偏向的邻键；删掉的尾部留着不管，用时按拼音长度截取。 */
     private var pinyinNeighbors: List<Char?> = emptyList()
+    /** R69：左列上次收到的读法；换了容器就重发。 */
+    private var readingsShown: List<String>? = null
     private var undoExpiry: Cancellable? = null
     private var switchHintExpiry: Cancellable? = null
     private var contact: Pair<String, String?>? = null
@@ -201,7 +207,7 @@ class TypingSession(
             }
         }
         container.onKey = {
-            val typing = it.length == 1 || it == FunctionKeyID.space || it == FunctionKeyID.delete || it == FunctionKeyID.`return`
+            val typing = isLetterKey(it) || it == FunctionKeyID.space || it == FunctionKeyID.delete || it == FunctionKeyID.`return`
             if (typing) typed()
             handleKey(it)
         }
@@ -228,6 +234,14 @@ class TypingSession(
             if (programmatic) playStrikeSound(keyID, strikeGain(keyID))
         }
         keyboard.onMechanism = { playStrikeSound(it.sample, it.gain) }
+        // R69.5 落指试算：'1' 组词时是隔音符；词库没载入时没有结果，视图转组内第二个字母。
+        keyboard.onPredict = { digit ->
+            when {
+                !nineKeyActive -> null
+                digit == '1' -> '\''.takeIf { pinyin?.isComposing == true || held.isNotEmpty() }
+                else -> pinyin?.predict(digit)
+            }
+        }
         container.onDeleteRepeat = { handleDeleteRepeat() }
         container.onCandidateSelected = {
             endErase()
@@ -237,7 +251,9 @@ class TypingSession(
         container.onPinyinCandidate = { index ->
             endErase()
             val choice = pinyinShown.getOrNull(index)
-            val letters = pinyin?.rawInput.orEmpty()
+            val raw = pinyin?.rawInput.orEmpty()
+            val letters = pinyin?.letters.orEmpty()
+            val comment = pinyin?.state?.comment.orEmpty()
             val text = choice?.let { entry ->
                 when {
                     entry.correction != null -> pinyin?.select(entry.correction)
@@ -248,7 +264,9 @@ class TypingSession(
             if (choice == null || text == null) {
                 refreshCandidates()
             } else {
-                commitConverted(text, letters, learned = choice.index != null || choice.correction != null)
+                commitConverted(text, letters, learned = choice.index != null || choice.correction != null, raw = raw)
+                // R69.5 点首选：不敲，球静默转到末字拼音的首字母；别的候选没有读法，球不动。
+                if (choice.index == 0) lastSyllableInitial(comment)?.let { container.keyboardView.showCursorCharacter(it) }
             }
         }
         container.actions.onLanguage = {
@@ -282,6 +300,25 @@ class TypingSession(
             settings.fuzzyPinyin = it
             applyLanguage()
         }
+        container.actions.onNineKey = {
+            // R69：数字和字母对不上，没上屏的拼音先按所示字母上屏，再换键盘。“恢复”存的是旧键盘的原文，一并作废。
+            endErase()
+            clearUndo()
+            commitAsTyped()
+            settings.nineKey = it
+            applyLanguage()
+        }
+        container.onReading = { index ->
+            typed()
+            endErase()
+            val pinyin = pinyin
+            if (pinyin != null) {
+                composed(pinyin) { pinyin.lock(index) }
+                refreshCandidates()
+                // 锁定后所示字母以 ' 结尾：转到它前面那个字母。
+                container.keyboardView.showCursorCharacter(pinyin.letters.trimEnd('\'').ifEmpty { proxy.contextBefore })
+            }
+        }
         container.actions.onClearLearnedWords = ::clearLearnedWords
         container.onRetryDictionary = { onRetryDictionary?.invoke() }
         container.onMorePinyin = {
@@ -295,6 +332,7 @@ class TypingSession(
         container.setCandidateGrid(false)
         lastRows = null
         lastShift = null
+        readingsShown = null
         synchronizeField()
         refreshCandidates()
         reloadSettings()
@@ -310,6 +348,11 @@ class TypingSession(
         if (keyID == FunctionKeyID.language) {
             setLanguage(if (language == InputLanguage.CHINESE) InputLanguage.ENGLISH else InputLanguage.CHINESE)
             offerSwitchHint()
+            return
+        }
+        // R69.4 “重输”不碰正文：走在撤销和补字前面，没有拼音时什么也不做。
+        if (keyID == FunctionKeyID.clear) {
+            clearComposing()
             return
         }
         finishPendingCompletion()
@@ -338,7 +381,7 @@ class TypingSession(
     }
 
     private fun perform(keyID: String, tapped: Pair<String, String?>?) {
-        val event = engine.handleKey(keyID, at = scheduler.now())
+        val event = nineKeyEvent(keyID) ?: engine.handleKey(keyID, at = scheduler.now())
         val insertedFirst = event.insertedText?.firstOrNull()
         if (insertedFirst != null && (insertedFirst in 'a'..'z' || insertedFirst in 'A'..'Z')) lettersTyped += 1
         val neighbor = tapped?.takeIf { it.first == keyID }?.second?.first()
@@ -354,6 +397,19 @@ class TypingSession(
         }
         rememberDigitMark(event.insertedText)
         refreshKeys()
+    }
+
+    /**
+     * R69：九宫格的键。字母键的事件带组内第二个字母（词库没载入时球也转去它），进引擎的却是数字，
+     * 见 [handlePinyin]；'1' 组词时是分词，否则打开符号页。别的键返回 null。
+     */
+    private fun nineKeyEvent(keyID: String): InputEvent? {
+        val digit = NineKey.digit(keyID) ?: return null
+        return when {
+            digit > '1' -> InputEvent(insertedText = NineKey.groups.getValue(digit)[1].toString())
+            pinyin?.isComposing == true || held.isNotEmpty() -> InputEvent(insertedText = "'")
+            else -> engine.handleKey(FunctionKeyID.symbols, at = scheduler.now())
+        }
     }
 
     /** 不经拼音的直接输入。 */
@@ -482,7 +538,7 @@ class TypingSession(
     private fun refreshKeys() {
         val container = container ?: return
         val composing = isChinese && (pinyin?.isComposing == true || held.isNotEmpty())
-        val rows = KeyboardLayout.rows(engine.page, engine.shift, language, composing)
+        val rows = KeyboardLayout.rows(engine.page, engine.shift, language, composing, nineKeyActive)
         if (rows != lastRows) {
             lastRows = rows
             container.setRows(rows)
@@ -567,6 +623,8 @@ class TypingSession(
     private val isLoading: Boolean get() = pinyin == null && dictionary == DictionaryStatus.PREPARING
     /** 加载中的中文还是中文：不出英文候选、不自动大写。 */
     private val isChinese: Boolean get() = language == InputLanguage.CHINESE && (pinyin != null || isLoading)
+    /** R69：设置开了、在打中文、输入框不强制英文才是九宫格；引擎的方案和键盘的排版都看它。 */
+    private val nineKeyActive: Boolean get() = settings.nineKey && isChinese && !isEnglishField
     private val mayLearn: Boolean get() = !traits.isPassword && !traits.noPersonalizedLearning
 
     /** 切换语言：未完成的拼音按字母上屏。网址等强制英文的输入框里只改当前输入框。 */
@@ -598,7 +656,7 @@ class TypingSession(
     private fun configurePinyin() {
         val pinyin = pinyin ?: return
         pinyin.fieldAllowsLearning = mayLearn
-        pinyin.configure(settings.learnsWords, settings.fuzzyPinyin)
+        pinyin.configure(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive)
     }
 
     /** R39 点地球键切了语言、候选栏又空着时，提示长按换输入法。 */
@@ -668,24 +726,45 @@ class TypingSession(
                 pinyin.fieldAllowsLearning = mayLearn // [pinyin] may have been assigned after the field started.
             }
             pinyinNeighbors = neighbors(pinyin.rawInput.length) + neighbor
-            composed(pinyin) { pinyin.type(character.lowercase()[0]) }
+            // R69：九宫格的字母键进引擎的是数字，事件里带的是组内第二个字母；'1' 仍是分词。
+            composed(pinyin) { pinyin.type(NineKey.digit(keyID)?.takeIf { it > '1' } ?: character.lowercase()[0]) }
             refreshCandidates()
             return true
         }
         if (composing) {
             when (keyID) {
-                FunctionKeyID.`return` -> commitPinyin(pinyin.rawInput)
+                FunctionKeyID.`return` -> commitPinyin(typedLetters(pinyin.letters))
                 else -> {
-                    val letters = pinyin.rawInput
+                    val raw = pinyin.rawInput
+                    val letters = pinyin.letters
+                    val comment = pinyin.state.comment
                     val learned = englishFirst == null
                     val converted = commitFirst(pinyin)
                     val mark = if (keyID == FunctionKeyID.space) "" else ChinesePunctuation.convert(text, converted)
-                    commitConverted(converted, letters, mark, learned)
+                    commitConverted(converted, letters, mark, learned, raw)
+                    // R69.5 空格上屏：敲出末字拼音的首字母。全键盘没有注释，不敲。
+                    if (keyID == FunctionKeyID.space && !isReplaying) {
+                        lastSyllableInitial(comment)?.let { container?.keyboardView?.animateCompletionCharacter(it) }
+                    }
                 }
             }
             return true
         }
         return commitPunctuation(event, tapped)
+    }
+
+    /** R69.5：首选注释（完整拼音）末一个音节的首字母；没有注释返回 null。 */
+    private fun lastSyllableInitial(comment: String): String? =
+        comment.split(' ').filter { it.isNotEmpty() }.lastOrNull()?.firstOrNull()?.toString()
+
+    /** R69.4 “重输”：清掉未上屏的拼音或扣住的键，不碰正文；没有拼音时什么也不做。 */
+    private fun clearComposing() {
+        val pinyin = pinyin
+        if (pinyin != null && pinyin.isComposing) composed(pinyin) { pinyin.reset() }
+        else if (held.isNotEmpty()) held.clear()
+        else return
+        refreshCandidates()
+        container?.keyboardView?.showCursorCharacter(proxy?.contextBefore.takeUnless { traits.isPassword })
     }
 
     /** 没在组词时的中文标点：非 ASCII、非字母、非数字的单字符走 commitPinyin（R41 半角除外）。 */
@@ -706,7 +785,7 @@ class TypingSession(
     /** R33.5：球对准组合里剩下的最后一个字母；组合删空后回到正文。 */
     private fun deleteComposed(pinyin: PinyinEngine) {
         composed(pinyin) { pinyin.deleteBackward() }
-        container?.keyboardView?.backspace(pinyin.rawInput.trimEnd('\'').ifEmpty { proxy?.contextBefore })
+        container?.keyboardView?.backspace(pinyin.letters.trimEnd('\'').ifEmpty { proxy?.contextBefore })
     }
 
     /** 空格取首选：可能是英文词（R31.4）。 */
@@ -716,23 +795,27 @@ class TypingSession(
     private val englishFirst: String?
         get() = pinyinShown.firstOrNull()?.takeIf { it.index == null && it.correction == null }?.word
 
-    /** 拼音转换上屏，并给出「恢复 <拼音>」（R43）。[learned]：经 librime 上屏，可能刚记住了词。 */
+    /** 拼音转换上屏，并给出「恢复 <拼音>」（R43）。[learned]：经 librime 上屏，可能刚记住了词。
+     *  R69：[letters] 是候选栏所示的字母，[raw] 是交给引擎的原文；全键盘两者相同。 */
     private fun commitConverted(
-        converted: String, letters: String, mark: String = "", learned: Boolean,
+        converted: String, letters: String, mark: String = "", learned: Boolean, raw: String = letters,
     ) {
-        val kept = neighbors(letters.length)
+        val kept = neighbors(raw.length)
         if (mark.isEmpty()) container?.keyboardView?.clearPrintedDie()
         commitPinyin(converted + mark, typed = mark)
         // R43.4 原样上屏的不给恢复；密码框里不把拼音显示出来。
         val proxy = proxy
-        if (converted == letters || proxy == null || traits.isPassword) return
+        if (converted == letters || converted == typedLetters(letters) || proxy == null || traits.isPassword) return
         clearUndo()
         undo = CandidateUndo(
             letters, "", "", proxy.contextAfter, proxy.documentID,
-            pinyin = Converted(kept, mark.graphemeCount(), learned && pinyin?.learns == true),
+            pinyin = Converted(kept, mark.graphemeCount(), learned && pinyin?.learns == true, raw),
         )
         updateUndo(converted + mark)
     }
+
+    /** R69：按原文进正文的拼音。九宫格里 ' 是锁定读法时引擎加的，用户没打过，不进正文；全键盘的是用户打的，照留。 */
+    private fun typedLetters(letters: String): String = if (nineKeyActive) letters.replace("'", "") else letters
 
     /** 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。 */
     private fun settleDigitMark(next: String?) {
@@ -773,7 +856,8 @@ class TypingSession(
         // 已经选掉一部分（预编辑里有汉字）时不给英文。
         val untouched = composition.preedit.isNotEmpty() && composition.preedit.all { it.code < 128 } &&
             '\'' !in letters
-        val offers = (if (untouched) candidates?.englishOffers(letters) else null) ?: EnglishMix.Offers()
+        // R69.9：九宫格打的数字对不出英文词，也不做邻键纠错。
+        val offers = (if (untouched && !nineKeyActive) candidates?.englishOffers(letters) else null) ?: EnglishMix.Offers()
         var shown = EnglishMix.merge(letters, composition.candidates, offers)
         val found = pinyin?.corrections(neighbors(letters.length)) ?: return shown
         // 后面同样的原候选（只转换了前几个音节的）不再列一遍。
@@ -910,9 +994,9 @@ class TypingSession(
         }
     }
 
-    /** 要在拼音之后放别的东西（换语言、粘贴）：组合按字母上屏，扣住的键也是。 */
+    /** 要在拼音之后放别的东西（换语言、粘贴）：组合按所示字母上屏，扣住的键也是。 */
     private fun commitAsTyped() {
-        pinyin?.let { if (it.isComposing) commitPinyin(it.rawInput) }
+        pinyin?.let { if (it.isComposing) commitPinyin(typedLetters(it.letters)) }
         replay(takeHeld(), asTyped = true)
     }
 
@@ -979,7 +1063,7 @@ class TypingSession(
             finishPendingCompletion()
             clearUndo()
             // 扣着键时能删的只有末尾的拼音：它前面的还没上屏。
-            val composing = if (held.isNotEmpty()) heldLetters else pinyin?.takeIf { it.isComposing }?.rawInput
+            val composing = if (held.isNotEmpty()) heldLetters else pinyin?.takeIf { it.isComposing }?.letters
             Slide(proxy.contextBefore, proxy.contextAfter, proxy.documentID, composing).also { slide = it }
         }
         if (slide.stale) return
@@ -1161,7 +1245,7 @@ class TypingSession(
 
     private fun showErasedPinyin(composer: PinyinEngine) {
         refreshCandidates()
-        container?.keyboardView?.showCursorCharacter(composer.rawInput.trimEnd('\'').ifEmpty { proxy?.contextBefore })
+        container?.keyboardView?.showCursorCharacter(composer.letters.trimEnd('\'').ifEmpty { proxy?.contextBefore })
     }
 
     /**
@@ -1207,7 +1291,7 @@ class TypingSession(
         isEditingCandidate = true
         pinyin?.takeIf { it.isComposing }?.let {
             // Unfinished pinyin (from the list only) goes in as typed, as with Return.
-            proxy.insertText(it.rawInput)
+            proxy.insertText(typedLetters(it.letters))
             it.reset()
         }
         val readable = proxy.contextBefore != null
@@ -1319,9 +1403,10 @@ class TypingSession(
         settleDigitMark(text)
         val composing = pinyin?.takeIf { isChinese && it.isComposing }
         if (composing != null) {
-            val letters = composing.rawInput
+            val raw = composing.rawInput
+            val letters = composing.letters
             val learned = englishFirst == null
-            commitConverted(commitFirst(composing), letters, text, learned)
+            commitConverted(commitFirst(composing), letters, text, learned, raw)
         } else {
             commitPinyin(text, typed = text)
         }
@@ -1360,6 +1445,7 @@ class TypingSession(
             else pinyin?.state ?: PinyinEngine.State()
         pinyinShown = mixed(composition)
         container?.setPinyin(composition.preedit, pinyinShown.map { it.word }, composition.hasMore)
+        showReadings()
         if (pinyinShown.isNotEmpty()) KeyboardPerfTrace.mark(KeyboardPerfEvent.CANDIDATES_SHOWN)
         if (composition.candidates.isEmpty()) closeCandidateGrid()
         showDictionaryStatus()
@@ -1425,6 +1511,14 @@ class TypingSession(
                 if (items.isNotEmpty()) KeyboardPerfTrace.mark(KeyboardPerfEvent.CANDIDATES_SHOWN)
             }
         }
+    }
+
+    /** R69.3 左列：九宫格组词时是当前音节的读法，其余是标点；列表没变不再下发。 */
+    private fun showReadings() {
+        val next = if (nineKeyActive && pinyin?.isComposing == true) pinyin?.readings.orEmpty() else emptyList()
+        if (next == readingsShown) return
+        readingsShown = next
+        container?.setReadings(next)
     }
 
     /** 测试用：同步放置候选并记录快照，随后走正式 selectCandidate 路径。 */
@@ -1707,7 +1801,7 @@ class TypingSession(
         // R34：拼音字母敲下时走过格，只退回标点的。
         step(-made.mark)
         if (made.learned) composer.revertLearning()
-        composer.restore(change.original)
+        composer.restore(made.raw)
         pinyinNeighbors = made.neighbors
         compositionStart = proxy.contextBefore to proxy.documentID
         lastCommit = ""
@@ -1729,8 +1823,11 @@ class TypingSession(
 
     // MARK: - 音效
 
+    /** 单字符的键（字母、数字、标点）是打字；R69 九宫格的字母键 nine2…nine9 也算，不当功能键。 */
+    private fun isLetterKey(keyID: String) = keyID.length == 1 || (NineKey.digit(keyID)?.let { it > '1' } == true)
+
     private fun strikeGain(keyID: String): Float =
-        if (keyID.length == 1 && !isReduceMotionEnabled()) 0.46f else 0.62f
+        if (isLetterKey(keyID) && !isReduceMotionEnabled()) 0.46f else 0.62f
 
     private fun playStrikeSound(keyID: String, gain: Float) {
         if (!audioActive || !settings.soundEnabled) return
@@ -1825,6 +1922,10 @@ class TypingSession(
         if (!isChinese || language != InputLanguage.CHINESE || !mayLearn ||
             (pinyin?.learnedClearCount ?: 0) != saved.learnedClearCount || held.isNotEmpty()
         ) return
+        // R69：九宫格打的数字出了九宫格就没有意义，丢弃；反过来全键盘的字母在九宫格里照打。
+        val nineTyped = if (saved.held.isEmpty()) saved.raw.any { it in '2'..'9' }
+        else saved.held.any { it is Held.Key && NineKey.digit(it.id) != null }
+        if (nineTyped && !nineKeyActive) return
         if (pinyin?.isComposing == true) return
         val before = proxy.contextBefore ?: return
         val after = proxy.contextAfter.orEmpty()
