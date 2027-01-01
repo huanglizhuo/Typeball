@@ -3,6 +3,14 @@
 
 # Local secrets backup (NEVER commit)
 secret/
+*.p8
+*.p12
+.env
+.env.*
+!.env.example
+*service-account*.json
+# Google service account keys, as downloaded for the typeball-release project
+typeball-release-*.json
 
 # Wrangler local cache
 .wrangler/
