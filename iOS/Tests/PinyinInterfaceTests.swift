@@ -1384,7 +1384,7 @@ final class PinyinLoadingTests: XCTestCase {
         let lock = NSLock()
         var made = 0
         var next: PinyinEngine?
-        let loader = PinyinLoader { _, _ in
+        let loader = PinyinLoader { _, _, _ in
             lock.lock(); defer { lock.unlock() }
             made += 1
             return next
@@ -1410,7 +1410,7 @@ final class PinyinLoadingTests: XCTestCase {
     }
 
     func testRealEngineIsMadeOffTheMainThreadAndUsedOnIt() {
-        let loader = PinyinLoader { learns, fuzzy in
+        let loader = PinyinLoader { learns, fuzzy, _ in
             XCTAssertFalse(Thread.isMainThread)
             return PinyinEngine(dataDirectory: PinyinEngineTests.data, userDirectory: PinyinEngineTests.user,
                                 learns: learns, fuzzy: fuzzy)

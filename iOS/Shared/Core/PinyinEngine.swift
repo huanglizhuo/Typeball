@@ -16,6 +16,8 @@ final class PinyinEngine {
         var candidates: [String] = []
         /// candidates 之后是否还有，用 loadMore() 取。
         var hasMore = false
+        /// 九宫格首选的完整拼音（音节间空格）；全键盘为空。
+        var comment = ""
     }
 
     /// R21 邻键纠错的一项：换过一个字母的拼音，以及它的第 index 个候选（能转换整串）。
@@ -35,12 +37,12 @@ final class PinyinEngine {
     private static let scanned = 10
 
     /// 随应用打包的词库；缺失或无法加载时为 nil。只经 PinyinLoader 调用。
-    fileprivate static func bundled(learns: Bool, fuzzy: Set<FuzzyPinyin>) -> PinyinEngine? {
+    fileprivate static func bundled(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool) -> PinyinEngine? {
         guard let data = Bundle.keyboardResources.url(forResource: "pinyin-data", withExtension: nil),
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         return PinyinEngine(dataDirectory: data, userDirectory: support.appendingPathComponent("Rime"),
-                            learns: learns, fuzzy: fuzzy)
+                            learns: learns, fuzzy: fuzzy, nineKey: nineKey)
     }
 
     private(set) var state = State()
@@ -48,6 +50,8 @@ final class PinyinEngine {
     var nextTable: EnglishLanguageModel?
     private(set) var learns = true
     private(set) var fuzzy: Set<FuzzyPinyin> = []
+    /// R69 九宫格：打的是数字，所示的是对回去的字母。
+    private(set) var nineKey = false
     private let api: RimeApi
     private let userDirectory: URL
     /// 0 表示已关闭。记词方案的会话开着时持有 userdb/LOCK 的文件锁，带着它被挂起会被系统杀掉
@@ -63,9 +67,11 @@ final class PinyinEngine {
     private static let batch = 50
 
     /// 一开始就按 learns 与 fuzzy 选方案：不记词时从不加载记词方案，也不必加载两次。
-    init?(dataDirectory: URL, userDirectory: URL, learns: Bool = true, fuzzy: Set<FuzzyPinyin> = []) {
+    /// 九宫格方案同理，只在 nineKey 时选用（R69.12）。
+    init?(dataDirectory: URL, userDirectory: URL, learns: Bool = true, fuzzy: Set<FuzzyPinyin> = [], nineKey: Bool = false) {
         self.learns = learns
         self.fuzzy = fuzzy
+        self.nineKey = nineKey
         guard let api = rime_get_api()?.pointee else { return nil }
         self.api = api
         self.userDirectory = userDirectory
@@ -141,11 +147,12 @@ final class PinyinEngine {
         }
     }
 
-    /// 切换是否记词与模糊音；值有变化时放弃正在进行的组合。
-    func configure(learns: Bool, fuzzy: Set<FuzzyPinyin>) {
-        guard learns != self.learns || fuzzy != self.fuzzy else { return }
+    /// 切换是否记词、模糊音与九宫格；值有变化时放弃正在进行的组合。
+    func configure(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool = false) {
+        guard learns != self.learns || fuzzy != self.fuzzy || nineKey != self.nineKey else { return }
         self.learns = learns
         self.fuzzy = fuzzy
+        self.nineKey = nineKey
         reset()
         if session != 0 { selectSchema() }
     }
@@ -180,12 +187,13 @@ final class PinyinEngine {
     private func selectSchema() -> Bool {
         let suffix = learns ? "" : "_private"
         let letters = FuzzyPinyin.allCases.filter(fuzzy.contains).map(\.rawValue).joined()
-        let wanted = letters.isEmpty ? plainSchema : "clothtype_pinyin_" + letters + suffix
+        let wanted = letters.isEmpty ? plainSchema : base + "_" + letters + suffix
         return select(wanted) || select(plainSchema)
     }
 
-    /// 方案和用户词典保留改名前的名字，与 Android 一致，学过的词才还在。
-    private var plainSchema: String { "clothtype_pinyin" + (learns ? "" : "_private") }
+    /// 方案和用户词典保留改名前的名字，与 Android 一致，学过的词才还在。九宫格打数字，是另一个方案，词典共用。
+    private var base: String { nineKey ? "clothtype_t9" : "clothtype_pinyin" }
+    private var plainSchema: String { base + (learns ? "" : "_private") }
 
     private func select(_ schema: String) -> Bool {
         // 方案不存在时 select_schema 也返回成功，所以再读一遍配置确认。
@@ -217,11 +225,54 @@ final class PinyinEngine {
         session == 0 ? suspended : api.get_input?(session).map { String(cString: $0) } ?? ""
     }
 
-    /// 接收 a–z 与隔音符；引擎不受理时返回 false。
+    /// 接收 a–z、2–9 与隔音符；引擎不受理时返回 false。
     @discardableResult
     func type(_ character: Character) -> Bool {
         open()
         guard let code = character.asciiValue, api.process_key?(session, Int32(code), 0) != 0 else { return false }
+        refresh()
+        return true
+    }
+
+    /// 九宫格：state.preedit 去掉空格，一个键一个字母（含 '）；全键盘等于 rawInput。
+    var letters: String { nineKey ? shownLetters : rawInput }
+
+    /// 九宫格当前音节能锁定的读法（R69.3）；全键盘或没有待定音节时为空。
+    var readings: [String] { nineKey ? shownReadings : [] }
+
+    // 上次 refresh 时的原文与所示字母：已转换的部分沿用选中前所示的字母。
+    private var shownRaw = ""
+    private var shownLetters = ""
+    private var shownReadings: [String] = []
+    /// raw 里当前音节的数字段。
+    private var shownRun: Range<Int>?
+
+    /// R69.5 试算按下 key 后 letters 的末字母；组合与 state 不变，librime 不受理时为 nil。
+    func predict(_ key: Character) -> Character? {
+        guard nineKey, ("2"..."9").contains(key) else { return nil }
+        open()
+        let before = rawInput
+        guard let code = key.asciiValue, api.process_key?(session, Int32(code), 0) != 0 else { return nil }
+        var context = RimeContext()
+        context.data_size = Int32(MemoryLayout<RimeContext>.size - MemoryLayout<Int32>.size)
+        let tried = api.get_context?(session, &context) != 0 ? take(context) : nil
+        if tried != nil { _ = api.free_context?(&context) }
+        _ = api.set_input?(session, before)
+        guard let tried else { return nil }
+        return shown(tried, raw: before + String(key)).letters.last
+    }
+
+    /// R69.3 锁定 readings 的一项：当前音节的数字换成它的字母并加 '，之后的候选照它来。
+    @discardableResult
+    func lock(_ index: Int) -> Bool {
+        open()
+        guard readings.indices.contains(index), let run = shownRun else { return false }
+        let raw = Array(rawInput)
+        let reading = Array(readings[index])
+        guard run.lowerBound + reading.count <= raw.count else { return false }
+        let rest = raw[(run.lowerBound + reading.count)...]
+        // 只 set_input 会保留之前的选择。
+        _ = api.set_input?(session, String(raw[..<run.lowerBound]) + String(reading) + (rest.first == "'" ? "" : "'") + String(rest))
         refresh()
         return true
     }
@@ -247,6 +298,7 @@ final class PinyinEngine {
     /// R21：neighbors 按 rawInput 的字母给出落点偏向的邻键。只在拼音不完整、还没选过词时查询；
     /// 借用当前会话，查完把原拼音打回去，组合与候选不变。
     func corrections(neighbors: [Character?]) -> Corrections? {
+        guard !nineKey else { return nil }  // R69.9：九宫格不做邻键纠错
         let typed = rawInput
         // 关着时不为查纠错重开：退后台后的界面刷新也会走到这里。
         guard session != 0, untouched, neighbors.count == typed.count, !typed.contains("'"), !EnglishMix.isFullPinyin(typed) else { return nil }
@@ -329,6 +381,11 @@ final class PinyinEngine {
         for _ in rawInput where !state.candidates.isEmpty {
             if let text = select(0) { return text }
         }
+        if nineKey {  // librime 会把数字原样上屏：改为上屏所示的拼音（R69.9）
+            let (head, rest) = PinyinReading.split(state.preedit)
+            reset()
+            return head + rest
+        }
         let raw = rawInput
         _ = api.commit_composition?(session)
         let text = takeCommit() ?? raw
@@ -367,16 +424,108 @@ final class PinyinEngine {
     private func refresh() {
         var context = RimeContext()
         context.data_size = Int32(MemoryLayout<RimeContext>.size - MemoryLayout<Int32>.size)
-        guard api.get_context?(session, &context) != 0 else { state = State(); return }
+        guard api.get_context?(session, &context) != 0 else {
+            state = State()
+            shownRaw = ""
+            shownLetters = ""
+            shownRun = nil
+            shownReadings = []
+            return
+        }
         defer { _ = api.free_context?(&context) }
         let menu = context.menu
         let page = (0..<Int(menu.num_candidates)).compactMap { index in
             menu.candidates[index].text.map { String(cString: $0) }
         }
-        state = State(
-            preedit: context.composition.preedit.map { String(cString: $0) } ?? "",
-            candidates: page,
-            hasMore: !page.isEmpty && !candidates(from: page.count, limit: 1).isEmpty)
+        // 注释从候选结构里复制出来，释放 context 之后才用。
+        let taken = take(context)
+        let hasMore = !page.isEmpty && !candidates(from: page.count, limit: 1).isEmpty
+        let raw = rawInput
+        let shown = nineKey ? shown(taken, raw: raw) : nil
+        state = shown.map { State(preedit: $0.preedit, candidates: page, hasMore: hasMore, comment: taken.comment) }
+            ?? State(preedit: taken.preedit, candidates: page, hasMore: hasMore)
+        shownRaw = shown == nil ? "" : raw
+        shownLetters = shown?.letters ?? ""
+        shownRun = shown?.run
+        shownReadings = []
+        if let shown, let run = shown.run {
+            shownReadings = PinyinReading.readings(String(Array(raw)[run]), shown: shown.current)
+        }
+    }
+
+    /// 预编辑和首选候选的注释（九宫格方案里是它的完整拼音）。
+    private func take(_ context: RimeContext) -> (preedit: String, comment: String) {
+        let menu = context.menu
+        return (context.composition.preedit.map { String(cString: $0) } ?? "",
+                menu.num_candidates > 0 ? menu.candidates[0].comment.map { String(cString: $0) } ?? "" : "")
+    }
+
+    /// 九宫格一次组合所示的东西：候选栏的拼音、所示字母、当前音节和它现在显示的读法。
+    private struct Shown {
+        let preedit: String
+        let letters: String
+        /// raw 里当前音节的数字段的下标。
+        let run: Range<Int>?
+        let current: String?
+    }
+
+    /// 九宫格：raw 是交给 librime 的原文。预编辑里已转换的头占开头几个键，沿用之前所示的字母；
+    /// 其余的键按首选注释对回去，正好一个键一个字母。
+    private func shown(_ context: (preedit: String, comment: String), raw: String) -> Shown {
+        let (head, tail) = PinyinReading.split(context.preedit)
+        let keys = Array(raw)
+        let converted = head.isEmpty ? 0 : min(max(keys.count - tail.count, 0), keys.count)
+        let reading = PinyinReading.reading(String(keys[converted...]), comment: context.comment)
+        let kept: String
+        if converted == 0 {
+            kept = ""
+        } else if shownRaw.hasPrefix(String(keys[..<converted])) {
+            kept = String(shownLetters.prefix(converted))
+        } else {
+            kept = PinyinReading.greedy(String(keys[..<converted])).replacingOccurrences(of: " ", with: "")
+        }
+        // 当前音节：已转换部分之后的第一个数字起，到 ' 、字母或末尾。
+        let isDigit = { ("2"..."9").contains(keys[$0]) }
+        let first = (converted..<keys.count).first(where: isDigit)
+        let run = first.map { start in
+            let end = ((start + 1)...keys.count).first { $0 == keys.count || !isDigit($0) } ?? keys.count
+            return start..<end
+        }
+        let current = run.flatMap { shownAt(reading, $0.lowerBound - converted) }
+        return Shown(preedit: head + reading, letters: kept + reading.replacingOccurrences(of: " ", with: ""),
+                     run: run, current: current)
+    }
+
+    /// 所示读音里第 key 个键所在的那一段（不含 '），没有返回 nil。
+    private func shownAt(_ reading: String, _ key: Int) -> String? {
+        var at = 0
+        for token in tokens(reading) {
+            if key < at + token.count {
+                let part = String(token.dropFirst(max(0, key - at)))
+                return part == "'" ? nil : part
+            }
+            at += token.count
+        }
+        return nil
+    }
+
+    /// 所示读音里的一段：音节的字母，或一个 '。
+    private func tokens(_ reading: String) -> [String] {
+        var tokens: [String] = []
+        var letters = ""
+        for c in reading {
+            if c == "'" {
+                if !letters.isEmpty { tokens.append(letters); letters = "" }
+                tokens.append("'")
+            } else if c.isLetter {
+                letters.append(c)
+            } else if !letters.isEmpty {  // 音节间的空格
+                tokens.append(letters)
+                letters = ""
+            }
+        }
+        if !letters.isEmpty { tokens.append(letters) }
+        return tokens
     }
 }
 
@@ -385,21 +534,21 @@ final class PinyinEngine {
 final class PinyinLoader {
     typealias Load = (_ learns: Bool, _ fuzzy: Set<FuzzyPinyin>, _ completion: @escaping (PinyinEngine?) -> Void) -> Void
 
-    static let shared = PinyinLoader { PinyinEngine.bundled(learns: $0, fuzzy: $1) }
+    static let shared = PinyinLoader { PinyinEngine.bundled(learns: $0, fuzzy: $1, nineKey: $2) }
 
-    private let make: (Bool, Set<FuzzyPinyin>) -> PinyinEngine?
+    private let make: (Bool, Set<FuzzyPinyin>, Bool) -> PinyinEngine?
     private var engine: PinyinEngine?
     private var waiting: [(PinyinEngine?) -> Void] = []
 
-    init(make: @escaping (Bool, Set<FuzzyPinyin>) -> PinyinEngine?) { self.make = make }
+    init(make: @escaping (Bool, Set<FuzzyPinyin>, Bool) -> PinyinEngine?) { self.make = make }
 
-    /// 交付的引擎可能是按别人的配置建的：用之前先 configure。
-    func load(learns: Bool, fuzzy: Set<FuzzyPinyin>, completion: @escaping (PinyinEngine?) -> Void) {
+    /// 交付的引擎可能是按别人的配置建的：用之前先 configure。九宫格方案只在 nineKey 时选用（R69.12）。
+    func load(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool = false, completion: @escaping (PinyinEngine?) -> Void) {
         if let engine { return completion(engine) }
         waiting.append(completion)
         guard waiting.count == 1 else { return }
         DispatchQueue.global(qos: .userInitiated).async { [make] in
-            let made = make(learns, fuzzy)
+            let made = make(learns, fuzzy, nineKey)
             DispatchQueue.main.async {
                 self.engine = made
                 let callbacks = self.waiting
@@ -407,6 +556,11 @@ final class PinyinLoader {
                 callbacks.forEach { $0(made) }
             }
         }
+    }
+
+    /// 按函数取用 load 的调用方（如默认参数）对不上带默认值的参数表，走这个。
+    func load(learns: Bool, fuzzy: Set<FuzzyPinyin>, completion: @escaping (PinyinEngine?) -> Void) {
+        load(learns: learns, fuzzy: fuzzy, nineKey: false, completion: completion)
     }
 }
 
