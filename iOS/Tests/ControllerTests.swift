@@ -1158,16 +1158,16 @@ final class BallDragTests: XCTestCase {
     }
 
     func testALateValueStopsBeingLateAfterOneSecond() {
-        start("hello")
+        start("helpo") // 记录与迟到的值末字不同，末字相同时字球不变、不上报
         host.late = true
         begin()
         erase(-2)
         end()
-        host.before = "hell"
+        host.before = "help"
         rest()
         now = 1.1
         rest()
-        XCTAssertEqual(shown.last, "hell")
+        XCTAssertEqual(shown.last, "help")
         XCTAssertNil(undoTitle)
     }
 
