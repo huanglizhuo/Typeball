@@ -519,10 +519,12 @@ import {
     ensureLoop();
   }
 
-  const CARRIAGE_COLUMNS = 18; // Matches TypistKeyboardController.swift: CGFloat(column) / 18
+  const CARRIAGE_COLUMNS = 18; // 0..18 (19 stops per line), matches TypistKeyboardController.swift: column % 19 / 18
 
   function caretFraction() {
-    return Math.min(1, Math.max(0, cursor / CARRIAGE_COLUMNS));
+    const stops = CARRIAGE_COLUMNS + 1;
+    const column = ((cursor % stops) + stops) % stops;
+    return column / CARRIAGE_COLUMNS;
   }
 
   // Candidate / status strip
@@ -583,6 +585,14 @@ import {
     if (cursorReadout) {
       cursorReadout.textContent = `COL ${cursor} / ${text.length}`;
     }
+    const curEl = paperLine.querySelector('.paper-cursor');
+    if (curEl && paperLine.scrollWidth > paperLine.clientWidth) {
+      const left = curEl.offsetLeft;
+      const viewL = paperLine.scrollLeft;
+      const viewR = viewL + paperLine.clientWidth;
+      if (left > viewR - 24) paperLine.scrollLeft = left - paperLine.clientWidth + 24;
+      else if (left < viewL + 16) paperLine.scrollLeft = Math.max(0, left - 16);
+    }
     if (!dragging) {
       followCaret(caretFraction(), animatedCarriage, isFeed);
     }
@@ -622,7 +632,7 @@ import {
   function insertChar(ch, { fromHold = false } = {}) {
     soundEngine.unlock();
     undoState = null;
-    if (text.length >= 28) return;
+    if (text.length >= 200) return;
 
     const out = page === 'letters' && !fromHold && shift !== 'off' ? ch.toUpperCase() : ch;
     text = text.slice(0, cursor) + out + text.slice(cursor);
