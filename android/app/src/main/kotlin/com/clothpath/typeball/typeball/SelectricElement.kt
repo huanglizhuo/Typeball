@@ -145,8 +145,10 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
 
         surface.isOpaque = false
         surface.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) =
+            override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
                 renderer.attach(texture, width, height)
+                preloadWheels() // after the first frame: all four would hold it up
+            }
             override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) =
                 renderer.resize(width, height)
             override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
@@ -163,7 +165,7 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        preloadWheels()
+        renderer.preload(listOf(activeWheel))
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

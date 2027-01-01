@@ -60,24 +60,22 @@ object Engines {
     private fun install(done: (Boolean) -> Unit) {
         AssetInstaller.installAsync(app) { result ->
             if (result != null) {
-                if (!openedDatabase) open(result.database)?.let {
-                    candidates = CandidateEngine(it, mixed = mixedWords())
-                    openedDatabase = true
-                }
-                createPinyin(result.pinyinData, done)
+                createEngines(result.database.takeUnless { openedDatabase }, result.pinyinData, done)
             } else {
                 done(false)
             }
         }
     }
 
-    // librime 建引擎和读方案要几十到上百毫秒：放到后台线程，建好后只在主线程用（R42.1）。
-    private fun createPinyin(shared: File, done: (Boolean) -> Unit) {
+    // 开英文词库、librime 建引擎和读方案要几十到上百毫秒：放到后台线程，建好后只在主线程用（R42.1）。
+    // [database] 为 null 表示英文词库已打开过。
+    private fun createEngines(database: File?, shared: File, done: (Boolean) -> Unit) {
         // 第一次就选对方案：关了记词时绝不碰记词方案。
         val settings = KeyboardSettings(app)
         val learns = settings.learnsWords
         val fuzzy = settings.fuzzyPinyin
-        thread(name = "RimeLoader") {
+        thread(name = "EngineLoader") {
+            val english = database?.let(::open)?.let { CandidateEngine(it, mixed = mixedWords()) }
             val engine = try {
                 NativeRimeSession.create(shared, File(app.filesDir, "Rime"))
                     ?.let { PinyinEngine(it, learns, fuzzy) }
@@ -89,6 +87,10 @@ object Engines {
             }
             if (engine == null) Log.e("Engines", "librime cannot load the pinyin schema")
             Handler(Looper.getMainLooper()).post {
+                if (english != null) {
+                    candidates = english
+                    openedDatabase = true
+                }
                 pinyin = engine
                 done(engine != null)
             }

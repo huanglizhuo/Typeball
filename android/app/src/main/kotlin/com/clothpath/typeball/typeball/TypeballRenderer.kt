@@ -71,7 +71,8 @@ internal class TypeballRenderer(
 
     /** 预先把字球网格与遮挡图在 GL 线程载入并缓存；换球时主线程不读盘。 */
     fun preload(wheels: List<TypeWheel>) {
-        Gpu.handler.post { Gpu.preload(assets, art, wheels) }
+        // One task each, so a frame can be drawn in between.
+        for (wheel in wheels) Gpu.handler.post { Gpu.preload(assets, art, listOf(wheel)) }
     }
 
     private fun request() {
