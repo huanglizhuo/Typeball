@@ -481,6 +481,26 @@
 - R64.2 机芯画面比原来的 368:56 宽：两端各 80 个源图单位按高等比画，只横向拉伸中段；开口圆角半径 9.3 × 高 / 56。
 - R64.3 候选条变窄后：这一排出现时没有展开键，词槽、提示、删除记录用到右缘；拼音串最多占条宽的 0.3；长提示最小缩到 0.7 倍。
 
+### R65–R66 iOS 键盘内存（仅 iOS，2027-01-02）
+
+依据：iPhone SE 3（iOS 27.0）实测，键盘扩展的内存上限是 77.0 MB。一次打开的峰值约 61–65 MB，其中字球约占 27–30 MB。UIKit 在键盘收起约 1 s 后才释放控制器，这段时间内再次打开，新旧两套界面并存，就会超限被系统结束，并退回系统键盘。
+
+**R65 收起即释放**
+
+- R65.1 `KeyboardViewController` 在 `viewDidDisappear` 里立即拆掉整套界面：先保证 `keyboardWillDisappear()` 已经执行（R14 保存组词），再把 `container` 移出视图，并释放 `container`、`controller`、`proxy`。不等 UIKit 释放控制器本身。
+- R65.2 同一个 `KeyboardViewController` 再次出现时（`viewWillAppear` 而界面已拆），重建整套界面，行为与首次打开一致，包括 R14 的组词恢复、高度、地球键、语言标识。首次打开仍在 `viewDidLoad` 建，不推迟。
+- R65.3 界面拆掉以后，系统仍可能调用 `viewWillLayoutSubviews`、`textDidChange`、`selectionDidChange` 和校准回调：一律不崩溃、不重建。
+- R65.4 拆掉后 `TypistKeyboardController` 与 `TypistKeyboardContainerView` 必须真的释放，没有定时器、闭包或任务继续持有它们。
+- R65.5 字球只在后台预载小写球；数字球、符号球第一次用到时才载入。载入后仍按现有方式缓存。
+
+**R66 字球改用 Metal 直接渲染**
+
+- R66.1 去掉 SceneKit。字球由 `MTKView` 与一条自有渲染管线画出；着色器放在 `.metal` 文件里，随构建编译，运行时不编译源码。
+- R66.2 画面与现在一致：同一组姿态下逐像素比对，字球范围内每通道平均差 ≤ 1/255，差值 > 8/255 的像素 ≤ 0.5%。不降低抗锯齿倍数和渲染倍率。
+- R66.3 动作、墨色、换球、击打、透镜、密码框、减弱动态效果、无 Metal 时的文字替代，全部不变。`SelectricElement` 对外的接口和供测试读的属性不变。
+- R66.4 只在内容变化时画，静止时不占 GPU。
+- R66.5 是否采用由真机决定：在同一台 iPhone SE 上，与只做 R65 的版本比，一次打开的内存峰值至少低 10 MB，且打开不变慢。达不到就不合入。
+
 ## 2. 技术方案与接口约定
 
 ### 2.1 拼音方案（iOS、Android 共用数据）
@@ -523,6 +543,23 @@ PinyinEngine
 | `clothtype.keptWordsClearedMark` | 时间戳（R37，仅 iOS），只存本机：本进程的撤回记录清到了哪一次 | 无 |
 
 ---
+
+### 2.4 字球的 Metal 渲染（R66）
+
+Android 的 `TypeballRenderer.kt` 已是同一颗球的无引擎版本，算式逐行对应，移植时以它和现有的 `lensGeometry`、`metalFinish` 互相核对。两者不一致时以 iOS 现有画面为准。
+
+| 项 | 约定 |
+| --- | --- |
+| 文件 | 新增 `iOS/MechanicalUI/TypeballRenderer.swift`、`iOS/MechanicalUI/Typeball.metal`；`SelectricElement.swift` 只留状态机和视图。`project.yml` 的 `MechanicalUI` 增加 `*.metal` |
+| 着色器库 | `device.makeDefaultLibrary(bundle: Bundle(for: SelectricElement.self))`。App、扩展、单元测试各自编译一份 |
+| 视图 | `MTKView`：`isPaused = true`、`enableSetNeedsDisplay = true`、透明底、`.bgra8Unorm_srgb`、4x MSAA、深度 `.memoryless`、`contentScaleFactor = displayScale × 2` |
+| 相机 | 正交，半高 `cameraSpan / 2`，距离 8.22，近 0.5、远 20；Metal 的深度范围是 0…1 |
+| 每只球 | 位置 `(0, strike·0.048 + ribbonLift·0.038 + offsetY, −strike·0.207)`；先绕 X 转 `tilt − 0.089·strike`，再绕 Y 转 `yaw`；缩放 `1 + 0.05·max(0, strike)` |
+| `pose` | `(yaw, pitch, −offset.y, 8.22 − offset.z)` |
+| 顶点 | 法线与 `uv` 用 `centroid` 插值；背面剔除、深度测试的方向以现有画面为准 |
+| 贴图 | `satin`、`face`、`edge` 为 sRGB；`grain`、`*-occlusion` 为线性、带 mipmap |
+| 网格 | `.bin` 为 UInt32 顶点数 + 32 字节顶点（位置、法线、uv）+ UInt16 索引。优先把文件 `mmap` 后用 `makeBuffer(bytesNoCopy:)` 直接给 GPU，文件页不计入扩展的内存；做不到再复制 |
+| 共享 | 设备、命令队列、管线每个进程一份；网格和贴图跟随 `SelectricElement` 释放 |
 
 ## 3. 任务划分
 
@@ -574,6 +611,8 @@ PinyinEngine
 | T42 | R62 | `TypistKeyboardController.swift`、`SelectricLayout`、`SelectricElement`（双端）、对应测试 | T41 |
 | T43 | R63，双端 | `MechanicalKeyboardView`、`SelectricKeybedView`、候选栏、`TypistKeyboardController.swift`、`TypingSession.kt`、`TypingPorts.kt`、对应测试 | T42 |
 | T44 | R63.8 红色玻璃窗，双端 | iOS 与 Android 的 `SelectricKeybedView`、`SelectricFinish.swift`、`KeyboardColors.kt` | T43 |
+| T45 | R65，仅 iOS | `KeyboardViewController.swift`、`SelectricElement.swift` 的预载列表、`project.yml`（测试目标）、新测试 | 无 |
+| T46 | R66，仅 iOS | `SelectricElement.swift`、`TypeballRenderer.swift`、`Typeball.metal`、`project.yml`、引用 SceneKit 的测试、`Design/Typeball/README.md` | 无；合入在 T45 之后，且须达到 R66.5 |
 
 顺序：T1–T4 并行 → 审查、合并、回归 → T5、T6、T7 并行 → 审查、合并（T7 与 T5、T6 改到同一批文件，冲突由主模型处理）→ T8 → 审查、合并 → 本轮验收（R1–R17）。
 
@@ -582,6 +621,8 @@ T9 已由用户确认，T8 合并后派发；前后对比截图经用户同意�
 T24–T29 已由用户确认，由 Sonnet 5.6 实现。T24、T25、T26 并行，其余按依赖进行。真机验证按用户决定暂不做。
 
 T30 已由用户确认，由 Sonnet 5.6 实现；iOS 等用户确认 Android 效果后再同步。
+
+T45、T46 已由用户确认，由 Sonnet 5.6 实现，各在一份独立的仓库副本里并行。T45 先合入；T46 交付后由主模型在 iPhone SE 上实测，达到 R66.5 才合入。
 
 暂不做（用户已确认）：草稿无法保存时的警告、表情输入、系统文本替换与联系人姓名、三档键盘高度、启动动画只播一次。
 
