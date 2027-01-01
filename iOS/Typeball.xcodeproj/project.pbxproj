@@ -74,6 +74,7 @@
 		641A6D3E22364ABEE5D67D66 /* SelectricKeybedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 273D2DCDBBF4B0219A5D18D1 /* SelectricKeybedView.swift */; };
 		652B87F07FAD081E459DABA8 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41D86CC006D67053D8D893DB /* KeyboardLayout.swift */; };
 		65413EFB7B4347AEDCEF62D5 /* librime.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 891910F486F61E9EEEF05590 /* librime.xcframework */; };
+		67B77DD94176E44E96541B88 /* NineKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD495B79EB221002B3FE7C4A /* NineKey.swift */; };
 		6BD7159F310D7E1B07D5427C /* PinyinEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC039593E1B0BCF5DA665007 /* PinyinEngineTests.swift */; };
 		6BD759995B5AB36BCAE3234D /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = CF512321729D424A8F79A28E /* Localizable.xcstrings */; };
 		6CE98ECB49D7AACCC32363C5 /* AutoCapitalizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 110CEB04827415787B389F93 /* AutoCapitalizeTests.swift */; };
@@ -111,6 +112,7 @@
 		A59D46EF41D468DFDA39FF1D /* GboardContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27A8AC8854D003887B72895E /* GboardContractTests.swift */; };
 		A65B23C0A0A86ECD354350D1 /* KeyboardPerfTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1333E9C0E77D76321EC09BB2 /* KeyboardPerfTrace.swift */; };
 		A89C5BC5B8397CAA9F46B99C /* TypingShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39E31DE969F486813215081 /* TypingShortcuts.swift */; };
+		A8AF20C598F4F9F6ECFED668 /* NineKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD495B79EB221002B3FE7C4A /* NineKey.swift */; };
 		AA8B855D8D4C9672C542EF92 /* Samples in Resources */ = {isa = PBXBuildFile; fileRef = F27F6DFACC74E7E8A7D92E67 /* Samples */; };
 		AB95664384C23FD2A9894FBF /* pinyin-data in Resources */ = {isa = PBXBuildFile; fileRef = E36098959F0ABAF65399F3C3 /* pinyin-data */; };
 		AD8F809C88A924D29D4C85AF /* TrialViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32BCC069B10C63337A1F72CA /* TrialViewController.swift */; };
@@ -123,6 +125,7 @@
 		BDD1DCF55EA55AFDAEEE955C /* NOTICES in Resources */ = {isa = PBXBuildFile; fileRef = 1EAB600098954EDEDA858D70 /* NOTICES */; };
 		BEC4AD9FE8888FD33ED5723C /* RootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B61B83D3DD019CDA66626AB /* RootViewController.swift */; };
 		BED44A3E927F3E781A4A9F3B /* CandidateEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A7DFB69006AE76859413056 /* CandidateEngineTests.swift */; };
+		C013E01E1AC8C08FF2BC3AB6 /* NineKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD495B79EB221002B3FE7C4A /* NineKey.swift */; };
 		C02227209DE4BE7B0A09E933 /* SelectricElement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8EEB32C69FF64F84B529F5B /* SelectricElement.swift */; };
 		C0BC72F93C83211B427A7BA2 /* PinyinEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 231C1746029717C7ED0AFFC8 /* PinyinEngine.swift */; };
 		C22BE36185539FC90E9414AE /* KeyboardSoundBank.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C49921CAFCB4606363B8996 /* KeyboardSoundBank.swift */; };
@@ -271,6 +274,7 @@
 		B211E27AB5E4EEF74CAB4EC8 /* KeyboardViewControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewControllerTests.swift; sourceTree = "<group>"; };
 		B5D10B265EC168DBDAF11B67 /* TypingBehaviorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingBehaviorTests.swift; sourceTree = "<group>"; };
 		B8EEB32C69FF64F84B529F5B /* SelectricElement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectricElement.swift; sourceTree = "<group>"; };
+		BD495B79EB221002B3FE7C4A /* NineKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NineKey.swift; sourceTree = "<group>"; };
 		BFBD60EAB1953CE3356609A0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C0042F440D94C2EDC6333666 /* TrialPaperRoll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrialPaperRoll.swift; sourceTree = "<group>"; };
 		C00E27E0B30FF7CB63849200 /* Typeball.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Typeball.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -402,6 +406,7 @@
 				1333E9C0E77D76321EC09BB2 /* KeyboardPerfTrace.swift */,
 				09562341189D838B36CDAA49 /* KeyboardResources.swift */,
 				0B6DBEF821039296B9563500 /* KeyboardSettings.swift */,
+				BD495B79EB221002B3FE7C4A /* NineKey.swift */,
 				231C1746029717C7ED0AFFC8 /* PinyinEngine.swift */,
 				155AE497201E2E73BE4CF192 /* SelectricLayout.swift */,
 				4C0FAA1F6172D6CBA592F739 /* TypeWheel.swift */,
@@ -728,6 +733,7 @@
 				10614C1E01A2C8C99DF724AA /* KeyboardViewController.swift in Sources */,
 				4EDFCE83F21A16DEB8C57C91 /* MachineSettingsView.swift in Sources */,
 				D4B3D750E82B701FB6C0FF9C /* MechanicalKeyboardView.swift in Sources */,
+				A8AF20C598F4F9F6ECFED668 /* NineKey.swift in Sources */,
 				E700216EA887B0ECD2596405 /* PinyinEngine.swift in Sources */,
 				EB4DF75828C2B1D9DEEAA3C2 /* SelectricElement.swift in Sources */,
 				1C8056F00E927181C6CBA31D /* SelectricFinish.swift in Sources */,
@@ -766,6 +772,7 @@
 				51D324C4DCBFFAD9EC95060A /* KeyboardSoundBank.swift in Sources */,
 				191B6ADAB05F4E42DE5CF314 /* MachineSettingsView.swift in Sources */,
 				CD0511B1C08AC9FA4C1AC91A /* MechanicalKeyboardView.swift in Sources */,
+				67B77DD94176E44E96541B88 /* NineKey.swift in Sources */,
 				0E2BCFE65AAC6109433D5185 /* PerformanceHostViewController.swift in Sources */,
 				C0BC72F93C83211B427A7BA2 /* PinyinEngine.swift in Sources */,
 				BEC4AD9FE8888FD33ED5723C /* RootViewController.swift in Sources */,
@@ -826,6 +833,7 @@
 				0F75C4ED099060DBBE9AA0EF /* LocalizationTests.swift in Sources */,
 				4449AB183F15A0891DD479FA /* MachineSettingsView.swift in Sources */,
 				3D40F1F3F01FB28D5A21251E /* MechanicalKeyboardView.swift in Sources */,
+				C013E01E1AC8C08FF2BC3AB6 /* NineKey.swift in Sources */,
 				801B29C0845FBF565A30BD4C /* PinyinEngine.swift in Sources */,
 				6BD7159F310D7E1B07D5427C /* PinyinEngineTests.swift in Sources */,
 				7F2FDA2B180AA552E4362A87 /* PinyinInterfaceTests.swift in Sources */,

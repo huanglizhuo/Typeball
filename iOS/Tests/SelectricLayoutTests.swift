@@ -350,14 +350,16 @@ final class SelectricLayoutTests: XCTestCase {
     }
 
     func testTypeWheelBandsAndHomes() {
-        XCTAssertEqual(TypeWheel.allCases, [.letters, .lowercase, .numbers, .symbols])
-        XCTAssertEqual(TypeWheel.allCases.map(\.rawValue), ["letters", "lowercase", "numbers", "symbols"])
-        let homes: [TypeWheel: String] = [.letters: "T", .lowercase: "t", .numbers: "5", .symbols: "%"]
+        // R69.7 九宫格球排在最后：查找仍先用原来的四只球。
+        XCTAssertEqual(TypeWheel.allCases, [.letters, .lowercase, .numbers, .symbols, .nineKey])
+        XCTAssertEqual(TypeWheel.allCases.map(\.rawValue), ["letters", "lowercase", "numbers", "symbols", "nine-key"])
+        let homes: [TypeWheel: String] = [.letters: "T", .lowercase: "t", .numbers: "5", .symbols: "%", .nineKey: "k"]
         let tables: [TypeWheel: [String]] = [
             .letters: ["1234RETYZUQW56", "7890FGHIJPOX,.", "?!#@VALKMNBCDS"],
             .lowercase: ["1234retyzuqw56", "7890fghijpox,.", "?!#@valkmnbcds"],
             .numbers: ["1234567890@#$_", "&-+()/*\"':;!?,", ".、“”1234567890"],
             .symbols: ["~`|•√π÷×§∆£¢€¥", "^°={}\\%©®™✓[]<", ">*「」‘’~`|•√π÷×"],
+            .nineKey: [",.?!1abc2def3'", "ghi40jkl5mno6、", "pqrs7tuv8wxyz9"],
         ]
         for wheel in TypeWheel.allCases {
             XCTAssertEqual(wheel.bands.map(\.count), [14, 14, 14])
