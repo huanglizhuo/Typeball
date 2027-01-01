@@ -22,6 +22,7 @@ import com.clothpath.typeball.core.KeyboardTheme
 import com.clothpath.typeball.core.LayoutSize
 import com.clothpath.typeball.core.SelectricLayout
 import com.clothpath.typeball.core.ShiftState
+import com.clothpath.typeball.data.Clipboard
 import com.clothpath.typeball.ime.InputConnectionProxy
 import com.clothpath.typeball.typeball.SelectricElement
 import org.junit.After
@@ -112,6 +113,23 @@ class KeyboardTouchTest {
                 assertTrue("$height: row top ${grid.getChildAt(0).top}, padding ${grid.paddingTop}", grid.getChildAt(0).top >= grid.paddingTop)
                 val first = bounds(grid.getChildAt(0))
                 assertTrue("$height: first row $first under $collapse", first.top >= collapse.bottom)
+            }
+        }
+    }
+
+    @Test
+    fun theClipboardListStartsBelowTheBar() {
+        for (height in listOf(324f, 164f)) {
+            val view = host.container(height)
+            host.run {
+                view.clipboard = Clipboard(view.context)
+                view.showClipboard(true)
+            }
+            host.idle()
+            host.run {
+                val bar = bounds(find(view) { it is CandidateBarView }!!)
+                val header = bounds((find(view) { it is ClipboardListView } as ViewGroup).getChildAt(0))
+                assertTrue("$height: clipboard header $header under $bar", header.top >= bar.bottom)
             }
         }
     }
