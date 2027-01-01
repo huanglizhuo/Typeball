@@ -49,8 +49,8 @@ import {
       f5_desc: '逐键真实采样机械音效、触感震动、按键预览与放大镜均可单独开关。支持长按字母直出数字符号、按住退格左滑删整词，试打台还可重播与分享稿纸图片。',
       f6_title: '完全离线，严守隐私',
       f6_desc: '输入内容永不上传，密码框自动停靠字球、隐藏按键预览。Android 版无联网权限；iOS「完全访问」仅用于跨 App 声音、同步设置与一键粘贴，不开也能打字。',
-      scr_kicker: 'APPEARANCE',
-      scr_title: '浅色象牙白与深色石墨黑',
+      scr_kicker: 'SCREENSHOTS',
+      scr_title: '浅色界面，两端一致',
       theme_light: '象牙白',
       theme_dark: '石墨黑',
       dl_title: '把机械打字机装进口袋',
@@ -99,8 +99,8 @@ import {
       f5_desc: 'Real per-key mechanical audio, haptics, key preview, and the optical loupe can each be toggled independently. Hold letters for symbols, swipe left from Backspace to delete words, or replay and share paper cards.',
       f6_title: 'Offline-first privacy',
       f6_desc: 'Typed text is never uploaded, and password fields automatically park the sphere and hide previews. Android requests zero internet permission; iOS Full Access is optional.',
-      scr_kicker: 'APPEARANCE',
-      scr_title: 'Ivory Light & Graphite Dark',
+      scr_kicker: 'SCREENSHOTS',
+      scr_title: 'One look on iOS and Android',
       theme_light: 'Ivory',
       theme_dark: 'Graphite',
       dl_title: 'A mechanical typewriter in your pocket',
@@ -135,19 +135,6 @@ import {
   if (langToggle) {
     langToggle.addEventListener('click', () => applyLang(lang === 'zh' ? 'en' : 'zh'));
   }
-
-  // Screenshot theme toggle
-  const previewBtns = document.querySelectorAll('[data-theme-preview]');
-  const shotIos = document.getElementById('shotIos');
-  const shotAndroid = document.getElementById('shotAndroid');
-  previewBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const theme = btn.getAttribute('data-theme-preview');
-      previewBtns.forEach((b) => b.classList.toggle('active', b === btn));
-      if (shotIos) shotIos.src = `/assets/ios-typing-${theme}.webp`;
-      if (shotAndroid) shotAndroid.src = `/assets/android-typing-${theme}.webp`;
-    });
-  });
 
   // =========================================================================
   // REAL 48 kHz WEB AUDIO MECHANICAL SOUND ENGINE (mirrors KeyboardSoundBank)

@@ -7,22 +7,18 @@
 <table>
   <tr>
     <th></th>
-    <th colspan="2">浅色</th>
-    <th colspan="2">深色</th>
+    <th>首页</th>
+    <th>试打页</th>
   </tr>
   <tr>
     <th>iOS</th>
-    <td><img src="Design/Previews/Screenshots/ios-home-light.webp" width="190" alt="iOS 首页，浅色"></td>
-    <td><img src="Design/Previews/Screenshots/ios-typing-light.webp" width="190" alt="iOS 试打页，浅色"></td>
-    <td><img src="Design/Previews/Screenshots/ios-home-dark.webp" width="190" alt="iOS 首页，深色"></td>
-    <td><img src="Design/Previews/Screenshots/ios-typing-dark.webp" width="190" alt="iOS 试打页，深色"></td>
+    <td><img src="Design/Previews/Screenshots/ios-home-light.webp" width="190" alt="iOS 首页"></td>
+    <td><img src="Design/Previews/Screenshots/ios-typing-light.webp" width="190" alt="iOS 试打页"></td>
   </tr>
   <tr>
     <th>Android</th>
-    <td><img src="Design/Previews/Screenshots/android-home-light.webp" width="190" alt="Android 首页，浅色"></td>
-    <td><img src="Design/Previews/Screenshots/android-typing-light.webp" width="190" alt="Android 试打页，浅色"></td>
-    <td><img src="Design/Previews/Screenshots/android-home-dark.webp" width="190" alt="Android 首页，深色"></td>
-    <td><img src="Design/Previews/Screenshots/android-typing-dark.webp" width="190" alt="Android 试打页，深色"></td>
+    <td><img src="Design/Previews/Screenshots/android-home-light.webp" width="190" alt="Android 首页"></td>
+    <td><img src="Design/Previews/Screenshots/android-typing-light.webp" width="190" alt="Android 试打页"></td>
   </tr>
 </table>
 
