@@ -225,9 +225,8 @@ final class SelectricElement: UIView {
             let queue = cache.preloadQueue
             queue.async { [cache, device] in
                 let loader = device.map { MTKTextureLoader(device: $0) }
-                for wheel in [TypeWheel.lowercase, .numbers, .symbols] {
-                    _ = cache.wheelAssets(for: wheel, loader: loader)
-                }
+                // 只预载小写球，数字、符号球首次用到时才载入（R65.5）。
+                _ = cache.wheelAssets(for: .lowercase, loader: loader)
             }
         }
     }

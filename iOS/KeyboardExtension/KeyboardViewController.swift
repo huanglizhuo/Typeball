@@ -4,21 +4,24 @@ import UIKit
 /// TypistKeyboardController / MechanicalKeyboardView 中。
 final class KeyboardViewController: UIInputViewController {
 
-    private var controller: TypistKeyboardController!
-    private var container: TypistKeyboardContainerView!
-    private var proxy: DocumentProxy!
+    private(set) var controller: TypistKeyboardController?
+    private(set) var container: TypistKeyboardContainerView?
+    private var proxy: DocumentProxy?
 
-    // 键盘收起后 UIKit 仍强引用根视图（_UIInputViewContent），只释放控制器。
-    // 不摘下来，每唤起一次就多留一整套界面（约 22 MB），累积后扩展可能因内存超限被系统结束。
+    // 界面在 viewDidDisappear 里已经拆掉；这里兜住没出现过就被释放的控制器：
+    // UIKit 仍强引用根视图（_UIInputViewContent），不摘下来整套界面会一直留着。
     deinit { container?.removeFromSuperview() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        buildInterface()
+    }
 
-        controller = TypistKeyboardController(host: .keyboardExtension)
+    private func buildInterface() {
+        let controller = TypistKeyboardController(host: .keyboardExtension)
         controller.fullAccessProvider = { false }
         controller.switchKeyboard = { [weak self] in self?.advanceToNextInputMode() }
-        container = TypistKeyboardContainerView()
+        let container = TypistKeyboardContainerView()
         container.systemDock = true
         view.backgroundColor = .clear
         view.isOpaque = false
@@ -38,11 +41,14 @@ final class KeyboardViewController: UIInputViewController {
             self?.heightProfile != nil && KeyboardHeightReference(self?.textDocumentProxy.documentContextBeforeInput) != nil
         }
         container.onCalibrate = { [weak self] in self?.applyCalibration() }
-        proxy = DocumentProxy(controller: self)
+        let proxy = DocumentProxy(controller: self)
         controller.onLanguageChanged = { [weak self] in
             let tag = $0 == .chinese ? "zh-Hans" : "en-US"
             if self?.primaryLanguage != tag { self?.primaryLanguage = tag }
         }
+        self.controller = controller
+        self.container = container
+        self.proxy = proxy
         controller.attach(container: container, proxy: proxy)
     }
 
@@ -58,8 +64,8 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         // UIKit may change its switch key when the keyboard is re-docked.
-        container.showsGlobe = needsInputModeSwitchKey
-        controller.synchronizeReturnFace()
+        container?.showsGlobe = needsInputModeSwitchKey
+        controller?.synchronizeReturnFace()
         let profile = heightProfile
         let fit = calibrationFit.flatMap { fit -> CGFloat? in
             guard fit.document == textDocumentProxy.currentDocumentID, fit.profile == profile?.key,
@@ -115,7 +121,7 @@ final class KeyboardViewController: UIInputViewController {
             lastRequest = (body, now)
             return false
         }
-        container.dismissSettingsPanel()
+        container?.dismissSettingsPanel()
         guard !refine() else { return }
         let timer = Timer(timeInterval: 0.20, repeats: true) { timer in
             if refine() { timer.invalidate() }
@@ -125,15 +131,16 @@ final class KeyboardViewController: UIInputViewController {
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        if container == nil { buildInterface() }
         KeyboardPerfTrace.shared.measure(.keyboardAppear) {
-            container.showsGlobe = needsInputModeSwitchKey
+            container?.showsGlobe = needsInputModeSwitchKey
             let audioAllowed = hasFullAccess
             if audioAllowed { KeyboardSettings().recordFullAccess() }
-            controller.fullAccessProvider = { audioAllowed }
-            controller.synchronizeField(force: true)
-            controller.textDidChange()
-            controller.reloadSettings()
-            controller.keyboardWillAppear()
+            controller?.fullAccessProvider = { audioAllowed }
+            controller?.synchronizeField(force: true)
+            controller?.textDidChange()
+            controller?.reloadSettings()
+            controller?.keyboardWillAppear()
         }
     }
 
@@ -148,13 +155,23 @@ final class KeyboardViewController: UIInputViewController {
         calibrationTimer?.invalidate()
         calibrationTimer = nil
         calibrationFit = nil
-        controller.keyboardWillDisappear()
+        controller?.keyboardWillDisappear()
+    }
+
+    // R65：不等 UIKit 释放本控制器（收起后约 1 s），否则快速再开时两套界面并存，超过内存上限。
+    // 组词已在 viewWillDisappear 里存好。
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        container?.removeFromSuperview()
+        container = nil
+        controller = nil
+        proxy = nil
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         // 光标移动/选区变化后旧候选失效，按新上下文重算。
-        controller.textDidChange()
+        controller?.textDidChange()
     }
 }
 

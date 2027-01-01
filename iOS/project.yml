@@ -105,6 +105,7 @@ targets:
       - path: Typeball/TrialPaperRoll.swift
       - path: Typeball/WorkbenchStyle.swift
       - path: Typeball/TrialDraftStore.swift
+      - path: KeyboardExtension/KeyboardViewController.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.clothpath.typeball.tests
