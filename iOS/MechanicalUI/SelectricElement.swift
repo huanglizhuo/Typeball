@@ -1,84 +1,10 @@
 import UIKit
-import SceneKit
 import MetalKit
-
-private struct WheelAssets {
-    let mesh: SCNGeometry?
-    let occlusion: MTLTexture?
-}
-
-private final class TypeWheelAssetCache {
-    let preloadQueue = DispatchQueue(label: "com.clothpath.typeball.wheel-preload", qos: .userInitiated)
-    private var assets: [TypeWheel: WheelAssets] = [:]
-    private let lock = NSLock()
-
-    var count: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return assets.count
-    }
-
-    func preloadAll(loader: MTKTextureLoader?) {
-        for wheel in TypeWheel.allCases { _ = wheelAssets(for: wheel, loader: loader) }
-    }
-
-    func wheelAssets(for wheel: TypeWheel, loader: MTKTextureLoader?) -> WheelAssets {
-        lock.lock()
-        if let cached = assets[wheel] { lock.unlock(); return cached }
-        lock.unlock()
-        let made = WheelAssets(mesh: Self.mesh(wheel.rawValue),
-                               occlusion: Self.makeTexture(wheel.rawValue + "-occlusion", color: false, loader: loader))
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = assets[wheel] { return cached }
-        assets[wheel] = made
-        return made
-    }
-
-    // The shell and each wheel share one indexed draw; vertices are (position, normal, uv).
-    static func mesh(_ name: String) -> SCNGeometry? {
-        guard let url = TypewriterSkin.artwork("typeball-" + name, extension: "bin"),
-              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-              data.count >= 4 else { return nil }
-        let count = Int(data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian)
-        let stride = 8 * MemoryLayout<Float>.stride
-        let start = 4 + count * stride
-        guard count > 0, count <= Int(UInt16.max), start < data.count,
-              (data.count - start).isMultiple(of: 6) else { return nil }
-        func source(_ semantic: SCNGeometrySource.Semantic, _ offset: Int, _ components: Int) -> SCNGeometrySource {
-            SCNGeometrySource(data: data, semantic: semantic, vectorCount: count,
-                              usesFloatComponents: true, componentsPerVector: components,
-                              bytesPerComponent: 4, dataOffset: 4 + offset, dataStride: stride)
-        }
-        let triangles = SCNGeometryElement(data: data.subdata(in: start..<data.count),
-                                           primitiveType: .triangles, primitiveCount: (data.count - start) / 6,
-                                           bytesPerIndex: 2)
-        return SCNGeometry(sources: [source(.vertex, 0, 3), source(.normal, 12, 3), source(.texcoord, 24, 2)],
-                           elements: [triangles])
-    }
-
-    // Cycles captures use the same area lights and AgX transform as the Blender
-    // preview. The occlusion atlas stores linear visibility data, not colors.
-    static func makeTexture(_ name: String, color: Bool, loader: MTKTextureLoader?) -> MTLTexture? {
-        guard let loader, let url = TypewriterSkin.artwork("typeball-" + name, extension: "png") else { return nil }
-        return try? loader.newTexture(URL: url, options: [
-            .SRGB: color, .origin: MTKTextureLoader.Origin.topLeft,
-            .generateMipmaps: !color
-        ])
-    }
-}
 
 /// Rotating type element. A view-space nickel finish lights the raised type and
 /// machined panels independently of the sphere’s position on the shaft.
 final class SelectricElement: UIView {
-    private static let cameraDistance: Float = 8.22
-    private let scnView = SCNView()
-    private lazy var textureLoader = scnView.device.map { MTKTextureLoader(device: $0) }
-    private let scene = SCNScene()
-    private let carriagePivot = SCNNode()
-    private let ballNode = SCNNode()
-    private let diesNode = SCNNode()
-    private let ballMaterial = SCNMaterial()
+    private let metalView = MTKView(frame: .zero, device: TypeballRenderer.shared?.device)
     private let lensEdgeView = LensEdgeView()
 
     private let fallback = UILabel()
@@ -107,8 +33,8 @@ final class SelectricElement: UIView {
 
     // MARK: - Wheel Assets
 
-    private let cache = TypeWheelAssetCache()
-    private var studioMaps: [String: SCNMaterialProperty] = [:]
+    private let assets = TypeballAssets()
+    private var attachments: (color: MTLTexture, depth: MTLTexture)?
 
     // MARK: - Animation State
 
@@ -130,8 +56,6 @@ final class SelectricElement: UIView {
         let ink: Float
     }
     private var outgoing: Ball?
-    /// 离场球的节点，第一次换球才建，不换时隐藏。
-    private var ghost: (pivot: SCNNode, ball: SCNNode, dies: SCNNode, material: SCNMaterial)?
     /// 两只球相对窗口中心的纵向位置（球半径）。
     private var mainOffset: Float = 0, ghostOffset: Float = 0
     var ballOffsets: [Float] { exchange == nil ? [mainOffset] : [mainOffset, ghostOffset] }
@@ -139,7 +63,7 @@ final class SelectricElement: UIView {
     var outgoingInk: (slot: Int, amount: Float)? {
         exchange == nil ? nil : outgoing.map { ($0.slot, $0.ink) }
     }
-    var cachedWheelCount: Int { cache.count }
+    var cachedWheelCount: Int { assets.count }
 
     private(set) var yaw: Float = 0, tilt: Float = 0
     private var initialYaw: Float = 0, initialTilt: Float = 0
@@ -168,6 +92,8 @@ final class SelectricElement: UIView {
     private(set) var ribbonLift: CGFloat = 0
     var onSound: ((SelectricSound) -> Void)?
     private(set) var renderedLensEnabled: Float = 1
+    /// 交给渲染器的主球墨色。
+    private var renderedSlot = -1, renderedAmount: Float = 0
 
     // The lens is part of the glass and stays. A password is safe because no die is selected:
     // the ball stays parked, and parks again on leaving the field.
@@ -202,18 +128,7 @@ final class SelectricElement: UIView {
         fallback.textAlignment = .center
         fallback.font = .boldSystemFont(ofSize: 18)
         addSubview(fallback)
-        setupScene()
-
-        scnView.scene = scene
-        scnView.backgroundColor = .clear
-        scnView.isOpaque = false
-        scnView.antialiasingMode = .multisampling4X
-        scnView.rendersContinuously = false
-        scnView.autoenablesDefaultLighting = false
-        scnView.isUserInteractionEnabled = false
-        scnView.frame = bounds
-        scnView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(scnView)
+        setupMetalView()
         lensEdgeView.frame = bounds
         lensEdgeView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(lensEdgeView)
@@ -221,13 +136,11 @@ final class SelectricElement: UIView {
         installWheel(.letters)
         applyTransforms()
         if preloadInBackground {
-            let device = scnView.device
-            let queue = cache.preloadQueue
-            queue.async { [cache, device] in
-                let loader = device.map { MTKTextureLoader(device: $0) }
-                // 只预载小写球，数字、符号球首次用到时才载入（R65.5）。
-                _ = cache.wheelAssets(for: .lowercase, loader: loader)
-            }
+            assets.preloadQueue.async { [assets] in _ = assets.wheelAssets(for: .lowercase) }
+        }
+        // 后台时画的帧会被系统丢掉，回到前台补画。扩展里只有后一个通知。
+        for name in [UIApplication.didBecomeActiveNotification, .NSExtensionHostDidBecomeActive] {
+            NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: name, object: nil)
         }
     }
 
@@ -237,172 +150,70 @@ final class SelectricElement: UIView {
         super.layoutSubviews()
         // Resolve subpixel serifs and highlights before compositing into the rail.
         let scale = traitCollection.displayScale * 2
-        if scale > 0, scnView.contentScaleFactor != scale { scnView.contentScaleFactor = scale }
+        if scale > 0, metalView.contentScaleFactor != scale { metalView.contentScaleFactor = scale }
         let side = min(bounds.width, bounds.height) * 0.9
         fallback.frame = CGRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
         fallback.layer.cornerRadius = side / 2
     }
 
     func preloadAllWheelsNow() {
-        cache.preloadAll(loader: textureLoader)
+        assets.preloadAll()
     }
 
-    private func loadMap(_ name: String, as key: String, color: Bool) -> Bool {
-        guard let map = TypeWheelAssetCache.makeTexture(name, color: color, loader: textureLoader) else { return false }
-        let property = SCNMaterialProperty(contents: map)
-        studioMaps[key] = property
-        ballMaterial.setValue(property, forKey: key)
-        return true
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        redraw()
+    }
+
+    @objc private func redraw() {
+        metalView.setNeedsDisplay()
     }
 
     fileprivate static let lensRadius: Float = 0.56
 
-    // Fixed plano-convex button ground into the glass: 2x in the middle, squeezed at its rim.
-    // Matches Android TypeballRenderer SCENE_VERTEX.
-    private static let lensGeometry = """
-    #pragma arguments
-    float lensEnabled;
-    #pragma varyings
-    float3 origViewPos;
-    #pragma body
-    float3 vPos = (scn_node.modelViewTransform * _geometry.position).xyz;
-    out.origViewPos = vPos;
-    float s = length(vPos.xy) / \(lensRadius);
-    // The front half of whichever ball this is: a strike moves its centre back.
-    float centreZ = (scn_node.modelViewTransform * float4(0.0, 0.0, 0.0, 1.0)).z;
-    if (lensEnabled > 0.0 && s > 0.0 && s < 1.0 && vPos.z > centreZ) {
-        float t = 2.05 * s;
-        float2 projectedXY = vPos.xy / s * t / pow(1.0 + pow(t, 5.0), 0.2) * pow(1.0 + pow(2.05, 5.0), 0.2) / 2.05;
-        float4 worldTarget = scn_frame.inverseViewTransform * float4(projectedXY, vPos.z, 1.0);
-        _geometry.position = scn_node.inverseModelTransform * worldTarget;
+    private func setupMetalView() {
+        metalView.isPaused = true
+        metalView.enableSetNeedsDisplay = true
+        metalView.isOpaque = false
+        metalView.backgroundColor = .clear
+        metalView.isUserInteractionEnabled = false
+        metalView.colorPixelFormat = TypeballRenderer.colorFormat
+        metalView.delegate = self
+        metalView.frame = bounds
+        metalView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(metalView)
     }
-    """
 
-    // Matches Android TypeballRenderer SCENE_FRAGMENT; output is linear and SceneKit encodes it to sRGB.
-    private static let metalFinish = """
-    #pragma arguments
-    texture2d<float> satinStudio;
-    texture2d<float> frostStudio;
-    texture2d<float> bevelStudio;
-    texture2d<float> dieVisibility;
-    texture2d<float> grainField;
-    float selectedSlot;
-    float inkAmount;
-    float4 pose;
-    #pragma varyings
-    float3 origViewPos;
-    #pragma body
-    float3 vPos = in.origViewPos;
-    constexpr sampler studio(coord::normalized, address::clamp_to_edge, filter::linear);
-    constexpr sampler relief(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
-    constexpr sampler brushed(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
-    float2 die = _surface.diffuseTexcoord;
-    float3 n = normalize(_surface.normal);
-
-    // Undo the view and carriage transforms so the grain stays on the metal.
-    float3 p = vPos + float3(0, pose.z, pose.w);
-    float3 north = float3(0, cos(pose.y), sin(pose.y));
-    float z = dot(p, float3(0, -north.z, north.y));
-    float3 local = float3(p.x * cos(pose.x) - z * sin(pose.x), dot(p, north),
-                          p.x * sin(pose.x) + z * cos(pose.x));
-    // Two oblique planes avoid a cylindrical seam at the poles. Mip filtering
-    // keeps the fine pits stable as the die moves through the highlight.
-    float3 grit = grainField.sample(brushed, (local.xy + local.z * float2(0.73, -0.41)) * 2.66).rgb
-                + grainField.sample(brushed, (local.yz + local.x * float2(-0.51, 0.68)) * 2.21).rgb - 1.0;
-    float3 vis = dieVisibility.sample(relief, die + float2(10, 0)).rgb;
-    // View-normal MatCaps from scripts/bake-typeball-metal.py. Keep the
-    // surface texture in object space and its reflection in camera space.
-    float3 up = normalize(p);
-    float3 key = normalize(float3(-0.36, 0.55, 0.76));
-    float lean = length(n - up);
-    float grain = die.x >= 0.0 ? 0.065 : 0.026;
-    float3 micro = normalize(n + grain * grit);
-    float2 disc = micro.xy;
-    disc *= min(1.0, 0.977 / max(0.001, length(disc)));
-    float2 uv = 0.5 + float2(0.48, -0.48) * disc;
-    float3 color;
-    if (die.x >= 0.0) {
-        // A blasted face, polished bevel and occluded foot on the same raised die.
-        float3 frost = frostStudio.sample(studio, uv).rgb;
-        float3 bevel = bevelStudio.sample(studio, uv).rgb;
-        float tall = smoothstep(0.03, 0.92, die.y);
-        float shoulder = smoothstep(0.72, 0.90, die.y) * (1.0 - smoothstep(0.94, 1.0, die.y));
-        float light = max(0.0, dot(n, key));
-        // Dark recessed foot, warm nickel face and a narrow light-facing chamfer.
-        float3 wall = bevel * (0.05 + 0.68 * tall) + 0.018 * tall * light;
-        wall += shoulder * (0.025 + 0.63 * light * light);
-        float face = smoothstep(0.945, 0.998, die.y);
-        float3 nickel = frost * (0.92 + 0.15 * light);
-        color = mix(wall, nickel, face);
-        // The chosen die is ivory and its neighbours recede, so it reads through the lens.
-        float ink = (1.0 - step(0.5, abs(die.x - selectedSlot))) * inkAmount;
-        float3 ivory = float3(0.86, 0.76, 0.56) * (0.62 + 0.50 * light) + 0.12 * frost;
-        color = mix(color, mix(wall * float3(0.95, 0.86, 0.68), ivory, smoothstep(0.90, 0.985, die.y)), ink);
-        if (selectedSlot >= 0.0) color *= mix(0.80, 1.0, ink);
-    } else if (die.x < -3.5 && die.x > -6.0) {
-        color = die.x < -4.5 ? bevelStudio.sample(studio, uv).rgb * 0.68 : float3(0.005);
-    } else if (die.x < -2.5 && die.x > -6.0) {
-        float r = length(local.xz);
-        float3 steel = bevelStudio.sample(studio, uv).rgb;
-        // Turned finish: the streak faces the viewer whatever the ball's spin.
-        float front = dot(float2(p.x, z), float2(-0.33, 0.944)) / max(0.001, r);
-        float streak = pow(max(0.0, front), 3.0) + 0.35 * pow(max(0.0, -front), 4.0);
-        steel = (0.22 + 0.25 * steel + 0.79 * streak * smoothstep(0.23, 0.36, r)) * float3(0.79, 0.74, 0.65);
-        steel *= 1.0 - 0.84 * smoothstep(0.488, 0.508, r);
-        float edge = smoothstep(0.235, 0.25, r) * (1.0 - smoothstep(0.25, 0.268, r));
-        color = mix(satinStudio.sample(studio, uv).rgb * 0.48 + 0.008, steel, smoothstep(0.25, 0.26, r)) * (1.0 - 0.6 * edge);
-    } else if (die.x < -1.5 && die.x > -6.0) {
-        color = satinStudio.sample(studio, uv).rgb
-              * mix(0.10, 0.55, smoothstep(0.93, 0.95, -local.y / length(p))) + 0.004;
-    } else {
-        color = satinStudio.sample(studio, uv).rgb;
-        // A shallow rolled lip catches the upper-left softbox. Deep grooves
-        // stay dark, without a bright outline on both sides of every seam.
-        float roll = dot(n - up, key);
-        color += smoothstep(0.07, 0.49, roll) * (color * 0.32 + 0.16);
-        color *= 1.0 - 0.76 * smoothstep(0.07, 0.40, lean) * (1.0 - smoothstep(-0.08, 0.10, roll));
-        if (die.x < -6.0) {
-            float3 east = normalize(cross(north, n));
-            float2 light = float2(dot(key, east), dot(key, cross(n, east)));
-            float blocked = clamp(vis.r + 1.1 * dot(vis.gb - 0.5, light), 0.0, 1.0);
-            color *= 0.16 + 0.84 * pow(1.0 - blocked, 2.1);
+    /// 把当前的球画进 `target`：视图和测试走同一条路。
+    func encode(into target: MTLTexture, commandBuffer: MTLCommandBuffer) {
+        guard let renderer = TypeballRenderer.shared, let body = assets.body else { return }
+        if attachments?.color.width != target.width || attachments?.color.height != target.height {
+            attachments = renderer.attachments(width: target.width, height: target.height)
         }
+        guard let attachments else { return }
+        var balls = [ball(activeWheel, yaw: yaw, tilt: tilt, offsetY: mainOffset,
+                          slot: renderedSlot, ink: renderedAmount)]
+        if exchange != nil, let outgoing {
+            balls.append(ball(outgoing.wheel, yaw: outgoing.yaw, tilt: outgoing.tilt, offsetY: ghostOffset,
+                              slot: outgoing.slot, ink: outgoing.ink))
+        }
+        renderer.encode(balls.compactMap { $0 }, body: body,
+                        lensRadius: renderedLensEnabled > 0 ? Self.lensRadius : 0,
+                        into: renderer.pass(into: target, attachments: attachments), commandBuffer: commandBuffer)
     }
-    // The lower seat and fork hide part of the light. Stay in carriage
-    // space while the engraved panels rotate through the contact area.
-    float2 seat = vPos.xy;
-    float rim = smoothstep(0.70, 0.99, abs(seat.x)) * (1.0 - smoothstep(-0.36, 0.08, seat.y));
-    float base = 1.0 - smoothstep(-0.95, -0.48, seat.y);
-    _surface.diffuse.rgb = color * (1.0 - 0.18 * rim - 0.15 * base) * (1.0 + grain * 2.3 * grit.z);
-    """
 
-    private func setupScene() {
-        scene.background.contents = UIColor.clear
-
-        // Leave room for raised type at the silhouette.
-        let camNode = SCNNode()
-        let cam = SCNCamera()
-        cam.usesOrthographicProjection = true
-        // SceneKit takes the half-height of the square viewport.
-        cam.orthographicScale = Double(SelectricLayout.Keybed.cameraSpan) / 2
-        cam.zNear = 0.5
-        cam.zFar = 20
-        camNode.camera = cam
-        camNode.position = SCNVector3(0, 0, Self.cameraDistance)
-        camNode.look(at: SCNVector3(0, 0, 0))
-        scene.rootNode.addChildNode(camNode)
-
-        ballMaterial.lightingModel = .constant
-        ballMaterial.shaderModifiers = [.geometry: Self.lensGeometry, .surface: Self.metalFinish]
-        guard loadMap("grain", as: "grainField", color: false),
-              loadMap("satin", as: "satinStudio", color: true),
-              loadMap("face", as: "frostStudio", color: true),
-              loadMap("edge", as: "bevelStudio", color: true) else { return }
-        ballNode.geometry = TypeWheelAssetCache.mesh("shell")
-        ballNode.geometry?.materials = [ballMaterial]
-        ballNode.addChildNode(diesNode)
-        carriagePivot.addChildNode(ballNode)
-        scene.rootNode.addChildNode(carriagePivot)
+    /// 两只球骑同一个字车：击打和色带一起动，换球只差纵向位置。
+    private func ball(_ wheel: TypeWheel, yaw: Float, tilt: Float, offsetY: Float,
+                      slot: Int, ink: Float) -> TypeballBall? {
+        let parts = assets.wheelAssets(for: wheel)
+        guard let mesh = parts.mesh, let occlusion = parts.occlusion else { return nil }
+        let strike = Float(strikeDepth)
+        // Orthographic projection needs a visible lift towards the ribbon at impact.
+        return TypeballBall(
+            mesh: mesh, occlusion: occlusion, yaw: yaw, pitch: tilt - 0.089 * strike,
+            offset: [0, strike * 0.048 + Float(ribbonLift) * 0.038 + offsetY, -strike * 0.207],
+            // R55 冲击时放大 5%。
+            scale: 1 + 0.05 * max(0, strike), slot: slot, ink: ink)
     }
 
     // MARK: - Wheel Switching & Key Selection
@@ -465,7 +276,7 @@ final class SelectricElement: UIView {
     }
 
     private func beginExchange(to wheel: TypeWheel, at time: CFTimeInterval) {
-        show(outgoing: currentBall)
+        outgoing = currentBall
         pendingWheel = nil
         exchange = Exchange(zero: time)
         travelTime = 0
@@ -476,15 +287,15 @@ final class SelectricElement: UIView {
     private func reverse(at now: CFTimeInterval) {
         guard var ex = exchange, let back = outgoing else { return }
         let u = min(1, max(0, ex.progress(at: now)))
-        show(outgoing: currentBall)
+        outgoing = currentBall
         travelTime = 0
         installWheel(back.wheel)
         yaw = back.yaw
         tilt = back.tilt
         inkedSlot = back.slot
         inkAmount = back.ink
-        ballMaterial.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
-        ballMaterial.setValue(NSNumber(value: Float(back.slot)), forKey: "selectedSlot")
+        renderedAmount = visibleInk
+        renderedSlot = back.slot
         ex.backward.toggle()
         ex.zero = ex.backward ? now + u * SelectricMotion.exchangeDuration : now - u * SelectricMotion.exchangeDuration
         exchange = ex
@@ -492,46 +303,11 @@ final class SelectricElement: UIView {
         applyTransforms()
     }
 
-    private func show(outgoing ball: Ball) {
-        outgoing = ball
-        guard let shell = ballNode.geometry?.copy() as? SCNGeometry,
-              let dies = diesNode.geometry?.copy() as? SCNGeometry else { return }
-        let parts: (pivot: SCNNode, ball: SCNNode, dies: SCNNode, material: SCNMaterial)
-        if let ghost {
-            parts = ghost
-        } else {
-            let material = SCNMaterial()
-            material.lightingModel = .constant
-            material.shaderModifiers = ballMaterial.shaderModifiers
-            for (key, map) in studioMaps { material.setValue(map, forKey: key) }
-            parts = (SCNNode(), SCNNode(), SCNNode(), material)
-            parts.ball.addChildNode(parts.dies)
-            parts.pivot.addChildNode(parts.ball)
-            scene.rootNode.addChildNode(parts.pivot)
-            ghost = parts
-        }
-        shell.materials = [parts.material]
-        dies.materials = [parts.material]
-        parts.ball.geometry = shell
-        parts.dies.geometry = dies
-        parts.material.setValue(ballMaterial.value(forKey: "dieVisibility"), forKey: "dieVisibility")
-        parts.material.setValue(NSNumber(value: Float(ball.slot)), forKey: "selectedSlot")
-        parts.material.setValue(NSNumber(value: ball.ink), forKey: "inkAmount")
-    }
-
     private func installWheel(_ wheel: TypeWheel) {
         activeWheel = wheel
-        let assets = cache.wheelAssets(for: wheel, loader: textureLoader)
-        if let geometry = assets.mesh {
-            geometry.materials = [ballMaterial]
-        }
-        if let occlusion = assets.occlusion {
-            let property = SCNMaterialProperty(contents: occlusion)
-            ballMaterial.setValue(property, forKey: "dieVisibility")
-        }
-        diesNode.geometry = assets.mesh
-        scnView.isHidden = ballNode.geometry == nil || assets.mesh == nil || scnView.device == nil
-        fallback.isHidden = !scnView.isHidden
+        let parts = assets.wheelAssets(for: wheel)
+        metalView.isHidden = assets.body == nil || parts.mesh == nil || parts.occlusion == nil
+        fallback.isHidden = !metalView.isHidden
         let selected = ink.cell(on: wheel)
         let lit = ink.lit(on: wheel)
         if let cell = selected ?? SelectricCharacterMap(wheel.home, on: wheel) {
@@ -553,11 +329,8 @@ final class SelectricElement: UIView {
         // 同一个字再打，一直是亮的。
         if resetInk, slot != inkedSlot { inkAmount = 0 }
         inkedSlot = slot
-        SCNTransaction.begin()
-        SCNTransaction.disableActions = true
-        ballMaterial.setValue(NSNumber(value: visibleInk), forKey: "inkAmount")
-        ballMaterial.setValue(NSNumber(value: Float(slot)), forKey: "selectedSlot")
-        SCNTransaction.commit()
+        renderedAmount = visibleInk
+        renderedSlot = slot
     }
 
     /// 立即转向目标字符，但在手指确认前不提前亮字。
@@ -818,46 +591,28 @@ final class SelectricElement: UIView {
     }
 
     /// 渲染器实际拿到的墨色：测试读它。
-    var renderedInk: (slot: Int, amount: Float) {
-        func value(_ key: String) -> Float { (ballMaterial.value(forKey: key) as? NSNumber)?.floatValue ?? -1 }
-        return (Int(value("selectedSlot")), value("inkAmount"))
-    }
+    var renderedInk: (slot: Int, amount: Float) { (renderedSlot, renderedAmount) }
 
     private func applyTransforms() {
-        let strike = Float(strikeDepth)
-        SCNTransaction.begin()
-        SCNTransaction.disableActions = true
-        let lens: Float = showsLoupe ? 1 : 0
-        renderedLensEnabled = lens
-        // 两只球骑同一个字车：击打和色带一起动，换球只差纵向位置。
-        func place(_ pivot: SCNNode, _ ball: SCNNode, _ material: SCNMaterial,
-                   yaw: Float, tilt: Float, offsetY: Float, ink: Float) {
-            // Orthographic projection needs a visible lift towards the ribbon at impact.
-            let offset = SCNVector3(0, strike * 0.048 + Float(ribbonLift) * 0.038 + offsetY, -strike * 0.207)
-            pivot.position = offset
-            let pitch = tilt - 0.089 * strike
-            material.setValue(NSNumber(value: ink), forKey: "inkAmount")
-            material.setValue(NSValue(scnVector4: SCNVector4(yaw, pitch, -offset.y, Self.cameraDistance - offset.z)),
-                              forKey: "pose")
-            material.setValue(NSNumber(value: lens), forKey: "lensEnabled")
-            pivot.eulerAngles = SCNVector3(pitch, 0, 0)
-            // Ball spins cleanly around its local polar axis (Y)
-            ball.eulerAngles = SCNVector3(0, yaw, 0)
-            // R55 冲击时放大 5%。
-            let scale = 1 + 0.05 * max(0, strike)
-            ball.scale = SCNVector3(scale, scale, scale)
-        }
-        place(carriagePivot, ballNode, ballMaterial, yaw: yaw, tilt: tilt, offsetY: mainOffset, ink: visibleInk)
-        if let ghost {
-            ghost.pivot.isHidden = exchange == nil
-            if exchange != nil, let outgoing {
-                place(ghost.pivot, ghost.ball, ghost.material, yaw: outgoing.yaw, tilt: outgoing.tilt,
-                      offsetY: ghostOffset, ink: outgoing.ink)
-            }
-        }
-        lensEdgeView.isHidden = !showsLoupe || scnView.isHidden
-        SCNTransaction.commit()
-        scnView.setNeedsDisplay()
+        renderedLensEnabled = showsLoupe ? 1 : 0
+        renderedAmount = visibleInk
+        lensEdgeView.isHidden = !showsLoupe || metalView.isHidden
+        redraw()
+    }
+}
+
+extension SelectricElement: MTKViewDelegate {
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        view.setNeedsDisplay()
+    }
+
+    func draw(in view: MTKView) {
+        guard window != nil, view.drawableSize.width > 0, view.drawableSize.height > 0,
+              let drawable = view.currentDrawable,
+              let commandBuffer = TypeballRenderer.shared?.queue.makeCommandBuffer() else { return }
+        encode(into: drawable.texture, commandBuffer: commandBuffer)
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
     }
 }
 

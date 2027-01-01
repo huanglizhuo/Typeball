@@ -1,5 +1,5 @@
 import XCTest
-import SceneKit
+import Metal
 
 final class SelectricLayoutTests: XCTestCase {
     func testTypeballSoundFollowsRenderedContactAndRecoil() {
@@ -744,15 +744,50 @@ final class SelectricInkRenderingTests: XCTestCase {
         element.showsLoupe = true
         XCTAssertEqual(element.renderedLensEnabled, 1)
 
-        // 验证 SceneKit 实际渲染出画面（非空白）且密码框不选中任何字。
-        guard let scn = element.subviews.compactMap({ $0 as? SCNView }).first else {
-            XCTFail("Missing SCNView"); return
-        }
-        scn.setNeedsDisplay()
-        let img = scn.snapshot()
-        XCTAssertNotNil(img.cgImage)
+        // 密码框不选中任何字。
         element.secure = true
         XCTAssertEqual(element.renderedInk.slot, -1)
+    }
+
+    func testBallRendersAndInkLensAndSecondBallChangeThePicture() throws {
+        let renderer = try XCTUnwrap(TypeballRenderer.shared)
+        let side = 256
+        func pixels() throws -> [UInt8] {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: TypeballRenderer.colorFormat, width: side, height: side, mipmapped: false)
+            descriptor.usage = .renderTarget
+            let target = try XCTUnwrap(renderer.device.makeTexture(descriptor: descriptor))
+            let buffer = try XCTUnwrap(renderer.queue.makeCommandBuffer())
+            element.encode(into: target, commandBuffer: buffer)
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            XCTAssertNil(buffer.error)
+            var bytes = [UInt8](repeating: 0, count: side * side * 4)
+            target.getBytes(&bytes, bytesPerRow: side * 4,
+                            from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
+            return bytes
+        }
+        func covered(_ bytes: [UInt8]) -> Int { stride(from: 3, to: bytes.count, by: 4).filter { bytes[$0] > 0 }.count }
+
+        // 换球动画只在窗口里跑。
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.addSubview(element)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        element.setWheel(.lowercase, animated: false, at: clock)
+        element.preview("d", at: clock, duration: 0)
+        let plain = try pixels()
+        XCTAssertGreaterThan(covered(plain), side * side / 2, "球应铺满大半个视图")
+        element.finishPreview(commit: true, at: clock)
+        let inked = try pixels()
+        XCTAssertNotEqual(inked, plain, "墨色要进画面")
+        element.showsLoupe = false
+        XCTAssertNotEqual(try pixels(), inked, "放大镜要进画面")
+        let single = covered(try pixels())
+        element.setWheel(.numbers, animated: true, at: clock + 1)
+        element.advance(to: clock + 1 + SelectricMotion.exchangeDuration / 2)
+        XCTAssertEqual(element.ballOffsets.count, 2)
+        XCTAssertGreaterThan(covered(try pixels()), single, "离场球要画出来")
     }
 
     func testSecureFieldParksBallAndNeverShowsOrRestoresItsLastDie() {

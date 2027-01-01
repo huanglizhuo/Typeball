@@ -552,11 +552,11 @@ Android 的 `TypeballRenderer.kt` 已是同一颗球的无引擎版本，算式�
 | --- | --- |
 | 文件 | 新增 `iOS/MechanicalUI/TypeballRenderer.swift`、`iOS/MechanicalUI/Typeball.metal`；`SelectricElement.swift` 只留状态机和视图。`project.yml` 的 `MechanicalUI` 增加 `*.metal` |
 | 着色器库 | `device.makeDefaultLibrary(bundle: Bundle(for: SelectricElement.self))`。App、扩展、单元测试各自编译一份 |
-| 视图 | `MTKView`：`isPaused = true`、`enableSetNeedsDisplay = true`、透明底、`.bgra8Unorm_srgb`、4x MSAA、深度 `.memoryless`、`contentScaleFactor = displayScale × 2` |
+| 视图 | `MTKView`：`isPaused = true`、`enableSetNeedsDisplay = true`、透明底、`.bgra8Unorm_srgb`；视图自身单采样，4x MSAA 颜色与深度由渲染器自建，真机上 `.memoryless`；`contentScaleFactor = displayScale × 2` |
 | 相机 | 正交，半高 `cameraSpan / 2`，距离 8.22，近 0.5、远 20；Metal 的深度范围是 0…1 |
 | 每只球 | 位置 `(0, strike·0.048 + ribbonLift·0.038 + offsetY, −strike·0.207)`；先绕 X 转 `tilt − 0.089·strike`，再绕 Y 转 `yaw`；缩放 `1 + 0.05·max(0, strike)` |
 | `pose` | `(yaw, pitch, −offset.y, 8.22 − offset.z)` |
-| 顶点 | 法线与 `uv` 用 `centroid` 插值；背面剔除、深度测试的方向以现有画面为准 |
+| 顶点 | 法线与 `uv` 用默认插值，不用 `centroid`（SceneKit 原画面如此；用了逐像素比对不过）；背面剔除、深度测试的方向以现有画面为准 |
 | 贴图 | `satin`、`face`、`edge` 为 sRGB；`grain`、`*-occlusion` 为线性、带 mipmap |
 | 网格 | `.bin` 为 UInt32 顶点数 + 32 字节顶点（位置、法线、uv）+ UInt16 索引。优先把文件 `mmap` 后用 `makeBuffer(bytesNoCopy:)` 直接给 GPU，文件页不计入扩展的内存；做不到再复制 |
 | 共享 | 设备、命令队列、管线每个进程一份；网格和贴图跟随 `SelectricElement` 释放 |
@@ -882,3 +882,20 @@ T45、T46 已由用户确认，由 Sonnet 5.6 实现，各在一份独立的仓�
 - iOS `TypeballTests`（iPhone 17e 模拟器）460 项，0 失败。Android `:core:test` 235 项，0 失败；`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过。
 - iOS 横屏用临时测试离屏渲染看过 844×190 和 568×160（词、拼音、撤销、删除记录、各提示）：无重叠，未见接缝；568 宽时撤销按钮里的原文被截成很短。临时测试未提交。
 - 未验证：真实键盘扩展和真机画面；Android 界面测试；粘贴按钮（离屏渲染不出）。 合并后在 iPhone 17e 与 Pixel 9 Pro 模拟器的试打页横屏看过中英文候选：两侧各占一半，无重叠、无接缝。
+
+### 5.22 R65–R66（T45、T46，2027-01-02）
+
+- 起因：iPhone SE 上键盘扩展的内存上限是 77 MB。旧版一次打开峰值 61–65 MB，UIKit 在收起约 1 秒后才释放界面，快速重开时两套界面同时在，12 次里有 3 次被系统换回自带键盘。
+- 改了：收起时立即拆掉界面，再次出现时重建；字球由 SceneKit 改为自有 Metal 管线；后台只预载小写球，且不再与主线程各载一份。
+- iPhone SE 实测（开发签名，聚焦搜索连续快速开合，每版 12 次以上）：
+
+| | 旧版 | 只做 R65 | R65 + R66 |
+| --- | --- | --- | --- |
+| 换回系统键盘 | 12 次里 3 次 | 0 | 0 |
+| 单次打开峰值，平均（最高） | 61–65 MB | 57 MB（63） | 43 MB（48） |
+| 建界面到显示，平均 | 0.34–0.55 s | 0.43 s | 0.24 s |
+
+- 数字球、符号球第一次用到时载入约 20–25 ms。动画每帧 GPU 约 1.1 ms，按 60 帧跑。
+- 画面：12 个姿态、两种尺寸在模拟器上与 SceneKit 版逐像素比对，每通道平均差 ≤ 0.012/255，差值 > 8/255 的像素 ≤ 0.011%。真机截图看过小写、数字、符号球，以及键盘开着时切到后台再回来。
+- 测试：合并前两条分支各跑过一次 `TypeballTests`（468 项、465 项，0 失败）。合并后的整套按用户要求中途停止，已跑完的 334 项无失败；之后改的预载加锁只编译并在真机上跑过。`TypeballInputUITests` 没有跑。
+- 未验证：发布签名（TestFlight）下的快速重开；拆掉界面后组词的恢复；iPhone SE 以外的真机。

@@ -20,7 +20,7 @@ targetTemplates:
       - Shared/Core
       - Shared/UI
       # includes：wav 来源说明等非源码文件不进 bundle。
-      - { path: MechanicalUI, includes: ["*.swift"] }
+      - { path: MechanicalUI, includes: ["*.swift", "*.metal"] }
       - { path: KeyboardAudio, includes: ["*.swift"] }
       - { path: Vendor/NOTICES, type: folder, buildPhase: resources }
     dependencies:

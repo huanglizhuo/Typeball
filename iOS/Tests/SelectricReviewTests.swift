@@ -1,6 +1,5 @@
 import XCTest
 import UIKit
-import SceneKit
 
 final class SelectricReviewTests: XCTestCase {
     private func attachToWindow(_ element: SelectricElement) -> UIWindow {

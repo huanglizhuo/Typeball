@@ -1,5 +1,4 @@
 import CoreText
-import SceneKit
 import XCTest
 
 private final class ContractTouch: UITouch {
