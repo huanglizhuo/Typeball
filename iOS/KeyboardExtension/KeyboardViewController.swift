@@ -8,6 +8,10 @@ final class KeyboardViewController: UIInputViewController {
     private var container: TypistKeyboardContainerView!
     private var proxy: DocumentProxy!
 
+    // 键盘收起后 UIKit 仍强引用根视图（_UIInputViewContent），只释放控制器。
+    // 不摘下来，每唤起一次就多留一整套界面（约 22 MB），累积后扩展可能因内存超限被系统结束。
+    deinit { container?.removeFromSuperview() }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
