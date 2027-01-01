@@ -184,13 +184,16 @@ public final class TypistKeyboardController: NSObject {
         var cursorOffset = 0
         var movedCursor = false
         container.keyboardView.onCursorMode = { [weak self] active in
+            if active { self?.startCursorTrail() } else { self?.releaseCursorTrail() }
             cursorOffset = 0
             movedCursor = false
             self?.container?.candidateBar.showCursorMode(active)
         }
         container.keyboardView.onCursorStep = { [weak self] steps in
             guard let self else { return }
-            let moved = self.moveCursor(by: steps)
+            self.isSteppingCursor = true
+            defer { self.isSteppingCursor = false }
+            let moved = self.dragCursor(by: steps)
             guard moved != 0 else { return }
             if !movedCursor {
                 if !self.settings.ballHintSeen { self.settings.ballHintSeen = true }
@@ -198,9 +201,9 @@ public final class TypistKeyboardController: NSObject {
             }
             cursorOffset += moved
             self.textDidChange()
-            // R49 在 textDidChange 之后：自动大写可能刚换了球。
-            let context = self.proxy?.isSecureTextEntry == true ? nil : self.proxy?.contextBefore
-            self.container?.keyboardView.showCursorCharacter(context: context)
+            // R49 在 textDidChange 之后：自动大写可能刚换了球。没有记录就等系统回报（R62.5）。
+            if let before = self.cursorTrail?.before { self.showCursor(before) }
+            self.scheduleCursorSettle()
             self.container?.candidateBar.showCursorOffset(cursorOffset)
         }
         container.keyboardView.onKey = { [weak self] keyID in self?.handleKey(keyID) }
@@ -310,6 +313,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// MechanicalKeyboardView 抬起提交（onKey）。
     public func handleKey(_ keyID: String) {
+        dropCursorTrail()
         defer { showPage() }
         hideSwitchHint()
         if keyID == FunctionKeyID.language {
@@ -1023,6 +1027,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// typing：text 里不是由拼音转换来的部分（标点）。拼音字母在敲下时已经计过步。
     private func commitPinyin(_ text: String, typing: String = "") {
+        dropCursorTrail()
         pinyin?.reset()
         willPerformKey?("")
         isEditingCandidate = true
@@ -1200,6 +1205,7 @@ public final class TypistKeyboardController: NSObject {
 
     public func textDidChange() {
         guard !isEditingCandidate else { return }
+        let wheel = container?.keyboardView.ballWheel
         if undo != nil && !undoMatches { clearUndo() }
         if let pending = digitMark,
            proxy?.contextBefore != pending.context || proxy?.documentID != pending.document { digitMark = nil }
@@ -1214,6 +1220,113 @@ public final class TypistKeyboardController: NSObject {
            pinyin?.isComposing != true { column = 0 }
         refreshCandidates()
         attemptKeptCompositionRestore()
+        // 自己走格时调的（试打页在移动里同步回调）不算系统回报。
+        if !isSteppingCursor { followCursorReport(rewheeled: wheel != container?.keyboardView.ballWheel) }
+    }
+
+    // MARK: - 拖动光标（R62）
+
+    /// 系统移光标是异步的：拖动时按记下的前后文字取字。
+    private struct CursorTrail {
+        /// nil = 没有记录或已超出记录。
+        var before: String?
+        var after = ""
+        var stepped = false
+        var releasedAt: TimeInterval?
+        /// 字球上次指向的字，避免重复转动。
+        var shown: String?
+    }
+    private var cursorTrail: CursorTrail?
+    private var cursorSettleCancel: (() -> Void)?
+    private var isSteppingCursor = false
+
+    private func startCursorTrail() {
+        dropCursorTrail()
+        let before = proxy?.contextBefore
+        cursorTrail = CursorTrail(before: before, after: proxy?.contextAfter ?? "")
+    }
+
+    private func releaseCursorTrail() {
+        if cursorTrail?.stepped == true { cursorTrail?.releasedAt = nowProvider() } else { dropCursorTrail() }
+    }
+
+    private func dropCursorTrail() {
+        cursorSettleCancel?()
+        cursorSettleCancel = nil
+        cursorTrail = nil
+    }
+
+    private func dragCursor(by steps: Int) -> Int {
+        if cursorTrail == nil { cursorTrail = CursorTrail() }
+        guard var trail = cursorTrail, var before = trail.before else { return markStepped(moveCursor(by: steps)) }
+        var count = min(abs(steps), (steps < 0 ? before : trail.after).count)
+        if count == 0 {
+            // 记录走完了：系统给出确定的边界才算到头（UIKit 会截断上下文）。
+            let current = proxy?.contextBefore
+            if steps < 0 ? current == "" : current != nil && (proxy?.contextAfter ?? "").isEmpty { return 0 }
+            trail.before = nil
+            count = abs(steps)
+        } else if steps < 0 {
+            trail.after = before.suffix(count) + trail.after
+            before.removeLast(count)
+            trail.before = before
+        } else {
+            trail.before = before + trail.after.prefix(count)
+            trail.after.removeFirst(count)
+        }
+        cursorTrail = trail
+        let moved = steps < 0 ? -count : count
+        shiftCursor(by: moved, counting: moved)
+        return markStepped(moved)
+    }
+
+    private func markStepped(_ moved: Int) -> Int {
+        if moved != 0 {
+            cursorTrail?.stepped = true
+            cursorTrail?.releasedAt = nil
+        }
+        return moved
+    }
+
+    private func showCursor(_ context: String?, onlyIfChanged: Bool = false) {
+        let context = proxy?.isSecureTextEntry == true ? nil : context
+        let aim = SelectricInk.aim(before: context).map { "\($0.lit) \($0.scalar)" } ?? ""
+        if onlyIfChanged, aim == cursorTrail?.shown { return }
+        cursorTrail?.shown = aim
+        container?.keyboardView.showCursorCharacter(context: context)
+    }
+
+    private func scheduleCursorSettle() {
+        cursorSettleCancel?()
+        cursorSettleCancel = completionTicker(0.15) { [weak self] in self?.settleCursor() }
+    }
+
+    /// R62.3 读系统真实值校准。
+    private func settleCursor(rewheeled: Bool = false) {
+        cursorSettleCancel?()
+        cursorSettleCancel = nil
+        guard cursorTrail != nil, let before = proxy?.contextBefore else { return }
+        cursorTrail?.before = before
+        cursorTrail?.after = proxy?.contextAfter ?? ""
+        if before.isEmpty {
+            column = 0
+            if host == .keyboardExtension { container?.keyboardView.followCaret(0, animated: true) }
+        }
+        showCursor(before, onlyIfChanged: !rewheeled)
+    }
+
+    private func followCursorReport(rewheeled: Bool) {
+        guard let trail = cursorTrail else { return }
+        if let released = trail.releasedAt {
+            if nowProvider() - released > 1 { return dropCursorTrail() }
+            if cursorSettleCancel == nil { return settleCursor(rewheeled: rewheeled) }
+        }
+        if let before = trail.before {
+            // 拖动中不让回报改字；换了球才重新对准。
+            if rewheeled { showCursor(before) }
+        } else if let before = proxy?.contextBefore {
+            showCursor(before, onlyIfChanged: !rewheeled)
+        }
     }
 
     // MARK: - 字球计步（R34）
@@ -1224,6 +1337,7 @@ public final class TypistKeyboardController: NSObject {
     private var ballDocument: UUID?
 
     private func restartBall() {
+        dropCursorTrail()
         column = 0
         lastKnownContext = nil
     }
@@ -1238,6 +1352,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     private func insertText(_ text: String) {
+        dropCursorTrail()
         forgetUnknownContext()
         proxy?.insertText(text)
         if !text.isEmpty { KeyboardPerfTrace.shared.mark(.textCommit) }
@@ -1254,6 +1369,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 删之前就确认是空的没删到东西；删完确认是空的回到最左；否则退这么多格。
     private func deleteText(_ count: Int) {
+        dropCursorTrail()
         let empty = proxy?.contextBefore == ""
         for _ in 0..<count { proxy?.deleteBackward() }
         if empty { return }
@@ -1275,16 +1391,20 @@ public final class TypistKeyboardController: NSObject {
         let count = min(abs(steps), known?.count ?? abs(steps))
         // 按住字球或顶着边界拖动不算编辑，不清空撤销。
         guard count > 0 else { return 0 }
+        let moved = steps < 0 ? -count : count
+        shiftCursor(by: steps, counting: moved)
+        return moved
+    }
+
+    private func shiftCursor(by steps: Int, counting moved: Int) {
         clearUndo()
         automaticBoundary = nil
         spaceShortcut.reset()
         contactContext = nil
         digitMark = nil
-        let moved = steps < 0 ? -count : count
         proxy?.moveCursor(by: steps)
         step(moved)
         if steps < 0, proxy?.contextBefore == "" { column = 0 }
-        return moved
     }
 
     // MARK: - 候选
@@ -1603,6 +1723,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     private func restore(_ change: CandidateUndo) {
+        dropCursorTrail()
         stopCompletion()
         clearUndo()
         digitMark = nil
@@ -1668,6 +1789,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     private func handleKeyContact(_ keyID: String) {
+        dropCursorTrail()
         if keyID == FunctionKeyID.delete {
             resetDeleteRepeatHold()
             if !held.isEmpty { held.append(.deleteTouch) }
@@ -1713,6 +1835,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 键盘收起：停止声音（计划要求收起后无循环声）。
     public func keyboardWillDisappear() {
+        dropCursorTrail()
         hideSwitchHint()
         endWordDelete(commit: false)
         clipboardTimer?.invalidate()

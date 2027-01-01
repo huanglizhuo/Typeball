@@ -87,7 +87,7 @@ final class SelectricElement: UIView {
     /// 还没开始换的球（等色带离纸，或第三只球排队）。
     private(set) var pendingWheel: TypeWheel?
     /// 键盘页面的球；长按可暂时换走。
-    private var pageWheel: TypeWheel = .letters
+    private(set) var pageWheel: TypeWheel = .letters
     private var swapAt: CFTimeInterval = 0
     private var waitingForStrike = false
     private var waitingSince: CFTimeInterval = 0
@@ -537,14 +537,15 @@ final class SelectricElement: UIView {
         scnView.isHidden = ballNode.geometry == nil || assets.mesh == nil || scnView.device == nil
         fallback.isHidden = !scnView.isHidden
         let selected = ink.cell(on: wheel)
+        let lit = ink.lit(on: wheel)
         if let cell = selected ?? SelectricCharacterMap(wheel.home, on: wheel) {
             yaw = cell.yaw
             tilt = cell.tilt
             let striking = strikes.contains { $0.strength == 1 && $0.slot == cell.slot }
-            let printed = selected != nil && !awaitingStrike && !inkOnArrival && !striking
+            let printed = lit && !awaitingStrike && !inkOnArrival && !striking
             inkAmount = printed ? 1 : 0
             inkOnArrival = false
-            highlight(cell, inked: selected != nil, resetInk: false)
+            highlight(cell, inked: lit, resetInk: false)
         }
         applyTransforms()
     }
@@ -612,11 +613,12 @@ final class SelectricElement: UIView {
         let wheel = targetWheel
         let restored = ink.cell(on: wheel)
         guard let target = restored ?? SelectricCharacterMap(wheel.home, on: wheel) else { return }
-        hasSelection = restored != nil
+        let lit = ink.lit(on: wheel)
+        hasSelection = lit
         awaitingStrike = false
         let duration: CFTimeInterval = UIAccessibility.isReduceMotionEnabled ? 0 : 0.086
-        let deferred = aim(at: target, inked: restored != nil, now: now, duration: duration)
-        if restored != nil, !deferred, duration > 0 { inkOnArrival = true }
+        let deferred = aim(at: target, inked: lit, now: now, duration: duration)
+        if lit, !deferred, duration > 0 { inkOnArrival = true }
     }
 
     /// 返回字球是否有这个字。`duration` 为 nil 时按角距离算（R55），`speed` 是连打倍速。
