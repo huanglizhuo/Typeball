@@ -129,9 +129,6 @@ class KeyboardInputEngine {
         typedWhileHeld = false
     }
 
-    /** 长按退格的一次连删脉冲。返回需要删除的字符数。 */
-    fun handleDeleteRepeat(at: Double = currentTime()): Int = 1
-
     fun reset() {
         page = KeyboardPage.LETTERS
         shift = ShiftState.OFF

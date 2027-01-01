@@ -65,7 +65,6 @@ internal val String.isASCII get() = all { it.code < 128 }
 
 internal val String.isUppercase get() = this == uppercase() && this != lowercase()
 
-internal val String.isLowercase get() = this == lowercase() && this != uppercase()
 
 /** Number of leading graphemes the two strings share. */
 internal fun commonPrefixCount(a: String, b: String): Int =
