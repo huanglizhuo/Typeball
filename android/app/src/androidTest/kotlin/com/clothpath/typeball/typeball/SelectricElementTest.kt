@@ -162,7 +162,7 @@ class SelectricElementTest {
     }
 
     @Test
-    fun bareWheelSeparatesGunmetalFromNickelType() {
+    fun bareWheelSeparatesBlueSteelFromWarmType() {
         val element = add(0, 50, 120)
         main { element.showsLoupe = false }
         settle(element)
@@ -173,20 +173,19 @@ class SelectricElementTest {
 
         // Sample the type rows, excluding the cap. Check area, not exact texels,
         // so this also catches a build that overlays the neutral shared probes.
-        // R54.1: cool grey body, bright near-neutral type.
-        var body = 0
+        var steel = 0
         var nickel = 0
         for (y in image.height / 3 until image.height * 2 / 3) {
             for (x in image.width / 5 until image.width * 4 / 5) {
                 val pixel = image.getPixel(x, y)
                 val warmth = Color.red(pixel) - Color.blue(pixel)
-                if (warmth in -30..-8 && Color.green(pixel) in 60..200) body++
-                if (warmth in -4..12 && Color.red(pixel) >= 180) nickel++
+                if (warmth < -10) steel++
+                if (warmth > 10 && Color.red(pixel) > 120) nickel++
             }
         }
         val area = image.width * image.height / 5
-        assertTrue("body area: $body / $area", body > area / 3)
-        assertTrue("nickel area: $nickel / $area", nickel > area / 12)
+        assertTrue("steel area: $steel / $area", steel > area / 3)
+        assertTrue("nickel area: $nickel / $area", nickel > area / 16)
     }
 
     @Test
@@ -343,7 +342,7 @@ class SelectricElementTest {
         val e = add(0, 0, 100)
         main { e.setWheel(TypeWheel.LOWERCASE, false) }
 
-        // Lighting the die turns its nickel face ivory and nothing else, so the gain in warmth is the type.
+        // Lighting the die brightens its ivory face and nothing else, so the difference is the type.
         fun inkedRows(lens: Boolean): Int {
             main {
                 e.showsLoupe = lens
@@ -355,11 +354,11 @@ class SelectricElementTest {
             settle(e)
             val lit = bitmap(e)
             assertEquals(lens, e.shownFrame.lens)
-            fun warmth(pixel: Int) = Color.red(pixel) - Color.blue(pixel)
+            fun brightness(pixel: Int) = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3
             val half = lit.height / 4
             return (lit.height / 2 - half..lit.height / 2 + half).count { y ->
                 (lit.width / 2 - half..lit.width / 2 + half).any { x ->
-                    warmth(lit.getPixel(x, y)) - warmth(unlit.getPixel(x, y)) > 30
+                    brightness(lit.getPixel(x, y)) - brightness(unlit.getPixel(x, y)) > 30
                 }
             }
         }

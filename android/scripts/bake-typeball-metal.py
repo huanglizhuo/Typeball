@@ -29,45 +29,26 @@ def save(name, radiance):
     Image.fromarray(np.rint(255 * srgb).astype("uint8")).save(output / f"typeball-{name}.png")
 
 
-def ramp(a, b, v):
-    t = np.clip((v - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-def satin():
-    """Satin gunmetal (R54.1), in display sRGB. The lens magnifies s to t, so a
-    normal at s is lit as the sphere looks at t: the studio stays put behind it."""
-    s = np.minimum(np.hypot(x, y), 1)
-    t = s * (1 + (1 - s)**2 * (1 + s))
-    nx, ny = x * t / np.maximum(s, 1e-6), y * t / np.maximum(s, 1e-6)
-    nz = np.sqrt(np.maximum(0, 1 - nx*nx - ny*ny))
-    rx, ry = 2 * nz * nx, 2 * nz * ny  # the view ray mirrored in the surface
-    top = ramp(0.45, 0.98, ry)
-    side = ramp(0.70, 0.99, abs(rx)) * ramp(-0.7, 0.3, ry)
-    low = ramp(0.45, 0.98, -ry)
-    env = (0.36 + 0.16 * (ry * 0.5 + 0.5) + 0.42 * top + 0.30 * side)[..., None] * [0.95, 0.975, 1.0]
-    env = env + low[..., None] * np.multiply([1.0, 0.87, 0.70], 0.24)
-    core = 0.42 + 0.58 * ramp(0.10, 0.62, t)  # darker centre behind the ivory letter
-    color = env * np.array([0.70, 0.725, 0.745]) * core[..., None]
-    rim = (1 - nz)**2.6 * (0.42 + 0.58 * ramp(-0.6, 0.6, ny))
-    color += rim[..., None] * [0.62, 0.67, 0.72]
-    color *= (1 - 0.38 * ramp(0.35, 1.0, -ny))[..., None]
-    return np.clip(1.18 * color**0.94, 0, 1)
-
-
-Image.fromarray(np.rint(255 * satin()).astype("uint8")).save(output / "typeball-satin.png")
-
-
-rim = np.exp(-((z - 0.28) / 0.15)**2)[..., None]
+# Blue-black steel. A broad cool ceiling, a soft rectangular key above the
+# magnifier and warm light reflected from the lower carriage.
 sky = np.maximum(0, y)[..., None]
+rim = np.exp(-((z - 0.28) / 0.15)**2)[..., None]
+steel = [0.011, 0.018, 0.028] + sky * [0.041, 0.062, 0.084]
+steel += panel(-0.23, 0.48, 0.54, 0.44) * [0.124, 0.159, 0.184]
+steel += panel(-0.21, 0.49, 0.31, 0.26, 2.4) * [0.394, 0.416, 0.424]
+steel += panel(-0.84, 0.28, 0.12, 0.58) * [0.067, 0.077, 0.082]
+steel += panel(0.86, 0.16, 0.09, 0.39) * [0.048, 0.051, 0.050]
+steel += panel(0.14, -0.54, 0.65, 0.23) * [0.032, 0.026, 0.020]
+steel += rim * [0.041, 0.047, 0.052]
+save("satin", steel)
 
 # The type faces are lightly frosted. The polished cut on the very same
 # metal has narrower reflections and much darker gaps between them.
-nickel = np.array([1.0, 0.895, 0.752])  # the warm cuts around collar and dies
-face = 0.56 + panel(-0.24, 0.34, 0.43, 0.25) * 0.44
+nickel = np.array([1.0, 0.895, 0.752])
+face = 0.215 + panel(-0.24, 0.34, 0.43, 0.25) * 0.74
 face += panel(0.10, -0.47, 0.84, 0.24) * 0.18
 face += panel(-0.81, 0.19, 0.16, 0.73) * 0.12 + rim * 0.07
-save("face", face * np.array([1.0, 0.985, 0.95]))  # bright, nearly neutral nickel
+save("face", face * nickel + sky * [0.025, 0.035, 0.052])
 
 edge = 0.048 + panel(-0.27, 0.49, 0.43, 0.225, 3) * 0.88
 edge += panel(0.18, -0.58, 0.66, 0.135) * 0.31
