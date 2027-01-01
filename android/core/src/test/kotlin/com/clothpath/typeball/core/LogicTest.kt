@@ -259,25 +259,40 @@ class SelectricTest {
         assertTrue(SelectricMotion.escapement < SelectricMotion.rebound)
     }
 
+    /** R61: the plate sits between the opening and the first row, covers neither and blocks no touch. */
+    private data class Reference(val bed: SelectricLayout.Keybed, val bay: Float, val first: Float, val pitch: Float)
+
     @Test
-    fun engravingStaysClearOfTheLastRow() {
-        for ((w, screenH, safe) in listOf(
-            Triple(320f, 693f, 0f), Triple(390f, 844f, 34f), Triple(440f, 956f, 34f),
+    fun nameplateSitsInTheGapAndNeverBlocksATouch() {
+        fun check(bed: SelectricLayout.Keybed, expected: Boolean, name: String) {
+            val plate = bed.nameplate
+            assertEquals(name, expected, plate != null)
+            if (plate == null) return
+            assertTrue(name, plate.minY > bed.bay.maxY)
+            assertTrue(name, plate.maxY < bed.keys[0].minY)
+            assertTrue(name, bed.keys.filterNot { it.isEmpty }.none {
+                it.minX < plate.maxX && plate.minX < it.maxX && it.minY < plate.maxY && plate.minY < it.maxY
+            })
+            assertTrue(name, bed.hit(LayoutPoint(plate.midX, (plate.minY + plate.maxY) / 2)) in 0 until 10)
+        }
+        for ((phone, expected) in listOf(
+            Triple(320f, 568f, 0f) to false, Triple(360f, 780f, 34f) to false, Triple(375f, 667f, 0f) to false,
+            Triple(375f, 812f, 34f) to true, Triple(390f, 844f, 34f) to true, Triple(412f, 915f, 34f) to true,
+            Triple(430f, 932f, 34f) to true, Triple(440f, 956f, 34f) to true,
         )) {
+            val (w, screenH, safe) = phone
             val size = SelectricLayout(LayoutSize(w, SelectricLayout.phoneHeight(w, screenH) + safe), safe).bed.size
-            val bed = SelectricLayout.Keybed.forDisplay(size)
-            val last = bed.keys.filterNot { it.isEmpty }.maxOf { it.maxY }
-            val baseline = bed.engravingY
-            if (size.height - last >= 14) {
-                assertEquals(last + 11, baseline!!, 0.001f)
-                // 7.5 pt capitals are under 6 pt tall.
-                assertTrue(baseline - 6 > last)
-                assertTrue(baseline + 0.6f < size.height)
-            } else {
-                assertNull("width $w", baseline)
-            }
-            // The first row is still hit in the gap above it.
-            for (i in 4..5) assertEquals(i, bed.hit(LayoutPoint(bed.keys[i].midX, bed.keys[i].minY)))
+            check(SelectricLayout.Keybed.forDisplay(size), expected, "${w}x$screenH")
+        }
+        for ((host, expected) in listOf(
+            Triple(768f, 340f, 20f) to true, Triple(1024f, 360f, 20f) to true, Triple(1366f, 394f, 20f) to true,
+            Triple(844f, 190f, 12f) to false, Triple(568f, 160f, 0f) to false,
+        )) {
+            val (w, h, safe) = host
+            val size = SelectricLayout(LayoutSize(w, h), safe).displayed().bed.size
+            val bed = if (h < 215) SelectricLayout.Keybed.forDisplay(size, compactLandscape = true)
+                else SelectricLayout.Keybed.forDisplay(size)
+            check(bed, expected, "${w}x$h")
         }
     }
 
@@ -339,13 +354,15 @@ class SelectricTest {
             assertTrue(bed.keys[0].minY - bed.bay.height >= 3.5f * sy - 0.001f)
             val unit = min(bed.bay.height / 56, bed.bay.width / 368)
             assertTrue(unit >= 0.85f * min(sy, sx) - 0.0001f)
-            val maxPitch = ((64 + 4 * 53) * sy - (0.85f * min(sy, sx) * 56 + 3.5f * sy)) / 4
-            if (pitch < 53 - 0.0001f) {
+            val maxPitch = ((71 + 4 * 52.5f) * sy - (0.85f * min(sy, sx) * 56 + 3.5f * sy)) / 4
+            // R61：矮屏首行让位给行距 51。
+            val wanted = if (sy < 1) maxOf(51f, 52.5f * sy) else 52.5f * sy
+            if (pitch < wanted - 0.0001f) {
                 assertEquals("width $w", maxPitch, pitch, 0.001f)
             } else {
-                assertEquals(maxOf(53f, 53 * sy), pitch, 0.001f)
+                assertEquals(wanted, pitch, 0.001f)
             }
-            if (w == 390f) assertEquals(53f, pitch, 0.001f)
+            if (w == 390f) assertEquals(52.5f, pitch, 0.001f)
             for (fraction in listOf(-1f, 0f, 0.5f, 1f, 2f)) {
                 val c = bed.carriage(fraction)
                 val e = bed.elementFrame
@@ -381,13 +398,23 @@ class SelectricTest {
             // The lens, 0.56 of the ball radius, is never cut.
             assertTrue(0.56f * frame.width / SelectricLayout.Keybed.cameraSpan <= bed.bay.height / 2)
         }
-        // R60 on the 390 x 286 reference bed: opening 48, first row 56, pitch 55, keys 49.3, last bottom 270.3.
-        val reference = SelectricLayout.Keybed.forDisplay(LayoutSize(390f, 286f))
-        assertEquals(48f, reference.bay.height, 0.001f)
-        assertEquals(56f, reference.keys[0].minY, 0.001f)
-        for (r in 0 until 4) assertEquals(55f, reference.rows[r].height, 0.001f)
-        for (slot in listOf(0, 10, 19, 30)) assertEquals(49.3f, reference.keys[slot].height, 0.001f)
-        assertEquals(270.3f, reference.keys[31].maxY, 0.001f)
+        // R61 on the 390 x 286 reference bed: trimmed opening 48, first row 63, pitch 54.5, keys 45.5;
+        // untrimmed 56, 71, 52.5, 43.5. The last row ends at 272 in both.
+        for ((reference, bay, first, pitch) in listOf(
+            Reference(SelectricLayout.Keybed.forDisplay(LayoutSize(390f, 286f)), 48f, 63f, 54.5f),
+            Reference(SelectricLayout.Keybed(LayoutSize(390f, 286f)), 56f, 71f, 52.5f),
+        )) {
+            assertEquals(bay, reference.bay.height, 0.001f)
+            assertEquals(first, reference.keys[0].minY, 0.001f)
+            for (r in 0 until 4) assertEquals(pitch, reference.rows[r].height, 0.001f)
+            for (slot in listOf(0, 10, 19, 30)) assertEquals(pitch - 9, reference.keys[slot].height, 0.001f)
+            assertEquals(272f, reference.keys[31].maxY, 0.001f)
+            val plate = reference.nameplate!!
+            assertEquals(152f / 3, plate.width, 0.001f)
+            assertEquals(29f / 3, plate.height, 0.001f)
+            assertEquals(195f, plate.midX, 0.001f)
+            assertEquals((bay + first) / 2, (plate.minY + plate.maxY) / 2, 0.001f)
+        }
         for ((w, h, safe) in listOf(Triple(844f, 190f, 12f), Triple(768f, 340f, 20f), Triple(1366f, 394f, 20f))) {
             val size = SelectricLayout(LayoutSize(w, h), safe).bed.size
             val bed = SelectricLayout.Keybed.forDisplay(size)
@@ -432,7 +459,7 @@ class SelectricTest {
                 val bed = SelectricLayout.Keybed.forDisplay(size, side)
                 if (h <= 204f) {
                     assertTrue(bed.usesVerticalBands)
-                    assertNull(bed.engravingY)
+                    assertNull(bed.nameplate)
                     assertTrue(bed.keys[0].height > 43.9f * sy)
                     assertTrue(bed.bay.maxY < bed.keys[0].minY)
                     assertTrue(bed.keys[31].maxY <= size.height)
@@ -443,11 +470,11 @@ class SelectricTest {
                 assertEquals(368 * w / 390, bed.bay.width, 0.0001f)
                 assertEquals(56 * sy, bed.bay.height, 0.0001f)
                 for (r in 0 until 4) {
-                    assertEquals(53 * sy, bed.rows[r].height, 0.0001f)
+                    assertEquals(52.5f * sy, bed.rows[r].height, 0.0001f)
                     for (slot in bed.slotRanges[r]) {
                         if (bed.keys[slot].isEmpty) continue
-                        assertEquals((64 + r * 53) * sy, bed.keys[slot].minY, 0.0001f)
-                        assertEquals(47.3f * sy, bed.keys[slot].height, 0.0001f)
+                        assertEquals((71 + r * 52.5f) * sy, bed.keys[slot].minY, 0.0001f)
+                        assertEquals(43.5f * sy, bed.keys[slot].height, 0.0001f)
                     }
                 }
             }

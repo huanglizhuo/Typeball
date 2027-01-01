@@ -111,8 +111,8 @@ struct SelectricLayout: Equatable {
         private let columnPitch: CGFloat
         private let rowGap: CGFloat
         let usesVerticalBands: Bool
-        /// R60 底沿压印 `TYPEBALL` 的基线（键床坐标）；横屏或末行下不足 14 pt 时没有。
-        let engravingBaseline: CGFloat?
+        /// R61 `TYPEBALL` 小牌（键床坐标），在开口与首行正中；横屏或缝不足 12.2·sy 时没有。只是装饰。
+        let nameplate: CGRect?
 
         /// Keep the shared artwork geometry for exports. Phone views can use the compact housing.
         static func forDisplay(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9,
@@ -142,12 +142,12 @@ struct SelectricLayout: Equatable {
             slotRanges = Self.slotRanges(secondRowCount: self.secondRowCount)
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
-            var rowGap = 5.7 * sy
+            var rowGap = 9 * sy
             let portraitPhone = w > 0 && w < 600 && h > w * 0.5 && h < w * 1.05 && !compactLandscape
             var bayHeight = 56 * sy
-            // R60：裁矮后首行 56、行距 55；裁前首行低 8 pt、行距 53，末行位置相同。
-            var first = 64 * sy
-            let bottomSpace = (64 + 4 * 53) * sy
+            // R61：裁矮后首行 63、行距 54.5；裁前首行低 8 pt、行距 52.5，末行位置相同。
+            var first = 71 * sy
+            let bottomSpace = (71 + 4 * 52.5) * sy
             var scaleX = sx
             if compactLandscape {
                 // Phone landscape: capped horizontal scale so keys and rail stay proportionate.
@@ -157,7 +157,7 @@ struct SelectricLayout: Equatable {
             } else if portraitPhone && sy < 1 {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
-                let targetFirst = bottomSpace - 4 * 53
+                let targetFirst = min(71 * sy, bottomSpace - 4 * 51)
                 let minGap = 3.5 * sy
                 if targetFirst >= bayHeight + minGap {
                     first = targetFirst
@@ -189,7 +189,7 @@ struct SelectricLayout: Equatable {
                 pitch = (h - first) / 4
                 rowGap = min(3.5, pitch * 0.1)
             }
-            usesVerticalBands = tenSecondRow || abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 64 * sy) > 0.0001
+            usesVerticalBands = tenSecondRow || abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 71 * sy) > 0.0001
             // 底行槽 29 地球在视觉第 3 位，逗号在视觉第 2 位；宽度给插座位置，插座图不变。
             let weights: [[CGFloat]] = [
                 Array(repeating: 1, count: 10),
@@ -211,8 +211,11 @@ struct SelectricLayout: Equatable {
                 }
             }
             keys = faces
-            let lastBottom = first + 3 * pitch + pitch - rowGap
-            engravingBaseline = compactLandscape || h - lastBottom < 14 ? nil : lastBottom + 11
+            let plate = min(w / 390, sy)
+            let plateSize = CGSize(width: 152.0 / 3 * plate, height: 29.0 / 3 * plate)
+            nameplate = compactLandscape || first - bayHeight < 12.2 * sy - 0.0001 ? nil :
+                CGRect(x: (w - plateSize.width) / 2, y: (bayHeight + first - plateSize.height) / 2,
+                       width: plateSize.width, height: plateSize.height)
             rows = bands
             fullHeight = h
             columnPitch = column

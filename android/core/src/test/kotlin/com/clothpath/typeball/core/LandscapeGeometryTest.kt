@@ -27,7 +27,7 @@ class LandscapeGeometryTest {
             val layout = raw.displayed()
             val bed = SelectricLayout.Keybed.forDisplay(layout.bed.size, true, false, layout.landscapeCompact)
             assertTrue(bed.compactLandscape)
-            assertNull(bed.engravingY)
+            assertNull(bed.nameplate)
             assertTrue(bed.usesVerticalBands)
             // R49：机芯右缘对齐 P 键、等比不拉伸，左边是候选条，两者同排且不重叠。
             val slot = bed.candidateSlot

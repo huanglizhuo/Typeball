@@ -60,18 +60,20 @@ data class SelectricLayout(
         private val fullHeight: Float
         private val columnPitch: Float
         private val rowGap: Float
+        /** R61 `TYPEBALL` 小牌（键床坐标），在开口与首行正中；横屏或缝不足 12.2·sy 时没有。只是装饰。 */
+        val nameplate: LayoutRect?
 
         init {
             val w = max(0f, size.width)
             val h = max(0f, size.height)
             val sx = w / 390
             val sy = h / 286
-            var rowGap = 5.7f * sy
+            var rowGap = 9f * sy
             val portraitPhone = w > 0 && w < 600 && h > w * 0.5f && h < w * 1.05f && !compactLandscape
             var bayHeight = 56 * sy
-            // R60：裁矮后首行 56、行距 55；裁前首行低 8、行距 53，末行位置相同。
-            var first = 64 * sy
-            val bottomSpace = (64 + 4 * 53) * sy
+            // R61：裁矮后首行 63、行距 54.5；裁前首行低 8、行距 52.5，末行位置相同。
+            var first = 71 * sy
+            val bottomSpace = (71 + 4 * 52.5f) * sy
             var scaleX = sx
             if (compactLandscape) {
                 // Phone landscape: capped horizontal scale so keys and rail stay proportionate.
@@ -81,7 +83,7 @@ data class SelectricLayout(
             } else if (portraitPhone && sy < 1) {
                 // Keep the bottom row's face bottom and total bed height fixed. Spend the
                 // bay-to-row gap first, then bay height down to the 85% ball-scale limit.
-                val targetFirst = bottomSpace - 4 * 53
+                val targetFirst = min(71 * sy, bottomSpace - 4 * 51)
                 val minBayHeight = 0.85f * min(sy, sx) * 56
                 val minGap = 3.5f * sy
                 if (targetFirst >= bayHeight + minGap) {
@@ -114,7 +116,7 @@ data class SelectricLayout(
                 pitch = (h - first) / 4
                 rowGap = min(3.5f, pitch * 0.1f)
             }
-            usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 64 * sy) > 0.0001f
+            usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 71 * sy) > 0.0001f
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
             val slotRanges = listOf(
                 (0 until 10).toList(),
@@ -146,6 +148,11 @@ data class SelectricLayout(
                     x += width * column
                 }
             }
+            val plate = min(w / 390, sy)
+            val plateWidth = 152f / 3 * plate
+            val plateHeight = 29f / 3 * plate
+            nameplate = if (compactLandscape || first - bayHeight < 12.2f * sy - 0.001f) null else
+                LayoutRect((w - plateWidth) / 2, (bayHeight + first - plateHeight) / 2, plateWidth, plateHeight)
             keys = faces
             rows = bands
             fullHeight = h
@@ -165,13 +172,6 @@ data class SelectricLayout(
             return slotRanges[row].filter { !keys[it].isEmpty }
                 .minByOrNull { abs(keys[it].midX - point.x) - keys[it].width / 2 }
         }
-
-        /** R60 铭牌压印的基线（键床坐标）；横屏或末行下不足 14 时不画。 */
-        val engravingY: Float?
-            get() {
-                val last = keys[space].maxY
-                return if (compactLandscape || fullHeight - last < 14) null else last + 11
-            }
 
         /** 手指按住后越过原键命中格边界 8 dp 以内仍算原键。 */
         fun holds(slot: Int, point: LayoutPoint): Boolean {

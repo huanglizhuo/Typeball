@@ -1,4 +1,5 @@
 """素机壳（R52.6）：观察窗以下填成干净机身，候选条里烘焙的四方格和分隔线去掉。
+同一张图里的 TYPEBALL 小牌另裁成 nameplate.png（R61.1）。
 
 输入是固定的 git blob，可以反复运行，结果逐字节相同。改完接着跑 grade-dark.py。
 需要 Pillow 和 numpy。
@@ -8,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 art = Path(__file__).resolve().parents[1] / "MechanicalUI/selectric"
 BLOB = "3cbd9e1eb48585043d8e20d447dd05da75aa3342"
@@ -26,11 +27,22 @@ def blur(a, radius):
     return (total[n:] - total[:-n]) / n
 
 
+def nameplate(a):
+    """银边外缘是 x 509..660、y 297..326；去掉铭文上方一行纯底色，正好 152×29。圆角外透明。"""
+    plate = np.delete(a[297:327, 509:661], 4, axis=0)
+    h, w = plate.shape[:2]
+    mask = Image.new("L", (w * 8, h * 8), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w * 8 - 1, h * 8 - 1), radius=3 * 8, fill=255)
+    alpha = np.asarray(mask.resize((w, h), Image.BOX))
+    Image.fromarray(np.dstack([plate, alpha]).astype(np.uint8), "RGBA").save(art / "nameplate.png", optimize=True)
+
+
 def main():
     raw = subprocess.check_output(["git", "-C", str(art), "cat-file", "blob", BLOB])
     a = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB")).astype(float)
     h, w = a.shape[:2]
     assert (w, h) == (1170, 1260)
+    nameplate(a)
     out = a.copy()
     # 细颗粒取自图底部没有任何零件的一段，上下镜像平铺。
     plain = a[1000:1256]
