@@ -341,7 +341,7 @@ struct SelectricCharacterMap {
 /// Only the latest printable key carries ink. Switching wheels hides that
 /// selection until its wheel returns or a different character is struck.
 struct SelectricInk {
-    private var last: (wheel: TypeWheel, cell: SelectricCharacterMap)?
+    private var last: (wheel: TypeWheel, cell: SelectricCharacterMap, lit: Bool)?
 
     /// 按键 id 的字母是小写：letters 球敲大写，lowercase 球敲小写；其余字模精确区分大小写。
     mutating func select(_ key: String, on wheel: TypeWheel) -> SelectricCharacterMap? {
@@ -350,7 +350,7 @@ struct SelectricInk {
             cell = SelectricCharacterMap(key.uppercased(), on: wheel)
         }
         guard let cell else { return nil }
-        last = (wheel, cell)
+        last = (wheel, cell, true)
         return cell
     }
 
@@ -359,15 +359,22 @@ struct SelectricInk {
         last = nil
         guard let character = context?.last,
               let cell = SelectricCharacterMap(String(character), on: wheel) else { return nil }
-        last = (wheel, cell)
+        last = (wheel, cell, true)
         return cell
     }
 
-    /// R49 光标前最后一个字符在当前球上的字模；没有就换大小写再找，汉字按 `initial` 给的
+    /// R62.6 光标前最后一个可见字符；它后面还有空白就不点亮。
+    static func aim(before: String?) -> (scalar: Unicode.Scalar, lit: Bool)? {
+        guard let scalars = before?.unicodeScalars,
+              let index = scalars.lastIndex(where: { !$0.properties.isWhitespace }) else { return nil }
+        return (scalars[index], scalars.index(after: index) == scalars.endIndex)
+    }
+
+    /// R49 光标前最后一个可见字符在当前球上的字模；没有就换大小写再找，汉字按 `initial` 给的
     /// 拼音首字母找。都没有则清墨（球停归位），不为它换球。
     mutating func point(before: String?, on wheel: TypeWheel, initial: (Unicode.Scalar) -> Character?) -> SelectricCharacterMap? {
         last = nil
-        guard let before, let scalar = before.unicodeScalars.last else { return nil }
+        guard let (scalar, lit) = Self.aim(before: before) else { return nil }
         func find(_ text: String) -> SelectricCharacterMap? {
             if let cell = SelectricCharacterMap(text, on: wheel) { return cell }
             let upper = text.uppercased()
@@ -375,13 +382,16 @@ struct SelectricInk {
             return SelectricCharacterMap(alt, on: wheel)
         }
         guard let cell = find(String(scalar)) ?? initial(scalar).flatMap({ find(String($0)) }) else { return nil }
-        last = (wheel, cell)
+        last = (wheel, cell, lit)
         return cell
     }
 
     func cell(on wheel: TypeWheel) -> SelectricCharacterMap? {
         last?.wheel == wheel ? last?.cell : nil
     }
+
+    /// 选中的字要不要上墨（R62.6 空白后的字是灰的）。
+    func lit(on wheel: TypeWheel) -> Bool { last?.wheel == wheel && last?.lit == true }
 }
 
 enum SelectricSound: String, CaseIterable {

@@ -261,8 +261,9 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         for (strike in strikes) if (strike.start <= now) strike.inks = false
         val selected = ink.cell(wheel)
         val angles = selected ?: SelectricCharacterMap(wheel.home, wheel)
+        val lit = ink.lit(wheel)
         // A strike still to come brings the ink itself.
-        inkAmount = if (selected != null && !awaitingStrike && !inksOnArrival &&
+        inkAmount = if (lit && !awaitingStrike && !inksOnArrival &&
             strikes.none { it.inks && it.printing }
         ) 1f else 0f
         inksOnArrival = false
@@ -271,7 +272,7 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         if (angles == null) return
         yaw = angles.yaw
         tilt = angles.tilt
-        highlight(angles, selected != null)
+        highlight(angles, lit)
         if (from != null) {
             yaw = from.spin
             tilt = from.pitch
@@ -344,11 +345,12 @@ class SelectricElement(context: Context, art: String = Art.DIRECTORY) : FrameLay
         val wheel = pendingWheel ?: activeWheel
         val restored = ink.cell(wheel)
         val target = restored ?: SelectricCharacterMap(wheel.home, wheel) ?: return
-        hasSelection = restored != null
+        val lit = ink.lit(wheel)
+        hasSelection = lit
         awaitingStrike = false
         val duration = if (reduceMotion) 0.0 else 0.086
-        val deferred = aim(target, restored != null, at, duration)
-        if (restored != null && !deferred && duration > 0) inksOnArrival = true
+        val deferred = aim(target, lit, at, duration)
+        if (lit && !deferred && duration > 0) inksOnArrival = true
     }
 
     /**

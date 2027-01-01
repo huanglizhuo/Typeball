@@ -328,6 +328,7 @@ class SelectricCharacterMap private constructor(val row: Int, val column: Int, v
 /** Only the latest printable key on each wheel carries ink. */
 class SelectricInk {
     private var last: Pair<TypeWheel, SelectricCharacterMap>? = null
+    private var grey = false
 
     /** 按键 id 是小写字母；letters 球上敲对应的大写字模。 */
     fun find(key: String, wheel: TypeWheel): SelectricCharacterMap? {
@@ -338,6 +339,7 @@ class SelectricInk {
     fun select(key: String, wheel: TypeWheel): SelectricCharacterMap? {
         val cell = find(key, wheel) ?: return null
         last = wheel to cell
+        grey = false
         return cell
     }
 
@@ -347,25 +349,31 @@ class SelectricInk {
         val character = before?.lastGrapheme() ?: return null
         val cell = SelectricCharacterMap(character, wheel) ?: return null
         last = wheel to cell
+        grey = false
         return cell
     }
 
     /**
-     * R49 光标前最后一个字符在当前球上的字模；没有就换大小写再找，汉字按 [initial] 给的
+     * R49 光标前最后一个可见字符在当前球上的字模；R62.6 后面还有空白就不点亮。没有就换大小写再找，汉字按 [initial] 给的
      * 拼音首字母找。都没有则清墨（球停归位），不为它换球。
      */
     fun point(before: String?, wheel: TypeWheel, initial: (Int) -> Char?): SelectricCharacterMap? {
         last = null
-        if (before.isNullOrEmpty()) return null
-        val point = before.codePointBefore(before.length)
+        val visible = before?.trimEnd()
+        if (visible.isNullOrEmpty()) return null
+        val point = visible.codePointBefore(visible.length)
         fun find(text: String) = SelectricCharacterMap(text, wheel)
             ?: SelectricCharacterMap(if (text == text.uppercase()) text.lowercase() else text.uppercase(), wheel)
         val cell = find(String(Character.toChars(point))) ?: initial(point)?.let { find(it.toString()) } ?: return null
         last = wheel to cell
+        grey = visible.length < before.length
         return cell
     }
 
     fun cell(wheel: TypeWheel): SelectricCharacterMap? = last?.takeIf { it.first == wheel }?.second
+
+    /** 选中的字要不要上墨。 */
+    fun lit(wheel: TypeWheel): Boolean = cell(wheel) != null && !grey
 }
 
 enum class SelectricSound(val gain: Float) {

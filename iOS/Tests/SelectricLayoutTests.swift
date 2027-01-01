@@ -682,6 +682,19 @@ final class SelectricInkRenderingTests: XCTestCase {
         assertInk(t, 1)
     }
 
+    /// R62.6 光标前是空白：球转到前一个字但不点亮，换球再换回也一样。
+    func testCursorAfterWhitespaceAimsGrey() {
+        element.showCursorCharacter(context: "t", at: clock)
+        element.advance(to: clock + 1)
+        assertInk(t, 1)
+        element.showCursorCharacter(context: "th \n", at: clock + 2)
+        element.advance(to: clock + 3)
+        assertInk(-1, 0)
+        element.setWheel(.numbers, animated: false, at: clock + 4)
+        element.setWheel(.letters, animated: false, at: clock + 5)
+        assertInk(-1, 0)
+    }
+
     func testReturnClearsAndBackspaceBlackensWhenAimed() {
         type("t")
         element.select("return", at: clock, duration: 0.108)
@@ -1297,11 +1310,17 @@ final class SlidingWindowAlignmentTests: XCTestCase {
         XCTAssertEqual(glyph("d", .letters), "D")
         XCTAssertEqual(glyph("打"), "d")
         XCTAssertEqual(glyph("好，", .numbers), ",")
-        for rest in [nil, "", "a ", "a\n", "😀", "✓"] as [String?] {
+        for rest in [nil, "", " \n", "😀", "✓", "😀 "] as [String?] {
             XCTAssertNil(glyph(rest), rest ?? "nil")
             XCTAssertNil(ink.cell(on: .lowercase))
         }
+        // R62.6 空白后指向前一个可见字符，不点亮。
+        for rest in ["a ", "a\n"] {
+            XCTAssertEqual(glyph(rest), "a")
+            XCTAssertFalse(ink.lit(on: .lowercase))
+        }
         XCTAssertEqual(glyph("x"), "x")
+        XCTAssertTrue(ink.lit(on: .lowercase))
         XCTAssertEqual(ink.cell(on: .lowercase)?.glyph, "x")
     }
 

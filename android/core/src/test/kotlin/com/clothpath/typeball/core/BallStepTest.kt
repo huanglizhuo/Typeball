@@ -352,11 +352,17 @@ class BallStepTest {
         assertEquals("D", glyph("d", TypeWheel.LETTERS))
         assertEquals("d", glyph("打"))
         assertEquals(",", glyph("好，", TypeWheel.NUMBERS))
-        for (rest in listOf(null, "", "a ", "a\n", "😀", "✓")) {
+        for (rest in listOf(null, "", " \n", "😀", "✓", "😀 ")) {
             assertEquals(rest, null, glyph(rest))
             assertEquals(null, ink.cell(TypeWheel.LOWERCASE))
         }
+        // R62.6 空白后指向前一个可见字符，不点亮。
+        for (rest in listOf("a ", "a\n")) {
+            assertEquals("a", glyph(rest))
+            assertEquals(false, ink.lit(TypeWheel.LOWERCASE))
+        }
         glyph("x")
+        assertEquals(true, ink.lit(TypeWheel.LOWERCASE))
         assertEquals("x", ink.cell(TypeWheel.LOWERCASE)?.glyph)
     }
 

@@ -325,7 +325,13 @@ public final class MechanicalKeyboardView: UIView {
         startDisplayLink()
     }
 
+    /// 测试观察拖动时字球指向的文字（R62）。
+    var onCursorCharacter: ((String?) -> Void)?
+    /// 键帽要的那只球；自动大写会换它。
+    var ballWheel: TypeWheel { selectricElement.pageWheel }
+
     func showCursorCharacter(context: String?) {
+        onCursorCharacter?(context)
         selectricElement.showCursorCharacter(context: context, at: CACurrentMediaTime())
         startDisplayLink()
     }

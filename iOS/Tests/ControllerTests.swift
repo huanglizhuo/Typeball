@@ -887,3 +887,194 @@ final class BallStepTests: XCTestCase {
         XCTAssertEqual(calls, 0)
     }
 }
+
+/// R62 移动光标迟一步生效的宿主：测试送达时才改前后文字并回报。
+final class LateHost: TypistTextProxy {
+    var before: String?
+    var after: String?
+    var text: String { before ?? "" }
+    var autocapitalizationType: UITextAutocapitalizationType = .none
+    var keyboardType: UIKeyboardType = .default
+    var returnKeyType: UIReturnKeyType = .default
+    var autocorrectionType: UITextAutocorrectionType = .no
+    var documentID: UUID?
+    var secure = false
+    var isSecureTextEntry: Bool { secure }
+    var contextBefore: String? { before }
+    var contextAfter: String? { after }
+    private(set) var moves: [Int] = []
+
+    init(_ before: String?, _ after: String? = nil) { (self.before, self.after) = (before, after) }
+    func insertText(_ text: String) { before = (before ?? "") + text }
+    func deleteBackward() { if before?.isEmpty == false { before?.removeLast() } }
+    func moveCursor(by steps: Int) { moves.append(steps) }
+}
+
+final class BallDragTests: XCTestCase {
+    private let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 258))
+    private let ticker = ManualTicker()
+    private var controller: TypistKeyboardController!
+    private var host: LateHost!
+    /// 字球被指向的文字，一次一条。
+    private var shown: [String?] = []
+    private var now: TimeInterval = 0
+
+    override func tearDown() {
+        for key in ["clothtype.language", "clothtype.language.changedAt"] { UserDefaults.standard.removeObject(forKey: key) }
+        super.tearDown()
+    }
+
+    private func start(_ before: String?, _ after: String? = nil, capitalizing: Bool = false) {
+        KeyboardSettings().language = .english
+        host = LateHost(before, after)
+        if capitalizing { host.autocapitalizationType = .sentences }
+        controller = TypistKeyboardController(host: .keyboardExtension, pinyin: { $2(PinyinEngineTests.engine) })
+        controller.completionTicker = ticker.factory
+        controller.nowProvider = { [unowned self] in now }
+        controller.attach(container: container, proxy: host)
+        controller.setSoundEnabled(false)
+        controller.hapticFeedback = {}
+        container.keyboardView.onCursorCharacter = { [unowned self] in shown.append($0) }
+    }
+
+    private var view: MechanicalKeyboardView { container.keyboardView }
+    private func grab() { view.onCursorMode?(true) }
+    private func lift() { view.onCursorMode?(false) }
+    private func step(_ steps: Int) { view.onCursorStep?(steps) }
+    private func report(_ before: String?, _ after: String? = nil) {
+        (host.before, host.after) = (before, after)
+        controller.textDidChange()
+    }
+    private func rest() { ticker.advance(to: ticker.now + 0.15) }
+
+    func testEachStepShowsTheNewCharacterThoughTheHostIsStale() {
+        start("abcd")
+        grab()
+        step(-1); step(-1); step(1)
+        XCTAssertEqual(shown, ["abc", "ab", "abc"])
+        XCTAssertEqual(host.moves, [-1, -1, 1])
+    }
+
+    func testALateReportMidDragKeepsTheCharacter() {
+        start("abcd")
+        grab()
+        step(-1); step(-1)
+        report("abc", "d")
+        XCTAssertEqual(shown, ["abc", "ab"])
+    }
+
+    func testAfterReleaseTheHostValueWins() {
+        start("abcd")
+        grab()
+        step(-1)
+        lift()
+        host.before = "a"
+        rest()
+        XCTAssertEqual(shown, ["abc", "a"])
+        now = 0.5
+        report("")
+        XCTAssertEqual(shown, ["abc", "a", ""], "松手后 1 s 内的回报再校准")
+        now = 2
+        report("xyz")
+        XCTAssertEqual(shown.count, 3, "以后的回报不转字球")
+    }
+
+    func testAReportAfterAStaleSettleIsTakenThoughTheFingerRests() {
+        start("abcd")
+        grab()
+        step(-1)
+        rest() // 系统还没跟上。
+        report("ab", "cd")
+        XCTAssertEqual(shown.last, "ab")
+    }
+
+    func testAReportBeforeTheFirstStepOnlyRefreshesTheRecord() {
+        start("abcd")
+        grab()
+        report("xyz", "")
+        XCTAssertEqual(shown, [])
+        step(-1)
+        XCTAssertEqual(shown, ["xy"])
+    }
+
+    func testGrabbingAgainBeforeTheSettleKeepsTheRecord() {
+        start("abcd")
+        grab()
+        step(-1)
+        lift()
+        grab()
+        step(-1)
+        XCTAssertEqual(shown, ["abc", "ab"])
+    }
+
+    func testKeyContactCancelsTheSettle() {
+        start("abcd")
+        grab()
+        step(-1)
+        lift()
+        view.onKeyContact?("a")
+        host.before = "zz"
+        rest()
+        report("zz")
+        XCTAssertEqual(shown, ["abc"])
+    }
+
+    func testATouchWithoutAStepLeavesLaterReportsAlone() {
+        start("abcd")
+        grab()
+        lift()
+        report("ab", "cd")
+        XCTAssertEqual(shown, [])
+    }
+
+    func testATruncatedContextGoesOnPastTheRecord() {
+        start("ab", "")
+        grab()
+        step(-5)
+        host.before = "xyz" // 系统窗口之外还有字。
+        step(-3)
+        XCTAssertEqual(host.moves, [-2, -3])
+        XCTAssertEqual(shown, [""], "超出记录后等回报")
+        report("uvw")
+        XCTAssertEqual(shown, ["", "uvw"])
+    }
+
+    func testTheRealStartAndEndMoveNothing() {
+        start("a", nil)
+        grab()
+        step(1)
+        step(-1)
+        host.before = ""
+        step(-1)
+        XCTAssertEqual(host.moves, [-1])
+    }
+
+    func testAnUnknownContextWaitsForTheReport() {
+        start(nil) // 有选区。
+        grab()
+        step(-1)
+        XCTAssertEqual(shown, [])
+        report("ab", "c")
+        XCTAssertEqual(shown, ["ab"])
+    }
+
+    func testAPasswordFieldShowsNothing() {
+        start("abcd")
+        host.secure = true
+        grab()
+        step(-1)
+        rest()
+        XCTAssertEqual(Set(shown), [nil])
+    }
+
+    func testAutoShiftChangingTheWheelAimsAgain() {
+        start("Hi. Yo", "", capitalizing: true)
+        grab()
+        step(-2) // 句号和空格后：自动大写换球。
+        let before = shown.count
+        report("Hi. ", "Yo")
+        XCTAssertEqual(Array(shown.dropFirst(before)), ["Hi. "])
+        report("Hi. ", "Yo")
+        XCTAssertEqual(shown.count, before + 1, "没换球就不再对准")
+    }
+}
