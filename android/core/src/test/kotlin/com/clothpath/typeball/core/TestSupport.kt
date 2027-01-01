@@ -137,6 +137,20 @@ class FakeKeyboard : TypingKeyboardView {
     override var onLetterContact: ((String, String?) -> Unit)? = null
     override var onCursorMode: ((Boolean) -> Unit)? = null
     override var onCursorStep: ((Int) -> Unit)? = null
+    override var onEraseMode: ((Boolean) -> Unit)? = null
+    override var onEraseStep: ((Int) -> Unit)? = null
+    /** The view's half of R63: entered by a double tap, left only once. */
+    var erasing = false
+        private set
+    fun startErase() {
+        erasing = true
+        onEraseMode?.invoke(true)
+    }
+    override fun endErase() {
+        if (!erasing) return
+        erasing = false
+        onEraseMode?.invoke(false)
+    }
     override var onShiftHold: ((Boolean, Boolean) -> Unit)? = null
     override var onMechanism: ((SelectricSound) -> Unit)? = null
     override var onHoldReplace: ((String) -> Unit)? = null
@@ -183,6 +197,11 @@ class FakeContainer : TypingContainer {
     override val actions = SettingsActions()
     override var onSettingsTap: (() -> Unit)? = null
     var selection: String? = null
+    /** R63: what the strip shows of the delete mode; null outside it. */
+    var erased: Int? = null
+    override fun showEraseMode(deleted: Int) {
+        erased = deleted
+    }
     var selectionSteps = 0
     override fun showPaste(preview: String?, perform: () -> Unit) {
         undoTitle = "paste:$preview"

@@ -54,6 +54,7 @@ class MechanicalKeyboardView(context: Context) :
             val pageChanged = nextPage != currentPage
             currentPage = nextPage
             if (pageChanged) {
+                endErase()
                 for (stroke in activeStrokes) stroke.previews = false
             }
             // 大小写变化只换字球与键面：不动按住的手指、预览与键帽动作。
@@ -84,6 +85,15 @@ class MechanicalKeyboardView(context: Context) :
     override var onLetterContact: ((String, String?) -> Unit)? = null
     override var onCursorMode: ((Boolean) -> Unit)? = null
     override var onCursorStep: ((Int) -> Unit)? = null
+    /** R63 删除模式进出；模式里字球的每一步走 onEraseStep（负删、正放回），不走光标回调。 */
+    override var onEraseMode: ((Boolean) -> Unit)? = null
+    override var onEraseStep: ((Int) -> Unit)? = null
+    var isErasing = false
+        private set
+    internal var eraseIdleDelay = ERASE_IDLE_DELAY
+    /** 够格当第一下的那次单点抬起的时间（uptimeMillis）。 */
+    private var eraseTapAt: Long? = null
+    private val eraseIdle = Runnable { endErase() }
     override var confirmsAtImpact = false
     override var onHoldReplace: ((String) -> Unit)? = null
     override var onDeleteSlide: ((Int) -> Unit)? = null
@@ -292,6 +302,10 @@ class MechanicalKeyboardView(context: Context) :
         var dragStartFraction = 0f
         /** 越出滑轨端点的方向：-1 左、+1 右、0 在滑轨内；非 0 时按这里复用 holdTimer 做光标连步。 */
         var overdragDirection = 0
+        /** R63：这根手指在删字；进入模式的那一下；走过格。 */
+        var erases = false
+        var entersErase = false
+        var stepped = false
     }
 
     private val activeStrokes = ArrayList<KeyStroke>()
@@ -348,6 +362,7 @@ class MechanicalKeyboardView(context: Context) :
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (isVisible) return
+        endErase()
         for (stroke in activeStrokes) stroke.previews = false
         onPreviewsChanged?.invoke()
     }
@@ -481,6 +496,7 @@ class MechanicalKeyboardView(context: Context) :
         val stroke = KeyStroke(slot, FunctionKeyID.nextKeyboard)
         stroke.keyCommitted = true
         stroke.strikeFired = true
+        endErase()
         commitHeldStrokes(time)
         inputModeStroke = stroke
         activeStrokes.add(stroke)
@@ -495,6 +511,7 @@ class MechanicalKeyboardView(context: Context) :
 
     /** Fingers now down will type nothing. */
     fun cancelTouches() {
+        endErase()
         for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
     }
 
@@ -518,9 +535,11 @@ class MechanicalKeyboardView(context: Context) :
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 touchMoved(event.getPointerId(index), event.getX(index) / density, event.getY(index) / density, event.eventTime)
                 touchStrokes[event.getPointerId(index)]?.let { resolveHeldSymbol(it, event.eventTime) }
+                val ball = touchStrokes[event.getPointerId(index)]?.takeIf { it.keyID == BALL_KEY && it.inCursorMode }
                 touchEnded(event.getPointerId(index), cancelled = false)
+                ball?.let { ballLifted(it, event.eventTime) }
             }
-            MotionEvent.ACTION_CANCEL -> for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
+            MotionEvent.ACTION_CANCEL -> cancelTouches()
         }
         return true
     }
@@ -541,7 +560,7 @@ class MechanicalKeyboardView(context: Context) :
         commitHeldStrokes(time)
         if (typeballGrabRect().contains(LayoutPoint(x, y))) {
             // 拖拽球头移光标：不进 activeStrokes、不出预览也不击字，直接走光标步进管线。
-            val stroke = KeyStroke(0, "typeballCursor")
+            val stroke = KeyStroke(0, BALL_KEY)
             stroke.keyCommitted = true
             stroke.strikeFired = true
             stroke.inCursorMode = true
@@ -549,14 +568,31 @@ class MechanicalKeyboardView(context: Context) :
             stroke.dragStartX = x
             stroke.dragStartFraction = displayedCaretFraction
             stroke.lastCursorX = x
+            stroke.pressedAt = time
+            val alone = touchStrokes.isEmpty() && inputModeStroke == null
+            if (!alone) endErase()
+            // R63.1：单点抬起后 0.3 s 内再按，按下即进入。
+            stroke.entersErase = alone && !isErasing && eraseTapAt?.let { time - it <= ERASE_TAP_GAP } == true
+            eraseTapAt = null
+            stroke.erases = isErasing || stroke.entersErase
             touchStrokes[pointer] = stroke
             selectric.followDragFraction(displayedCaretFraction)
-            onCursorMode?.invoke(true)
+            if (!stroke.erases) {
+                onCursorMode?.invoke(true)
+                return
+            }
+            timers.removeCallbacks(eraseIdle)
+            if (stroke.entersErase) {
+                isErasing = true
+                selectric.erasing = true
+                onEraseMode?.invoke(true)
+            }
             return
         }
         val (slot, neighbor) = hitTestSlot(x, y) ?: return
         val key = flatKeys.getOrNull(slot) ?: return
         if (key.id == FunctionKeyID.nextKeyboard) return
+        endErase()
         val stroke = KeyStroke(slot, key.id)
         stroke.neighborID = neighbor
         stroke.lastCursorX = x
@@ -577,6 +613,8 @@ class MechanicalKeyboardView(context: Context) :
 
     private fun touchMoved(pointer: Int, x: Float, y: Float, time: Long) {
         val stroke = touchStrokes[pointer] ?: return
+        // 删除模式中途结束后，字球上的手指不再起作用。
+        if (stroke.erases && !stroke.inCursorMode) return
         if (stroke.inCursorMode) {
             val dx = x - stroke.lastCursorX
             stroke.lastCursorX = x
@@ -586,7 +624,7 @@ class MechanicalKeyboardView(context: Context) :
             val steps = round((stroke.cursorRemainder / CURSOR_STEP).toDouble()).toInt()
             if (steps != 0) {
                 stroke.cursorRemainder -= steps * CURSOR_STEP
-                onCursorStep?.invoke(steps)
+                ballStep(stroke, steps)
             }
             if (stroke.dragsTypeball) {
                 val keybed = selectric.keybed
@@ -657,11 +695,52 @@ class MechanicalKeyboardView(context: Context) :
         val cursor = stroke.inCursorMode
         if (cursor) {
             stroke.inCursorMode = false
-            onCursorMode?.invoke(false)
+            if (!stroke.erases) onCursorMode?.invoke(false)
         }
         val slid = stroke.slideWords >= 0
         if (slid) onDeleteSlideEnd?.invoke(!cancelled)
         releaseStroke(stroke, commit = !cancelled && !cursor && !slid && !stroke.repeatFired)
+    }
+
+    // MARK: R63 删除模式
+
+    /** 唯一的出口：玻璃窗边、计时器、按着的手指和控制器一起复原。 */
+    override fun endErase() {
+        eraseTapAt = null
+        if (!isErasing) return
+        isErasing = false
+        timers.removeCallbacks(eraseIdle)
+        // 还按着字球的手指到抬起前不再起作用。
+        for (stroke in touchStrokes.values) {
+            if (!stroke.erases) continue
+            cancelTimers(stroke)
+            stroke.inCursorMode = false
+            if (stroke.dragsTypeball) {
+                stroke.dragsTypeball = false
+                displayedCaretFraction = caretFraction
+                selectric.followCaret(caretFraction, animated = true)
+                if (selectric.isAnimating) startDisplayLink()
+            }
+        }
+        selectric.erasing = false
+        onEraseMode?.invoke(false)
+    }
+
+    private fun ballStep(stroke: KeyStroke, steps: Int) {
+        stroke.stepped = true
+        (if (stroke.erases) onEraseStep else onCursorStep)?.invoke(steps)
+    }
+
+    /** 字球上的手指抬起（未作废）：单点备作第一下；删除模式里决定退出还是等 3 s。 */
+    private fun ballLifted(stroke: KeyStroke, time: Long) {
+        val tap = !stroke.stepped && time - stroke.pressedAt <= ERASE_TAP_DURATION
+        if (!stroke.erases) {
+            if (tap && touchStrokes.isEmpty() && inputModeStroke == null) eraseTapAt = time
+            return
+        }
+        if (!isErasing) return
+        if (stroke.stepped || (tap && !stroke.entersErase)) endErase()
+        else timers.postDelayed(eraseIdle, eraseIdleDelay)
     }
 
     /** R29: true while this finger is selecting words; it then has no other use. */
@@ -840,8 +919,9 @@ class MechanicalKeyboardView(context: Context) :
         val repeat = object : Runnable {
             override fun run() {
                 if (stroke.released || !stroke.inCursorMode || stroke.overdragDirection == 0) return
-                onCursorStep?.invoke(stroke.overdragDirection)
-                timers.postDelayed(this, OVERDRAG_REPEAT_INTERVAL)
+                ballStep(stroke, stroke.overdragDirection)
+                // R63.4：删字用退格连删的节奏。
+                timers.postDelayed(this, if (stroke.erases) DELETE_REPEAT_INTERVAL else OVERDRAG_REPEAT_INTERVAL)
             }
         }
         stroke.holdTimer = repeat
@@ -1112,6 +1192,10 @@ class MechanicalKeyboardView(context: Context) :
         const val CURSOR_STEP = 12f
         const val OVERDRAG_REPEAT_DELAY = 260L
         const val OVERDRAG_REPEAT_INTERVAL = 50L
+        const val ERASE_TAP_DURATION = 250L
+        const val ERASE_TAP_GAP = 300L
+        const val ERASE_IDLE_DELAY = 3000L
+        const val BALL_KEY = "typeballCursor"
 
         fun pageName(rows: List<KeyRow>) = when (rows.firstOrNull()?.firstOrNull()?.id) {
             null, "q" -> KeyboardPage.LETTERS

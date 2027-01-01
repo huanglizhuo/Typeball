@@ -66,6 +66,11 @@ interface TypingKeyboardView {
     var onLetterContact: ((String, String?) -> Unit)?
     var onCursorMode: ((Boolean) -> Unit)?
     var onCursorStep: ((Int) -> Unit)?
+    /** R63: the double-tap delete mode on the ball, and its steps (negative deletes). */
+    var onEraseMode: ((Boolean) -> Unit)?
+    var onEraseStep: ((Int) -> Unit)?
+    /** R63.2: leaves the delete mode; nothing to do outside it. */
+    fun endErase() {}
     var onShiftHold: ((Boolean, Boolean) -> Unit)?
     /** R28: a letter already entered (at impact) was held on: [symbol] takes its place. */
     var onHoldReplace: ((String) -> Unit)?
@@ -161,6 +166,8 @@ interface TypingContainer {
     fun showDeleteSelection(text: String?, steps: Int = 0)
     fun showCursorMode(active: Boolean)
     fun showCursorOffset(offset: Int) {}
+    /** R63.8: the delete mode's hint, or its count; [showCursorMode] false gives the strip back. */
+    fun showEraseMode(deleted: Int) {}
     fun applyAppearance(settings: TypingSettings)
     fun setSettingsPanel(visible: Boolean)
     fun dismissSettingsPanel()

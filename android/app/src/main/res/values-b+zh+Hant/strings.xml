@@ -85,6 +85,8 @@
     <string name="undo_insert">撤销插入</string>
     <string name="undo_restore">恢复 %1$s</string>
     <string name="cursor_hint">左右滑动移动光标</string>
+    <string name="erase_hint">左滑删除 · 右滑恢复</string>
+    <string name="erase_count">⌫  %d</string>
     <string name="cursor_left">光标左移一字</string>
     <string name="cursor_right">光标右移一字</string>
     <string name="delete_count">×%1$d  → 取消</string>

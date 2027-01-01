@@ -869,6 +869,158 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), keys())
     }
 
+    // R63: the double tap on the ball.
+
+    private fun watchErase() = host.run {
+        keyboard.onEraseMode = { events.add("erase $it") }
+        keyboard.onEraseStep = { events.add("erase step $it") }
+    }
+
+    private fun ball(): Pair<Float, Float> {
+        val lens = keyboard.loupeBounds
+        val density = keyboard.resources.displayMetrics.density
+        return (lens.minX + lens.maxX) / 2 * density to (lens.minY + lens.maxY) / 2 * density
+    }
+
+    private fun tapBall() {
+        down(0, ball())
+        up(0)
+    }
+
+    private fun drag(pointer: Int, dp: Float) {
+        val (x, y) = points.getValue(pointer)
+        move(pointer, x + dp * keyboard.resources.displayMetrics.density to y)
+    }
+
+    private val erasing get() = events.filter { it.startsWith("erase") || it.startsWith("cursor") || it.startsWith("step") }
+
+    @Test
+    fun doubleTapThenDragInTheSamePressErases() {
+        watchErase()
+        tapBall()
+        events.clear()
+        down(0, ball())
+        drag(0, -36f)
+        up(0)
+        assertEquals(listOf("erase true", "erase step -3", "erase false"), erasing)
+    }
+
+    @Test
+    fun doubleTapLiftThenDragErases() {
+        watchErase()
+        tapBall()
+        tapBall()
+        assertTrue(keyboard.isErasing)
+        Thread.sleep(500)
+        events.clear()
+        down(0, ball())
+        drag(0, -24f)
+        drag(0, 12f)
+        up(0)
+        assertEquals(listOf("erase step -2", "erase step 1", "erase false"), erasing)
+    }
+
+    @Test
+    fun onlyAQuickStillAloneFirstTapArms() {
+        watchErase()
+        down(0, ball())
+        Thread.sleep(300)
+        up(0)
+        tapBall()
+        assertFalse("held too long", keyboard.isErasing)
+
+        Thread.sleep(400)
+        down(0, ball())
+        drag(0, -24f)
+        up(0)
+        tapBall()
+        assertFalse("dragged", keyboard.isErasing)
+
+        Thread.sleep(400)
+        tapBall()
+        Thread.sleep(350)
+        tapBall()
+        assertFalse("second tap late", keyboard.isErasing)
+
+        Thread.sleep(400)
+        tapBall()
+        down(0, center("a"))
+        up(0)
+        tapBall()
+        assertFalse("a key between", keyboard.isErasing)
+
+        Thread.sleep(400)
+        down(1, center("a"))
+        down(0, ball())
+        up(0)
+        up(1)
+        tapBall()
+        assertFalse("another finger", keyboard.isErasing)
+    }
+
+    @Test
+    fun eraseModeEndsAfterTheIdleTimeButNotUnderAFinger() {
+        watchErase()
+        host.run { keyboard.eraseIdleDelay = 100 }
+        tapBall()
+        down(0, ball())
+        host.idle(400)
+        assertTrue(keyboard.isErasing)
+        up(0)
+        host.idle(300)
+        assertFalse(keyboard.isErasing)
+    }
+
+    @Test
+    fun aSingleTapACancelAndAPageChangeEndEraseMode() {
+        watchErase()
+        tapBall()
+        tapBall()
+        tapBall()
+        assertFalse(keyboard.isErasing)
+
+        Thread.sleep(400)
+        tapBall()
+        tapBall()
+        host.run { keyboard.cancelTouches() }
+        assertFalse(keyboard.isErasing)
+
+        tapBall()
+        tapBall()
+        down(0, center(FunctionKeyID.numbers))
+        up(0)
+        assertFalse(keyboard.isErasing)
+    }
+
+    @Test
+    fun aKeyPressMidDragEndsEraseAndLeavesTheBallFingerDead() {
+        watchErase()
+        tapBall()
+        down(0, ball())
+        drag(0, -12f)
+        events.clear()
+        down(1, center("a"))
+        drag(0, -48f)
+        up(0)
+        up(1)
+        assertEquals(listOf("erase false"), erasing)
+        assertTrue("$events", "key a" in events)
+    }
+
+    @Test
+    fun heldPastTheEndErasesAtTheBackspaceRate() {
+        watchErase()
+        tapBall()
+        down(0, ball())
+        drag(0, -400f)
+        events.clear()
+        Thread.sleep(600)
+        host.idle()
+        val repeats = events.count { it == "erase step -1" }
+        assertTrue("$events", repeats in 2..5)
+        up(0)
+    }
+
     @Test
     fun loupeSwitchPreservesTheDieAndRespectsPasswordFields() {
         val settings = FakeSettings()
