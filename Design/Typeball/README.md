@@ -14,7 +14,7 @@
 
 ## 重新生成
 
-只在需要从头生成时使用以下命令。原始建模环境为 macOS、Blender 5.3 和系统 Rockwell 字体。执行会覆盖本目录的同名模型与渲染图，请先另存手动编辑的版本。
+只在需要从头生成时使用以下命令。原始建模环境为 macOS、Blender 5.3 和仓库内的 Zilla Slab SemiBold 字体（[fonts/](fonts)，SIL OFL 1.1）。执行会覆盖本目录的同名模型与渲染图，请先另存手动编辑的版本。
 
 ```sh
 uv run --python 3.11 --with fonttools,numpy,shapely,triangle outlines.py
@@ -70,12 +70,14 @@ cradle=Design/Typeball/Phone/Ivory/Cradle
 - SceneKit 使用实时球壳与当前字球凸字网格，按观察空间法线采样 sRGB 材质。颗粒和各球字模遮挡图按线性数据读取。只有当前字符的顶面着黑，换页时由 SelectricInk 保存选择。字球物理槽号为行号乘 14 加列号。
 - 每个网格文件先写入小端 UInt32 顶点数。每个顶点依次存放 8 个 Float32，前六项是坐标和法线，最后两项按用途存放字模槽号与相对高度，或面板的遮挡图坐标及材质标记。顶点之后是 UInt16 三角形索引。每个球的顶点数均小于 65536。改变几何时应同时检查 TypeWheel、镜头尺寸和布局测试。
 - 四个球的素材文件为 `typeball-<rawValue>.bin` 与 `typeball-<rawValue>-occlusion.png`（rawValue 为 `letters`、`lowercase`、`numbers`、`symbols`）。大写和数字沿用原有字模风格，符号与标点的字重和大小在各球间保持一致。
-- 小写 `a–z` 使用统一比例和共同基线，不逐字拉伸：取 Rockwell 原字比例（x 高 1051、大写高 1507、升部约 1530、降部约 -496，upem 2048），字高比例定为局部大写高 0.95，升部到降部整体跨度约为大写高的 1.34 倍（局部纵向约 ±0.64），不伸出面板也不碰相邻圈的字。宽度保持原字比例，仅 `m`、`w` 等超宽字横向收窄到上限 0.94。圆角只做小半径柔化，保留 `e`、`a`、`s`、`g` 内白、`i`、`j` 的点与双层 `g`。
-- 符号优先用 Rockwell 原字形按基线定位：引号、`°`、`™` 靠上，`,` `.` `_` `、` 靠下，`•` 居中，`© ®` 与 `™` 单独缩放到内字清晰可辨的大小。`∆` 用 Rockwell 希腊字母 `Δ` 的轮廓；Rockwell 没有的 `√ ✓ 、 「 」` 用与字重相称的直线/多边形绘制，不引入其他字体文件。
+- 字模取自 [Zilla Slab](https://github.com/google/fonts/tree/main/ofl/zillaslab) SemiBold，载入时缩放到大写高 1507 单位。数字、括号等用字体 `lnum` 特性的等高字形（默认是旧体数字）。字体文件只用于导出，不打进 App。
+- 大写与数字高 1，统一横向收窄到 0.88，超宽字上限 0.96，不逐字拉伸。
+- 小写 `a–z` 使用统一比例和共同基线：大写高定为局部 0.904，升部到降部整体跨度约 1.28（局部纵向约 ±0.64），不伸出面板也不碰相邻圈的字。宽度保持原字比例，仅超宽字横向收窄到上限 0.94。圆角只做小半径柔化，保留 `e`、`a`、`s`、`g` 内白与 `i`、`j` 的点。
+- 符号优先用字体原字形按基线定位：引号、`°`、`™` 靠上，`,` `.` `_` `、` 靠下，`•` 居中，`© ®` 与 `™` 单独缩放（`© ®` 另外加粗，否则细圈经不起倒角）。Zilla Slab 没有的 `、 「 」` 用与字重相称的直线绘制，不引入其他字体文件。
 
 ### 重新导出
 
-在仓库根目录按需运行以下命令。键帽与窗口需要 Blender 5.3。字球导出还使用 Xcode、uv 与 macOS Rockwell 字体。导出文件位于 `iOS/MechanicalUI/selectric`。
+在仓库根目录按需运行以下命令。键帽与窗口需要 Blender 5.3。字球导出还使用 Xcode 与 uv。导出文件位于 `iOS/MechanicalUI/selectric`。
 
 ```sh
 uv run --with numpy,scipy,opencv-python-headless Design/Typeball/icon_probe.py # 镍壳与凸字磨砂采样图（取自 App 图标）

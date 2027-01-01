@@ -120,7 +120,8 @@ final class SettingsDetailViewController: UIViewController {
                 WorkbenchStyle.paperCard([versionLabel, versionValue]),
                 WorkbenchStyle.paperCard([licenseTitle, summary, links], spacing: 12)
             ]
-            for notice in [("librime", String(localized: "librime 许可文本")), ("wanxiang", String(localized: "万象拼音许可文本"))] {
+            for notice in [("librime", String(localized: "librime 许可文本")), ("wanxiang", String(localized: "万象拼音许可文本")),
+                           ("zillaslab", "Zilla Slab · SIL OFL 1.1")] {
                 guard let text = noticeText(notice.0) else { continue }
                 let label = WorkbenchStyle.text(text, style: .caption1, size: 11, color: WorkbenchStyle.muted)
                 label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedSystemFont(ofSize: 11, weight: .regular), maximumPointSize: 15)
