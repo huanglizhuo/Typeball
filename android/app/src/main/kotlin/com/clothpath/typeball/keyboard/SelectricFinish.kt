@@ -67,7 +67,6 @@ internal class SelectricChassis(private val context: Context) {
     private val recess = RectF()
     private val recessPath = Path()
     private val recessShade = Paint()
-    private val bandTarget = RectF()
     private val srcSlice = Rect()
     private val dstSlice = RectF()
     fun setGeometry(metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {

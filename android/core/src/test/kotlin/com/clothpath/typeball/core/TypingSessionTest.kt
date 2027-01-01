@@ -351,7 +351,6 @@ class TypingSessionTest {
         val demoProxy = FakeProxy("hello world")
         val demo = TypingSession(TypingSession.Host.IN_APP_DEMO, demoSettings, sounds, scheduler)
         demo.attach(demoContainer, demoProxy)
-        assertFalse(demoContainer.keyboardView.confirmsAtImpact)
 
         demoContainer.keyboardView.onKeyContact!!(FunctionKeyID.delete)
         scheduler.advance(0.05)
@@ -871,15 +870,6 @@ class TypingSessionTest {
             press("n", "i", mark)
             assertEquals("你$symbol", proxy.text)
         }
-        // 试打页按住句号键长按出省略号：先落墨的句号被换成「……」。
-        val demo = TypingSession(TypingSession.Host.IN_APP_DEMO, settings, sounds, FakeScheduler(), null, PinyinEngine(FakeRime()))
-        val demoContainer = FakeContainer()
-        val demoProxy = FakeProxy()
-        demo.attach(demoContainer, demoProxy)
-        demoContainer.onKey!!("。")
-        assertEquals("。", demoProxy.text)
-        demoContainer.keyboardView.onHoldReplace!!("…")
-        assertEquals("……", demoProxy.text)
     }
 
     // 网址/邮箱输入框（R8）

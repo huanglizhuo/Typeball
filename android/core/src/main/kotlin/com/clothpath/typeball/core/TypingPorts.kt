@@ -58,7 +58,6 @@ interface KeyboardSounds {
 
 /** The members of MechanicalKeyboardView that the controller touches. */
 interface TypingKeyboardView {
-    var confirmsAtImpact: Boolean
     var onKeyContact: ((String) -> Unit)?
     /** A held key did its second thing (R24): a haptic tick, no sound. */
     var onLongPress: (() -> Unit)?
@@ -72,8 +71,6 @@ interface TypingKeyboardView {
     /** R63.2: leaves the delete mode; nothing to do outside it. */
     fun endErase() {}
     var onShiftHold: ((Boolean, Boolean) -> Unit)?
-    /** R28: a letter already entered (at impact) was held on: [symbol] takes its place. */
-    var onHoldReplace: ((String) -> Unit)?
     /** R29: ⌫ is being dragged left with this many words selected. */
     var onDeleteSlide: ((Int) -> Unit)?
     /** R29: the finger left; true deletes what is selected. */

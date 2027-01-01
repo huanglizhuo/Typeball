@@ -130,7 +130,6 @@ class FakeScheduler : Scheduler {
 }
 
 class FakeKeyboard : TypingKeyboardView {
-    override var confirmsAtImpact = false
     override var onKeyContact: ((String) -> Unit)? = null
     override var onLongPress: (() -> Unit)? = null
     override var onManualTouch: (() -> Unit)? = null
@@ -153,7 +152,6 @@ class FakeKeyboard : TypingKeyboardView {
     }
     override var onShiftHold: ((Boolean, Boolean) -> Unit)? = null
     override var onMechanism: ((SelectricSound) -> Unit)? = null
-    override var onHoldReplace: ((String) -> Unit)? = null
     override var onDeleteSlide: ((Int) -> Unit)? = null
     override var onDeleteSlideEnd: ((Boolean) -> Unit)? = null
     val animated = ArrayList<String>()

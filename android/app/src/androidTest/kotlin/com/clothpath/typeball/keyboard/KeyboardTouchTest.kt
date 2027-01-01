@@ -56,7 +56,6 @@ class KeyboardTouchTest {
             keyboard.onCursorMode = { events.add("cursor $it") }
             keyboard.onCursorStep = { events.add("step $it") }
             keyboard.onLongPress = { events.add("haptic") }
-            keyboard.onHoldReplace = { events.add("replace $it") }
             keyboard.onDeleteSlide = { events.add("select $it") }
             keyboard.onDeleteSlideEnd = { events.add("selectEnd $it") }
         }
@@ -1270,18 +1269,6 @@ class KeyboardTouchTest {
         assertEquals(emptyList<String>(), keys())
     }
 
-    /** R28.7: at impact the letter is in; the hold asks for it to be replaced, and the lift adds nothing. */
-    @Test
-    fun atImpactAHoldReplacesTheLetter() {
-        host.run { keyboard.confirmsAtImpact = true }
-        down(0, center("q"))
-        hold()
-        up(0)
-        settle()
-        assertEquals(listOf("q"), keys())
-        assertEquals(listOf("replace 1"), events.filter { it.startsWith("replace") })
-    }
-
     /** R28.9 and 10: the setting removes the hold and the second action. */
     @Test
     fun screenReadersGetTheSymbolAsASecondActionOnlyWhenOn() {
@@ -1380,22 +1367,6 @@ class KeyboardTouchTest {
         settle()
         assertEquals("selectEnd false", events.last { it.startsWith("select") })
         assertEquals(emptyList<String>(), keys())
-    }
-
-    @Test
-    fun confirmsAtImpactCommitsWhileHeld() {
-        host.run { keyboard.confirmsAtImpact = true }
-        down(0, center("q"))
-        val end = SystemClock.uptimeMillis() + 5_000
-        do host.idle(100) while (keys().isEmpty() && SystemClock.uptimeMillis() < end)
-        assertEquals(listOf("q"), keys())
-        // The commit fires at impact (depth 0.96); the cap is still travelling to its stop.
-        while (keyboard.strokeDepths != listOf("q" to 1f) && SystemClock.uptimeMillis() < end) host.idle(20)
-        assertEquals(listOf("q" to 1f), keyboard.strokeDepths)
-        up(0)
-        settle()
-        assertEquals(listOf("q"), keys())
-        assertEquals(emptyList<Pair<String, Float>>(), keyboard.strokeDepths)
     }
 
     /** 底行与换页：逗号在槽 32、地球在槽 29、句号在槽 33；槽 34 是第二排第十键。 */

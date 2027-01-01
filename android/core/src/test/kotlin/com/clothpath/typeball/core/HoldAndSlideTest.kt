@@ -62,14 +62,6 @@ class HoldAndSlideTest {
         assertEquals("你！", proxy.text)
         press("w", "o", KeyboardLayout.holdSymbols(InputLanguage.CHINESE).getValue("q"))
         assertTrue(proxy.text, proxy.text.endsWith("1"))
-
-        // 中文句号键长按出省略号，试打页把已落墨的句号换成「……」。
-        session = session(TypingSession.Host.IN_APP_DEMO)
-        start()
-        press("。")
-        assertEquals("。", proxy.text)
-        keyboard.onHoldReplace!!("…")
-        assertEquals("……", proxy.text)
     }
 
     /** R28.4: a one-shot Shift is left alone by a symbol, as for any non-letter on the letters page. */
@@ -78,24 +70,6 @@ class HoldAndSlideTest {
         start("x ")
         press(FunctionKeyID.shift, "1", "a")
         assertEquals("x 1A", proxy.text)
-    }
-
-    /** R28.7: the trial page has the letter already; the symbol takes its place. */
-    @Test
-    fun theTrialPageReplacesTheLetterWithTheSymbol() {
-        session = session(TypingSession.Host.IN_APP_DEMO)
-        start("hi ")
-        press(FunctionKeyID.shift, "q")
-        keyboard.onHoldReplace!!("1")
-        assertEquals("hi 1", proxy.text)
-        press("a")
-        assertEquals("Shift survives the replaced letter", "hi 1A", proxy.text)
-
-        settings.language = InputLanguage.CHINESE
-        start()
-        press("n", "i")
-        keyboard.onHoldReplace!!("8")
-        assertEquals("only the held letter goes", "n8", proxy.text)
     }
 
     @Test

@@ -105,31 +105,18 @@ internal class CandidateGridView(context: Context) : ListView(context) {
     /** Repacks all rows from [start], reusing cached column spans. */
     private fun packAll() {
         rows.clear()
-        if (width == 0) return
-        var row = ArrayList<Cell>()
-        rows.add(row)
-        var column = 0
-        for (i in start until candidates.size) {
-            val span = spanAt(i)
-            if (column + span > 5 && row.isNotEmpty()) {
-                row = ArrayList()
-                rows.add(row)
-                column = 0
-            }
-            row.add(Cell(i, column, span))
-            column += span
-        }
-        if (row.isEmpty()) rows.removeAt(rows.lastIndex)
+        packAppend(start)
     }
 
     /** Fills rows from the first candidate that is not in a full one. */
     private fun packAppend(fromIndex: Int) {
         if (width == 0) return
-        var row = rows.lastOrNull() ?: ArrayList<Cell>().also { rows.add(it) }
-        var column = row.lastOrNull()?.let { it.column + it.span } ?: 0
+        var row = rows.lastOrNull()
+        var column = row?.lastOrNull()?.let { it.column + it.span } ?: 0
         for (i in fromIndex until candidates.size) {
             val span = spanAt(i)
-            if (column + span > 5 && row.isNotEmpty()) {
+            // A row is made only for a cell: no candidates, no empty row.
+            if (row == null || (column + span > 5 && row.isNotEmpty())) {
                 row = ArrayList()
                 rows.add(row)
                 column = 0

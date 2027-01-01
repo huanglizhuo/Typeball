@@ -94,8 +94,6 @@ class MechanicalKeyboardView(context: Context) :
     /** 够格当第一下的那次单点抬起的时间（uptimeMillis）。 */
     private var eraseTapAt: Long? = null
     private val eraseIdle = Runnable { endErase() }
-    override var confirmsAtImpact = false
-    override var onHoldReplace: ((String) -> Unit)? = null
     override var onDeleteSlide: ((Int) -> Unit)? = null
     override var onDeleteSlideEnd: ((Boolean) -> Unit)? = null
 
@@ -758,17 +756,6 @@ class MechanicalKeyboardView(context: Context) :
         return true
     }
 
-    /** The ball strikes a held symbol if it carries it; the press has already sounded. */
-    private fun strikeSymbol(symbol: String) {
-        val at = mediaTime()
-        selectricElement.reach(symbol, at)
-        if (selectricElement.select(symbol, at = at)) {
-            selectric.prepareFeed(symbol)
-            selectricElement.strike(at = at)
-            startDisplayLink()
-        }
-    }
-
     private fun scheduleSymbol(stroke: KeyStroke, symbol: String) {
         stroke.holdSymbol = symbol
         val timer = Runnable {
@@ -780,9 +767,6 @@ class MechanicalKeyboardView(context: Context) :
                 selectricElement.reach(symbol, mediaTime())
                 selectricElement.preview(symbol, mediaTime())
                 startDisplayLink()
-            } else if (confirmsAtImpact) {
-                strikeSymbol(symbol)
-                onHoldReplace?.invoke(symbol)
             }
         }
         stroke.holdTimer = timer
@@ -1003,11 +987,6 @@ class MechanicalKeyboardView(context: Context) :
                     stroke.impact = null
                     it()
                 }
-                if (confirmsAtImpact && !stroke.isProgrammatic && !stroke.keyCommitted && !stroke.inCursorMode &&
-                    !stroke.repeatFired && stroke.keyID != FunctionKeyID.space && stroke.keyID != FunctionKeyID.delete
-                ) {
-                    commitKey(stroke)
-                }
                 if (stroke.isProgrammatic) {
                     stroke.released = true
                     stroke.target = 0f
@@ -1020,7 +999,9 @@ class MechanicalKeyboardView(context: Context) :
             it.released && if (spring) it.releaseOrigin != null && it.travelProgress >= 1 else it.depth <= 0.001f
         }
 
-        renderActiveMotion(now)
+        val slotDepths = HashMap<Int, Float>()
+        for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)
+        selectric.render(slotDepths, now)
         if (touchPendingFirstFrame) {
             touchPendingFirstFrame = false
             KeyboardPerfTrace.mark(KeyboardPerfEvent.KEY_DOWN_FIRST_FRAME)
@@ -1034,12 +1015,6 @@ class MechanicalKeyboardView(context: Context) :
             it.removeFrameCallback(frame)
             it.postFrameCallback(frame)
         }
-    }
-
-    private fun renderActiveMotion(now: Double) {
-        val slotDepths = HashMap<Int, Float>()
-        for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)
-        selectric.render(slotDepths, now)
     }
 
     /** Holds keys at [depth] of their travel; for tests and screenshots. */

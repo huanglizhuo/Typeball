@@ -82,12 +82,7 @@ class GuideActivity : WorkbenchActivity() {
                 getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
             }
         }
-        val bar = Toolbar(this).apply {
-            setNavigationIcon(R.drawable.ic_chevron_backward)
-            navigationIcon?.setTint(getColor(R.color.workbench_action))
-            navigationContentDescription = getString(R.string.back)
-            setNavigationOnClickListener { finish() }
-        }
+        val bar = Toolbar(this).also { addBackButton(it) }
         val bottom = object : LinearLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val side = max(dp(24), (MeasureSpec.getSize(widthMeasureSpec) - dp(560)) / 2)

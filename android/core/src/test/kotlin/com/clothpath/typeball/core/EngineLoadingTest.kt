@@ -34,7 +34,6 @@ class EngineLoadingTest {
         scheduler.advance(1.0)
         when {
             key == "repeat" -> session.handleDeleteRepeat()
-            key.startsWith("hold:") -> container.keyboardView.onHoldReplace!!(key.drop(5))
             else -> container.onKey!!(key)
         }
         scheduler.runBackground()
@@ -55,8 +54,6 @@ class EngineLoadingTest {
             "numbers 3 0 letters ， numbers letters a" to "30，",
             "numbers 3 0 letters ， delete letters a" to "30",
             "numbers 3 0 letters ， language a language" to "30,a",
-            "numbers 3 0 letters ， letters q hold:5" to "30,5",
-            "numbers 3 0 letters ， letters b hold:、" to "30，、",
         )) {
             start(ready = true)
             press(script)
@@ -207,7 +204,6 @@ class EngineLoadingTest {
             "n i numbers , letters h a o numbers . letters y i delete space",
             "n i numbers ' letters a p p return",
             "n i h a o delete delete delete space delete",
-            "h a o hold:, z hold:.",
             "n i space h a o space delete repeat repeat",
             "numbers . letters n i space space numbers 1 2 space",
             "n i shift h a o space",

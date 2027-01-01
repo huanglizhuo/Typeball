@@ -97,8 +97,6 @@ class TypingSession(
     private data class DigitMark(val mark: String, val full: String, val context: String, val document: UUID?)
 
     private var digitMark: DigitMark? = null
-    /** 刚按下的字母让数字后的标点改成了全角（R28.7 换符号时要改回来）。 */
-    private var widenedByLast: DigitMark? = null
 
     private var undo: CandidateUndo? = null
     /** R30.6 紧接着按 ⌫ 可以撤回的纠错；撤销按钮过期了也还在。 */
@@ -153,8 +151,6 @@ class TypingSession(
     /** R32: set while the paste button shows; marks its clip as dealt with. */
     private var pasteDone: (() -> Unit)? = null
     private var pasteExpiry: Cancellable? = null
-    /** R28.7: Shift and the automatic space as they were before the last letter. */
-    private var beforeLetter: Pair<Pair<ShiftState, Boolean>, Pair<String, UUID?>?>? = null
 
     /** R34：字球在行里的第几格（0…18），按自己的编辑计步，不再量正文；只有真实键盘用它。 */
     private var column = 0
@@ -173,8 +169,6 @@ class TypingSession(
         this.proxy = proxy
 
         val keyboard = container.keyboardView
-        // Manual input stays cancellable until lift in both hosts. Replay still uses impact.
-        keyboard.confirmsAtImpact = false
         container.actions.onAutoSpace = { settings.automaticWordSpace = it }
         container.actions.onAutoCorrect = {
             settings.autoCorrect = it
@@ -223,7 +217,6 @@ class TypingSession(
             vibrate()
         }
         keyboard.onLongPress = ::vibrate
-        keyboard.onHoldReplace = ::replaceLetter
         keyboard.onDeleteSlide = ::slideDelete
         keyboard.onDeleteSlideEnd = ::endSlide
         slide = null
@@ -345,16 +338,13 @@ class TypingSession(
     }
 
     private fun perform(keyID: String, tapped: Pair<String, String?>?) {
-        beforeLetter = if (keyID.length == 1 && KeyboardLayout.holdSymbols(language).containsKey(keyID)) {
-            engine.shiftSnapshot() to automaticBoundary
-        } else null
         val event = engine.handleKey(keyID, at = scheduler.now())
         val insertedFirst = event.insertedText?.firstOrNull()
         if (insertedFirst != null && (insertedFirst in 'a'..'z' || insertedFirst in 'A'..'Z')) lettersTyped += 1
         val neighbor = tapped?.takeIf { it.first == keyID }?.second?.first()
         // R41：改全角要赶在扣住、组词和上屏之前。
         if (event.deleteCount > 0) digitMark = null
-        widenedByLast = settleDigitMark(event.insertedText)
+        settleDigitMark(event.insertedText)
         if (isLoading && hold(event, keyID, neighbor)) {
             refreshKeys()
             return
@@ -453,34 +443,6 @@ class TypingSession(
         updateUndo(fix.insertText + " ")
         pendingCorrection = undo
         isEditingCandidate = false
-    }
-
-    /** R28.7: the trial page entered the letter at impact; the hold takes it back. */
-    private fun replaceLetter(symbol: String) {
-        val (shift, boundary) = beforeLetter ?: return
-        val composing = pinyin?.takeIf { it.isComposing }
-        if (held.isNotEmpty()) {
-            // 字母还扣着：删除也排进队里，长按的结果才和引擎早已就绪一样。
-            held.add(Held.Erase(1))
-        } else if (composing != null) {
-            composed(composing) { composing.deleteBackward() }
-        } else {
-            willPerformKey?.invoke(FunctionKeyID.delete)
-            isEditingCandidate = true
-            delete()
-            isEditingCandidate = false
-            didPerformKey?.invoke()
-        }
-        widenedByLast?.let {
-            // 换成的符号未必该让它变全角：先改回半角，由符号决定。
-            willPerformKey?.invoke("")
-            swapLast(it.mark)
-            didPerformKey?.invoke()
-            digitMark = it
-        }
-        automaticBoundary = boundary
-        if (engine.restoreShift(shift)) refreshKeys()
-        handleKey(symbol)
     }
 
     private fun holdShift(held: Boolean, slidToLetter: Boolean = false) {
@@ -772,17 +734,16 @@ class TypingSession(
         updateUndo(converted + mark)
     }
 
-    /** 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。返回改掉的记录。 */
-    private fun settleDigitMark(next: String?): DigitMark? {
-        val pending = digitMark ?: return null
-        val first = next?.firstOrNull() ?: return null
+    /** 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。 */
+    private fun settleDigitMark(next: String?) {
+        val pending = digitMark ?: return
+        val first = next?.firstOrNull() ?: return
         digitMark = null
-        val proxy = proxy ?: return null
+        val proxy = proxy ?: return
         if (first in '0'..'9' || first == ' ' || proxy.contextBefore != pending.context ||
             proxy.documentID != pending.document
-        ) return null
+        ) return
         swapLast(pending.full)
-        return pending
     }
 
     private fun rememberDigitMark(text: String?) {
@@ -864,7 +825,7 @@ class TypingSession(
 
     private sealed interface Held {
         class Key(val event: InputEvent, val id: String, val neighbor: Char?) : Held
-        /** 长按换符号、左滑删拼音：抹掉末尾这么多个字母。 */
+        /** 左滑删拼音：抹掉末尾这么多个字母。 */
         class Erase(val count: Int) : Held
         object DeleteTouch : Held
         class DeleteRepeat(val heldFor: Double) : Held
@@ -1051,6 +1012,14 @@ class TypingSession(
         )
     }
 
+    /** 正文被整段改动：自动空格、连按空格和落点记录作废。 */
+    private fun forgetTyping() {
+        automaticBoundary = null
+        spaceShortcut.reset()
+        contactContext = null
+        wordContacts.clear()
+    }
+
     private fun endSlide(delete: Boolean) {
         val done = slide ?: return
         slide = null
@@ -1068,10 +1037,7 @@ class TypingSession(
         isEditingCandidate = true
         delete(done.text.graphemeCount())
         isEditingCandidate = false
-        automaticBoundary = null
-        spaceShortcut.reset()
-        contactContext = null
-        wordContacts.clear()
+        forgetTyping()
         candidateContextSnapshot = null
         container?.keyboardView?.backspace(proxy.contextBefore)
         didPerformKey?.invoke()
@@ -1155,10 +1121,7 @@ class TypingSession(
             typed()
             clearUndo()
             keptComposition = null
-            automaticBoundary = null
-            spaceShortcut.reset()
-            contactContext = null
-            wordContacts.clear()
+            forgetTyping()
             digitMark = null
         }
         // 有选区或应用不给前文：退化为退格，不能放回（R63.5）。
@@ -1250,10 +1213,7 @@ class TypingSession(
         val readable = proxy.contextBefore != null
         insert(value)
         isEditingCandidate = false
-        automaticBoundary = null
-        spaceShortcut.reset()
-        contactContext = null
-        wordContacts.clear()
+        forgetTyping()
         candidateContextSnapshot = null
         syncAutoShift()
         refreshCandidates()
@@ -1265,9 +1225,7 @@ class TypingSession(
     }
 
     private fun deleteRepeatCount(before: String?, wordMode: Boolean): Int {
-        if (before == null) return 1
-        if (before.isEmpty()) return 1
-        if (!wordMode) return 1
+        if (before.isNullOrEmpty() || !wordMode) return 1
         if (before.lastGrapheme()!!.isNewline) return 1
         val lastNewline = before.indexOfLast { it.toString().isNewline }
         val line = if (lastNewline >= 0) before.substring(lastNewline + 1) else before
