@@ -67,8 +67,6 @@ public final class MechanicalKeyboardView: UIView {
         set { selectric.compactLandscape = newValue }
     }
     var onSymbolHold: (() -> Void)?
-    /// 试打页的字母触底时就已上屏，长按到时间要把它换成符号。
-    var onSymbolReplace: ((String) -> Void)?
     /// R29 在 ⌫ 上左滑：选中几个词；结束时删掉（true）或放弃。
     var onWordDelete: ((Int) -> Void)?
     var onWordDeleteEnd: ((Bool) -> Void)?
@@ -93,7 +91,6 @@ public final class MechanicalKeyboardView: UIView {
         didSet { rebuildAccessibilityElements() }
     }
 
-    public var confirmsAtImpact = false
     public let inputModeButton = UIButton(type: .custom)
 
     private var sideKey = SelectricSideKey.globe
@@ -232,6 +229,15 @@ public final class MechanicalKeyboardView: UIView {
             self.keyID = keyID
             self.ballKey = ballKey ?? keyID
         }
+
+        func cancelTimers() {
+            repeatTimer?.invalidate()
+            repeatTimer = nil
+            cursorTimer?.invalidate()
+            cursorTimer = nil
+            holdTimer?.invalidate()
+            holdTimer = nil
+        }
     }
 
     private var activeStrokes: [KeyStroke] = []
@@ -286,11 +292,7 @@ public final class MechanicalKeyboardView: UIView {
 
     deinit {
         displayLink?.invalidate()
-        for s in activeStrokes {
-            s.repeatTimer?.invalidate()
-            s.cursorTimer?.invalidate()
-            s.holdTimer?.invalidate()
-        }
+        for stroke in activeStrokes { stroke.cancelTimers() }
     }
 
     // MARK: - Layout
@@ -549,7 +551,7 @@ public final class MechanicalKeyboardView: UIView {
         eraseIdleTimer = nil
         // 还按着字球的手指到抬起前不再起作用。
         for stroke in touchStrokes.values where stroke.erases {
-            cancelTimers(stroke)
+            stroke.cancelTimers()
             stroke.inCursorMode = false
             if stroke.dragsTypeball {
                 stroke.dragsTypeball = false
@@ -691,7 +693,7 @@ public final class MechanicalKeyboardView: UIView {
                     ballStep(stroke, steps)
                 }
                 if stroke.dragsTypeball {
-                    let track = max(1, selectric.layout.carriage(at: 1).midX - selectric.layout.carriage(at: 0).midX)
+                    let track = max(1, railTrack)
                     let raw = stroke.dragStartFraction + (pt.x - stroke.dragStartX) / track
                     // R48 行程由滑动玻璃窗定：端点硬停；越过端点按住仍继续移动光标。
                     moveCarriageWithFinger(raw)
@@ -708,7 +710,7 @@ public final class MechanicalKeyboardView: UIView {
                let face = slotRect(at: stroke.slot) {
                 let past = face.minX - Self.wordDeleteSlop - pt.x
                 if past > 0, !stroke.keyCommitted {
-                    cancelTimers(stroke)
+                    stroke.cancelTimers()
                     stroke.keyCommitted = true
                     stroke.wordDelete = 0
                 }
@@ -813,15 +815,6 @@ public final class MechanicalKeyboardView: UIView {
         onShiftHold?(true, false)
     }
 
-    private func cancelTimers(_ stroke: KeyStroke) {
-        stroke.repeatTimer?.invalidate()
-        stroke.repeatTimer = nil
-        stroke.cursorTimer?.invalidate()
-        stroke.cursorTimer = nil
-        stroke.holdTimer?.invalidate()
-        stroke.holdTimer = nil
-    }
-
     private func endWordDelete(_ stroke: KeyStroke, commit: Bool) {
         guard stroke.wordDelete != nil else { return }
         stroke.wordDelete = nil
@@ -846,9 +839,6 @@ public final class MechanicalKeyboardView: UIView {
                 selectricElement.preview(symbol, at: CACurrentMediaTime(), anyWheel: true)
                 stroke.symbol = symbol
                 startDisplayLink()
-            } else if confirmsAtImpact {
-                strikeSymbol(symbol)
-                onSymbolReplace?(symbol)
             }
         }
     }
@@ -870,7 +860,7 @@ public final class MechanicalKeyboardView: UIView {
             stroke.slidable = false
             endWordDelete(stroke, commit: false)
             if stroke.inCursorMode || stroke.repeatFired { continue }
-            cancelTimers(stroke)
+            stroke.cancelTimers()
             if stroke.keyCommitted { continue }
             dropEarlySymbol(stroke, at: time)
             if !stroke.strikeFired { fireStrike(stroke, at: CACurrentMediaTime()) }
@@ -879,7 +869,7 @@ public final class MechanicalKeyboardView: UIView {
     }
 
     private func releaseStroke(_ stroke: KeyStroke, commit: Bool, slidToLetter: Bool = false) {
-        cancelTimers(stroke)
+        stroke.cancelTimers()
         endWordDelete(stroke, commit: commit)
         hideKeyPreview(stroke)
         stroke.released = true
@@ -1022,11 +1012,6 @@ public final class MechanicalKeyboardView: UIView {
                     stroke.impact = nil
                     impact()
                 }
-                if confirmsAtImpact, !stroke.isProgrammatic, !stroke.keyCommitted,
-                   !stroke.inCursorMode, !stroke.repeatFired, stroke.keyID != FunctionKeyID.space,
-                   stroke.keyID != FunctionKeyID.delete {
-                    commitKey(stroke)
-                }
                 if stroke.isProgrammatic {
                     stroke.released = true
                     stroke.target = 0
@@ -1041,7 +1026,7 @@ public final class MechanicalKeyboardView: UIView {
             return stroke.depth <= 0.001
         }
 
-        renderActiveMotion(at: now)
+        selectric.render(depths: Dictionary(activeStrokes.map { ($0.slot, $0.depth) }, uniquingKeysWith: max), at: now)
         if touchPendingFirstFrame {
             touchPendingFirstFrame = false
             KeyboardPerfTrace.shared.mark(.keyDownFirstFrame)
@@ -1053,12 +1038,6 @@ public final class MechanicalKeyboardView: UIView {
         if !traveling && !selectric.isAnimating {
             stopDisplayLink()
         }
-    }
-
-    // MARK: - Visual Motion Rendering
-
-    private func renderActiveMotion(at now: CFTimeInterval) {
-        selectric.render(depths: Dictionary(activeStrokes.map { ($0.slot, $0.depth) }, uniquingKeysWith: max), at: now)
     }
 
     // MARK: - Accessibility
@@ -1095,22 +1074,8 @@ public final class MechanicalKeyboardView: UIView {
             case FunctionKeyID.space:
                 elem.accessibilityLabel = String(localized: "空格")
                 elem.accessibilityCustomActions = [
-                    UIAccessibilityCustomAction(name: String(localized: "光标左移一字")) { [weak self] _ in
-                        guard let self else { return false }
-                        self.onManualTouch?()
-                        self.onCursorMode?(true)
-                        self.onCursorStep?(-1)
-                        self.onCursorMode?(false)
-                        return true
-                    },
-                    UIAccessibilityCustomAction(name: String(localized: "光标右移一字")) { [weak self] _ in
-                        guard let self else { return false }
-                        self.onManualTouch?()
-                        self.onCursorMode?(true)
-                        self.onCursorStep?(1)
-                        self.onCursorMode?(false)
-                        return true
-                    }
+                    cursorAction(String(localized: "光标左移一字"), step: -1),
+                    cursorAction(String(localized: "光标右移一字"), step: 1)
                 ]
             case FunctionKeyID.numbers: elem.accessibilityLabel = String(localized: "数字")
             case FunctionKeyID.letters: elem.accessibilityLabel = String(localized: "字母")
@@ -1143,6 +1108,17 @@ public final class MechanicalKeyboardView: UIView {
             elements.append(elem)
         }
         accessibilityElements = elements
+    }
+
+    private func cursorAction(_ name: String, step: Int) -> UIAccessibilityCustomAction {
+        UIAccessibilityCustomAction(name: name) { [weak self] _ in
+            guard let self else { return false }
+            self.onManualTouch?()
+            self.onCursorMode?(true)
+            self.onCursorStep?(step)
+            self.onCursorMode?(false)
+            return true
+        }
     }
 
     // MARK: - Helpers

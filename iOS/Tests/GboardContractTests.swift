@@ -652,43 +652,4 @@ final class GboardContractTests: XCTestCase {
         XCTAssertTrue(kv.rows[3].contains { $0.id == "，" })
     }
 
-    func testPunctuationHoldDuringPinyinReplacesOnlyMark() throws {
-        let engine = try XCTUnwrap(PinyinEngineTests.engine)
-        engine.configure(learns: true, fuzzy: [])
-        engine.reset()
-        defer { engine.reset() }
-        func makeTrial() -> (TypistKeyboardController, TypistKeyboardContainerView, TextBuffer) {
-            let suite = "phold.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suite)!
-            var settings = KeyboardSettings(local: defaults, shared: nil)
-            settings.language = .chinese
-            settings.holdForSymbols = true
-            settings.setSoundEnabled(false)
-            settings.hapticsEnabled = false
-            let proxy = TextBuffer()
-            proxy.autocapitalizationType = .none
-            let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 390, height: 324))
-            let controller = TypistKeyboardController(host: .inAppDemo, settings: settings) { _, _, done in done(engine) }
-            controller.attach(container: container, proxy: proxy)
-            container.layoutIfNeeded()
-            return (controller, container, proxy)
-        }
-        func tap(_ id: String, on controller: TypistKeyboardController) { controller.handleKey(id) }
-        let (c1, _, p1) = makeTrial()
-        for ch in "ni" { tap(String(ch), on: c1) }
-        tap("。", on: c1)
-        engine.reset()
-        // 短按结果应是 首选。；长按 。 换成 … 时只替换末尾标点得到 首选……。
-        XCTAssertTrue(p1.text.hasSuffix("。") && p1.text.count >= 2, "expected candidate + 。, got \(p1.text)")
-        let expected = String(p1.text.dropLast()) + "……"
-
-        let (c2, container2, p2) = makeTrial()
-        for ch in "ni" { container2.keyboardView.onKey?(String(ch)) }
-        container2.keyboardView.onKey?("。")
-        container2.keyboardView.onSymbolReplace?("…")
-        XCTAssertEqual(p2.text, expected)
-        XCTAssertTrue(p2.text.hasSuffix("……"))
-        withExtendedLifetime(c2) {}
-    }
-
 }

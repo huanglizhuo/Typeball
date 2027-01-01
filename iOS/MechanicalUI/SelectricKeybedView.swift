@@ -114,7 +114,6 @@ final class SelectricKeybedView: UIView {
             let item = labels.indices.contains(i) ? labels[i] : (id: FunctionKeyID.language, label: "英")
             caps[i].configure(id: item.id, legend: item.label, hint: hints[item.id])
         }
-        caps[SelectricLayout.Keybed.extraRow1Key].isHidden = secondRowCount != 10
     }
 
     override func layoutSubviews() {
@@ -200,11 +199,7 @@ final class SelectricKeybedView: UIView {
             move = (fraction, target, max(now + 0.032, earliest ?? now), cue)
             feed = nil
         } else {
-            move = nil
-            feed = nil
-            fraction = target
-            carriage.frame = carriageRect(at: target)
-            updatePanePosition()
+            followDragFraction(target)
         }
     }
 

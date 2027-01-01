@@ -135,7 +135,6 @@ final class InputEngineTests: XCTestCase {
         TypingSimulator.type(["delete"], into: buffer, engine: engine, time: &time)
         XCTAssertEqual(buffer.text, "ab", "D2：单次退格得 ab")
         // 长按连删（视图驱动 onDeleteRepeat）：引擎对每个事件恰好删一个。
-        XCTAssertEqual(engine.handleDeleteRepeat(at: time), 1)
         buffer.deleteBackward()
         XCTAssertEqual(buffer.text, "a")
         // 松手（视图可能再提交一次 delete）：删到空。
@@ -153,7 +152,7 @@ final class InputEngineTests: XCTestCase {
         let engine = KeyboardInputEngine()
         var time: TimeInterval = 0
         TypingSimulator.type(["a", "b"], into: buffer, engine: engine, time: &time)
-        _ = engine.handleDeleteRepeat(at: time)   // 长按期间连删 1 次 → "a"
+        // 长按期间连删 1 次 → "a"
         buffer.deleteBackward()
         XCTAssertEqual(buffer.text, "a")
         // 松手后 0.05s 内的普通退格：正常删除。

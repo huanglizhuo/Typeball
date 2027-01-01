@@ -155,8 +155,6 @@ public final class TypistKeyboardController: NSObject {
         self.container = container
         self.proxy = proxy
 
-        // 手动输入在两处宿主上都到抬起才上屏；重放仍走触底。
-        container.keyboardView.confirmsAtImpact = false
         container.keyboardView.onLanguageLongPress = switchKeyboard.map { action in
             { [weak self] in
                 self?.vibrateKey()
@@ -296,7 +294,6 @@ public final class TypistKeyboardController: NSObject {
             self?.container?.keyboardView.numberHintsOnly = $0
         }
         container.keyboardView.onSymbolHold = { [weak self] in self?.vibrateKey() }
-        container.keyboardView.onSymbolReplace = { [weak self] in self?.replaceLetter(with: $0) }
         container.keyboardView.onWordDelete = { [weak self] in self?.selectWords($0) }
         container.keyboardView.onWordDeleteEnd = { [weak self] in self?.endWordDelete(commit: $0) }
         showPage()
@@ -356,26 +353,11 @@ public final class TypistKeyboardController: NSObject {
         willPerformKey?(keyID)
         defer { didPerformKey?() }
         defer { if keyID == FunctionKeyID.space { returnToLetters() } }
-        lastLetter = nil
-        let memory = engine.shiftMemory, boundaryBefore = automaticBoundary, raw = pinyin?.rawInput ?? ""
-        let waiting = held.count
-        var widened: DigitMark?
         let event = engine.handleKey(keyID)
-        defer {
-            let isASCIILetter = keyID.count == 1 && keyID.first.map({ $0.isASCII && $0.isLetter }) == true
-            let letterComposed = held.count != waiting || (pinyin?.rawInput ?? "") != raw
-            let length = event.insertedText?.count ?? 0
-            // 只有字母进拼音才算组词；标点（含组词后先上首选再上的标点）按直接写进正文处理。
-            if event.insertedText != nil, length > 0,
-               isASCIILetter || KeyboardLayout.holdSymbols(language: language).keys.contains(keyID) {
-                lastLetter = LetterEntry(memory: memory, boundary: boundaryBefore,
-                    composed: isASCIILetter && letterComposed, length: length, after: proxy?.contextBefore, widened: widened)
-            }
-        }
         if event.insertedText?.first.map({ $0.isASCII && $0.isLetter }) == true { lettersTyped += 1 }
         // R41：改全角要赶在扣住、组词和上屏之前。
         if event.deleteCount > 0 { digitMark = nil }
-        widened = settleDigitMark(before: event.insertedText)
+        settleDigitMark(before: event.insertedText)
         let neighbor = tapped?.key == keyID ? tapped?.neighbor?.first : nil
         if isLoadingPinyin, hold(event, keyID: keyID, neighbor: neighbor) { return }
         defer { rememberDigitMark(keyID: keyID) }
@@ -475,45 +457,11 @@ public final class TypistKeyboardController: NSObject {
         isEditingCandidate = false
     }
 
-    private struct LetterEntry {
-        let memory: KeyboardInputEngine.ShiftMemory
-        let boundary: (context: String, document: UUID?)?
-        /// 进了拼音组合，还是直接写进正文。
-        let composed: Bool
-        let length: Int
-        let after: String?
-        /// 这个字母让数字后的标点改成了全角。
-        let widened: DigitMark?
-    }
-    private var lastLetter: LetterEntry?
-
-    /// R28.7：把刚上屏的字母换成长按得到的符号。
-    private func replaceLetter(with symbol: String) {
-        guard let last = lastLetter, proxy?.contextBefore == last.after else { return }
-        lastLetter = nil
-        if !held.isEmpty {
-            // 字母还扣着：删除也排进队里，长按的结果才和引擎早已就绪一样。
-            held.append(.erase(last.length))
-        } else if last.composed {
-            editPinyin { pinyin in for _ in 0..<last.length { pinyin.deleteBackward() } }
-        } else {
-            willPerformKey?(FunctionKeyID.delete)
-            isEditingCandidate = true
-            deleteText(last.length)
-            isEditingCandidate = false
-            didPerformKey?()
-        }
-        if let widened = last.widened {
-            // 换成的符号未必该让它变全角：先改回半角，由符号决定。
-            willPerformKey?("")
-            swapLast(with: widened.mark)
-            didPerformKey?()
-            digitMark = widened
-        }
-        engine.shiftMemory = last.memory
-        automaticBoundary = last.boundary
-        showPage()
-        handleKey(symbol)
+    /// 正文或光标被别处改动：补的空格、连按空格与点触邻键的记录都作废。
+    private func forgetTypingContext() {
+        automaticBoundary = nil
+        spaceShortcut.reset()
+        contactContext = nil
     }
 
     // MARK: - 左滑按词删除（R29）
@@ -535,9 +483,7 @@ public final class TypistKeyboardController: NSObject {
             finishPendingCompletion()
             clearUndo()
             Self.savedComposition = nil
-            automaticBoundary = nil
-            contactContext = nil
-            spaceShortcut.reset()
+            forgetTypingContext()
             // 扣着键时能删的只有末尾的拼音：它前面的还没上屏。
             let composing = !held.isEmpty || pinyin?.isComposing == true
             let context = !held.isEmpty ? heldLetters : composing ? pinyin?.rawInput ?? "" : proxy?.contextBefore ?? ""
@@ -676,9 +622,7 @@ public final class TypistKeyboardController: NSObject {
         finishPendingCompletion()
         clearUndo()
         Self.savedComposition = nil
-        automaticBoundary = nil
-        spaceShortcut.reset()
-        contactContext = nil
+        forgetTypingContext()
         commitAsTyped()
         willPerformKey?("")
         settleDigitMark(before: text)
@@ -816,15 +760,13 @@ public final class TypistKeyboardController: NSObject {
         updateUndo(appending: converted + mark)
     }
 
-    /// 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。返回改掉的记录。
-    @discardableResult
-    private func settleDigitMark(before next: String?) -> DigitMark? {
-        guard let pending = digitMark, let next = next?.first else { return nil }
+    /// 下一个要写的是数字或空格就保留半角，别的先把标点改成全角（R41）。
+    private func settleDigitMark(before next: String?) {
+        guard let pending = digitMark, let next = next?.first else { return }
         digitMark = nil
         guard !(next.isASCII && next.isNumber), next != " ", let proxy,
-              proxy.contextBefore == pending.context, proxy.documentID == pending.document else { return nil }
+              proxy.contextBefore == pending.context, proxy.documentID == pending.document else { return }
         swapLast(with: Self.fullwidthMark(pending.mark))
-        return pending
     }
 
     private static func halfwidthMark(for id: String) -> String? {
@@ -1107,7 +1049,7 @@ public final class TypistKeyboardController: NSObject {
             // 宿主回报的上下文与上次删除不符（连删太快、上下文迟到）：退回一次只删一字。
             count = 1
         }
-        guard count > 0, engine.handleDeleteRepeat() > 0 else { return }
+        guard count > 0 else { return }
         willPerformKey?(FunctionKeyID.delete)
         defer { didPerformKey?() }
         deleteText(count)
@@ -1449,9 +1391,7 @@ public final class TypistKeyboardController: NSObject {
             erasing?.deleted = true
             clearUndo()
             Self.savedComposition = nil
-            automaticBoundary = nil
-            spaceShortcut.reset()
-            contactContext = nil
+            forgetTypingContext()
             digitMark = nil
         }
         if let character = cursorTrail?.before?.popLast() {
@@ -1635,9 +1575,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func shiftCursor(by steps: Int, counting moved: Int) {
         clearUndo()
-        automaticBoundary = nil
-        spaceShortcut.reset()
-        contactContext = nil
+        forgetTypingContext()
         digitMark = nil
         proxy?.moveCursor(by: steps)
         step(moved)
@@ -1861,7 +1799,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func typeNextCharacter() {
         guard completionContextMatches, !pendingText.isEmpty else { stopCompletion(); return }
-        if host == .inAppDemo, let ch = pendingText.first, let keyboard = container?.keyboardView {
+        if let ch = pendingText.first, let keyboard = container?.keyboardView {
             keyboard.animateKey(ch == " " ? "space" : ch.lowercased(), speed: 1.4) { [weak self] in
                 guard let self, self.completionContextMatches, self.pendingText.first == ch else { return }
                 self.insertNextCharacter(animate: false)
@@ -2081,16 +2019,16 @@ public final class TypistKeyboardController: NSObject {
         clipboardTimer = nil
         container?.setClipboard(visible: false)
         // R14：组词中的拼音只保存在内存，供一分钟内回到同一位置时恢复。
+        var kept: (raw: String, held: [Held])?
         if isChinese, let pinyin, pinyin.isComposing {
-            Self.savedComposition = SavedComposition(raw: pinyin.rawInput, before: proxy?.contextBefore,
-                after: proxy?.contextAfter, document: proxy?.documentID, at: nowProvider(),
-                clearedAt: settings.learnedWordsClearedAt)
+            kept = (pinyin.rawInput, [])
         } else if !held.isEmpty, proxy?.isSecureTextEntry != true, proxy?.autocorrectionType != .no {
-            Self.savedComposition = SavedComposition(raw: "", held: held, before: proxy?.contextBefore,
+            kept = ("", held)
+        }
+        Self.savedComposition = kept.map {
+            SavedComposition(raw: $0.raw, held: $0.held, before: proxy?.contextBefore,
                 after: proxy?.contextAfter, document: proxy?.documentID, at: nowProvider(),
                 clearedAt: settings.learnedWordsClearedAt)
-        } else {
-            Self.savedComposition = nil
         }
         isDismissed = true
         digitMark = nil
@@ -2102,13 +2040,11 @@ public final class TypistKeyboardController: NSObject {
         pinyin?.reset()
         showPage()
         container?.setPinyin(preedit: "", candidates: [])
-        contactContext = nil
-        automaticBoundary = nil
+        forgetTypingContext()
         predictionTask?.cancel()
         candidateItems = []
         candidateContextSnapshot = nil
         lastNumeric = nil
-        spaceShortcut.reset()
         resetDeleteRepeatHold()
         stopCompletion()
         container?.keyboardView.hideKeyPreviews()

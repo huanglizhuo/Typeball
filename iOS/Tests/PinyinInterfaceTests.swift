@@ -934,7 +934,6 @@ final class PinyinLoadingTests: XCTestCase {
         for key in keys.split(separator: " ").map(String.init) {
             switch key {
             case "repeat": controller.handleDeleteRepeat()
-            case let key where key.hasPrefix("hold:"): container.keyboardView.onSymbolReplace?(String(key.dropFirst(5)))
             default: controller.handleKey(key)
             }
         }
@@ -956,8 +955,6 @@ final class PinyinLoadingTests: XCTestCase {
             ("numbers 3 0 ， letters numbers letters a", "30，"),
             ("numbers 3 0 ， delete letters a", "30"),
             ("numbers 3 0 ， language a language", "30,a"),
-            ("numbers 3 0 ， letters q hold:5", "30,5"),
-            ("numbers 3 0 ， letters n hold:！", "30，！"),
             ("numbers 3 0 , letters n i space", "30,你"),
             ("numbers 3 0 . letters n i space", "30.你"),
         ] {
@@ -1200,7 +1197,6 @@ final class PinyinLoadingTests: XCTestCase {
             "n i numbers , letters h a o numbers . letters m a delete space",
             "x i numbers ' letters a n return",
             "n i h a o delete delete delete space delete",
-            "w o hold:, z hold:.",
             "n i space h a o space delete repeat repeat",
             "numbers . letters n i space space numbers 1 2 space",
             "n i shift h a o space",

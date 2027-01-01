@@ -189,22 +189,18 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         for toggle in fuzzy {
             on(toggle) { $0.actions.onFuzzy?(Set(zip(FuzzyPinyin.allCases, $0.fuzzy).filter { $0.1.isOn }.map(\.0))) }
         }
+        for button in [clearWords, openClipboard, calibration] {
+            button.setTitleColor(appearance.action, for: .normal)
+            button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+        }
         clearWords.setTitle(Self.clearTitle, for: .normal)
-        clearWords.setTitleColor(appearance.action, for: .normal)
-        clearWords.titleLabel?.font = .preferredFont(forTextStyle: .body)
-        clearWords.titleLabel?.adjustsFontForContentSizeCategory = true
         clearWords.titleLabel?.adjustsFontSizeToFitWidth = true
         clearWords.addAction(UIAction { [weak self] _ in self?.tapClearWords() }, for: .touchUpInside)
         openClipboard.setTitle(String(localized: "剪贴板"), for: .normal)
-        openClipboard.setTitleColor(appearance.action, for: .normal)
-        openClipboard.titleLabel?.font = .preferredFont(forTextStyle: .body)
-        openClipboard.titleLabel?.adjustsFontForContentSizeCategory = true
         openClipboard.addAction(UIAction { [weak self] _ in self?.actions.onOpenClipboard?() }, for: .touchUpInside)
         clipboardHistory.addAction(UIAction { [weak self] _ in self?.tapClipboardHistory() }, for: .valueChanged)
         calibration.setTitle(inApp ? String(localized: "校准系统键盘高度") : String(localized: "应用本次高度校准"), for: .normal)
-        calibration.setTitleColor(appearance.action, for: .normal)
-        calibration.titleLabel?.font = .preferredFont(forTextStyle: .body)
-        calibration.titleLabel?.adjustsFontForContentSizeCategory = true
         soundNote.isHidden = true
         autoSpaceNote.text = String(localized: "只用于英文")
         clipboardNote.text = Self.clipboardExplanation
@@ -386,7 +382,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
 
     private func addDivider(to cell: UITableViewCell) {
-        guard cell.contentView.viewWithTag(9001) == nil else { return }
         let line = UIView()
         line.tag = 9001
         line.backgroundColor = appearance.rule
