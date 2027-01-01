@@ -24,11 +24,12 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Corner radii in dp of the bay opening, shared by the housing and the glass pane. */
-internal fun openingCornerX(bay: LayoutRect): Float = 9.3f * bay.width / 368
+internal fun openingCornerX(bay: LayoutRect, compactLandscape: Boolean): Float =
+    if (compactLandscape) 9.3f * bay.height / 56 else 9.3f * bay.width / 368
 
 /**
  * Source corner radius 9.3: its first 6 points scale with the bar, the rest with the bore wall.
- * R49 横屏开口等比画（SelectricChassis.drawLandscapeRow），圆角横竖同一个比例。
+ * R49 横屏圆角横竖同一个比例（按开口高）。
  */
 internal fun openingCornerY(bay: LayoutRect, barHeight: Float, compactLandscape: Boolean): Float {
     val sy = barHeight / 38
@@ -197,7 +198,7 @@ internal class SelectricChassis(private val context: Context) {
             recess.offset(0f, (bedTop * density).roundToInt().toFloat())
             recessPath.rewind()
             recessPath.addRoundRect(
-                recess, openingCornerX(bay) * density,
+                recess, openingCornerX(bay, false) * density,
                 openingCornerY(bay, barHeight, false) * density, Path.Direction.CW,
             )
             recessShade.shader = LinearGradient(
@@ -217,7 +218,10 @@ internal class SelectricChassis(private val context: Context) {
         canvas.restore()
     }
 
-    /** R49 横屏并排的一行：左边候选条凹槽，右边机芯开口（源图 368×56 的开口等比画入）。 */
+    /**
+     * R49 横屏并排的一行：左边候选条凹槽，右边机芯开口。
+     * R64 开口比 368:56 宽：源图两端各 80（立柱、滚轮）按高等比，中段横向拉伸。
+     */
     private fun drawLandscapeRow(canvas: Canvas, image: Bitmap, density: Float) {
         // 键区 View 按整像素摆放，开口跟它对齐。
         val top = (bedTop * density).roundToInt().toFloat()
@@ -241,10 +245,23 @@ internal class SelectricChassis(private val context: Context) {
         val opening = recess(bay, corner)
         canvas.save()
         canvas.clipPath(Path().apply { addRoundRect(opening, corner * density, corner * density, Path.Direction.CW) })
-        srcSlice.set(
-            image.width * 11 / 390, image.height * 38 / 420, image.width * 379 / 390, image.height * 94 / 420,
+        // 段界取整像素；每段画整张图再裁，接缝两侧取样连续。
+        val k = opening.height() / 56
+        val x = floatArrayOf(
+            opening.left, (opening.left + 80 * k).roundToInt().toFloat(),
+            (opening.right - 80 * k).roundToInt().toFloat(), opening.right,
         )
-        canvas.drawBitmap(image, srcSlice, opening, paint)
+        val src = floatArrayOf(11f, 91f, 299f, 379f)
+        for (i in 0..2) {
+            val a = (x[i + 1] - x[i]) / (src[i + 1] - src[i])
+            val left = x[i] - a * src[i]
+            val high = opening.top - 38 * k
+            dstSlice.set(left, high, left + 390 * a, high + 420 * k)
+            canvas.save()
+            canvas.clipRect(x[i], opening.top, x[i + 1], opening.bottom)
+            canvas.drawBitmap(image, null, dstSlice, paint)
+            canvas.restore()
+        }
         canvas.restore()
     }
 

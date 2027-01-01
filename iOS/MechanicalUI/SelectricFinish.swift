@@ -40,10 +40,12 @@ enum KeyboardColor {
 }
 
 /// Corner radii in pt of the bay opening, shared by the housing and the glass pane.
-func openingCornerX(_ bay: CGRect) -> CGFloat { 9.3 * bay.width / 368 }
+func openingCornerX(_ bay: CGRect, compactLandscape: Bool) -> CGFloat {
+    compactLandscape ? 9.3 * bay.height / 56 : 9.3 * bay.width / 368
+}
 
 /// Source corner radius 9.3: its first 6 points scale with the bar, the rest with the bore wall.
-/// R49 横屏开口等比画，圆角横竖同一个比例。
+/// R49 横屏圆角横竖同一个比例（按开口高）。
 func openingCornerY(_ bay: CGRect, barHeight: CGFloat, compactLandscape: Bool) -> CGFloat {
     let sy = barHeight / 38
     return compactLandscape ? 9.3 * bay.height / 56 : 6 * sy + 3.3 * (bay.height - 12 * sy) / 44
@@ -152,7 +154,7 @@ final class SelectricChassisView: UIView {
     private func drawTrimmedBay(_ image: UIImage, _ kb: SelectricLayout.Keybed, into context: CGContext) {
         guard let cg = image.cgImage else { return }
         let recess = kb.bay.offsetBy(dx: 0, dy: bedTop)
-        let rx = openingCornerX(kb.bay)
+        let rx = openingCornerX(kb.bay, compactLandscape: false)
         let ry = openingCornerY(kb.bay, barHeight: barHeight, compactLandscape: false)
         let path = CGPath(roundedRect: recess, cornerWidth: min(rx, recess.width / 2),
                           cornerHeight: min(ry, recess.height / 2), transform: nil)
@@ -176,7 +178,8 @@ final class SelectricChassisView: UIView {
         context.restoreGState()
     }
 
-    /// R49 横屏并排的一行：左边候选条凹槽，右边机芯开口（源图 368×56 的开口等比画入）。
+    /// R49 横屏并排的一行：左边候选条凹槽，右边机芯开口。
+    /// R64 开口比 368:56 宽：源图两端各 80（立柱、滚轮）按高等比，中段横向拉伸。
     private func drawLandscapeRow(_ image: UIImage, _ kb: SelectricLayout.Keybed, into context: CGContext) {
         let top = bedTop
         let shade = KeyboardColor.shade.resolvedColor(with: traitCollection)
@@ -200,14 +203,20 @@ final class SelectricChassisView: UIView {
         context.saveGState()
         context.addPath(UIBezierPath(roundedRect: opening, cornerRadius: corner).cgPath)
         context.clip()
-        if let cg = image.cgImage {
-            let sx = Int(CGFloat(cg.width) * 11 / 390)
-            let sw = max(1, Int(CGFloat(cg.width) * 368 / 390))
-            let sy = Int(CGFloat(cg.height) * 38 / 420)
-            let sh = max(1, Int(CGFloat(cg.height) * 56 / 420))
-            if let crop = cg.cropping(to: CGRect(x: sx, y: sy, width: sw, height: sh)) {
-                UIImage(cgImage: crop).draw(in: opening)
-            }
+        // 段界落在整设备像素上；每段画整张图再裁，接缝两侧取样连续。
+        let pixel = context.ctm.a
+        let k = opening.height / 56
+        let xa = ((opening.minX + 80 * k) * pixel).rounded() / pixel
+        let xb = ((opening.maxX - 80 * k) * pixel).rounded() / pixel
+        let src: [CGFloat] = [11, 91, 299, 379]
+        let dst = [opening.minX, xa, xb, opening.maxX]
+        for i in 0..<3 {
+            let a = (dst[i + 1] - dst[i]) / (src[i + 1] - src[i])
+            context.saveGState()
+            context.clip(to: CGRect(x: dst[i], y: opening.minY, width: dst[i + 1] - dst[i], height: opening.height))
+            image.draw(in: CGRect(x: dst[i] - a * src[i], y: opening.minY - 38 * k,
+                                  width: 390 * a, height: 420 * k))
+            context.restoreGState()
         }
         context.restoreGState()
     }

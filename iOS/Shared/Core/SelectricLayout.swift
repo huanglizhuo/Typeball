@@ -176,14 +176,14 @@ struct SelectricLayout: Equatable {
             let column = 362.7 * scaleX / 9.88
             let gap = column * 0.12
             let left = (w - 10 * column) / 2
-            // R49 横屏：机芯不横向拉伸（368:56 等比），右缘对齐 P 键，左边让给候选条。
-            let bayWidth = compactLandscape ? 368 * bayHeight / 56 : 368 * scaleX
+            // R64 横屏：候选条与机芯各占一半（Q 左缘到 P 右缘，中间 6）；球大小仍由高决定，字车走得更远。
+            let bayWidth = compactLandscape ? max(0, (10 * column - gap - 6) / 2) : 368 * scaleX
             let bayX = compactLandscape ? left + 10 * column - gap / 2 - bayWidth : (w - bayWidth) / 2
             bay = CGRect(x: bayX, y: 0, width: bayWidth, height: bayHeight)
             // Keep the saddle seated on the lower rail without stretching the sphere.
             carrierScale = min(carrierBayHeight / 56, bayWidth / 368)
             candidateSlot = !compactLandscape ? .zero :
-                CGRect(x: left + gap / 2, y: 0, width: max(0, bayX - 6 - left - gap / 2), height: bayHeight)
+                CGRect(x: left + gap / 2, y: 0, width: bayWidth, height: bayHeight)
             var pitch = (bottomSpace - first) / 4
             if compactLandscape {
                 pitch = (h - first) / 4

@@ -130,7 +130,7 @@ final class SelectricKeybedView: UIView {
         }
         bay.frame = layout.bay
         let barHeight = bounds.height * 38 / 286
-        let rx = openingCornerX(layout.bay)
+        let rx = openingCornerX(layout.bay, compactLandscape: layout.compactLandscape)
         let ry = openingCornerY(layout.bay, barHeight: barHeight, compactLandscape: layout.compactLandscape)
         let cornerX = min(rx, layout.bay.width / 2)
         let cornerY = min(ry, layout.bay.height / 2)

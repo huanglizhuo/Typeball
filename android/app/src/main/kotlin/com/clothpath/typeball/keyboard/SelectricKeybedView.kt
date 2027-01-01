@@ -247,7 +247,7 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         rect.set(bay, density)
         pane.build(
             opening = rect, width = keybed.pane(0f).width * density, density = density,
-            rx = openingCornerX(bay) * density,
+            rx = openingCornerX(bay, keybed.compactLandscape) * density,
             ry = openingCornerY(bay, barHeight, keybed.compactLandscape) * density,
         )
     }
