@@ -1252,6 +1252,8 @@ public final class TypistKeyboardController: NSObject {
         var editedAt: TimeInterval?
         var history: [String] = []
         var erased: [Character] = []
+        /// 记录用完、系统又不给前文时，已经试过一次退格。
+        var probed = false
     }
     /// R63 删除模式这一次的状态。
     private struct Erasing {
@@ -1341,12 +1343,12 @@ public final class TypistKeyboardController: NSObject {
 
     private func scheduleCursorSettle() {
         cursorSettleCancel?()
-        cursorSettleCancel = completionTicker(0.15) { [weak self] in self?.settleCursor() }
+        cursorSettleCancel = completionTicker(0.15) { [weak self] in self?.settleCursor(fromTimer: true) }
     }
 
     /// R62.3 读系统真实值校准。
-    private func settleCursor() {
-        if cursorTrail?.editedAt != nil { return settleErase() }
+    private func settleCursor(fromTimer: Bool = false) {
+        if cursorTrail?.editedAt != nil { return settleErase(fromTimer: fromTimer) }
         cursorSettleCancel?()
         cursorSettleCancel = nil
         guard cursorTrail != nil, let before = proxy?.contextBefore else { return }
@@ -1424,16 +1426,24 @@ public final class TypistKeyboardController: NSObject {
             cursorTrail = CursorTrail()
             readCursorTrail()
         }
-        // 有选区或应用不给前文：退化为退格，不记录（R63.5）。
-        if proxy.contextBefore == nil, cursorTrail?.before != "" {
+        // 有选区：删的是选区，记录作废，等校准后接手系统值（R63.5）。
+        if proxy.hasSelection {
             cursorTrail?.before = nil
             cursorTrail?.erased = []
+            cursorTrail?.history = []
         }
+        // 记录非空就信记录（段首系统可能给 nil 或 ""）；没有记录才是普通退格。
         if cursorTrail?.before == "" {
             // 记录用完：系统说空就是到头；还有改动在途就等校准。
             if proxy.contextBefore == "" || cursorSettleCancel != nil { return false }
-            readCursorTrail()
-            if cursorTrail?.before?.isEmpty != false { return false }
+            if proxy.contextBefore != nil {
+                readCursorTrail()
+            } else if cursorTrail?.probed == true {
+                return false
+            } else {
+                // 没确认到头：退一次格试试，不记录，也不连着试。
+                cursorTrail?.probed = true
+            }
         }
         if erasing?.deleted == false {
             erasing?.deleted = true
@@ -1444,7 +1454,10 @@ public final class TypistKeyboardController: NSObject {
             contactContext = nil
             digitMark = nil
         }
-        if let character = cursorTrail?.before?.popLast() { cursorTrail?.erased.append(character) }
+        if let character = cursorTrail?.before?.popLast() {
+            cursorTrail?.erased.append(character)
+            cursorTrail?.probed = false
+        }
         editErasing {
             proxy.deleteBackward()
             step(-1)
@@ -1499,7 +1512,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     /// R63.10 系统值与记录对账：一致就续用，较早状态算迟到（最多 1 s），其余算应用改了字。
-    private func settleErase() {
+    private func settleErase(fromTimer: Bool = false) {
         guard var trail = cursorTrail, let editedAt = trail.editedAt else { return }
         let system = proxy?.contextBefore
         // 一方因截短只是另一方的末尾也算一致；系统为 "" 只认记录也空。
@@ -1507,9 +1520,12 @@ public final class TypistKeyboardController: NSObject {
             guard let system else { return record.isEmpty }
             return system == record || !system.isEmpty && (system.hasSuffix(record) || record.hasSuffix(system))
         }
+        var paragraph = false
         if let record = trail.before {
+            // 记录停在换行后、系统给 nil 或 ""：是段首，不是应用改了字。
+            paragraph = system?.isEmpty != false && record.hasSuffix("\n")
             let older = system != record && system.map(trail.history.contains) == true
-            if !older, record.isEmpty || agrees(record) {
+            if paragraph || !older && (record.isEmpty || agrees(record)) {
                 if let system, system.count > record.count { trail.before = system }
             } else {
                 // system 为 nil 时可能只是迟到。
@@ -1519,6 +1535,14 @@ public final class TypistKeyboardController: NSObject {
                 trail.history = []
                 trail.erased = []
             }
+        } else {
+            // 没有记录：只在 150 ms 计时到了才接手系统值；还没落地就接着等（计时器是重复的），最多 1 s。
+            if cursorSettleCancel != nil, !fromTimer { return }
+            if let system, proxy?.hasSelection != true {
+                trail.before = system
+            } else if nowProvider() - editedAt < 1 {
+                return
+            }
         }
         cursorSettleCancel?()
         cursorSettleCancel = nil
@@ -1527,7 +1551,7 @@ public final class TypistKeyboardController: NSObject {
             column = 0
             if host == .keyboardExtension { container?.keyboardView.followCaret(0, animated: true) }
         }
-        showCursor(system, onlyIfChanged: true)
+        showCursor(paragraph ? trail.before : system, onlyIfChanged: true)
         if trail.releasedAt != nil { offerEraseUndo() }
     }
 

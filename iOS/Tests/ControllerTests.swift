@@ -902,6 +902,7 @@ final class LateHost: TypistTextProxy {
     var isSecureTextEntry: Bool { secure }
     var contextBefore: String? { before }
     var contextAfter: String? { after }
+    var hasSelection = false
     private(set) var moves: [Int] = []
 
     init(_ before: String?, _ after: String? = nil) { (self.before, self.after) = (before, after) }
@@ -1125,13 +1126,78 @@ final class BallDragTests: XCTestCase {
         start("abc")
         begin()
         erase(-1)
-        host.before = nil
+        (host.before, host.hasSelection) = (nil, true)
         erase(-1)
         erase(2)
         end()
         XCTAssertEqual(host.deletes, 2)
         XCTAssertNil(host.before)
         XCTAssertNil(undoTitle)
+    }
+
+    func testAfterASelectionTheSettledContextIsRecorded() {
+        start(nil)
+        host.hasSelection = true
+        begin()
+        erase(-1)
+        (host.before, host.hasSelection) = ("hello world", false)
+        rest()
+        erase(-2)
+        erase(1)
+        XCTAssertEqual(host.text, "hello worl")
+        end()
+        XCTAssertEqual(undoTitle, restoreTitle("d"))
+    }
+
+    func testAReleaseAfterASelectionWaitsForTheHost() {
+        start(nil)
+        host.hasSelection = true
+        begin()
+        erase(-1)
+        end()
+        controller.textDidChange() // 还是选区：不接手。
+        (host.before, host.hasSelection) = ("ab", false)
+        rest()
+        XCTAssertEqual(shown.last, "ab")
+        XCTAssertNil(undoTitle)
+    }
+
+    func testALateValueStopsBeingLateAfterOneSecond() {
+        start("hello")
+        host.late = true
+        begin()
+        erase(-2)
+        end()
+        host.before = "hell"
+        rest()
+        now = 1.1
+        rest()
+        XCTAssertEqual(shown.last, "hell")
+        XCTAssertNil(undoTitle)
+    }
+
+    func testAParagraphStartKeepsTheRecord() {
+        start("ab\ncd")
+        begin()
+        erase(-2)
+        host.before = ""
+        controller.textDidChange()
+        erase(-1)
+        XCTAssertEqual(host.deletes, 3)
+        erase(3)
+        XCTAssertEqual(host.text, "\ncd")
+    }
+
+    func testAnUnconfirmedStartAllowsOneBackspaceOnly() {
+        start("x")
+        begin()
+        erase(-1)
+        host.before = nil
+        rest()
+        erase(-1)
+        rest()
+        erase(-3)
+        XCTAssertEqual(host.deletes, 2)
     }
 
     func testPinyinIsErasedAndPutBackWithoutTouchingTheText() {

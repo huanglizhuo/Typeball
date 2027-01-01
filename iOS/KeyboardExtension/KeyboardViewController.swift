@@ -179,6 +179,7 @@ final class DocumentProxy: TypistTextProxy {
     }
 
     var contextAfter: String? { controller?.textDocumentProxy.documentContextAfterInput }
+    var hasSelection: Bool { controller?.textDocumentProxy.selectedText?.isEmpty == false }
     var documentID: UUID? { controller?.textDocumentProxy.currentDocumentID }
     var keyboardType: UIKeyboardType { controller?.textDocumentProxy.keyboardType ?? .default }
     var returnKeyType: UIReturnKeyType { controller?.textDocumentProxy.returnKeyType ?? .default }
