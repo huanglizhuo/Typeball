@@ -87,6 +87,8 @@ struct SelectricLayout: Equatable {
         let rows: [CGRect]
 
         static let globe = 29
+        /// R69：九宫格里换键盘键所在的槽。
+        static let nineKeyGlobe = 15
         static let space = 30
         static let comma = 32
         static let period = 33
@@ -106,6 +108,11 @@ struct SelectricLayout: Equatable {
         let compactLandscape: Bool
         /// R50 竖屏手机：机芯开口裁矮，球不缩小，上下缘被外壳挡住。
         let trimmed: Bool
+        /// R69 九宫格的左列（读法 / 标点），键区坐标，前三行那么高；其他版式为空。
+        let strip: CGRect
+        let nineKey: Bool
+        /// 侧键（地球 / 中英）所在的槽；九宫格里是 [nineKeyGlobe]。
+        let sideKeySlot: Int
         private let carrierScale: CGFloat
         private let fullHeight: CGFloat
         private let columnPitch: CGFloat
@@ -116,15 +123,17 @@ struct SelectricLayout: Equatable {
 
         /// Keep the shared artwork geometry for exports. Phone views can use the compact housing.
         static func forDisplay(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9,
-                               compactLandscape: Bool? = nil) -> Keybed {
+                               compactLandscape: Bool? = nil, nineKey: Bool = false) -> Keybed {
             let compact = compactLandscape ?? (size.width > size.height * 2.2 && size.height < 195)
             return Keybed(size: size, sideKey: sideKey, secondRowCount: secondRowCount,
-                          compactLandscape: compact, trimPortraitBay: true)
+                          compactLandscape: compact, trimPortraitBay: true, nineKey: nineKey)
         }
 
         /// 四排各自的槽号，按视觉从左到右排（槽 34 在第二排最右；底行视觉顺序为换页、逗号、地球、空格、句号、回车）。
-        static func slotRanges(secondRowCount: Int = 9) -> [[Int]] {
-            [
+        /// R69 九宫格：每行的槽号就是视觉顺序，左列不占槽。
+        static func slotRanges(secondRowCount: Int = 9, nineKey: Bool = false) -> [[Int]] {
+            if nineKey { return [(0..<4), (4..<8), (8..<12), (12..<17)].map { Array($0) } }
+            return [
                 Array(0..<10),
                 secondRowCount == 10 ? Array(10..<19) + [extraRow1Key] : Array(10..<19),
                 Array(19..<28),
@@ -132,14 +141,19 @@ struct SelectricLayout: Equatable {
             ]
         }
 
+        /// 首行 4 个键就是九宫格，识别方法同 [secondRowCount(for:)]。
+        static func isNineKey(_ rows: [KeyRow]) -> Bool { rows.first?.count == 4 }
+
         static func secondRowCount(for rows: [KeyRow]) -> Int { rows.last?.count == 7 ? 10 : 9 }
 
         init(size: CGSize, sideKey: SelectricSideKey = .globe, secondRowCount: Int = 9,
-             compactLandscape: Bool = false, trimPortraitBay: Bool = false) {
+             compactLandscape: Bool = false, trimPortraitBay: Bool = false, nineKey: Bool = false) {
             let tenSecondRow = secondRowCount == 10
             self.secondRowCount = tenSecondRow ? 10 : 9
             self.compactLandscape = compactLandscape
-            slotRanges = Self.slotRanges(secondRowCount: self.secondRowCount)
+            self.nineKey = nineKey
+            slotRanges = Self.slotRanges(secondRowCount: self.secondRowCount, nineKey: nineKey)
+            sideKeySlot = nineKey ? Self.nineKeyGlobe : Self.globe
             let w = max(0, size.width), h = max(0, size.height)
             let sx = w / 390, sy = h / 286
             var rowGap = 9 * sy
@@ -191,16 +205,24 @@ struct SelectricLayout: Equatable {
             }
             usesVerticalBands = tenSecondRow || abs(bayHeight - 56 * sy) > 0.0001 || abs(first - 71 * sy) > 0.0001
             // 底行槽 29 地球在视觉第 3 位，逗号在视觉第 2 位；宽度给插座位置，插座图不变。
-            let weights: [[CGFloat]] = [
+            var weights: [[CGFloat]] = [
                 Array(repeating: 1, count: 10),
                 Array(repeating: 1, count: tenSecondRow ? 10 : 9),
                 [1.5] + Array(repeating: 1, count: 7) + [1.5],
                 sideKey == .hidden ? [1.4, 1.0, 0, 4.9, 1.0, 1.7] : [1.4, 1.0, 1.0, 3.9, 1.0, 1.7]
             ]
+            if nineKey {
+                // R69：两侧窄（左列、退格 / 重输 / 0），字母键宽；没有侧键时空格吃掉它的宽度。
+                let narrow: CGFloat = 1.7
+                let side: [CGFloat] = sideKey == .hidden ? [4.9, 0] : [3.2, narrow]
+                weights = [[2.2, 2.2, 2.2, narrow], [2.2, 2.2, 2.2, narrow], [2.2, 2.2, 2.2, narrow],
+                           [narrow, narrow] + side + [narrow]]
+            }
             var faces = [CGRect](repeating: .zero, count: Self.slotCount)
             var bands = [CGRect]()
             for (r, widths) in weights.enumerated() {
-                var x = left + (r == 1 && !tenSecondRow ? column / 2 : 0)
+                // 前三行让出左列。
+                var x = left + (nineKey ? (r < 3 ? 1.7 * column : 0) : (r == 1 && !tenSecondRow ? column / 2 : 0))
                 let y = first + CGFloat(r) * pitch
                 let edge = max(0, left - column / 2)
                 bands.append(CGRect(x: edge, y: y - rowGap / 2, width: w - edge * 2, height: pitch))
@@ -217,6 +239,8 @@ struct SelectricLayout: Equatable {
                 CGRect(x: (w - plateSize.width) / 2, y: (bayHeight + first - plateSize.height) / 2,
                        width: plateSize.width, height: plateSize.height)
             rows = bands
+            // R69：左列占第一列的前三行，内缩与键面相同。
+            strip = nineKey ? CGRect(x: left + gap / 2, y: first, width: 1.7 * column - gap, height: 3 * pitch - rowGap) : .zero
             fullHeight = h
             columnPitch = column
             self.rowGap = rowGap
@@ -235,9 +259,12 @@ struct SelectricLayout: Equatable {
 
         func hit(_ point: CGPoint) -> Int? {
             guard let row = rows.indices.first(where: { hitBand($0).contains(point) }) else { return nil }
-            let slots = slotRanges[row].filter { !keys[$0].isEmpty }
-            return slots.min { abs(keys[$0].midX - point.x) - keys[$0].width / 2 <
-                               abs(keys[$1].midX - point.x) - keys[$1].width / 2 }
+            let slots = slotRanges[row]
+            // R69.11：九宫格左列占前三行；它与首列键之间的缝归最近的一侧。
+            if nineKey, row < rows.count - 1, let first = slots.first, point.x < (strip.maxX + keys[first].minX) / 2 { return nil }
+            return slots.filter { !keys[$0].isEmpty }
+                .min { abs(keys[$0].midX - point.x) - keys[$0].width / 2 <
+                       abs(keys[$1].midX - point.x) - keys[$1].width / 2 }
         }
 
         /// 手指按住后越过原键命中格边界 8 pt 以内仍算原键。

@@ -21,7 +21,8 @@ public final class MechanicalKeyboardView: UIView {
                 if selectricElement.isAnimating { startDisplayLink() }
             }
             configureKeys()
-            if SelectricLayout.Keybed.secondRowCount(for: rows) != SelectricLayout.Keybed.secondRowCount(for: oldValue) {
+            if SelectricLayout.Keybed.secondRowCount(for: rows) != SelectricLayout.Keybed.secondRowCount(for: oldValue)
+                || nineKey != SelectricLayout.Keybed.isNineKey(oldValue) {
                 superview?.setNeedsLayout()
             }
         }
@@ -70,6 +71,10 @@ public final class MechanicalKeyboardView: UIView {
     /// R29 在 ⌫ 上左滑：选中几个词；结束时删掉（true）或放弃。
     var onWordDelete: ((Int) -> Void)?
     var onWordDeleteEnd: ((Bool) -> Void)?
+    /// R69：'1'…'9' → 球该转到的字符；没给时 '1' 不动球，其余用组内第二个字母。
+    var onPredict: ((Character) -> Character?)?
+    /// R69：首行 4 个键就是九宫格，识别方法同 secondRowCount。
+    var nineKey: Bool { SelectricLayout.Keybed.isNineKey(rows) }
 
     /// 按键预览（R20）是否可以出现：设置开关与密码框，接触时询问。
     var allowsKeyPreview: () -> Bool = { true }
@@ -140,14 +145,16 @@ public final class MechanicalKeyboardView: UIView {
             nextHints = KeyboardLayout.holdSymbols(language: language)
         }
         let secondRowCount = SelectricLayout.Keybed.secondRowCount(for: rows)
+        let nineKey = self.nineKey
         let unchanged = next.count == flatKeys.count
             && secondRowCount == selectric.secondRowCount
+            && nineKey == selectric.nineKey
             && zip(next, flatKeys).allSatisfy { $0.id == $1.id && $0.label == $1.label }
             && nextHints == selectric.hints
         flatKeys = next
         selectric.hints = nextHints
         guard !unchanged else { return }
-        selectric.configure(flatKeys, secondRowCount: secondRowCount)
+        selectric.configure(flatKeys, secondRowCount: secondRowCount, nineKey: nineKey)
         rebuildAccessibilityElements()
     }
 
@@ -209,6 +216,8 @@ public final class MechanicalKeyboardView: UIView {
         var pressedAt: TimeInterval = 0
         /// 长按到时间后，抬起时代替字母上屏的符号。
         var symbol: String?
+        /// R69：球上有这根手指的预览（字符，或 '1' 长按出的数字），抬起时要收掉。
+        var showsOnBall: Bool { ballKey.count == 1 || symbol != nil }
         /// 手指直接落在这个键上，不是从别处滑来。
         var startedByTouch = false
         /// R29 已进入按词删除时选中的词数。
@@ -228,7 +237,10 @@ public final class MechanicalKeyboardView: UIView {
             self.slot = slot
             self.keyID = keyID
             self.ballKey = ballKey ?? keyID
+            // 补打与重放给的球字（大写、换行）只给球看；走格仍按键 id。
+            ballIsGiven = ballKey != nil
         }
+        let ballIsGiven: Bool
 
         func cancelTimers() {
             repeatTimer?.invalidate()
@@ -302,8 +314,9 @@ public final class MechanicalKeyboardView: UIView {
         selectric.frame = bounds
         selectric.layoutIfNeeded()
 
-        if let globeRect = slotRect(at: SelectricLayout.Keybed.globe) {
-            inputModeButton.frame = globeRect
+        // R69.12：侧键（地球 / 中英）在九宫格里是底行第 4 键。
+        if let sideRect = slotRect(at: selectric.layout.sideKeySlot) {
+            inputModeButton.frame = sideRect
         }
         rebuildAccessibilityElements()
         // 尺寸没变就不重排浮窗：字车移动不动它（R57）。
@@ -313,6 +326,13 @@ public final class MechanicalKeyboardView: UIView {
         }
     }
     private var laidOutSize = CGSize.zero
+
+    /// R69.11：预览板的下界（键区坐标）。横屏并排的候选条比键区顶边低时，九宫格第一行键的板子不盖拼音与候选。
+    var previewBarBottom: CGFloat = 0 {
+        didSet {
+            if previewBarBottom != oldValue { updateVisibleKeyPreviews() }
+        }
+    }
 
     /// 测试观察字球的位置（R34）。
     var onFollowCaret: ((CGFloat) -> Void)?
@@ -387,6 +407,18 @@ public final class MechanicalKeyboardView: UIView {
         id.count == 1 && id.first.map { $0.isASCII && $0.isLetter } == true
     }
 
+    /// R69：九宫格的字母键滑键时与字母同样对待（给按住的 Shift）；邻键纠错仍只算 a–z。
+    private static func typesLetter(_ id: String) -> Bool {
+        isLetterKey(id) || NineKey.digit(id).map { $0 > "1" } == true
+    }
+
+    /// R69：这个键落指时字球转到的字符；单字符键是自己，'1' 没有试算结果就没有。
+    private func ballCharacter(for keyID: String) -> String? {
+        guard let digit = NineKey.digit(keyID) else { return keyID.count == 1 ? keyID : nil }
+        if let predicted = onPredict?(digit) { return String(predicted) }
+        return NineKey.groups[digit].flatMap { $0.count > 1 ? String($0[$0.index(after: $0.startIndex)]) : nil }
+    }
+
     private func neighbor(for slot: Int, x: CGFloat) -> String? {
         guard flatKeys.indices.contains(slot), let face = slotRect(at: slot),
               Self.isLetterKey(flatKeys[slot].id) else { return nil }
@@ -418,11 +450,25 @@ public final class MechanicalKeyboardView: UIView {
             impact()
             return
         }
-        let stroke = KeyStroke(slot: slot, keyID: id, ballKey: ballKey)
+        // R69：九宫格的键转到的字符由试算给出，不是键 id。
+        let stroke = KeyStroke(slot: slot, keyID: id, ballKey: ballKey ?? ballCharacter(for: id) ?? id)
         stroke.isProgrammatic = true
         stroke.speed = max(0.25, speed)
         stroke.impact = impact
         beginStroke(stroke)
+    }
+
+    /// R69：左列的标点在这里没有键帽，当作手指点了 26 键的同一个标点键：接触、转球、击打，再 onKey 一次。没有键帽下沉。
+    func tapKey(_ id: String) {
+        let now = CACurrentMediaTime()
+        onManualTouch?()
+        commitHeldStrokes(at: now)
+        endErase()
+        let stroke = KeyStroke(slot: -1, keyID: id)
+        stroke.pressedAt = now
+        onKeyContact?(id)
+        beginStroke(stroke)
+        releaseStroke(stroke, commit: true)
     }
 
     private func beginStroke(_ stroke: KeyStroke) {
@@ -462,8 +508,23 @@ public final class MechanicalKeyboardView: UIView {
     // MARK: - 按键预览（R20）
 
     /// 只给打出一个可见字符的键；内容就是此刻键面上的字。
+    /// R69.6：九宫格的板子大字是字球为这根手指转到的字母（大写），下方小字是整组；长按出的符号顶替它。
+    private func plate(for stroke: KeyStroke) -> (text: String, group: String?)? {
+        guard flatKeys.indices.contains(stroke.slot) else { return nil }
+        let key = flatKeys[stroke.slot]
+        if let symbol = stroke.symbol { return (symbol, nil) }
+        guard NineKey.digit(key.id) != nil else { return key.id.count == 1 ? (key.label, nil) : nil }
+        guard stroke.ballKey.count == 1, let ball = stroke.ballKey.first else { return nil }
+        return (String(ball).uppercased(), key.label)
+    }
+
     private func showKeyPreview(_ stroke: KeyStroke) {
-        guard !isSecureField, stroke.keyID.count == 1, flatKeys.indices.contains(stroke.slot),
+        guard let plate = plate(for: stroke) else { return }
+        presentKeyPreview(plate.text, group: plate.group, for: stroke)
+    }
+
+    private func presentKeyPreview(_ text: String, group: String?, for stroke: KeyStroke) {
+        guard !isSecureField, flatKeys.indices.contains(stroke.slot),
               let face = slotRect(at: stroke.slot), allowsKeyPreview(), !assistiveTouchRunning() else { return }
         let preview: KeyPreviewView
         if let free = keyPreviews.first(where: \.isHidden) {
@@ -473,13 +534,13 @@ public final class MechanicalKeyboardView: UIView {
             keyPreviews.append(preview)
             addSubview(preview)
         }
-        preview.show(flatKeys[stroke.slot].label, in: keyPlate(over: face))
+        preview.show(text, group: group, in: keyPlate(over: face))
         stroke.preview = preview
     }
 
-    /// 键区与容器同宽，顶边就是候选栏下沿。避让字车终点处的玻璃窗（R57）。
+    /// 键区与容器同宽，顶边就是候选栏下沿（R69.11：九宫格横屏是并排那一行的下沿）。避让字车终点处的玻璃窗（R57）。
     private func keyPlate(over face: CGRect) -> CGRect {
-        SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: 0,
+        SelectricLayout.keyPreviewFrame(key: face, containerWidth: bounds.width, barBottom: previewBarBottom,
                                         pane: showsLoupe ? selectric.finalPaneBounds : .null)
     }
 
@@ -487,9 +548,10 @@ public final class MechanicalKeyboardView: UIView {
     private func updateVisibleKeyPreviews() {
         guard !isSecureField else { return }
         for stroke in activeStrokes {
-            guard let preview = stroke.preview, !preview.isHidden, stroke.keyID.count == 1,
+            guard let preview = stroke.preview, !preview.isHidden,
                   flatKeys.indices.contains(stroke.slot), let face = slotRect(at: stroke.slot) else { continue }
-            preview.show(preview.label.text ?? flatKeys[stroke.slot].label, in: keyPlate(over: face))
+            preview.show(preview.label.text ?? flatKeys[stroke.slot].label, group: preview.group.text,
+                         in: keyPlate(over: face))
         }
     }
 
@@ -656,7 +718,7 @@ public final class MechanicalKeyboardView: UIView {
             if key.id == FunctionKeyID.nextKeyboard { continue }
             endErase()
 
-            let stroke = KeyStroke(slot: hit.slot, keyID: key.id)
+            let stroke = KeyStroke(slot: hit.slot, keyID: key.id, ballKey: ballCharacter(for: key.id) ?? key.id)
             stroke.neighborID = hit.neighbor
             stroke.lastCursorX = pt.x
             stroke.startedByTouch = true
@@ -740,12 +802,12 @@ public final class MechanicalKeyboardView: UIView {
             if targetSlot != stroke.slot && (!stroke.keyCommitted || stroke.slidable) {
                 // Retarget to neighbor key
                 let key = flatKeys[targetSlot]
-                releaseStroke(stroke, commit: false, slidToLetter: Self.isLetterKey(key.id))
+                releaseStroke(stroke, commit: false, slidToLetter: Self.typesLetter(key.id))
                 if key.id == FunctionKeyID.nextKeyboard {
                     touchStrokes.removeValue(forKey: tid)
                     continue
                 }
-                let next = KeyStroke(slot: targetSlot, keyID: key.id)
+                let next = KeyStroke(slot: targetSlot, keyID: key.id, ballKey: ballCharacter(for: key.id) ?? key.id)
                 next.neighborID = neighbor(for: targetSlot, x: pt.x)
                 next.lastCursorX = pt.x
                 next.pressedAt = touch.timestamp
@@ -782,7 +844,9 @@ public final class MechanicalKeyboardView: UIView {
 
     private func fireStrike(_ stroke: KeyStroke, at now: CFTimeInterval) {
         stroke.strikeFired = true
-        selectric.prepareFeed(for: stroke.keyID)
+        // R69：九宫格的键球上有字时，同打印键一样走格。
+        selectric.prepareFeed(for: stroke.ballIsGiven ? stroke.keyID
+                                                      : (stroke.ballKey.count == 1 ? stroke.ballKey : stroke.keyID))
         if stroke.isProgrammatic { onProgrammaticStrike?(stroke.keyID) }
         onStrike?(stroke.keyID)
         if stroke.selectsDie { selectricElement.strike(at: now) }
@@ -790,9 +854,7 @@ public final class MechanicalKeyboardView: UIView {
 
     private func commitKey(_ stroke: KeyStroke) {
         stroke.keyCommitted = true
-        if stroke.ballKey.count == 1 {
-            selectricElement.finishPreview(commit: true, at: CACurrentMediaTime())
-        }
+        if stroke.showsOnBall { selectricElement.finishPreview(commit: true, at: CACurrentMediaTime()) }
         if stroke.keyID == FunctionKeyID.return {
             selectricElement.select(stroke.keyID, at: CACurrentMediaTime())
         }
@@ -834,6 +896,10 @@ public final class MechanicalKeyboardView: UIView {
         stroke.holdTimer = Self.commonTimer(Self.symbolHoldDelay) { [weak self, weak stroke] _ in
             guard let self, let stroke, !stroke.released else { return }
             if let preview = stroke.preview { preview.show(symbol, in: preview.frame) }
+            else if NineKey.digit(stroke.keyID) != nil {
+                // R69：'1' 落指时球上没有字、没有板子，长按出数字时才有一块。
+                presentKeyPreview(symbol, group: nil, for: stroke)
+            }
             onSymbolHold?()
             if !stroke.keyCommitted {
                 selectricElement.preview(symbol, at: CACurrentMediaTime(), anyWheel: true)
@@ -847,10 +913,21 @@ public final class MechanicalKeyboardView: UIView {
     private func dropEarlySymbol(_ stroke: KeyStroke, at time: TimeInterval) {
         guard stroke.symbol != nil, time - stroke.pressedAt < Self.symbolHoldDelay else { return }
         stroke.symbol = nil
-        selectricElement.preview(stroke.keyID, at: CACurrentMediaTime())
+        // R69：回到这根手指的字符；'1' 没有就把球交还。
+        if stroke.ballKey.count == 1 {
+            selectricElement.preview(stroke.ballKey, at: CACurrentMediaTime())
+        } else {
+            selectricElement.finishPreview(commit: false, at: CACurrentMediaTime())
+        }
         startDisplayLink()
         // 预览里已经换成符号；第二指可能没按中任何键，这里要自己换回。
-        if let preview = stroke.preview { preview.show(flatKeys[stroke.slot].label, in: preview.frame) }
+        let plate = plate(for: stroke)
+        if let plate, let preview = stroke.preview {
+            preview.show(plate.text, group: plate.group, in: preview.frame)
+        } else if plate == nil {
+            // R69：'1' 没有自己的字，板子收掉，不留一个不会上屏的数字。
+            hideKeyPreview(stroke)
+        }
     }
 
     /// Another key is going down: keys still under earlier fingers are typed first,
@@ -875,7 +952,7 @@ public final class MechanicalKeyboardView: UIView {
         stroke.released = true
         stroke.target = 0
 
-        if !commit, !stroke.keyCommitted, stroke.ballKey.count == 1 {
+        if !commit, !stroke.keyCommitted, stroke.showsOnBall {
             selectricElement.finishPreview(commit: false, at: CACurrentMediaTime())
         }
         if commit {
@@ -1044,7 +1121,8 @@ public final class MechanicalKeyboardView: UIView {
 
     private func rebuildAccessibilityElements() {
         var elements: [Any] = []
-        let visualSlots = SelectricLayout.Keybed.slotRanges(secondRowCount: selectric.secondRowCount).flatMap { $0 }
+        let visualSlots = SelectricLayout.Keybed.slotRanges(secondRowCount: selectric.secondRowCount, nineKey: nineKey)
+            .flatMap { $0 }
         for slot in visualSlots where flatKeys.indices.contains(slot) {
             let key = flatKeys[slot]
             if key.id == FunctionKeyID.nextKeyboard {
@@ -1080,6 +1158,9 @@ public final class MechanicalKeyboardView: UIView {
             case FunctionKeyID.numbers: elem.accessibilityLabel = String(localized: "数字")
             case FunctionKeyID.letters: elem.accessibilityLabel = String(localized: "字母")
             case FunctionKeyID.symbols: elem.accessibilityLabel = String(localized: "符号")
+            case FunctionKeyID.clear: elem.accessibilityLabel = String(localized: "清除拼音，重输")
+            // R69：念键面（如 ABC）；'1' 的键面随组词变，给它一个固定的名字。
+            case NineKey.id("1"): elem.accessibilityLabel = String(localized: "符号，或分词")
             case FunctionKeyID.language:
                 elem.accessibilityLabel = String(localized: "切换中英文")
                 elem.accessibilityValue = language == .chinese ? String(localized: "中文") : String(localized: "英文")
@@ -1128,6 +1209,7 @@ public final class MechanicalKeyboardView: UIView {
         switch first.id {
         case "1": return .numbers
         case "q": return first.label.first?.isUppercase == true ? .letters : .lowercase
+        case NineKey.id("1"): return .nineKey
         default: return .symbols
         }
     }
@@ -1136,6 +1218,8 @@ public final class MechanicalKeyboardView: UIView {
 /// 手指上方的小板（R20/R57），键帽材质。不收触摸，读屏看不到。
 final class KeyPreviewView: UIView {
     let label = UILabel()
+    /// R69.6：九宫格字母下方的小字整组；别的时候藏着。
+    let group = UILabel()
 
     init() {
         super.init(frame: .zero)
@@ -1155,6 +1239,14 @@ final class KeyPreviewView: UIView {
         label.minimumScaleFactor = 0.5
         label.baselineAdjustment = .alignCenters
         addSubview(label)
+        group.textAlignment = .center
+        group.textColor = KeyboardColor.previewGroupInk
+        group.font = .systemFont(ofSize: 10.5, weight: .medium)
+        group.adjustsFontSizeToFitWidth = true
+        group.minimumScaleFactor = 0.5
+        group.baselineAdjustment = .alignCenters
+        group.isHidden = true
+        addSubview(group)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -1200,14 +1292,24 @@ final class KeyPreviewView: UIView {
              from: body.minY, to: body.midY)
     }
 
-    func show(_ text: String, in rect: CGRect) {
-        if bounds.size != rect.size {
-            label.frame = CGRect(x: 3, y: 0, width: rect.width - 6, height: rect.height - 6)
+    /// `group`：九宫格的小字整组，在大字下面一行。
+    func show(_ text: String, group: String? = nil, in rect: CGRect) {
+        let twoLines = group != nil
+        if bounds.size != rect.size || twoLines != !self.group.isHidden {
+            if twoLines {
+                // R69.6：大字、小字各以字墨中心落在板的 0.37、0.74 处，都在裙边（离底 5.4）之上，互不相压。
+                label.frame = CGRect(x: 3, y: 0, width: rect.width - 6, height: rect.height * 0.74)
+                self.group.frame = CGRect(x: 3, y: rect.height * 0.48, width: rect.width - 6, height: rect.height * 0.52)
+            } else {
+                label.frame = CGRect(x: 3, y: 0, width: rect.width - 6, height: rect.height - 6)
+            }
             layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: rect.size), cornerRadius: 8.5).cgPath
             setNeedsDisplay()
         }
         frame = rect
         label.text = text
+        self.group.text = group
+        self.group.isHidden = !twoLines
         isHidden = false
     }
 }

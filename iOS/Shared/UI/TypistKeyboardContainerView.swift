@@ -732,12 +732,16 @@ public final class TypistKeyboardContainerView: UIView {
     var showsGlobe = true { didSet { updateSideKey() } }
     var showsLanguageKey = true { didSet { updateSideKey() } }
     var onPinyinCandidate: ((Int) -> Void)?
+    /// R69 点了左列的一个读法，锁定它（不敲击）。
+    public var onReading: ((Int) -> Void)?
     /// 是否有未上屏拼音（只反映 preedit，不含撤销、光标等提示）。
     var onPinyinChange: ((Bool) -> Void)?
     var onLoadMore: (() -> Void)?
     var onRetryPinyin: (() -> Void)?
     /// 展开的候选网格，盖在键区上。
     let grid = CandidateList(grid: true)
+    /// R69：九宫格的左列（标点 / 读法），盖在键区的左列上，自己收触摸。
+    private let readingsStrip = ReadingStripView()
     private(set) var isExpanded = false
     private var gridStart = 0
     /// 网格的纸底，一直接到候选栏，不露出中间的字球槽。
@@ -755,6 +759,7 @@ public final class TypistKeyboardContainerView: UIView {
         clipboard.isHidden = !visible
         gridPaper.isHidden = !visible && !isExpanded
         keyboardView.isHidden = visible || isExpanded || isSettingsPanelVisible
+        updateReadingsStrip()
         if !visible { clipboard.cancelClear() }
         setNeedsLayout()
         layoutIfNeeded()
@@ -767,6 +772,12 @@ public final class TypistKeyboardContainerView: UIView {
         sideKey = next
         keyboardView.setSideKey(next)
         setNeedsLayout()
+    }
+    /// R69：九宫格的左列；空的读法显示标点。
+    public func setReadings(_ readings: [String]) { readingsStrip.setReadings(readings) }
+    /// R69：左列属于九宫格的键区，键区被盖住时一起藏，恢复时一起回来。
+    private func updateReadingsStrip() {
+        readingsStrip.isHidden = keyboardView.isHidden || !keyboardView.nineKey
     }
     func setPinyin(preedit: String, candidates: [String]) {
         let old = (preedit: candidateBar.preedit, words: candidateBar.pinyin)
@@ -809,6 +820,7 @@ public final class TypistKeyboardContainerView: UIView {
         }
         candidateBar.isExpanded = expanded
         keyboardView.isHidden = expanded || isSettingsPanelVisible
+        updateReadingsStrip()
         grid.isHidden = !expanded
         gridPaper.isHidden = !expanded
         if expanded {
@@ -837,6 +849,11 @@ public final class TypistKeyboardContainerView: UIView {
         chassis.isUserInteractionEnabled = false
         addSubview(chassis)
         addSubview(keyboardView)
+        // R69：左列在键区之上、网格与候选栏之下；点标点如同点 26 键的同一个键。
+        readingsStrip.onReading = { [weak self] in self?.onReading?($0) }
+        readingsStrip.onPunctuation = { [weak self] in self?.keyboardView.tapKey($0) }
+        readingsStrip.isHidden = true
+        addSubview(readingsStrip)
         // 与候选栏的纸条同色同墨。
         gridPaper.backgroundColor = KeyboardColor.paper
         gridPaper.layer.cornerRadius = 8
@@ -868,6 +885,25 @@ public final class TypistKeyboardContainerView: UIView {
         candidateBar.onPinyinCandidate = { [weak self] in self?.onPinyinCandidate?($0) }
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// R69：左列盖在键区的左列上，与键同一坐标系。
+    /// R69.11：右到键帽旁那条缝的中间（缝里的点归近的一侧），上下各多半条行缝，横屏每项正好一行键。
+    private func placeReadingsStrip(_ metrics: SelectricLayout, _ kb: SelectricLayout.Keybed) {
+        guard kb.nineKey, let first = kb.keys.first, let row = kb.rows.first else { return }
+        readingsStrip.unit = legendUnit(metrics.bed.width, compactLandscape: metrics.landscapeCompact)
+        let rowGap = row.height - first.height
+        let height = 3 * row.height
+        // 竖屏一屏 4 项，但每项不矮于 33 pt；横屏一行键一项。
+        let visible = metrics.landscapeCompact ? 3 : max(1, min(4, Int((height / 33).rounded(.down))))
+        readingsStrip.setItemHeight(height / CGFloat(visible))
+        readingsStrip.frame = CGRect(
+            x: metrics.bed.minX + kb.strip.minX,
+            y: metrics.bed.minY + kb.strip.minY - rowGap / 2,
+            width: (kb.strip.maxX + first.minX) / 2 - kb.strip.minX, height: height
+        )
+        readingsStrip.rightInset = (kb.strip.maxX + first.minX) / 2 - kb.strip.maxX
+    }
+
     public override func layoutSubviews() {
         super.layoutSubviews()
         let raw = SelectricLayout(size: bounds.size, clearance: bottomClearance)
@@ -877,7 +913,8 @@ public final class TypistKeyboardContainerView: UIView {
             size: metrics.bed.size,
             sideKey: sideKey,
             secondRowCount: SelectricLayout.Keybed.secondRowCount(for: keyboardView.rows),
-            compactLandscape: metrics.landscapeCompact
+            compactLandscape: metrics.landscapeCompact,
+            nineKey: keyboardView.nineKey
         )
         chassis.frame = metrics.casting
         chassis.setGeometry(metrics, keybed: kb)
@@ -916,7 +953,11 @@ public final class TypistKeyboardContainerView: UIView {
             candidateBar.frame = metrics.bar
         }
         keyboardView.frame = metrics.bed
+        // R69.11：横屏并排的候选条比键区顶边低，九宫格第一行键的预览板不盖拼音与候选；26 键照旧。
+        keyboardView.previewBarBottom = keyboardView.nineKey ? max(0, metrics.bar.maxY - metrics.bed.minY) : 0
         keyboardView.layoutIfNeeded()
+        placeReadingsStrip(metrics, kb)
+        updateReadingsStrip()
         // 网格排在候选栏的点击区之下（横屏的候选栏从 landscapeGap 起，比 bar.maxY 低）；纸底仍从 bar.maxY 接起。
         let top = candidateBar.frame.minY + candidateBar.touchHeight
         grid.frame = CGRect(x: 8, y: top, width: max(0, bounds.width - 16), height: max(0, metrics.bed.maxY - top - 4))
@@ -946,6 +987,7 @@ public final class TypistKeyboardContainerView: UIView {
         didSet {
             candidateBar.isHidden = replaying || isSettingsPanelVisible
             keyboardView.isUserInteractionEnabled = !replaying
+            readingsStrip.isUserInteractionEnabled = !replaying
             if replaying { setExpanded(false) }
             accessibilityElementsHidden = replaying
         }
@@ -984,6 +1026,7 @@ public final class TypistKeyboardContainerView: UIView {
         isSettingsPanelVisible = visible
         if visible { keyboardView.hideKeyPreviews() }
         keyboardView.isHidden = visible
+        updateReadingsStrip()
         candidateBar.isHidden = visible || replaying
         panel?.isHidden = !visible
         if !visible { panel?.cancelClear() }
