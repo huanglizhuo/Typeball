@@ -76,10 +76,8 @@ final class EnglishLanguageModel {
             let matches = query(sql, bindings) { (word($0), sqlite3_column_double($0, 1) + penalty) }
             // For an empty prefix, prefer actually observed continuations of
             // the longest history before filling empty slots by backing off.
-            if prefix.isEmpty {
-                ranked += matches
-                if ranked.count >= limit { return ranked.prefix(limit).map(\.0) }
-            } else { ranked += matches }
+            ranked += matches
+            if prefix.isEmpty, ranked.count >= limit { return ranked.prefix(limit).map(\.0) }
             if !context.isEmpty {
                 skipped.append(context)
                 penalty += query("SELECT weight FROM backoff WHERE ctx=?", [context]) { sqlite3_column_double($0, 0) }.first ?? 0

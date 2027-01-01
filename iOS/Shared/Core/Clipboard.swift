@@ -101,8 +101,6 @@ struct ClipboardHistory {
         guard !items.isEmpty else { clear(); return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard (try? JSONEncoder().encode(items).write(to: file, options: [.atomic, .completeFileProtection])) != nil else { return }
-        var url = file, values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? url.setResourceValues(values)
+        file.excludeFromBackup()
     }
 }
