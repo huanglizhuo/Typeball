@@ -85,4 +85,5 @@ bash Design/Typeball/export_app.sh --keys    # 键帽、键槽与行程
 bash Design/Typeball/export_app.sh --window  # 机械窗口与金属材质
 bash Design/Typeball/export_app.sh --wheels  # 球壳、四个球的凸字、遮挡图与颗粒
 bash Design/Typeball/export_app.sh           # 全部导出
+bash Design/Typeball/export_app.sh --nine-key  # 九宫格球（R67.7，仅 Android）：排列取自 Kotlin 的 TypeWheel.kt，只写到 android/app/src/main/assets/selectric/
 ```

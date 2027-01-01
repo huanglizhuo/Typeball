@@ -1,7 +1,12 @@
 """Write shared housing and interchangeable type wheels in SceneKit coordinates."""
+import os
 from pathlib import Path
 import struct
 from math import atan2, cos, hypot, pi, remainder
+
+IOS = Path(__file__).resolve().parents[2]/'iOS'/'MechanicalUI'/'selectric'
+# TYPEBALL_OUT sends Android-only wheels to the app's assets; the shell stays in iOS only.
+OUT = Path(os.environ.get('TYPEBALL_OUT', IOS))
 
 class Mesh:
     # Float32 position, normal and two shader inputs; then UInt16 triangle indices.
@@ -17,7 +22,7 @@ class Mesh:
             self.indices.extend(struct.pack('<3H',offset+i,offset+j,offset+k))
 
     def write(self,name):
-        out=Path(__file__).resolve().parents[2]/'iOS'/'MechanicalUI'/'selectric'/f'typeball-{name}.bin'
+        out=OUT/f'typeball-{name}.bin'
         count=len(self.vertices)//32
         assert 0<count<65536
         out.write_bytes(struct.pack('<I',count)+self.vertices+self.indices)
@@ -54,7 +59,7 @@ def export(model,tags,source,place,bounds,old_bounds,heights,aspect):
         else:
             coords=[(mat,0)]*len(points)
         housing.append(points,normals,faces,coords)
-    housing.write('shell')
+    if OUT == IOS: housing.write('shell')
 
     for page,rows in source['pages'].items():
         wheel=Mesh()

@@ -1,4 +1,5 @@
 """Horizon-based visibility under each curved metal die, in local die coordinates."""
+import os
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -6,7 +7,9 @@ from shapely import contains_xy
 
 # Two cap heights per tile give the field a gutter even at the widest latitude.
 SIZE = 112
-OUTPUT = Path(__file__).resolve().parents[2] / 'iOS' / 'MechanicalUI' / 'selectric'
+IOS = Path(__file__).resolve().parents[2] / 'iOS' / 'MechanicalUI' / 'selectric'
+# TYPEBALL_OUT sends an Android-only wheel to the app's assets; grain stays with the iOS shell.
+OUTPUT = Path(os.environ.get('TYPEBALL_OUT', IOS))
 
 def visibility(outline, profile):
     axis = (np.arange(SIZE) + .5) * (2 / SIZE) - 1
@@ -47,7 +50,7 @@ def grain():
     Image.fromarray((np.clip(data,0,1)*255).round().astype(np.uint8)).save(OUTPUT/'typeball-grain.png')
 
 def bake(pages, outlines, profile):
-    grain()
+    if OUTPUT == IOS: grain()
     tiles = {char: visibility(shape,profile) for char,shape in outlines.items()}
     for page, rows in pages.items():
         atlas = np.vstack([np.hstack([tiles[c] for c in row]) for row in rows])
