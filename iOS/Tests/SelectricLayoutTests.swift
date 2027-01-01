@@ -1330,7 +1330,10 @@ final class SlidingWindowAlignmentTests: XCTestCase {
         let layout = raw.displayed()
         let bed = SelectricLayout.Keybed.forDisplay(size: layout.bed.size, compactLandscape: true)
         XCTAssertEqual(bed.bay.height, 40, accuracy: 0.01)
-        XCTAssertEqual(bed.bay.width, 263, accuracy: 0.5)
+        XCTAssertEqual(bed.candidateSlot.width, bed.bay.width, accuracy: 0.001)
+        XCTAssertEqual(bed.elementFrame.height,
+                       SelectricLayout.Keybed.elementRadius * SelectricLayout.Keybed.cameraSpan * bed.bay.height / 56,
+                       accuracy: 0.001)
         XCTAssertEqual(bed.keys[10].minY - bed.keys[0].minY, 35.5, accuracy: 0.01)
         XCTAssertEqual(layout.bar.maxY, 44, accuracy: 0.01)
     }
@@ -1347,7 +1350,12 @@ final class SlidingWindowAlignmentTests: XCTestCase {
             XCTAssertTrue(bed.usesVerticalBands)
             let slot = bed.candidateSlot
             XCTAssertEqual(bed.keys[9].maxX, bed.bay.maxX, accuracy: 0.01)
-            XCTAssertEqual(bed.bay.width / bed.bay.height, 368 / 56, accuracy: 0.01)
+            XCTAssertEqual(slot.width, bed.bay.width, accuracy: 0.001)
+            XCTAssertEqual(bed.elementFrame.height,
+                           SelectricLayout.Keybed.elementRadius * SelectricLayout.Keybed.cameraSpan * bed.bay.height / 56,
+                           accuracy: 0.001)
+            XCTAssertEqual(bed.pane(at: 0).minX, 0, accuracy: 0.001)
+            XCTAssertEqual(bed.pane(at: 1).maxX, bed.bay.width, accuracy: 0.001)
             XCTAssertEqual(bed.keys[0].minX, slot.minX, accuracy: 0.01)
             XCTAssertEqual(bed.bay.minX - 6, slot.maxX, accuracy: 0.01)
             XCTAssertEqual(bed.bay.height, slot.height, accuracy: 0.01)

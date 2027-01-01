@@ -12,7 +12,8 @@ class LandscapeGeometryTest {
         val layout = SelectricLayout(LayoutSize(821f, 190f), 0f).displayed()
         val bed = SelectricLayout.Keybed.forDisplay(layout.bed.size, compactLandscape = true)
         assertEquals(40f, bed.bay.height, 0.01f)
-        assertEquals(263f, bed.bay.width, 0.5f)
+        assertEquals(bed.candidateSlot.width, bed.bay.width, 0.001f)
+        assertEquals(SelectricLayout.Keybed.elementRadius * SelectricLayout.Keybed.cameraSpan * bed.bay.height / 56, bed.elementFrame.height, 0.001f)
         assertEquals(35.5f, bed.keys[10].minY - bed.keys[0].minY, 0.01f)
         assertEquals(44f, layout.bar.maxY, 0.01f)
     }
@@ -29,10 +30,13 @@ class LandscapeGeometryTest {
             assertTrue(bed.compactLandscape)
             assertNull(bed.nameplate)
             assertTrue(bed.usesVerticalBands)
-            // R49：机芯右缘对齐 P 键、等比不拉伸，左边是候选条，两者同排且不重叠。
+            // R49：机芯右缘对齐 P 键、左边是等宽的候选条，两者同排且不重叠。
             val slot = bed.candidateSlot
             assertEquals(bed.keys[9].maxX, bed.bay.maxX, 0.01f)
-            assertEquals(368f / 56f, bed.bay.width / bed.bay.height, 0.01f)
+            assertEquals(slot.width, bed.bay.width, 0.001f)
+            assertEquals(SelectricLayout.Keybed.elementRadius * SelectricLayout.Keybed.cameraSpan * bed.bay.height / 56, bed.elementFrame.height, 0.001f)
+            assertEquals(0f, bed.pane(0f).minX, 0.001f)
+            assertEquals(bed.bay.width, bed.pane(1f).maxX, 0.001f)
             assertEquals(bed.keys[0].minX, slot.minX, 0.01f)
             assertEquals(bed.bay.minX - 6f, slot.maxX, 0.01f)
             assertEquals(bed.bay.height, slot.height, 0.01f)

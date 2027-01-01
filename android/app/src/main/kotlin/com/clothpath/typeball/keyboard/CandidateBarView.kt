@@ -348,7 +348,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         val shift = IosFont.semibold.baseline(0f, size) - IosFont.semibold.baseline(0f, preeditLabel.textSize)
         preeditLabel.textArea = shift to h + shift
         val start = stripLeft + 11 * px
-        val labelWidth = min(0.45f * stripWidth, ceil(preeditLabel.measureText()) + 1)
+        val labelWidth = min((if (landscapeCompact) 0.3f else 0.45f) * stripWidth, ceil(preeditLabel.measureText()) + 1)
         preeditLabel.place(start, 0f, labelWidth, h)
         pinyinLine = start + labelWidth + 9 * px
 
@@ -412,6 +412,7 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
             ((h - icon) / 2f).roundToInt().coerceAtLeast(0),
         )
         val size = min(19f, max(11f, h / density * 0.392f)) * density
+        cursorLabel.minimumScale = 1f
         words.forEachIndexed { i, button ->
             button.textSize = fontSize(18f)
             button.place((51 + 103 * i) * unit, 0f, 103 * unit, h)
@@ -448,7 +449,9 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         expand.setPadding(0, 0, 0, (touchH - h).roundToInt().coerceAtLeast(0))
         expand.place(rightLimit, 0f, (w - rightLimit).coerceAtLeast(0f), touchH)
         val slotStart = 46 * density
-        val slotW = min(160 * density, ((rightLimit - slotStart) / 3f).coerceAtLeast(0f))
+        // R64 这一排出现时没有展开键，不留它的位置。
+        val end = (w - 2 * density).coerceAtLeast(0f)
+        val slotW = min(160 * density, ((end - slotStart) / 3f).coerceAtLeast(0f))
         val size = 17 * density
         words.forEachIndexed { i, button ->
             button.textSize = fontSize(18f)
@@ -460,17 +463,18 @@ internal class CandidateBarView(context: Context) : ViewGroup(context) {
         undo.place(slotStart + 2 * slotW, 0f, slotW, touchH)
         cursorLabel.textSize = 13 * resources.configuration.fontScale * density
         cursorLabel.textArea = 0f to h
-        cursorLabel.place(slotStart, 0f, (rightLimit - slotStart).coerceAtLeast(0f), touchH)
+        cursorLabel.minimumScale = 0.7f
+        cursorLabel.place(slotStart, 0f, (end - slotStart).coerceAtLeast(0f), touchH)
         selection.textSize = size
         selection.textArea = 0f to h
-        val countWidth = if (selectionCount.text.isEmpty()) 0f else min(84 * density, slotW * 0.5f)
+        val countWidth = if (selectionCount.text.isEmpty()) 0f else min(84 * density, (end - slotStart).coerceAtLeast(0f) * 0.4f)
         selectionCount.textSize = min(13 * density, size)
         selectionCount.textArea = 0f to h
         selectionCount.place(slotStart, 0f, countWidth, touchH)
-        selection.place(slotStart + countWidth, 0f, (rightLimit - slotStart - countWidth).coerceAtLeast(0f), touchH)
+        selection.place(slotStart + countWidth, 0f, (end - slotStart - countWidth).coerceAtLeast(0f), touchH)
         message.textSize = size
         message.textArea = 0f to h
-        message.place(slotStart, 0f, (rightLimit - slotStart).coerceAtLeast(0f), touchH)
+        message.place(slotStart, 0f, (end - slotStart).coerceAtLeast(0f), touchH)
         layoutPinyin()
     }
 

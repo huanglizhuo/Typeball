@@ -251,7 +251,7 @@ final class CandidateBarView: UIView {
         preeditLabel.font = .systemFont(ofSize: fontSize(14), weight: .medium)
         let baseline = (h - candidate.lineHeight) / 2 + candidate.ascender
         let top = baseline - (h - preeditLabel.font.lineHeight) / 2 - preeditLabel.font.ascender
-        let width = min(strip.width * 0.45, ceil(preeditLabel.intrinsicContentSize.width))
+        let width = min(strip.width * (landscapeCompact ? 0.3 : 0.45), ceil(preeditLabel.intrinsicContentSize.width))
         preeditLabel.frame = CGRect(x: strip.minX + 11, y: top, width: width, height: h)
         let length = min(14, strip.height * 0.5)
         preeditSeparator.frame = CGRect(x: preeditLabel.frame.maxX + 9, y: strip.midY - length / 2,
@@ -264,7 +264,7 @@ final class CandidateBarView: UIView {
                               height: pinyinRow.frame.height)
         let retryStart: CGFloat = landscapeCompact ? 46 : 54 * bounds.width / 390
         retry.frame = CGRect(x: retryStart, y: 0,
-                             width: max(0, (landscapeCompact ? rightLimit : 374 * bounds.width / 390) - retryStart),
+                             width: max(0, (landscapeCompact ? bounds.width - 2 : 374 * bounds.width / 390) - retryStart),
                              height: pinyinRow.frame.height)
         retry.titleLabel?.font = .systemFont(ofSize: landscapeCompact ? 17 : min(17, max(12, h * 0.42)))
         // 点击区比纸条高，图标和文字仍印在纸条中间。
@@ -379,6 +379,7 @@ final class CandidateBarView: UIView {
         // 两种排法的收尾相同。
         defer { layoutPaste(); layoutDividers(); layoutPinyin() }
         if landscapeCompact { layoutLandscapeBar(); return }
+        cursorLabel.adjustsFontSizeToFitWidth = false
         let h = barHeight
         let unit = bounds.width / 390, line = h / 38
         // 图标中心对准原四个方格的中心（x 31）；矮栏图标不超过纸条内高的 0.75。
@@ -399,22 +400,25 @@ final class CandidateBarView: UIView {
     }
     private func layoutLandscapeBar() {
         let h = barHeight
-        let rightLimit = max(0, bounds.width - 44)
         settings.frame = CGRect(x: 0, y: 0, width: 44, height: h)
         let side = min(18, h * 0.68)
         settingsIcon.frame = CGRect(x: 22 - side / 2, y: (h - side) / 2, width: side, height: side)
         let slotStart: CGFloat = 46
-        let slotW = min(160, max(0, (rightLimit - slotStart) / 3))
+        // R64 这一排出现时没有展开键，不留它的位置。
+        let end = max(0, bounds.width - 2)
+        let slotW = min(160, max(0, (end - slotStart) / 3))
         for (i, button) in words.enumerated() {
             button.frame = CGRect(x: slotStart + CGFloat(i) * slotW, y: 0, width: slotW, height: h)
             button.titleLabel?.font = wordFont(strong: button.tag == strong)
         }
         layoutUndo()
-        cursorLabel.frame = CGRect(x: slotStart, y: 0, width: max(0, rightLimit - slotStart), height: h)
-        let countW: CGFloat = deletionCountLabel.isHidden ? 0 : min(84, slotW * 0.5)
+        cursorLabel.frame = CGRect(x: slotStart, y: 0, width: max(0, end - slotStart), height: h)
+        cursorLabel.adjustsFontSizeToFitWidth = true
+        cursorLabel.minimumScaleFactor = 0.7
+        let countW: CGFloat = deletionCountLabel.isHidden ? 0 : min(84, max(0, end - slotStart) * 0.4)
         deletionCountLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         deletionCountLabel.frame = CGRect(x: slotStart, y: 0, width: countW, height: h)
-        deletionLabel.frame = CGRect(x: slotStart + countW, y: 0, width: max(0, rightLimit - slotStart - countW), height: h)
+        deletionLabel.frame = CGRect(x: slotStart + countW, y: 0, width: max(0, end - slotStart - countW), height: h)
     }
     private func wordFont(strong: Bool) -> UIFont {
         .systemFont(ofSize: fontSize(18), weight: strong ? .semibold : .regular)

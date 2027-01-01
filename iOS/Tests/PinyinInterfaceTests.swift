@@ -531,7 +531,7 @@ final class PinyinInterfaceTests: XCTestCase {
         type("yi")
         container.setExpanded(true)
         XCTAssertGreaterThanOrEqual(bar.touchHeight, 32)
-        XCTAssertTrue(bar.point(inside: CGPoint(x: 400, y: 31), with: nil))
+        XCTAssertTrue(bar.point(inside: CGPoint(x: 300, y: 31), with: nil))
         XCTAssertTrue(container.grid.visibleCells.allSatisfy { $0.frame.height >= 32 })
     }
 
