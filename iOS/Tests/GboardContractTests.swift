@@ -539,7 +539,7 @@ final class GboardContractTests: XCTestCase {
         XCTAssertFalse(sounds.contains(.impact), "separator key must not strike the ball: \(sounds)")
     }
 
-    // MARK: 机壳分带性能与四球内存增量
+    // MARK: 机壳分带性能与五球内存增量
 
     func testKeyPagesShareOneHousing() throws {
         for dark in [false, true] {
@@ -581,7 +581,7 @@ final class GboardContractTests: XCTestCase {
         return kr == KERN_SUCCESS ? info.phys_footprint : 0
     }
 
-    func testFourWheelsMemoryIncrementAndCache() {
+    func testFiveWheelsMemoryIncrementAndCache() {
         let processBefore = footprint()
         let element = SelectricElement(preloadInBackground: false)
         attachToWindow(element, size: CGSize(width: 60, height: 60))
@@ -599,9 +599,9 @@ final class GboardContractTests: XCTestCase {
         let after = footprint()
         let deltaMB = Double(after > before ? after - before : 0) / 1_048_576
         let totalDeltaMB = Double(footprint() > processBefore ? footprint() - processBefore : 0) / 1_048_576
-        print("four typeballs total cached=\(element.cachedWheelCount), footprint delta from process baseline = \(String(format: "%.2f", totalDeltaMB)) MB, over initial letters ball = \(String(format: "%.2f", deltaMB)) MB")
+        print("typeballs total cached=\(element.cachedWheelCount), footprint delta from process baseline = \(String(format: "%.2f", totalDeltaMB)) MB, over initial letters ball = \(String(format: "%.2f", deltaMB)) MB")
 
-        XCTAssertEqual(element.cachedWheelCount, 4)
+        XCTAssertEqual(element.cachedWheelCount, TypeWheel.allCases.count)
         XCTAssertLessThan(deltaMB, 80)
 
         for wheel in TypeWheel.allCases { element.setWheel(wheel, animated: false) }
