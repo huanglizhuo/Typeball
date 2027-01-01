@@ -318,18 +318,26 @@ internal class SelectricChassis(private val context: Context) {
 }
 
 /** One key cap: the ten rendered travel frames with its legend, symbol and latch lamp. */
-internal class SelectricKeycap(private val context: Context, private val shape: Shape) {
+internal class SelectricKeycap(private val context: Context, shape: Shape) {
     internal enum class Shape(val art: String) {
         IVORY("ivory"), NAVY("navy"), ENTER("return");
 
         companion object {
-            operator fun invoke(slot: Int) = when (slot) {
-                19, 27, 28, 29 -> NAVY
-                31 -> ENTER
+            /** R67：九宫格的功能键在 3、7、12、13、15，回车在 16。 */
+            operator fun invoke(slot: Int, nineKey: Boolean = false) = when (slot) {
+                in (if (nineKey) setOf(3, 7, 12, 13, 15) else setOf(19, 27, 28, 29)) -> NAVY
+                if (nineKey) 16 else 31 -> ENTER
                 else -> IVORY
             }
         }
     }
+
+    /** R67：同一个槽在九宫格里可能是功能键，帽随版式换。 */
+    var shape: Shape = shape
+        set(value) {
+            field = value
+            strip = null
+        }
 
     /** An SF Symbol's image size and ink box (points, medium 17pt) and our vector's ink box (24-unit viewport). */
     internal class Symbol(val drawable: Int, val width: Float, val height: Float, val ink: RectF, val art: RectF)
@@ -369,6 +377,7 @@ internal class SelectricKeycap(private val context: Context, private val shape: 
 
     fun configure(id: String, legend: String, hint: String? = null) {
         this.id = id
+        isHidden = false
         this.hint = hint
         latchVisible = id == FunctionKeyID.shift
         symbol = when (id) {

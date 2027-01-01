@@ -20,8 +20,8 @@ import kotlin.math.roundToInt
  * no touches, is silent for TalkBack, and showing a plate is a redraw, never a layout.
  */
 internal class KeyPreviewView(context: Context) : View(context) {
-    /** [frame] is in points, in this view. */
-    data class Plate(val frame: LayoutRect, val text: String)
+    /** [frame] is in points, in this view. R67: [group] is the nine-key's letters, small under the character. */
+    data class Plate(val frame: LayoutRect, val text: String, val group: String? = null)
 
     var plates: List<Plate> = emptyList()
         set(value) {
@@ -79,9 +79,22 @@ internal class KeyPreviewView(context: Context) : View(context) {
             }
             paint.color = colors.plateInk
             paint.textAlign = Paint.Align.CENTER
-            val middle = top + height / 2f
+            // R67: a nine-key's character sits a little higher, its group small under it.
+            val group = plate.group
+            val middle = top + height / 2f - (if (group != null) 5f else 0f) * density
             val baseline = if (letter) middle + 7.4f * density else font.baseline(middle - 1.5f * density, size)
             canvas.drawText(plate.text, left + width / 2f, baseline, paint)
+            if (group != null) {
+                size = 10.5f * density
+                apply()
+                val wide = paint.measureText(group)
+                if (wide > room) {
+                    size *= room / wide
+                    apply()
+                }
+                paint.color = rgb(colors.plateInk and 0xffffff, 0.64f)
+                canvas.drawText(group, left + width / 2f, font.baseline(top + height * 0.76f, size), paint)
+            }
         }
     }
 

@@ -43,6 +43,7 @@ data class SelectricLayout(
     class Keybed(
         size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false,
         val compactLandscape: Boolean = false, trimPortraitBay: Boolean = false,
+        val nineKey: Boolean = false,
     ) {
         val bay: LayoutRect
         /** R49 横屏与机芯同排的候选条凹槽；其他版式为空。 */
@@ -56,6 +57,10 @@ data class SelectricLayout(
         val secondRowTen: Boolean = secondRowTen
         /** R50 竖屏手机：机芯开口裁矮，球不缩小，上下缘被外壳挡住。 */
         val trimmed: Boolean
+        /** R67 九宫格的左列（读法 / 标点），键区坐标，前三行那么高；其他版式为空。 */
+        val strip: LayoutRect
+        /** 侧键（地球 / 中英）所在的槽；九宫格里是 [nineKeyGlobe]。 */
+        val sideKeySlot: Int = if (nineKey) nineKeyGlobe else globe
         private val carrierScale: Float
         private val fullHeight: Float
         private val columnPitch: Float
@@ -118,27 +123,45 @@ data class SelectricLayout(
             }
             usesVerticalBands = secondRowTen || abs(bayHeight - 56 * sy) > 0.0001f || abs(first - 71 * sy) > 0.0001f
             // 底行视觉顺序：换页、逗号、地球、空格、句号、回车；槽 34 排在第二排第十个位置。
-            val slotRanges = listOf(
-                (0 until 10).toList(),
-                if (secondRowTen) (10 until 19).toList() + tenthKey else (10 until 19).toList(),
-                (19 until 28).toList(),
-                listOf(28, comma, globe, space, period, 31),
-            )
-            this.slotRanges = slotRanges
-            val weights = listOf(
-                List(10) { 1f },
-                if (secondRowTen) List(10) { 1f } else List(9) { 1f },
-                listOf(1.5f) + List(7) { 1f } + 1.5f,
-                // Without a side key its width goes to the space bar.
+            // R67 九宫格：每行的槽号就是视觉顺序，左列不占槽。
+            val slotRanges = if (nineKey) {
+                listOf((0 until 4).toList(), (4 until 8).toList(), (8 until 12).toList(), (12 until 17).toList())
+            } else {
                 listOf(
-                    1.4f, 1.0f, if (showsSideKey) 1.0f else 0f,
-                    if (showsSideKey) 3.9f else 4.9f, 1.0f, 1.7f,
-                ),
-            )
+                    (0 until 10).toList(),
+                    if (secondRowTen) (10 until 19).toList() + tenthKey else (10 until 19).toList(),
+                    (19 until 28).toList(),
+                    listOf(28, comma, globe, space, period, 31),
+                )
+            }
+            this.slotRanges = slotRanges
+            val weights = if (nineKey) {
+                // 两侧窄（左列、退格 / 重输 / 0），字母键宽；没有侧键时空格吃掉它的宽度。
+                List(3) { listOf(2.2f, 2.2f, 2.2f, 1.7f) } + listOf(
+                    listOf(1.7f, 1.7f, if (showsSideKey) 3.2f else 4.9f, if (showsSideKey) 1.7f else 0f, 1.7f),
+                )
+            } else {
+                listOf(
+                    List(10) { 1f },
+                    if (secondRowTen) List(10) { 1f } else List(9) { 1f },
+                    listOf(1.5f) + List(7) { 1f } + 1.5f,
+                    // Without a side key its width goes to the space bar.
+                    listOf(
+                        1.4f, 1.0f, if (showsSideKey) 1.0f else 0f,
+                        if (showsSideKey) 3.9f else 4.9f, 1.0f, 1.7f,
+                    ),
+                )
+            }
             val faces = MutableList(slotCount) { LayoutRect.zero }
             val bands = ArrayList<LayoutRect>()
             weights.forEachIndexed { r, widths ->
-                var x = left + if (r == 1 && !secondRowTen) column / 2 else 0f
+                var x = left + if (nineKey) {
+                    if (r < 3) 1.7f * column else 0f // 前三行让出左列
+                } else if (r == 1 && !secondRowTen) {
+                    column / 2
+                } else {
+                    0f
+                }
                 val y = first + r * pitch
                 val edge = max(0f, left - column / 2)
                 bands.add(LayoutRect(edge, y - rowGap / 2, w - edge * 2, pitch))
@@ -155,6 +178,8 @@ data class SelectricLayout(
                 LayoutRect((w - plateWidth) / 2, (bayHeight + first - plateHeight) / 2, plateWidth, plateHeight)
             keys = faces
             rows = bands
+            // R67：左列占第一列的前三行，内缩与键面相同。
+            strip = if (nineKey) LayoutRect(left + gap / 2, first, 1.7f * column - gap, 3 * pitch - rowGap) else LayoutRect.zero
             fullHeight = h
             columnPitch = column
             this.rowGap = rowGap
@@ -169,7 +194,10 @@ data class SelectricLayout(
 
         fun hit(point: LayoutPoint): Int? {
             val row = (rows.indices).firstOrNull { hitBand(it).contains(point) } ?: return null
-            return slotRanges[row].filter { !keys[it].isEmpty }
+            val slots = slotRanges[row]
+            // R67：九宫格左列占前三行，那里的点不归最近的键。
+            if (nineKey && row < rows.lastIndex && point.x < keys[slots.first()].minX) return null
+            return slots.filter { !keys[it].isEmpty }
                 .minByOrNull { abs(keys[it].midX - point.x) - keys[it].width / 2 }
         }
 
@@ -230,9 +258,12 @@ data class SelectricLayout(
             fun forDisplay(
                 size: LayoutSize, showsSideKey: Boolean = true, secondRowTen: Boolean = false,
                 compactLandscape: Boolean = size.width > size.height * 2.2f && size.height < 195f,
-            ) = Keybed(size, showsSideKey, secondRowTen, compactLandscape, trimPortraitBay = true)
+                nineKey: Boolean = false,
+            ) = Keybed(size, showsSideKey, secondRowTen, compactLandscape, trimPortraitBay = true, nineKey = nineKey)
 
             const val globe = 29
+            /** R67：九宫格里换键盘键所在的槽。 */
+            const val nineKeyGlobe = 15
             const val space = 30
             const val comma = 32
             const val period = 33

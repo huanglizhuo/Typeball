@@ -62,6 +62,8 @@ class TypistKeyboardContainerView(context: Context) :
     override var onRetryDictionary: (() -> Unit)? = null
     override var onMorePinyin: (() -> Unit)? = null
     override var onToggleCandidateGrid: (() -> Unit)? = null
+    /** R67：点了左列的一个读法，锁定它。 */
+    override var onReading: ((Int) -> Unit)? = null
     override var isSettingsPanelVisible = false
         private set
 
@@ -71,6 +73,8 @@ class TypistKeyboardContainerView(context: Context) :
     private val grid = CandidateGridView(context)
     private val preview = KeyPreviewView(context)
     private val clips = ClipboardListView(context)
+    /** R67: the nine-key's left column, over the keys. */
+    private val readingsStrip = ReadingStripView(context)
     private var isClipboardVisible = false
     /** R32: set by the input method only; the trial page has no clipboard. */
     var clipboard: Clipboard? = null
@@ -131,6 +135,7 @@ class TypistKeyboardContainerView(context: Context) :
             field = value
             candidateBar.visibility = if (value || isSettingsPanelVisible) INVISIBLE else VISIBLE
             keyboardView.isUserInteractionEnabled = !value
+            readingsStrip.acceptsTouches = !value
             if (value && isGridVisible) onToggleCandidateGrid?.invoke()
             importantForAccessibility =
                 if (value) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -143,6 +148,11 @@ class TypistKeyboardContainerView(context: Context) :
         setWillNotDraw(false)
         setBackgroundColor(colors.enamel)
         addView(keyboardView)
+        // R67: above the keys, over their left column; it takes its own touches.
+        readingsStrip.onReading = { onReading?.invoke(it) }
+        readingsStrip.onPunctuation = { keyboardView.tapKey(it) }
+        readingsStrip.visibility = GONE
+        addView(readingsStrip)
         // Above the ball, keys and bay; below the grid, the bar and the settings panel.
         addView(preview)
         keyboardView.onPreviewsChanged = ::showPreviews
@@ -189,7 +199,7 @@ class TypistKeyboardContainerView(context: Context) :
                 fun LayoutRect.inContainer() = LayoutRect(minX + m.bed.minX, minY + m.bed.minY, width, height)
                 SelectricLayout.keyPreviewFrame(it.face.inContainer(), m.casting.width, m.bed.minY, keyboardView.paneAtRest?.inContainer())
             }
-            KeyPreviewView.Plate(frame, it.text)
+            KeyPreviewView.Plate(frame, it.text, it.group)
         }
     }
 
@@ -203,6 +213,8 @@ class TypistKeyboardContainerView(context: Context) :
     }
 
     override fun setLanguage(language: InputLanguage) = keyboardView.setLanguage(language)
+    /** R67: the left column; empty readings show the punctuation. */
+    override fun setReadings(readings: List<String>) = readingsStrip.setReadings(readings)
     override fun setPinyin(preedit: String, candidates: List<String>, hasMore: Boolean) {
         val changedPreedit = preedit != pinyin.first
         pinyin = Triple(preedit, candidates, hasMore)
@@ -230,7 +242,10 @@ class TypistKeyboardContainerView(context: Context) :
     }
 
     private fun updateKeyboardVisibility() {
-        keyboardView.visibility = if (isGridVisible || isClipboardVisible || isSettingsPanelVisible) INVISIBLE else VISIBLE
+        val covered = isGridVisible || isClipboardVisible || isSettingsPanelVisible
+        keyboardView.visibility = if (covered) INVISIBLE else VISIBLE
+        // R67: the strip belongs to the nine-key layout and is covered with the keys.
+        readingsStrip.visibility = if (covered || !keyboardView.nineKey) GONE else VISIBLE
     }
 
     /** R32.2: the list, where the candidate grid opens. */
@@ -279,6 +294,15 @@ class TypistKeyboardContainerView(context: Context) :
         }
     }
 
+    /** R67: the strip over the keybed's left column, in the same pixel frame as the keys. */
+    private fun placeReadingsStrip(next: SelectricLayout, kb: SelectricLayout.Keybed) {
+        readingsStrip.unit = legendUnit(next.bed.width, next.landscapeCompact)
+        readingsStrip.place(
+            (next.bed.minX + kb.strip.minX) * density, (next.bed.minY * density).roundToInt() + kb.strip.minY * density,
+            kb.strip.width * density, kb.strip.height * density,
+        )
+    }
+
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = (r - l).toFloat()
         val h = (b - t).toFloat()
@@ -290,6 +314,7 @@ class TypistKeyboardContainerView(context: Context) :
         keyboardView.compactLandscape = next.landscapeCompact
         val kb = SelectricLayout.Keybed.forDisplay(
             next.bed.size, showsSide, keyboardView.secondRowTen, compactLandscape = next.landscapeCompact,
+            nineKey = keyboardView.nineKey,
         )
         chassis.setGeometry(next, kb)
         cornerRadius = min(13f, next.bar.height * 0.4f) * density
@@ -301,6 +326,8 @@ class TypistKeyboardContainerView(context: Context) :
             next.bed.minX * density, (next.bed.minY * density).roundToInt().toFloat(),
             next.bed.width * density, next.bed.height * density,
         )
+        placeReadingsStrip(next, kb)
+        updateKeyboardVisibility()
         // R49 横屏网格从并排那一行的下沿铺起，机芯照样露着。
         val top = if (next.landscapeCompact) floor(next.bar.maxY * density) else next.bed.minY * density
         val tall = if (next.landscapeCompact) h - top else next.bed.height * density
@@ -346,6 +373,7 @@ class TypistKeyboardContainerView(context: Context) :
             grid.colors = next
             clips.colors = next
             preview.colors = next
+            readingsStrip.colors = next
             Art.keep(next.dark)
             invalidate()
         }
@@ -404,14 +432,21 @@ class TypistKeyboardContainerView(context: Context) :
 
     override fun setRows(rows: List<KeyRow>) {
         val wasTen = keyboardView.secondRowTen
+        val wasNine = keyboardView.nineKey
         keyboardView.rows = rows
-        if (wasTen != keyboardView.secondRowTen) {
+        if (wasTen != keyboardView.secondRowTen || wasNine != keyboardView.nineKey) {
             metrics?.let {
-                chassis.setGeometry(it, SelectricLayout.Keybed.forDisplay(
+                val kb = SelectricLayout.Keybed.forDisplay(
                     it.bed.size, secondRowTen = keyboardView.secondRowTen, compactLandscape = it.landscapeCompact,
-                ))
+                    nineKey = keyboardView.nineKey,
+                )
+                chassis.setGeometry(it, kb)
+                placeReadingsStrip(it, kb)
             }
+            updateKeyboardVisibility()
             invalidate()
+            // R67: the side key's slot moves between the layouts; the key view places the system's button.
+            if (wasNine != keyboardView.nineKey) requestLayout()
         }
     }
 
