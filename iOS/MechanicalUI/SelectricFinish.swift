@@ -853,7 +853,7 @@ final class SelectricKeycapView: UIView {
         case FunctionKeyID.shift:
             symbol = legend == "⇪" ? "capslock.fill" : (latched ? "shift.fill" : "shift")
         case FunctionKeyID.delete: symbol = "delete.left"
-        case FunctionKeyID.nextKeyboard, FunctionKeyID.language: symbol = "globe"
+        case FunctionKeyID.nextKeyboard: symbol = "globe"
         case FunctionKeyID.return: symbol = legend == "⏎" ? "return" : nil
         default: symbol = nil
         }

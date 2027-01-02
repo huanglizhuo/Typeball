@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 /** The editor and replay copy share the same type measure and scroll top-down. */
 class TrialPaperView(context: Context, private val editor: TrialTextView) : ViewGroup(context) {
     var onCaretPosition: ((Float, Boolean) -> Unit)? = null
+    var onFillSample: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val copy = TrialTextView(context)
@@ -39,6 +40,18 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         setTextColor(WorkbenchStyle.Trial.hint(context))
         tag = "trial.hint"
         includeFontPadding = false
+    }
+    private val fillSample = TextView(context).apply {
+        text = context.getString(R.string.trial_fill_sample)
+        textSize = 14f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        tag = "trial.fillSample"
+        isClickable = true
+        isFocusable = true
+        setPadding((14 * density).roundToInt(), (8 * density).roundToInt(), (14 * density).roundToInt(), (8 * density).roundToInt())
+        minHeight = (40 * density).roundToInt()
+        setOnClickListener { onFillSample?.invoke() }
     }
     var pinyinActive = false
         set(value) {
@@ -66,7 +79,7 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     init {
         surface.setBackgroundColor(WorkbenchStyle.Trial.paper)
         surface.stage.color = context.getColor(R.color.workbench_page)
-        for (view in listOf(editor, copy, hint)) surface.addView(view)
+        for (view in listOf(editor, copy, hint, fillSample)) surface.addView(view)
         addView(surface)
         copy.visibility = INVISIBLE
         copy.isFocusable = false
@@ -77,17 +90,32 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         hint.gravity = Gravity.CENTER_VERTICAL
         hint.setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, TypedValue.COMPLEX_UNIT_SP) // Whole at large text sizes, too.
         hint.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        styleFillSample()
+    }
+
+    private fun styleFillSample() {
+        // Paper is always light (#E9E6DF), so keep crisp light-theme teal contrast in both modes.
+        val ink = 0xFF07565D.toInt()
+        fillSample.setTextColor(ink)
+        fillSample.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0x1407565D)
+            cornerRadius = 10 * density
+            setStroke((1 * density).roundToInt().coerceAtLeast(1), 0x4407565D)
+        }
     }
 
     fun restyle() {
         surface.stage.color = context.getColor(R.color.workbench_page)
         hint.setTextColor(WorkbenchStyle.Trial.hint(context))
+        styleFillSample()
         updateHint()
         surface.invalidate()
     }
 
     private fun updateHint() {
-        hint.visibility = if (editor.text.isNotEmpty() || copying || pinyinActive) INVISIBLE else VISIBLE
+        val empty = editor.text.isEmpty() && !copying && !pinyinActive
+        hint.visibility = if (empty) VISIBLE else INVISIBLE
+        fillSample.visibility = if (empty) VISIBLE else GONE
     }
 
     private fun exact(view: View, left: Int, top: Int, width: Int, height: Int) {
@@ -113,7 +141,14 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
             exact(view, 0, 0, width, height)
         }
         val leading = margin + (5 * density).roundToInt()
-        exact(hint, leading, top, max(0, width - leading - margin), line)
+        val maxHintWidth = max(0, width - leading - margin)
+        exact(hint, leading, top, maxHintWidth, line)
+        fillSample.measure(
+            MeasureSpec.makeMeasureSpec(maxHintWidth, MeasureSpec.AT_MOST),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+        )
+        val buttonTop = top + line + (8 * density).roundToInt()
+        fillSample.layout(leading, buttonTop, leading + fillSample.measuredWidth, buttonTop + fillSample.measuredHeight)
         corners(width, height)
         position(animated = false)
     }

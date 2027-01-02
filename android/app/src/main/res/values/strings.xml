@@ -155,4 +155,29 @@
     <string name="guide_done">Completed</string>
     <string name="guide_current">Current step</string>
     <string name="guide_incomplete">Not completed</string>
+    <string name="guide_success_not_selected">Got “%1$s”, but Typeball isn’t the current keyboard yet.</string>
+    <string name="guide_select_typeball">Select Typeball</string>
+    <string name="clipboard_enable_history">Turn on clipboard history</string>
+    <string name="quick_sound">Sound</string>
+    <string name="quick_haptics">Haptics</string>
+    <string name="quick_state_on">On</string>
+    <string name="quick_state_off">Off</string>
+    <string name="quick_theme_auto">Auto</string>
+    <string name="quick_theme_light">Light</string>
+    <string name="quick_theme_dark">Dark</string>
+    <string name="gestures_title">Gestures &amp; tips</string>
+    <string name="gestures_intro">A few shortcuts built into the typewriter keyboard.</string>
+    <string name="gesture_cursor_title">Move the cursor</string>
+    <string name="gesture_cursor_body">Drag the typeball or press and hold the space bar to slide the cursor accurately.</string>
+    <string name="gesture_erase_title">Typeball erase mode</string>
+    <string name="gesture_erase_body">Double-tap the typeball, then slide left to delete characters and right to restore them. Pause at either end to speed up.</string>
+    <string name="gesture_word_delete_title">Delete by word</string>
+    <string name="gesture_word_delete_body">Slide left on ⌫ to select and delete whole words. Slide right to undo the selection before lifting.</string>
+    <string name="gesture_symbols_title">Hold for numbers &amp; symbols</string>
+    <string name="gesture_symbols_body">Press and hold a letter key to insert the number or common symbol shown in its top-right corner.</string>
+    <string name="gestures_try">Try on the typing desk</string>
+    <string name="word_delete_hint">Slide left on ⌫ to delete a word</string>
+    <string name="trial_fill_sample">Fill sample to try replay</string>
+    <string name="trial_sample_chinese" translatable="false">你好，世界。\n打字机装在口袋里。</string>
+    <string name="trial_sample_english" translatable="false">Hello, world.\nA typewriter in my pocket.</string>
 </resources>

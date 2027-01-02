@@ -6,10 +6,13 @@ final class ClipboardListView: UIView, UITableViewDataSource, UITableViewDelegat
     var onPin: ((Bool, String) -> Void)?
     var onDelete: ((String) -> Void)?
     var onClearAll: (() -> Void)?
+    var onEnableHistory: (() -> Void)?
     let close = UIButton(type: .system)
     let clearAll = UIButton(type: .system)
+    let enableHistory = UIButton(type: .system)
     private let title = UILabel()
     private let empty = UILabel()
+    private var showsEnableHistory = false
     private let list = UITableView(frame: .zero, style: .plain)
     private(set) var items: [ClipboardHistory.Item] = []
     private var clearTimer: Timer?
@@ -36,11 +39,26 @@ final class ClipboardListView: UIView, UITableViewDataSource, UITableViewDelegat
         empty.font = .systemFont(ofSize: 15)
         empty.textAlignment = .center
         empty.numberOfLines = 0
+        var enableConfig = UIButton.Configuration.filled()
+        enableConfig.title = String(localized: "开启剪贴板历史")
+        enableConfig.baseBackgroundColor = KeyboardColor.pasteKey
+        enableConfig.baseForegroundColor = KeyboardColor.functionLegend
+        enableConfig.cornerStyle = .medium
+        enableConfig.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+        enableConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var updated = attributes
+            updated.font = .systemFont(ofSize: 15, weight: .semibold)
+            return updated
+        }
+        enableHistory.configuration = enableConfig
+        enableHistory.accessibilityIdentifier = "clipboard.enableHistory"
+        enableHistory.isHidden = true
+        enableHistory.addAction(UIAction { [weak self] _ in self?.onEnableHistory?() }, for: .touchUpInside)
         list.backgroundColor = .clear
         list.dataSource = self
         list.delegate = self
         list.rowHeight = 48
-        for view in [list, empty, title, close, clearAll] { addSubview(view) }
+        for view in [list, empty, enableHistory, title, close, clearAll] { addSubview(view) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -49,9 +67,12 @@ final class ClipboardListView: UIView, UITableViewDataSource, UITableViewDelegat
         empty.text = history ? String(localized: "还没有内容。用本键盘粘贴过的文字会出现在这里。")
             : String(localized: "剪贴板历史已关闭。可在键盘设置中开启。")
         empty.isHidden = !items.isEmpty
+        showsEnableHistory = items.isEmpty && !history
+        enableHistory.isHidden = !showsEnableHistory
         clearAll.isHidden = items.isEmpty
         cancelClear()
         list.reloadData()
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
@@ -62,7 +83,23 @@ final class ClipboardListView: UIView, UITableViewDataSource, UITableViewDelegat
         let width = min(bounds.width / 2, ceil(clearAll.intrinsicContentSize.width) + 24)
         clearAll.frame = CGRect(x: bounds.width - width, y: 0, width: width, height: bar)
         list.frame = CGRect(x: 0, y: bar, width: bounds.width, height: max(0, bounds.height - bar))
-        empty.frame = list.frame.insetBy(dx: 16, dy: 0)
+        let content = list.frame.insetBy(dx: 16, dy: 8)
+        if showsEnableHistory {
+            let textSize = empty.sizeThatFits(CGSize(width: content.width, height: .greatestFiniteMagnitude))
+            let buttonSize = enableHistory.sizeThatFits(CGSize(width: content.width, height: 44))
+            let buttonHeight = max(44, buttonSize.height)
+            let buttonWidth = min(content.width, max(120, buttonSize.width))
+            let spacing: CGFloat = 12
+            let totalHeight = textSize.height + spacing + buttonHeight
+            let startY = content.midY - totalHeight / 2
+            empty.frame = CGRect(x: content.minX, y: max(content.minY, startY), width: content.width, height: textSize.height)
+            enableHistory.frame = CGRect(x: content.midX - buttonWidth / 2,
+                                         y: empty.frame.maxY + spacing,
+                                         width: buttonWidth, height: buttonHeight)
+        } else {
+            empty.frame = content
+            enableHistory.frame = .zero
+        }
     }
 
     /// 与清除已学词语一样点两下。

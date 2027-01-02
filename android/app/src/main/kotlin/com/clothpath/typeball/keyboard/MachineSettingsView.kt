@@ -71,6 +71,22 @@ class MachineSettingsView(
 
     private val themed: Context =
         if (inApp) context else ContextThemeWrapper(context, android.R.style.Theme_Material_Light)
+    private val hasClipboardList = clipboardList
+
+    private class QuickTile(
+        val root: LinearLayout,
+        val title: TextView,
+        val state: TextView,
+        var active: Boolean = false,
+    )
+
+    private var quickSound: QuickTile? = null
+    private var quickHaptics: QuickTile? = null
+    private var quickLayout: QuickTile? = null
+    private var quickClipboard: QuickTile? = null
+    private var quickTheme: QuickTile? = null
+    private var currentTheme = KeyboardTheme.SYSTEM
+    private var currentNineKey = false
 
     val back = ImageButton(themed)
     val scroll = ScrollView(themed)
@@ -151,6 +167,8 @@ class MachineSettingsView(
         list.orientation = VERTICAL
         padList()
 
+        // Compact quick-controls card at the top of the in-keyboard panel (no scrolling needed).
+        if (!inApp) addQuickControls()
         // One shared section order for the app and the keyboard, with appearance first.
         card(null).let { themes = appearanceRow(it) }
         card(R.string.section_input).let { group ->
@@ -168,8 +186,14 @@ class MachineSettingsView(
         }
         footer = note(list, "").apply { visibility = GONE; setPadding(dp(8), dp(4), dp(8), dp(4)) }
         card(R.string.section_feedback).let { group ->
-            sound = toggle(group, R.string.key_sound) { actions.onSound?.invoke(it) }
-            haptics = toggle(group, R.string.key_haptics) { actions.onHaptics?.invoke(it) }
+            sound = toggle(group, R.string.key_sound) {
+                actions.onSound?.invoke(it)
+                syncQuickControls()
+            }
+            haptics = toggle(group, R.string.key_haptics) {
+                actions.onHaptics?.invoke(it)
+                syncQuickControls()
+            }
             keyPreview = toggle(group, R.string.key_preview) { actions.onKeyPreview?.invoke(it) }
             loupe = toggle(group, R.string.show_loupe) { actions.onLoupe?.invoke(it) }
         }
@@ -192,9 +216,10 @@ class MachineSettingsView(
         }
         card(R.string.section_chinese).let { group ->
             chineseKeyboard = choices(group, R.string.chinese_keyboard, R.string.keyboard_full, R.string.keyboard_nine_key) {
-                val nineKey = it == 1
-                actions.onNineKey?.invoke(nineKey)
-                enablePinyinScheme(!nineKey)
+                currentNineKey = it == 1
+                actions.onNineKey?.invoke(currentNineKey)
+                enablePinyinScheme(!currentNineKey)
+                syncQuickControls()
             }
             divider(group)
             pinyinSchemeLabel = text(group, context.getString(R.string.pinyin_scheme), 16f)
@@ -218,6 +243,8 @@ class MachineSettingsView(
         }
         if (inApp) {
             card(null).let { group ->
+                linkRow(group, R.string.gestures_title, "GestureGuideActivity")
+                divider(group)
                 linkRow(group, R.string.privacy_title, "PrivacyActivity")
                 divider(group)
                 linkRow(group, R.string.about, "AboutActivity")
@@ -317,6 +344,170 @@ class MachineSettingsView(
         return group
     }
 
+    private fun addQuickControls() {
+        val group = card(null)
+        group.setPadding(dp(8), dp(8), dp(8), dp(8))
+        val soundTile = quickTile(R.string.quick_sound, "quick.sound") {
+            val next = !sound.isChecked
+            set(sound, next)
+            actions.onSound?.invoke(next)
+            syncQuickControls()
+        }
+        val hapticsTile = quickTile(R.string.quick_haptics, "quick.haptics") {
+            val next = !haptics.isChecked
+            set(haptics, next)
+            actions.onHaptics?.invoke(next)
+            syncQuickControls()
+        }
+        val layoutTile = quickTile(R.string.chinese_keyboard, "quick.layout") {
+            val next = !currentNineKey
+            currentNineKey = next
+            select(chineseKeyboard, if (next) 1 else 0)
+            enablePinyinScheme(!next)
+            actions.onNineKey?.invoke(next)
+            syncQuickControls()
+        }
+        val themeTile = quickTile(R.string.section_appearance, "quick.theme") {
+            val next = KeyboardTheme.entries[(currentTheme.ordinal + 1) % KeyboardTheme.entries.size]
+            currentTheme = next
+            select(themes, next.ordinal)
+            actions.onTheme?.invoke(next)
+            syncQuickControls()
+        }
+        quickSound = soundTile
+        quickHaptics = hapticsTile
+        quickLayout = layoutTile
+        quickTheme = themeTile
+
+        fun row(vararg tiles: QuickTile, topGap: Int = 0) = LinearLayout(themed).apply {
+            orientation = HORIZONTAL
+            tiles.forEachIndexed { index, tile ->
+                addView(tile.root, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (index > 0) marginStart = dp(6)
+                })
+            }
+            group.addView(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                if (topGap > 0) topMargin = dp(topGap)
+            })
+        }
+
+        if (hasClipboardList) {
+            val clipboardTile = quickTile(R.string.clipboard, "quick.clipboard") {
+                onOpenClipboard?.invoke()
+            }
+            quickClipboard = clipboardTile
+            row(soundTile, hapticsTile, layoutTile)
+            row(clipboardTile, themeTile, topGap = 6)
+        } else {
+            row(soundTile, hapticsTile)
+            row(layoutTile, themeTile, topGap = 6)
+        }
+        syncQuickControls()
+    }
+
+    private fun quickTile(titleRes: Int, tagValue: String, onClick: () -> Unit): QuickTile {
+        val titleView = TextView(themed).apply {
+            text = context.getString(titleRes)
+            tag = TAG_QUICK_TEXT
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 1
+            gravity = Gravity.CENTER
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val stateView = TextView(themed).apply {
+            tag = TAG_QUICK_TEXT
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            gravity = Gravity.CENTER
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val tileRoot = object : LinearLayout(themed) {
+            override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+        }.apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            tag = tagValue
+            minimumHeight = dp(48)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            isClickable = true
+            isFocusable = true
+            addView(titleView)
+            addView(stateView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(1)
+            })
+            setOnClickListener { onClick() }
+        }
+        return QuickTile(tileRoot, titleView, stateView)
+    }
+
+    private fun syncQuickControls() {
+        if (inApp) return
+        val onText = context.getString(R.string.quick_state_on)
+        val offText = context.getString(R.string.quick_state_off)
+        quickSound?.let { tile ->
+            tile.active = sound.isChecked
+            tile.state.text = if (tile.active) onText else offText
+            tile.root.contentDescription = "${context.getString(R.string.key_sound)}, ${tile.state.text}"
+        }
+        quickHaptics?.let { tile ->
+            tile.active = haptics.isChecked
+            tile.state.text = if (tile.active) onText else offText
+            tile.root.contentDescription = "${context.getString(R.string.key_haptics)}, ${tile.state.text}"
+        }
+        quickLayout?.let { tile ->
+            tile.active = currentNineKey
+            tile.state.text = context.getString(if (currentNineKey) R.string.keyboard_nine_key else R.string.keyboard_full)
+            tile.root.contentDescription = "${context.getString(R.string.chinese_keyboard)}, ${tile.state.text}"
+        }
+        quickClipboard?.let { tile ->
+            tile.active = false
+            tile.state.text = context.getString(R.string.clipboard)
+            tile.title.visibility = GONE
+            tile.root.contentDescription = context.getString(R.string.clipboard)
+        }
+        quickTheme?.let { tile ->
+            tile.active = currentTheme != KeyboardTheme.SYSTEM
+            tile.state.text = context.getString(
+                when (currentTheme) {
+                    KeyboardTheme.SYSTEM -> R.string.quick_theme_auto
+                    KeyboardTheme.LIGHT -> R.string.quick_theme_light
+                    KeyboardTheme.DARK -> R.string.quick_theme_dark
+                }
+            )
+            tile.root.contentDescription = "${context.getString(R.string.section_appearance)}, ${tile.state.text}"
+        }
+        styleQuickControls()
+    }
+
+    private fun styleQuickControls() {
+        if (inApp) return
+        val config = Configuration(context.resources.configuration).apply {
+            val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+        }
+        val themedContext = context.createConfigurationContext(config)
+        val page = themedContext.getColor(R.color.workbench_page)
+        val ink = themedContext.getColor(R.color.workbench_ink)
+        val muted = themedContext.getColor(R.color.workbench_muted)
+        val rule = themedContext.getColor(R.color.workbench_rule)
+        val keyFace = themedContext.getColor(R.color.workbench_key_face)
+        val keyInk = themedContext.getColor(R.color.workbench_key_ink)
+        for (tile in listOfNotNull(quickSound, quickHaptics, quickLayout, quickClipboard, quickTheme)) {
+            tile.root.background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                if (tile.active) {
+                    setColor(keyFace)
+                } else {
+                    setColor(page)
+                    setStroke(maxOf(1, dp(1)), rule)
+                }
+            }
+            tile.title.setTextColor(if (tile.active) keyInk else muted)
+            tile.state.setTextColor(if (tile.active) keyInk else ink)
+        }
+    }
+
     private fun appearanceRow(parent: LinearLayout): RadioGroup {
         val group = radioGroup(
             KeyboardTheme.entries.map {
@@ -326,7 +517,11 @@ class MachineSettingsView(
                     KeyboardTheme.DARK -> R.string.theme_dark
                 }
             }.toIntArray(), context.getString(R.string.section_appearance),
-        ) { actions.onTheme?.invoke(KeyboardTheme.entries[it]) }
+        ) {
+            currentTheme = KeyboardTheme.entries[it]
+            actions.onTheme?.invoke(currentTheme)
+            syncQuickControls()
+        }
         parent.addView(group)
         return group
     }
@@ -414,6 +609,7 @@ class MachineSettingsView(
         set(history, clipboard.enabled)
         clipboard.history.items()
         select(language, if (settings.language == InputLanguage.CHINESE) 0 else 1)
+        currentTheme = settings.theme
         select(themes, settings.theme.ordinal)
         set(autoSpace, settings.automaticWordSpace)
         set(autoCorrect, settings.autoCorrect)
@@ -424,12 +620,14 @@ class MachineSettingsView(
         set(holdSymbols, settings.holdForSymbols)
         set(numbersOnly, settings.numberHintsOnly)
         enableNumberHints(settings.holdForSymbols)
+        currentNineKey = settings.nineKey
         select(chineseKeyboard, if (settings.nineKey) 1 else 0)
         select(pinyinScheme, settings.pinyinScheme.ordinal)
         enablePinyinScheme(!settings.nineKey)
         set(emojiSuggestions, settings.emojiSuggestions)
         set(learnsWords, settings.learnsWords)
         FuzzyPinyin.entries.zip(fuzzy).forEach { (group, toggle) -> set(toggle, group in settings.fuzzyPinyin) }
+        syncQuickControls()
     }
 
     /** Leaving the page, however it happens, disarms the clear button. */
@@ -481,7 +679,7 @@ class MachineSettingsView(
                 }
                 is Button -> view.setTextColor(action)
                 // A plain TextView is secondary grey in the platform theme; these are row titles.
-                is TextView -> view.setTextColor(
+                is TextView -> if (view.tag != TAG_QUICK_TEXT) view.setTextColor(
                     when (view.tag) {
                         TAG_MUTED -> muted
                         TAG_ACCENT -> accent
@@ -500,6 +698,7 @@ class MachineSettingsView(
         setBackgroundColor(page)
         back.imageTintList = ColorStateList.valueOf(action)
         walk(this)
+        styleQuickControls()
     }
 
     /** System text and touch handling with a hand-drawn 38x22 track and a true 18 circle inset 2. */
@@ -558,5 +757,6 @@ class MachineSettingsView(
         const val TAG_CARD = "card"
         const val TAG_RULE = "rule"
         const val TAG_ICON_ACTION = "icon_action"
+        const val TAG_QUICK_TEXT = "quick_text"
     }
 }

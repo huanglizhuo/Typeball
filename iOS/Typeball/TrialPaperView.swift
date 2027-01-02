@@ -8,6 +8,8 @@ final class TrialPaperView: UIView {
     private let surface = UIView()
     private let hint = WorkbenchStyle.text(String(localized: "敲一个键，开始试打"), style: .body, size: 16,
                                            color: WorkbenchStyle.Trial.hint)
+    private let fillSample = UIButton(type: .system)
+    var onFillSample: (() -> Void)?
     static let sideInset: CGFloat = 13
     static let lineHeight: CGFloat = 37
     private static let ink: [NSAttributedString.Key: Any] = {
@@ -61,6 +63,24 @@ final class TrialPaperView: UIView {
         hint.numberOfLines = 1
         hint.maximumContentSizeCategory = .extraExtraExtraLarge
         surface.addSubview(hint)
+
+        var sampleConfig = UIButton.Configuration.tinted()
+        sampleConfig.title = String(localized: "填入示例试试重播")
+        sampleConfig.image = UIImage(systemName: "text.badge.plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        sampleConfig.imagePadding = 6
+        sampleConfig.cornerStyle = .capsule
+        sampleConfig.baseBackgroundColor = UIColor(rgb: 0x07565D).withAlphaComponent(0.10)
+        sampleConfig.baseForegroundColor = UIColor(rgb: 0x07565D)
+        sampleConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+        sampleConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var updated = attributes
+            updated.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold), maximumPointSize: 17)
+            return updated
+        }
+        fillSample.configuration = sampleConfig
+        fillSample.accessibilityIdentifier = "trial.fillSample"
+        fillSample.addAction(UIAction { [weak self] _ in self?.onFillSample?() }, for: .touchUpInside)
+        surface.addSubview(fillSample)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -76,9 +96,12 @@ final class TrialPaperView: UIView {
             sheet.textContainerInset = textInset
         }
         let hintLeading = textInset.left + 5
-        hint.frame = CGRect(x: hintLeading, y: textInset.top,
-                            width: max(0, surface.bounds.width - hintLeading - textInset.right),
-                            height: Self.lineHeight)
+        let hintWidth = max(0, surface.bounds.width - hintLeading - textInset.right)
+        hint.frame = CGRect(x: hintLeading, y: textInset.top, width: hintWidth, height: Self.lineHeight)
+        let sampleSize = fillSample.sizeThatFits(CGSize(width: hintWidth, height: 44))
+        fillSample.frame = CGRect(x: hintLeading, y: hint.frame.maxY + 8,
+                                  width: min(hintWidth, max(44, sampleSize.width)),
+                                  height: max(36, sampleSize.height))
         position(animated: false)
     }
 
@@ -117,7 +140,9 @@ final class TrialPaperView: UIView {
         }
     }
     private func updateHint() {
-        hint.isHidden = editor.hasText || !copy.isHidden || isComposing
+        let empty = !editor.hasText && copy.isHidden && !isComposing
+        hint.isHidden = !empty
+        fillSample.isHidden = !empty
     }
 
     func position(animated: Bool, edited: Bool = false) {

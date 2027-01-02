@@ -36,6 +36,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".host.GestureGuideActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".host.TrialActivity"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false"

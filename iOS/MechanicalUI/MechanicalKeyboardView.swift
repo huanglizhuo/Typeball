@@ -138,7 +138,7 @@ public final class MechanicalKeyboardView: UIView {
         guard !rows.isEmpty else { return }
         var next = rows.flatMap { $0 }
         if sideKey == .language, let slot = next.firstIndex(where: { $0.id == FunctionKeyID.nextKeyboard }) {
-            next[slot] = (FunctionKeyID.language, "")
+            next[slot] = (FunctionKeyID.language, language == .chinese ? "En" : String(localized: "中"))
         }
         // 空格键面写当前语言（R26.2）；其余键面由 rows 给出，与 id 一致。
         next = next.map { $0.id == FunctionKeyID.space ? ($0.id, language == .chinese ? String(localized: "中文") : String(localized: "英文")) : $0 }

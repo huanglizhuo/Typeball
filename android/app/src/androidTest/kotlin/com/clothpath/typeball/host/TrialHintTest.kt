@@ -28,15 +28,20 @@ class TrialHintTest {
         ActivityScenario.launch<TrialActivity>(intent).use { page ->
             page.onActivity {
                 val hint = it.paper.findViewWithTag<View>("trial.hint")!!
+                val fill = it.paper.findViewWithTag<View>("trial.fillSample")!!
                 it.paper.loadDraft("", 0, 0)
                 it.container.setPinyin("", emptyList(), false)
                 assertEquals(View.VISIBLE, hint.visibility)
+                assertEquals(View.VISIBLE, fill.visibility)
                 it.container.setPinyin("gpy", listOf("更高"), false)
                 assertEquals(View.INVISIBLE, hint.visibility)
+                assertEquals(View.GONE, fill.visibility)
                 it.container.setPinyin("", emptyList(), false)
                 assertEquals(View.VISIBLE, hint.visibility)
+                assertEquals(View.VISIBLE, fill.visibility)
                 it.paper.loadDraft("a", 1, 0)
                 assertEquals(View.INVISIBLE, hint.visibility)
+                assertEquals(View.GONE, fill.visibility)
             }
         }
     }

@@ -115,6 +115,10 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = store.getBoolean("clothtype.ballHintSeen", false)
         set(value) = store.edit().putBoolean("clothtype.ballHintSeen", value).apply()
 
+    override var wordDeleteHintSeen: Boolean
+        get() = store.getBoolean("clothtype.wordDeleteHintSeen", false)
+        set(value) = store.edit().putBoolean("clothtype.wordDeleteHintSeen", value).apply()
+
     private fun keep(key: String, value: Boolean) {
         switches[key] = value
         store.edit().putBoolean(key, value).apply()

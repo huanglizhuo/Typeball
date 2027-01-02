@@ -67,6 +67,8 @@ final class RootViewController: UIViewController {
         let sheet = WorkbenchStyle.column([caption, preview, windowImage], spacing: 16,
                                            padding: .init(top: 23, leading: 22, bottom: 24, trailing: 22))
         sheet.backgroundColor = WorkbenchStyle.paper
+        sheet.isUserInteractionEnabled = true
+        sheet.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openTrial)))
 
         let start = WorkbenchStyle.primary(String(localized: "开始试打"))
         start.accessibilityIdentifier = "home.try"
@@ -155,7 +157,7 @@ final class RootViewController: UIViewController {
                 contentStack.insertArrangedSubview(guide, at: 1)
             }
         }
-        access.isHidden = !KeyboardSettings().suggestsFullAccess
+        access.isHidden = !enabled || !KeyboardSettings().suggestsFullAccess
         routesStack.isHidden = !enabled && access.isHidden
     }
 

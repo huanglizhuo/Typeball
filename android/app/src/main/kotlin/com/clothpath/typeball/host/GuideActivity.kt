@@ -30,10 +30,14 @@ import kotlin.math.roundToInt
 
 internal enum class StepPhase { DONE, CURRENT, UPCOMING }
 
-internal fun guidePhases(status: KeyboardStatus): List<StepPhase> = when (status) {
+internal fun guidePhases(status: KeyboardStatus, practiceSucceeded: Boolean = false): List<StepPhase> = when (status) {
     KeyboardStatus.DISABLED -> listOf(StepPhase.CURRENT, StepPhase.UPCOMING, StepPhase.UPCOMING)
     KeyboardStatus.ENABLED -> listOf(StepPhase.DONE, StepPhase.CURRENT, StepPhase.UPCOMING)
-    KeyboardStatus.SELECTED -> listOf(StepPhase.DONE, StepPhase.DONE, StepPhase.CURRENT)
+    KeyboardStatus.SELECTED -> if (practiceSucceeded) {
+        listOf(StepPhase.DONE, StepPhase.DONE, StepPhase.DONE)
+    } else {
+        listOf(StepPhase.DONE, StepPhase.DONE, StepPhase.CURRENT)
+    }
 }
 
 private class StepViews(
@@ -48,6 +52,8 @@ class GuideActivity : WorkbenchActivity() {
     private lateinit var practice: Button
     private lateinit var field: EditText
     private lateinit var success: TextView
+    private var currentStatus = KeyboardStatus.DISABLED
+    private var practiceSucceeded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,8 +84,14 @@ class GuideActivity : WorkbenchActivity() {
         practice = keyButton(getString(R.string.guide_step3_title), R.drawable.ic_arrow_right).apply {
             tag = "guide.practice"
             setOnClickListener {
-                field.requestFocus()
-                getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
+                when (currentStatus) {
+                    KeyboardStatus.DISABLED -> openSystemSettings()
+                    KeyboardStatus.ENABLED -> getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+                    KeyboardStatus.SELECTED -> {
+                        field.requestFocus()
+                        getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
+                    }
+                }
             }
         }
         val bar = Toolbar(this).also { addBackButton(it) }
@@ -165,17 +177,30 @@ class GuideActivity : WorkbenchActivity() {
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = dp(top) }
 
-    private fun showSuccess() {
+    private fun showSuccess(rerender: Boolean = true) {
         val text = field.text.toString()
         val word = when {
             "你好" in text -> "你好"
             KeyboardSettings(this).language == InputLanguage.ENGLISH && text.contains("hello", ignoreCase = true) -> "hello"
             else -> null
         }
+        val status = KeyboardStatus.of(this)
+        val selected = status == KeyboardStatus.SELECTED
         val appeared = word != null && success.visibility != View.VISIBLE
         success.visibility = if (word == null) View.GONE else View.VISIBLE
-        if (word != null) success.text = getString(R.string.guide_success, word)
+        if (word != null) {
+            success.text = getString(
+                if (selected) R.string.guide_success else R.string.guide_success_not_selected,
+                word,
+            )
+            success.setTextColor(getColor(if (selected) R.color.workbench_action else R.color.workbench_accent))
+        }
         if (appeared) success.post { success.requestRectangleOnScreen(Rect(0, 0, success.width, success.height)) }
+        val nextSucceeded = word != null && selected
+        if (nextSucceeded != practiceSucceeded) {
+            practiceSucceeded = nextSucceeded
+            if (rerender) render(status)
+        }
     }
 
     private fun stepCard(number: Int, title: Int, description: Int): StepViews {
@@ -215,12 +240,14 @@ class GuideActivity : WorkbenchActivity() {
         field.hint =
             if (KeyboardSettings(this).language == InputLanguage.CHINESE) getString(R.string.guide_hint_chinese) else getString(R.string.guide_hint_english)
         field.setHintTextColor(getColor(R.color.workbench_muted))
-        showSuccess()
+        showSuccess(rerender = false)
         render(KeyboardStatus.of(this))
     }
 
-    internal fun render(status: KeyboardStatus) {
-        val phases = guidePhases(status)
+    internal fun render(status: KeyboardStatus, succeeded: Boolean = practiceSucceeded) {
+        currentStatus = status
+        practiceSucceeded = succeeded
+        val phases = guidePhases(status, succeeded)
         val ink = getColor(R.color.workbench_ink)
         val muted = getColor(R.color.workbench_muted)
         val action = getColor(R.color.workbench_action)
@@ -262,6 +289,20 @@ class GuideActivity : WorkbenchActivity() {
             ViewCompat.setStateDescription(item.card, label)
         }
         choose.visibility = if (status == KeyboardStatus.ENABLED) View.VISIBLE else View.GONE
+        when (status) {
+            KeyboardStatus.DISABLED -> {
+                practice.setText(R.string.guide_open_settings)
+                practice.setButtonIcon(R.drawable.ic_arrow_up_right)
+            }
+            KeyboardStatus.ENABLED -> {
+                practice.setText(R.string.guide_select_typeball)
+                practice.setButtonIcon(R.drawable.ic_arrow_right)
+            }
+            KeyboardStatus.SELECTED -> {
+                practice.setText(R.string.guide_step3_title)
+                practice.setButtonIcon(R.drawable.ic_arrow_right)
+            }
+        }
     }
 
     private fun openSystemSettings() {
