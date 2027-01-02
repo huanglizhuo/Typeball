@@ -196,7 +196,7 @@ final class SettingsTests: XCTestCase {
     func testSettingsRowsPutKeyPreviewBelowHaptics() {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         for inApp in [false, true] {
-            let view = MachineSettingsView(inApp: inApp, appearance: .workbench)
+            let view = MachineSettingsView(inApp: inApp)
             guard let table = view.subviews.compactMap({ $0 as? UITableView }).first else { return XCTFail("设置列表缺失") }
             func findSwitch(_ node: UIView) -> UISwitch? {
                 node as? UISwitch ?? node.subviews.lazy.compactMap { findSwitch($0) }.first
@@ -229,7 +229,7 @@ final class SettingsTests: XCTestCase {
             return nil
         }
         for inApp in [false, true] {
-            let view = MachineSettingsView(inApp: inApp, appearance: .workbench)
+            let view = MachineSettingsView(inApp: inApp)
             guard let table = view.subviews.compactMap({ $0 as? UITableView }).first else {
                 return XCTFail("设置列表缺失")
             }
@@ -272,36 +272,30 @@ final class SettingsTests: XCTestCase {
         func contains(_ needle: UIView, in node: UIView) -> Bool {
             needle === node || node.subviews.contains { contains(needle, in: $0) }
         }
-        func matches(_ color: UIColor?, hex: UInt32, style: UIUserInterfaceStyle) -> Bool {
-            guard let color else { return false }
-            let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            resolved.getRed(&r, green: &g, blue: &b, alpha: &a)
-            return abs(r - CGFloat((hex >> 16) & 255) / 255) < 0.002
-                && abs(g - CGFloat((hex >> 8) & 255) / 255) < 0.002
-                && abs(b - CGFloat(hex & 255) / 255) < 0.002
-        }
         for inApp in [false, true] {
-            let view = MachineSettingsView(inApp: inApp, appearance: .workbench)
+            let view = MachineSettingsView(inApp: inApp)
             view.showsClipboard = true
             view.showsCalibration = true
             let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
-            var toggles: [UISwitch] = []
+            var toggles: [UISwitch] = [], selectors: [UISegmentedControl] = []
             for s in 0..<view.numberOfSections(in: table) {
                 for r in 0..<view.tableView(table, numberOfRowsInSection: s) {
                     let cell = view.tableView(table, cellForRowAt: IndexPath(row: r, section: s))
                     for toggle in collect(UISwitch.self, in: cell) where !toggles.contains(where: { $0 === toggle }) {
                         toggles.append(toggle)
                     }
+                    for selector in collect(UISegmentedControl.self, in: cell) where !selectors.contains(where: { $0 === selector }) {
+                        selectors.append(selector)
+                    }
                 }
             }
             let labels = toggles.map { $0.accessibilityLabel ?? "" }
             XCTAssertTrue(labels.contains("自动纠错"))
             XCTAssertTrue(labels.contains("候选动画"))
-            for toggle in toggles {
-                XCTAssertTrue(matches(toggle.onTintColor, hex: 0x07565D, style: .light), toggle.accessibilityLabel ?? "")
-                XCTAssertTrue(matches(toggle.onTintColor, hex: 0x2F8F8A, style: .dark), toggle.accessibilityLabel ?? "")
-            }
+            // 设置页用系统色：开关与分段控件都不带自定义颜色。
+            for toggle in toggles { XCTAssertNil(toggle.onTintColor, toggle.accessibilityLabel ?? "") }
+            XCTAssertEqual(selectors.count, 3, "语言、外观、中文键盘三组分段控件")
+            for selector in selectors { XCTAssertNil(selector.selectedSegmentTintColor) }
             let titles = (0..<view.numberOfSections(in: table)).map { view.tableView(table, titleForHeaderInSection: $0) }
             XCTAssertNil(titles[0], "外观组无组名")
             let inputIndex = try XCTUnwrap(titles.firstIndex(of: "输入"))
@@ -332,7 +326,7 @@ final class SettingsTests: XCTestCase {
         func measure(_ category: UIContentSizeCategory) throws -> (CGFloat, NSLayoutConstraint.Axis) {
             let parent = UIViewController()
             let child = UIViewController()
-            let view = MachineSettingsView(inApp: true, appearance: .workbench)
+            let view = MachineSettingsView(inApp: true)
             child.view = view
             parent.addChild(child)
             parent.view.addSubview(child.view)
@@ -347,9 +341,12 @@ final class SettingsTests: XCTestCase {
             view.applyTypography()
             let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
             let cell = view.tableView(table, cellForRowAt: IndexPath(row: 0, section: 0))
-            XCTAssertEqual(cell.contentView.viewWithTag(9002)?.layer.cornerRadius, 22, "纸卡圆角背景")
             let segmented = try XCTUnwrap(allSubviews(cell).compactMap { $0 as? UISegmentedControl }.first)
             let font = try XCTUnwrap(segmented.titleTextAttributes(for: .normal)?[.font] as? UIFont)
+            // 选中项同字号、半粗，与系统分段控件一致。
+            let selected = try XCTUnwrap(segmented.titleTextAttributes(for: .selected)?[.font] as? UIFont)
+            XCTAssertEqual(selected.pointSize, font.pointSize)
+            XCTAssertTrue(selected.fontDescriptor.symbolicTraits.contains(.traitBold))
             let stack = try XCTUnwrap(segmented.superview as? UIStackView)
             return (font.pointSize, stack.axis)
         }
@@ -362,7 +359,7 @@ final class SettingsTests: XCTestCase {
     }
 
     func testFooterMarginsAreIdempotent() throws {
-        let view = MachineSettingsView(inApp: true, appearance: .workbench)
+        let view = MachineSettingsView(inApp: true)
         view.setHint("scope")
         let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
         let footer = UITableViewHeaderFooterView(reuseIdentifier: "footer")

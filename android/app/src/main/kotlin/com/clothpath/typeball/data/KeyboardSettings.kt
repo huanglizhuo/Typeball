@@ -51,8 +51,9 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = store.getInt("clothtype.switchHintCount", 0)
         set(value) = store.edit().putInt("clothtype.switchHintCount", value).apply()
 
+    /** 没存过是默认全开；存了空串是用户全关了。 */
     override var fuzzyPinyin: Set<FuzzyPinyin>
-        get() = FuzzyPinyin.parse(store.getString("clothtype.fuzzyPinyin", null))
+        get() = store.getString("clothtype.fuzzyPinyin", null)?.let { FuzzyPinyin.parse(it) } ?: FuzzyPinyin.entries.toSet()
         set(value) = store.edit().putString("clothtype.fuzzyPinyin", FuzzyPinyin.letters(value)).apply()
 
     /** R69 中文键盘用九宫格，默认全键盘。 */

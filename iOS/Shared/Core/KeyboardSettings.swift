@@ -101,8 +101,12 @@ public struct KeyboardSettings {
         nonmutating set { write(newValue, "clothtype.ballHintSeen") }
     }
 
+    /// 没存过是默认全开；存了空串是用户全关了，不能当成没设置。
     var fuzzyPinyin: Set<FuzzyPinyin> {
-        get { Set((read("clothtype.fuzzyPinyin") as? String ?? "").compactMap { FuzzyPinyin(rawValue: String($0)) }) }
+        get {
+            guard let stored = read("clothtype.fuzzyPinyin") as? String else { return Set(FuzzyPinyin.allCases) }
+            return Set(stored.compactMap { FuzzyPinyin(rawValue: String($0)) })
+        }
         nonmutating set {
             write(FuzzyPinyin.allCases.filter(newValue.contains).map(\.rawValue).joined(), "clothtype.fuzzyPinyin")
         }

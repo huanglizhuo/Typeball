@@ -118,4 +118,17 @@ final class KeyboardViewControllerTests: XCTestCase {
         XCTAssertTrue(keyboard.container === container)
         XCTAssertEqual(containers.count, 1)
     }
+
+    /// 系统底座（键盘扩展）自己画底色，可能是深色：搪瓷要铺满整个视图，不圆角、不遮罩。
+    func testDockedContainerFillsItsViewWithoutRoundedCornersOrMask() {
+        let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 375, height: 251))
+        window.addSubview(container)
+        container.systemDock = true
+        container.layoutIfNeeded()
+        XCTAssertEqual(container.layer.cornerRadius, 0)
+        XCTAssertNil(container.layer.mask)
+        container.systemDock = false
+        container.layoutIfNeeded()
+        XCTAssertGreaterThan(container.layer.cornerRadius, 0)
+    }
 }

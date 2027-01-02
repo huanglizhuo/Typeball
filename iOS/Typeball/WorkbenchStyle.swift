@@ -2,21 +2,20 @@ import UIKit
 
 /// Visual treatment for the containing app. Keyboard views get their styling independently.
 enum WorkbenchStyle {
-    private static let settings = MachineSettingsView.Appearance.workbench
-    static let page = settings.page
-    static let paper = settings.paper
-    static let ink = settings.ink
-    static let muted = settings.muted
-    static let line = settings.rule
+    static let page = color(0xEFEBE2, dark: 0x171F23)
+    static let paper = color(0xF8F5EE, dark: 0x222B30)
+    static let ink = color(0x211D2E, dark: 0xFAF0DF)
+    static let muted = color(0x52473D, dark: 0xC9BCAB)
+    static let line = color(0xD5CEC0, dark: 0x3A454B)
     static let deck = color(0x103B40, dark: 0x123C41)
-    static let action = settings.action
-    static let keyFace = settings.keyFace
-    static let keyInk = settings.keyInk
+    static let action = color(0x07565D, dark: 0xAEE5DF)
+    static let keyFace = color(0xC1E1DD, dark: 0xAEE5DF)
+    static let keyInk = UIColor(rgb: 0x103B40)
     private static let inactiveKey = UIColor(rgb: 0x285154)
     private static let inactiveInk = UIColor(rgb: 0xC6DADC)
     static let tile = color(0xEAE5FA, dark: 0x39364B)
     static let ribbon = UIColor(rgb: 0xE44734)
-    static let redInk = settings.accent
+    static let redInk = color(0xAC3324, dark: 0xFF9A89)
     static let paperInk = color(0x29221D, dark: 0xFAF0DF)
 
     enum Trial {
@@ -60,10 +59,11 @@ enum WorkbenchStyle {
         return stack
     }
 
-    static func paperCard(_ content: [UIView], spacing: CGFloat = 10, padding: CGFloat = 18) -> UIStackView {
+    static func paperCard(_ content: [UIView], spacing: CGFloat = 10, padding: CGFloat = 18,
+                          color: UIColor = paper) -> UIStackView {
         let card = column(content, spacing: spacing,
                           padding: .init(top: padding, leading: padding, bottom: padding, trailing: padding))
-        card.backgroundColor = paper
+        card.backgroundColor = color
         card.layer.cornerRadius = 17
         card.layer.cornerCurve = .continuous
         return card
@@ -132,17 +132,31 @@ enum WorkbenchStyle {
     }
 
     static func style(_ navigation: UINavigationController) {
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = page
-        appearance.shadowColor = .clear
-        appearance.titleTextAttributes = [.foregroundColor: ink]
-        appearance.largeTitleTextAttributes = [.foregroundColor: ink]
+        let appearance = barAppearance(background: page, title: ink)
         navigation.navigationBar.standardAppearance = appearance
         navigation.navigationBar.scrollEdgeAppearance = appearance
         navigation.navigationBar.compactAppearance = appearance
         navigation.navigationBar.compactScrollEdgeAppearance = appearance
         navigation.navigationBar.tintColor = action
+    }
+
+    /// 设置页与它的子页用系统色：导航栏与分组底色同色，只挂在各自的 navigationItem 上，首页仍是米色。
+    static func styleSystemBar(_ item: UINavigationItem) {
+        let appearance = barAppearance(background: .systemGroupedBackground, title: .label)
+        item.standardAppearance = appearance
+        item.scrollEdgeAppearance = appearance
+        item.compactAppearance = appearance
+        item.compactScrollEdgeAppearance = appearance
+    }
+
+    private static func barAppearance(background: UIColor, title: UIColor) -> UINavigationBarAppearance {
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = background
+        appearance.shadowColor = .clear
+        appearance.titleTextAttributes = [.foregroundColor: title]
+        appearance.largeTitleTextAttributes = [.foregroundColor: title]
+        return appearance
     }
 }
 

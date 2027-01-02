@@ -38,22 +38,6 @@ final class SettingsActions {
 /// The app supplies its navigation bar. Inside an input view the toolbar stays
 /// pinned while the same preferences list scrolls, including in landscape.
 final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDelegate {
-    struct Appearance {
-        let page, paper, ink, muted, rule, action, accent, keyFace, keyInk: UIColor
-
-        private static func color(_ light: UInt32, _ dark: UInt32) -> UIColor {
-            UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? dark : light) }
-        }
-
-        static let workbench = Appearance(
-            page: color(0xEFEBE2, 0x171F23), paper: color(0xF8F5EE, 0x222B30),
-            ink: color(0x211D2E, 0xFAF0DF), muted: color(0x52473D, 0xC9BCAB),
-            rule: color(0xD5CEC0, 0x3A454B), action: color(0x07565D, 0xAEE5DF),
-            accent: color(0xAC3324, 0xFF9A89), keyFace: color(0xC1E1DD, 0xAEE5DF),
-            keyInk: UIColor(rgb: 0x103B40))
-        static let toggleTrack = color(0x07565D, 0x2F8F8A)
-    }
-
     private enum GroupKind { case looks, input, feedback, clipboard, chinese, fuzzy, calibration, links }
     private struct Group {
         let kind: GroupKind
@@ -86,7 +70,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let chineseKeyboard = UISegmentedControl(items: [String(localized: "全键盘"), String(localized: "九宫格")])
 
     private let inApp: Bool
-    private let appearance: Appearance
     private let list = UITableView(frame: .zero, style: .insetGrouped)
     private let language = UISegmentedControl(items: [String(localized: "中文"), String(localized: "英文")])
     private let candidateAnimation = UISwitch()
@@ -118,22 +101,18 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
     }
 
-    init(inApp: Bool, appearance: Appearance, actions: SettingsActions = SettingsActions()) {
+    init(inApp: Bool, actions: SettingsActions = SettingsActions()) {
         self.actions = actions
         self.inApp = inApp
-        self.appearance = appearance
         super.init(frame: .zero)
-        backgroundColor = appearance.page
-        tintColor = appearance.action
+        backgroundColor = .systemGroupedBackground
         list.backgroundColor = .clear
-        list.separatorStyle = .none
-        list.tintColor = appearance.action
+        list.separatorInset = UIEdgeInsets(top: 0, left: Self.rowInset, bottom: 0, right: 0)
         list.rowHeight = UITableView.automaticDimension
         list.estimatedRowHeight = 62
         list.contentInsetAdjustmentBehavior = .never
         list.dataSource = self
         list.delegate = self
-        for toggle in allToggles { toggle.onTintColor = Appearance.toggleTrack }
 
         list.translatesAutoresizingMaskIntoConstraints = false
         addSubview(list)
@@ -142,15 +121,13 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             let title = UILabel()
             title.font = .preferredFont(forTextStyle: .headline)
             title.adjustsFontForContentSizeCategory = true
-            title.textColor = appearance.ink
+            title.textColor = .label
             title.text = String(localized: "键盘设置")
             title.maximumContentSizeCategory = .extraExtraExtraLarge
             title.accessibilityTraits = .header
             var config = UIButton.Configuration.plain()
             config.image = UIImage(systemName: "chevron.backward")
-            config.baseForegroundColor = appearance.action
             back.configuration = config
-            back.tintColor = appearance.action
             back.accessibilityLabel = String(localized: "返回键盘")
             for item in [back, title] {
                 addSubview(item)
@@ -195,7 +172,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             on(toggle) { $0.actions.onFuzzy?(Set(zip(FuzzyPinyin.allCases, $0.fuzzy).filter { $0.1.isOn }.map(\.0))) }
         }
         for button in [clearWords, openClipboard, calibration] {
-            button.setTitleColor(appearance.action, for: .normal)
             button.titleLabel?.font = .preferredFont(forTextStyle: .body)
             button.titleLabel?.adjustsFontForContentSizeCategory = true
         }
@@ -213,18 +189,12 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var allToggles: [UISwitch] {
-        [autoSpace, autoCorrect, sound, haptics, keyPreview, loupe, holdForSymbols, numberHintsOnly, learnsWords, candidateAnimation, clipboardHistory] + fuzzy
-    }
-
-    /// 分段控件字体随字号放大并设上限；大字号下放到标题下面。
+    /// 分段控件字体随字号放大并设上限；大字号下放到标题下面。选中项同字号半粗，其余交给系统配色。
     func applyTypography() {
         let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 14), maximumPointSize: 20, compatibleWith: traitCollection)
         for selector in [language, themes, chineseKeyboard] {
-            selector.backgroundColor = appearance.page
-            selector.selectedSegmentTintColor = appearance.keyFace
-            selector.setTitleTextAttributes([.foregroundColor: appearance.ink, .font: font], for: .normal)
-            selector.setTitleTextAttributes([.foregroundColor: appearance.keyInk, .font: font], for: .selected)
+            selector.setTitleTextAttributes([.font: font], for: .normal)
+            selector.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: font.pointSize, weight: .semibold)], for: .selected)
         }
         buildGroups()
         list.reloadData()
@@ -243,40 +213,14 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }, for: .valueChanged)
     }
 
-    /// 行文字、链接、分隔线共用的水平边距；与组标题文字的左缘对齐，不受系统横竖屏边距变化影响。
+    /// 行文字与链接共用的水平边距，也是分隔线的起点；与组标题文字的左缘对齐，不受系统横竖屏边距变化影响。
     private static let rowInset: CGFloat = 20
-    private static let cardRadius: CGFloat = 22
 
+    /// 系统的分组单元格底色，首尾行由表格自己圆角。
     private func paperCell() -> UITableViewCell {
         let cell = UITableViewCell()
-        cell.backgroundColor = .clear
-        cell.backgroundConfiguration = .clear()
         cell.selectionStyle = .none
-        let card = UIView()
-        card.tag = 9002
-        card.backgroundColor = appearance.paper
-        card.layer.cornerRadius = Self.cardRadius
-        card.layer.cornerCurve = .continuous
-        card.isUserInteractionEnabled = false
-        card.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.insertSubview(card, at: 0)
-        NSLayoutConstraint.activate([
-            card.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
-            card.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
-            card.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
-            card.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
-        ])
-        addDivider(to: cell)
         return cell
-    }
-
-    private func updateCardStyle(_ cell: UITableViewCell, row: Int, count: Int) {
-        guard let card = cell.contentView.viewWithTag(9002) else { return }
-        var corners: CACornerMask = []
-        if row == 0 { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
-        if row == count - 1 { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
-        card.layer.maskedCorners = corners
-        cell.contentView.viewWithTag(9001)?.isHidden = row == count - 1
     }
 
     private func row(_ title: String?, _ control: UIView, note: UILabel? = nil) -> UITableViewCell {
@@ -291,7 +235,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
             let label = UILabel()
             label.text = title
             label.font = .preferredFont(forTextStyle: .body)
-            label.textColor = appearance.ink
+            label.textColor = .label
             label.adjustsFontForContentSizeCategory = true
             label.numberOfLines = 0
             label.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -306,7 +250,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         if let note {
             note.font = .preferredFont(forTextStyle: .footnote)
             note.adjustsFontForContentSizeCategory = true
-            note.textColor = appearance.muted
+            note.textColor = .secondaryLabel
             note.numberOfLines = 0
             content = UIStackView(arrangedSubviews: [stack, note])
             content.axis = .vertical
@@ -332,11 +276,11 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         let label = UILabel()
         label.text = title
         label.font = .preferredFont(forTextStyle: .body)
-        label.textColor = appearance.ink
+        label.textColor = .label
         label.adjustsFontForContentSizeCategory = true
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-        chevron.tintColor = appearance.muted
+        chevron.tintColor = .tertiaryLabel
         chevron.contentMode = .center
         chevron.setContentHuggingPriority(.required, for: .horizontal)
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -387,20 +331,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
                   calibrationGroup, links]
     }
 
-    private func addDivider(to cell: UITableViewCell) {
-        let line = UIView()
-        line.tag = 9001
-        line.backgroundColor = appearance.rule
-        line.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(line)
-        NSLayoutConstraint.activate([
-            line.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.rowInset),
-            line.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -Self.rowInset),
-            line.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
-            line.heightAnchor.constraint(equalToConstant: 1)
-        ])
-    }
-
     private var visibleGroups: [Group] {
         var result = groups.filter { group in
             switch group.kind {
@@ -424,9 +354,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let group = visibleGroups[indexPath.section]
-        let cell = group.rows[indexPath.row]
-        updateCardStyle(cell, row: indexPath.row, count: group.rows.count)
-        return cell
+        return group.rows[indexPath.row]
     }
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         visibleGroups[section].title
@@ -444,7 +372,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         guard let header = view as? UITableViewHeaderFooterView else { return }
         var content = header.contentConfiguration as? UIListContentConfiguration ?? header.defaultContentConfiguration()
         content.text = self.tableView(tableView, titleForHeaderInSection: section)
-        content.textProperties.color = appearance.accent
         header.maximumContentSizeCategory = .accessibilityMedium
         header.contentConfiguration = content
     }
@@ -452,7 +379,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         guard let footer = view as? UITableViewHeaderFooterView else { return }
         var content = footer.defaultContentConfiguration()
         content.text = self.tableView(tableView, titleForFooterInSection: section)
-        content.textProperties.color = appearance.muted
         // 脚注底部多留间距，与下一组标题的距离和其他组一致。
         content.directionalLayoutMargins.bottom += 19
         footer.contentConfiguration = content
@@ -464,7 +390,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
 
     func display(_ settings: KeyboardSettings) {
-        backgroundColor = appearance.page
         language.selectedSegmentIndex = settings.language == .chinese ? 0 : 1
         candidateAnimation.isOn = settings.animatesCompletions
         themes.selectedSegmentIndex = KeyboardTheme.allCases.firstIndex(of: settings.theme) ?? 0

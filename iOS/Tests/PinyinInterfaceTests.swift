@@ -408,13 +408,15 @@ final class PinyinInterfaceTests: XCTestCase {
     func testLearningAndFuzzySettingsRoundTrip() {
         let settings = keyboardStore
         XCTAssertTrue(settings.learnsWords)
-        XCTAssertEqual(settings.fuzzyPinyin, [])
+        XCTAssertEqual(settings.fuzzyPinyin, Set(FuzzyPinyin.allCases), "没存过：默认全开")
         XCTAssertNil(settings.learnedWordsClearedAt)
         settings.learnsWords = false
         settings.fuzzyPinyin = [.nl, .zcs]
         XCTAssertFalse(keyboardStore.learnsWords)
         XCTAssertEqual(keyboardStore.fuzzyPinyin, [.zcs, .nl])
         XCTAssertEqual(local.string(forKey: "clothtype.fuzzyPinyin"), "zl")
+        settings.fuzzyPinyin = []
+        XCTAssertEqual(keyboardStore.fuzzyPinyin, [], "全关存成空串，不会被当成没设置")
         local.set("xnq", forKey: "clothtype.fuzzyPinyin")
         shared.removeObject(forKey: "clothtype.fuzzyPinyin")
         XCTAssertEqual(keyboardStore.fuzzyPinyin, [.nasal])
@@ -476,7 +478,7 @@ final class PinyinInterfaceTests: XCTestCase {
     // MARK: - 两次点按
 
     func testClearNeedsTwoTapsAndReportsTheResult() {
-        let view = MachineSettingsView(inApp: false, appearance: .workbench)
+        let view = MachineSettingsView(inApp: false)
         var calls = 0, succeeds = true
         view.actions.onClearWords = { calls += 1; $0(succeeds) }
         var title: String? { view.clearWords.title(for: .normal) }

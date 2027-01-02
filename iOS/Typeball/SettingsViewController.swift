@@ -5,7 +5,7 @@ final class SettingsViewController: UIViewController {
     private var settings = KeyboardSettings()
 
     init() {
-        controls = MachineSettingsView(inApp: true, appearance: .workbench)
+        controls = MachineSettingsView(inApp: true)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -16,6 +16,7 @@ final class SettingsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = String(localized: "设置")
+        WorkbenchStyle.styleSystemBar(navigationItem)
         navigationItem.backButtonTitle = String(localized: "返回")
         navigationItem.backButtonDisplayMode = .minimal
         controls.actions.onLanguage = { [weak self] in self?.settings.language = $0 }
@@ -96,39 +97,41 @@ final class SettingsDetailViewController: UIViewController {
         super.viewDidLoad()
         let titleText = kind == .privacy ? String(localized: "隐私") : String(localized: "关于")
         title = titleText
+        WorkbenchStyle.styleSystemBar(navigationItem)
         navigationItem.backButtonTitle = String(localized: "返回")
         navigationItem.backButtonDisplayMode = .minimal
-        view.backgroundColor = WorkbenchStyle.page
+        view.backgroundColor = .systemGroupedBackground
         if kind == .privacy {
             let body = WorkbenchStyle.text(String(localized: "在其他 App 里听击键声需要开启「完全访问」，它用于播放声音、同步设置和显示粘贴按钮，不联网；手机静音时没有声音。输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"),
-                                           style: .body, size: 16, color: WorkbenchStyle.ink)
+                                           style: .body, size: 16, color: .label)
             body.accessibilityIdentifier = "settings.privacy.body"
-            WorkbenchStyle.place(WorkbenchStyle.column([WorkbenchStyle.paperCard([body])], spacing: 14), in: view)
+            WorkbenchStyle.place(WorkbenchStyle.column([WorkbenchStyle.paperCard([body], color: .secondarySystemGroupedBackground)], spacing: 14), in: view)
         } else {
-            let versionLabel = WorkbenchStyle.text(String(localized: "版本"), style: .footnote, size: 13, weight: .semibold, color: WorkbenchStyle.muted)
+            let versionLabel = WorkbenchStyle.text(String(localized: "版本"), style: .footnote, size: 13, weight: .semibold, color: .secondaryLabel)
             let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-            let versionValue = WorkbenchStyle.text("\(short) (\(build))", style: .body, size: 17, color: WorkbenchStyle.ink)
+            let versionValue = WorkbenchStyle.text("\(short) (\(build))", style: .body, size: 17, color: .label)
             versionValue.accessibilityIdentifier = "about.version"
 
-            let licenseTitle = WorkbenchStyle.text(String(localized: "开源许可"), style: .headline, size: 17, weight: .semibold)
+            let licenseTitle = WorkbenchStyle.text(String(localized: "开源许可"), style: .headline, size: 17, weight: .semibold, color: .label)
             let summary = WorkbenchStyle.text(String(localized: "拼音引擎 librime（BSD-3-Clause）；词库取自万象拼音 rime_wanxiang（amzxyz，CC BY 4.0），有删减。"),
-                                             style: .body, size: 15, color: WorkbenchStyle.ink)
+                                             style: .body, size: 15, color: .label)
             let links = WorkbenchStyle.column([
                 linkButton(String(localized: "librime 源码与许可"), url: "https://github.com/rime/librime", id: "about.link.librime"),
                 linkButton(String(localized: "万象拼音 rime_wanxiang 源码"), url: "https://github.com/amzxyz/rime_wanxiang", id: "about.link.wanxiang"),
                 linkButton(String(localized: "CC BY 4.0 许可全文"), url: "https://creativecommons.org/licenses/by/4.0/", id: "about.link.license")
             ], spacing: 6)
             var cards: [UIView] = [
-                WorkbenchStyle.paperCard([versionLabel, versionValue]),
-                WorkbenchStyle.paperCard([licenseTitle, summary, links], spacing: 12)
+                WorkbenchStyle.paperCard([versionLabel, versionValue], color: .secondarySystemGroupedBackground),
+                WorkbenchStyle.paperCard([licenseTitle, summary, links], spacing: 12, color: .secondarySystemGroupedBackground)
             ]
             for notice in [("librime", String(localized: "librime 许可文本")), ("wanxiang", String(localized: "万象拼音许可文本")),
                            ("zillaslab", "Zilla Slab · SIL OFL 1.1")] {
                 guard let text = noticeText(notice.0) else { continue }
-                let label = WorkbenchStyle.text(text, style: .caption1, size: 11, color: WorkbenchStyle.muted)
+                let label = WorkbenchStyle.text(text, style: .caption1, size: 11, color: .secondaryLabel)
                 label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedSystemFont(ofSize: 11, weight: .regular), maximumPointSize: 15)
-                cards.append(WorkbenchStyle.paperCard([WorkbenchStyle.text(notice.1, style: .headline, size: 15, weight: .semibold), label], spacing: 10))
+                cards.append(WorkbenchStyle.paperCard([WorkbenchStyle.text(notice.1, style: .headline, size: 15, weight: .semibold, color: .label), label],
+                                                      spacing: 10, color: .secondarySystemGroupedBackground))
             }
             WorkbenchStyle.place(WorkbenchStyle.column(cards, spacing: 14), in: view)
         }
@@ -147,7 +150,7 @@ final class SettingsDetailViewController: UIViewController {
         config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .medium)
         config.imagePlacement = .trailing
         config.imagePadding = 5
-        config.baseForegroundColor = WorkbenchStyle.action
+        config.baseForegroundColor = .tintColor
         config.contentInsets = .init(top: 8, leading: 0, bottom: 8, trailing: 0)
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var updated = attributes

@@ -728,7 +728,6 @@ public final class TypistKeyboardContainerView: UIView {
     var bottomClearance: CGFloat = 0 { didSet { setNeedsLayout() } }
     let candidateBar = CandidateBarView()
     private let chassis = SelectricChassisView()
-    private let dockMask = CAGradientLayer()
     var showsGlobe = true { didSet { updateSideKey() } }
     var showsLanguageKey = true { didSet { updateSideKey() } }
     var onPinyinCandidate: ((Int) -> Void)?
@@ -918,29 +917,8 @@ public final class TypistKeyboardContainerView: UIView {
         )
         chassis.frame = metrics.casting
         chassis.setGeometry(metrics, keybed: kb)
-        let radius = min(13, metrics.bar.height * 0.4)
-        layer.cornerRadius = radius
-        if systemDock {
-            // Blend just the unoccupied lip into the host's actual material.
-            // Mask the enamel backing too so neither light nor dark hosts
-            // show square corners behind the casting.
-            layer.cornerCurve = .continuous
-            layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
-                                   .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            dockMask.frame = bounds
-            let solid = UIColor.black.cgColor
-            dockMask.colors = [UIColor.black.withAlphaComponent(0.48).cgColor, solid, solid,
-                               UIColor.black.withAlphaComponent(0.22).cgColor]
-            dockMask.locations = [0, 0.008, 0.984, 1]
-            layer.mask = dockMask
-            CATransaction.commit()
-        } else {
-            layer.mask = nil
-            layer.maskedCorners = SelectricChassisView.topCorners
-            layer.cornerCurve = .circular
-        }
+        // The host draws its own backdrop, which may be dark: the enamel must fill the view to its edges.
+        layer.cornerRadius = systemDock ? 0 : min(13, metrics.bar.height * 0.4)
         chassis.finishEdges(at: metrics.bed.maxY, extendsBelowKeys: bottomClearance > 0)
         candidateBar.landscapeCompact = metrics.landscapeCompact
         if metrics.landscapeCompact {
@@ -1002,7 +980,7 @@ public final class TypistKeyboardContainerView: UIView {
             let controls: MachineSettingsView
             if let panel { controls = panel }
             else {
-                controls = MachineSettingsView(inApp: false, appearance: .workbench, actions: actions)
+                controls = MachineSettingsView(inApp: false, actions: actions)
                 controls.back.addTarget(self, action: #selector(toggleSettings), for: .touchUpInside)
                 controls.calibration.addAction(UIAction { [weak self] _ in self?.onCalibrate?() }, for: .touchUpInside)
                 addSubview(controls)
