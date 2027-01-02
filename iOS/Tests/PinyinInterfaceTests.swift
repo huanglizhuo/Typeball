@@ -986,6 +986,7 @@ final class PinyinLoadingTests: XCTestCase {
         stored.setSoundEnabled(false)
         // 不记词：两遍打字的候选顺序才一样。
         stored.learnsWords = false
+        stored.fuzzyPinyin = []
         engine.configure(learns: false, fuzzy: [])
         engine.reset()
         buffer.text = ""

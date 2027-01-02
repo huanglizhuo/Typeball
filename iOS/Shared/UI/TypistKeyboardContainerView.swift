@@ -835,7 +835,15 @@ public final class TypistKeyboardContainerView: UIView {
         grid.show(expanded ? Array(candidateBar.pinyin.dropFirst(gridStart)) : [], restart: true, indexOffset: expanded ? gridStart : 0)
         UIAccessibility.post(notification: .layoutChanged, argument: candidateBar.expand)
     }
-    var systemDock = false { didSet { setNeedsLayout() } }
+    var systemDock = false {
+        didSet {
+            backgroundColor = systemDock ? Self.dockedBackground : KeyboardColor.enamel
+            chassis.openingsOnly = systemDock
+            setNeedsLayout()
+        }
+    }
+    /// 不能用 .clear：键盘扩展里全透明的地方收不到触摸（iOS 27 实测）。
+    private static let dockedBackground = UIColor(white: 0.5, alpha: 0.004)
     private(set) var panel: MachineSettingsView?
     private var preferences: KeyboardSettings?
 
@@ -917,7 +925,7 @@ public final class TypistKeyboardContainerView: UIView {
         )
         chassis.frame = metrics.casting
         chassis.setGeometry(metrics, keybed: kb)
-        // The host draws its own backdrop, which may be dark: the enamel must fill the view to its edges.
+        // Docked: the host draws the backdrop and rounds its corners.
         layer.cornerRadius = systemDock ? 0 : min(13, metrics.bar.height * 0.4)
         chassis.finishEdges(at: metrics.bed.maxY, extendsBelowKeys: bottomClearance > 0)
         candidateBar.landscapeCompact = metrics.landscapeCompact
@@ -949,12 +957,21 @@ public final class TypistKeyboardContainerView: UIView {
         clipboard.frame = metrics.landscapeCompact ? grid.frame : gridPaper.frame
         panel?.frame = bounds
         panel?.bottomClearance = bottomClearance
+        stylePanel()
+    }
+    /// 系统底座上设置面板的标题直接落在系统底色上，跟宿主的外观走，不跟主题设置。
+    private func stylePanel() {
+        guard let panel else { return }
+        panel.overrideUserInterfaceStyle = systemDock
+            ? superview?.traitCollection.userInterfaceStyle ?? .unspecified
+            : preferences?.theme.style ?? .unspecified
+        panel.backgroundColor = systemDock ? Self.dockedBackground : .systemGroupedBackground
     }
     func applyAppearance(_ settings: KeyboardSettings) {
         overrideUserInterfaceStyle = settings.theme.style
         keyboardView.overrideUserInterfaceStyle = settings.theme.style
-        panel?.overrideUserInterfaceStyle = settings.theme.style
         preferences = settings
+        stylePanel()
         keyboardView.showsLoupe = settings.loupeEnabled
         keyboardView.holdForSymbols = settings.holdForSymbols
         keyboardView.numberHintsOnly = settings.numberHintsOnly
@@ -986,7 +1003,7 @@ public final class TypistKeyboardContainerView: UIView {
                 addSubview(controls)
                 panel = controls
             }
-            controls.overrideUserInterfaceStyle = preferences?.theme.style ?? .unspecified
+            stylePanel()
             controls.frame = bounds
             controls.bottomClearance = bottomClearance
 #if DEBUG
@@ -1007,6 +1024,7 @@ public final class TypistKeyboardContainerView: UIView {
         updateReadingsStrip()
         candidateBar.isHidden = visible || replaying
         panel?.isHidden = !visible
+        chassis.isHidden = visible
         if !visible { panel?.cancelClear() }
         if changed { UIAccessibility.post(notification: .screenChanged, argument: visible ? panel?.back : candidateBar.settings) }
     }

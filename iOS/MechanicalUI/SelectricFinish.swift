@@ -55,6 +55,9 @@ func openingCornerY(_ bay: CGRect, barHeight: CGFloat, compactLandscape: Bool) -
     return compactLandscape ? 9.3 * bay.height / 56 : 6 * sy + 3.3 * (bay.height - 12 * sy) / 44
 }
 
+/// Candidate aperture in the 390×38 strip of the housing pass.
+private let candidateAperture = CGRect(x: 12.7, y: 4.5, width: 364.6, height: 29)
+
 /// The fixed sockets, cast shadows and formed badge share one Cycles pass.
 final class SelectricChassisView: UIView {
     static let dockRadius: CGFloat = 27
@@ -93,6 +96,46 @@ final class SelectricChassisView: UIView {
     private var lastLayoutSize: CGSize = .zero
     private var bedSize: CGSize = .zero
 
+    /// 系统底座：只露出候选条、球窗和铭牌，其余让出给系统底色。
+    var openingsOnly = false {
+        didSet {
+            isOpaque = !openingsOnly
+            updateMask()
+        }
+    }
+    private let openings = CAShapeLayer()
+
+    private func updateMask() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard openingsOnly, let kb = keybedLayout else {
+            layer.mask = nil
+            return
+        }
+        let path = CGMutablePath()
+        func add(_ rect: CGRect, _ rx: CGFloat, _ ry: CGFloat) {
+            guard !rect.isEmpty else { return }
+            path.addRoundedRect(in: rect, cornerWidth: min(rx, rect.width / 2), cornerHeight: min(ry, rect.height / 2))
+        }
+        if kb.compactLandscape {
+            add(kb.candidateSlot.offsetBy(dx: 0, dy: bedTop), 6.7, 6.7)
+        } else {
+            let sx = bounds.width / 390, sy = barHeight / 38
+            add(candidateAperture.applying(CGAffineTransform(scaleX: sx, y: sy)), 6 * sx, 6 * sy)
+        }
+        add(kb.bay.offsetBy(dx: 0, dy: bedTop),
+            openingCornerX(kb.bay, compactLandscape: kb.compactLandscape),
+            openingCornerY(kb.bay, barHeight: barHeight, compactLandscape: kb.compactLandscape))
+        if let plate = kb.nameplate {
+            let radius = plate.height * 3 / 29 // 铭牌图的圆角约 3 px（高 29 px）
+            add(plate.offsetBy(dx: 0, dy: bedTop), radius, radius)
+        }
+        openings.frame = bounds
+        openings.path = path
+        layer.mask = openings
+    }
+
     func setGeometry(_ metrics: SelectricLayout, keybed: SelectricLayout.Keybed) {
         let geometryChanged = barHeight != metrics.bar.height || castingHeight != metrics.casting.height
             || bedSize != metrics.bed.size || bedTop != metrics.bed.minY
@@ -107,11 +150,13 @@ final class SelectricChassisView: UIView {
         bedTop = metrics.bed.minY
         if geometryChanged { housingContents = nil; setNeedsLayout() }
         if geometryChanged || layer.contents == nil { updateHousingContents(force: true) }
+        updateMask()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         updateHousingContents()
+        updateMask()
     }
 
     private func updateHousingContents(force: Bool = false) {
@@ -301,7 +346,7 @@ private final class SelectricCandidateWell: UIView {
         context.saveGState()
         defer { context.restoreGState() }
         context.scaleBy(x: bounds.width / 390, y: bounds.height / 38)
-        let aperture = CGRect(x: 12.7, y: 4.5, width: 364.6, height: 29)
+        let aperture = candidateAperture
         let edge = UIBezierPath(roundedRect: aperture, cornerRadius: 6)
         let outside = UIBezierPath(rect: aperture.insetBy(dx: -12, dy: -12))
         outside.append(edge)

@@ -119,16 +119,37 @@ final class KeyboardViewControllerTests: XCTestCase {
         XCTAssertEqual(containers.count, 1)
     }
 
-    /// 系统底座（键盘扩展）自己画底色，可能是深色：搪瓷要铺满整个视图，不圆角、不遮罩。
-    func testDockedContainerFillsItsViewWithoutRoundedCornersOrMask() {
+    /// 系统底座（键盘扩展）：只画候选条、球窗和铭牌，其余露出系统底色。
+    func testDockedContainerPaintsOnlyTheOpenings() throws {
         let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 375, height: 251))
         window.addSubview(container)
         container.systemDock = true
         container.layoutIfNeeded()
+        let chassis = try XCTUnwrap(container.subviews.compactMap { $0 as? SelectricChassisView }.first)
+        let keys = container.keyboardView
+        let bed = SelectricLayout.Keybed.forDisplay(size: keys.bounds.size)
+        let path = try XCTUnwrap((chassis.layer.mask as? CAShapeLayer)?.path)
+        func shows(_ point: CGPoint) -> Bool { path.contains(chassis.convert(point, from: container)) }
+        func inBed(_ x: CGFloat, _ y: CGFloat) -> CGPoint { keys.convert(CGPoint(x: x, y: y), to: container) }
+
         XCTAssertEqual(container.layer.cornerRadius, 0)
-        XCTAssertNil(container.layer.mask)
+        let alpha = try XCTUnwrap(container.backgroundColor).cgColor.alpha
+        XCTAssertGreaterThan(alpha, 0)
+        XCTAssertLessThan(alpha, 0.02)
+        XCTAssertTrue(shows(CGPoint(x: container.candidateBar.frame.midX, y: container.candidateBar.frame.midY)))
+        XCTAssertTrue(shows(inBed(bed.bay.midX, bed.bay.midY)))
+        XCTAssertFalse(path.contains(CGPoint(x: 2, y: 2)))
+        XCTAssertFalse(shows(inBed(bed.bay.midX, (bed.keys[0].maxY + bed.keys[10].minY) / 2)))
+
+        container.setSettingsPanel(visible: true)
+        XCTAssertTrue(chassis.isHidden)
+        container.setSettingsPanel(visible: false)
+        XCTAssertFalse(chassis.isHidden)
+
         container.systemDock = false
         container.layoutIfNeeded()
+        XCTAssertNil(chassis.layer.mask)
         XCTAssertGreaterThan(container.layer.cornerRadius, 0)
+        XCTAssertEqual(container.backgroundColor?.cgColor.alpha, 1)
     }
 }
