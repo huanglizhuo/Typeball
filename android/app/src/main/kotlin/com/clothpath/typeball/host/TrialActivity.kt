@@ -135,7 +135,7 @@ class TrialActivity : WorkbenchActivity() {
         editor.onSelection = {
             if (playback == null) {
                 controller.textDidChange()
-                if (!performingKey) {
+                if (!performingKey && !paper.isFloatingCursorActive) {
                     paper.position(animated = true)
                     saveDraft()
                 }
@@ -143,25 +143,23 @@ class TrialActivity : WorkbenchActivity() {
         }
         editor.onEdit = {
             if (playback == null) {
-                if (!performingKey) {
-                    if (!wantsMechanical) paper.finishFeedBeforeSystemInput()
-                    documentChanged()
-                }
+                if (!performingKey) documentChanged()
                 controller.textDidChange()
             }
         }
+        editor.onFloatingCursorChanged = { active ->
+            if (!active) {
+                paper.position(animated = true)
+                saveDraft()
+            }
+        }
+        editor.onFloatingCursorPoint = { x, _ -> paper.followFloatingCursor(x) }
         controller.willPerformKey = { performingKey = true }
         controller.didPerformKey = {
             performingKey = false
             documentChanged()
         }
         controller.attach(container, EditorProxy(editor))
-        container.keyboardView.onStrokeBegan = { paper.prepareStroke(it) }
-        val soundAtImpact = container.onStrike
-        container.onStrike = { key, programmatic ->
-            paper.strike(key)
-            soundAtImpact?.invoke(key, programmatic)
-        }
         updateDocumentActions()
         controller.onRetryDictionary = ::loadEngines
         controller.loadDictionary = { done ->
@@ -395,9 +393,9 @@ class TrialActivity : WorkbenchActivity() {
 
     private fun documentChanged() {
         if (editor.text.isNotEmpty() && clearedDraft != null) dismissClearUndo()
-        saveDraft()
         paper.position(animated = true, edited = true)
         updateDocumentActions()
+        saveDraft()
     }
 
     internal fun clearManuscript() {
@@ -492,18 +490,9 @@ class TrialActivity : WorkbenchActivity() {
         }
         // Looked up before the wait, so it costs the beat nothing.
         val target = replayTarget(characters[index], replayLanguage, replayPage, replayShift, ::pinyin)
-        main.postAtTime(object : Runnable {
-            var beat = next
-            override fun run() {
-                if (run != generation) return
-                // Let the platen reach its detent before starting the next stroke.
-                if (paper.isFeeding) {
-                    beat = SystemClock.uptimeMillis() + 5
-                    main.postAtTime(this, beat)
-                    return
-                }
-                press(characters, index, target, beat, run)
-            }
+        main.postAtTime({
+            if (run != generation) return@postAtTime
+            press(characters, index, target, next, run)
         }, next)
     }
 
@@ -669,6 +658,11 @@ private class EditorProxy(private val editor: TrialTextView) : TypistTextProxy {
     override val contextBefore get() = if (from == to) editor.text.substring(0, from) else null
     override val contextAfter get() = editor.text.substring(to)
     override val fieldIdentity get() = FieldIdentity(editor.context.packageName, editor.id, 0)
+    override val supportsFloatingCursor get() = true
+
+    override fun beginFloatingCursor() = editor.beginFloatingCursor()
+    override fun updateFloatingCursor(dxDp: Float, dyDp: Float) = editor.updateFloatingCursor(dxDp, dyDp)
+    override fun endFloatingCursor() = editor.endFloatingCursor()
 
     override fun moveCursor(steps: Int) {
         if (steps == 0) return

@@ -87,6 +87,8 @@ class MechanicalKeyboardView(context: Context) :
     override var onLetterContact: ((String, String?) -> Unit)? = null
     override var onCursorMode: ((Boolean) -> Unit)? = null
     override var onCursorStep: ((Int) -> Unit)? = null
+    override var onCursorDrag: ((Float, Float) -> Unit)? = null
+    override var usesContinuousCursorDrag = false
     /** R63 删除模式进出；模式里字球的每一步走 onEraseStep（负删、正放回），不走光标回调。 */
     override var onEraseMode: ((Boolean) -> Unit)? = null
     override var onEraseStep: ((Int) -> Unit)? = null
@@ -298,6 +300,8 @@ class MechanicalKeyboardView(context: Context) :
         var holdTimer: Runnable? = null
         var inCursorMode = false
         var lastCursorX = 0f
+        var lastCursorY = 0f
+        var lastCursorTime = 0L
         var cursorRemainder = 0f
         var neighborID: String? = null
         /** This finger has already pressed Shift; sliding back must not press it again. */
@@ -647,6 +651,8 @@ class MechanicalKeyboardView(context: Context) :
             stroke.dragStartX = x
             stroke.dragStartFraction = displayedCaretFraction
             stroke.lastCursorX = x
+            stroke.lastCursorY = y
+            stroke.lastCursorTime = time
             stroke.pressedAt = time
             val alone = touchStrokes.isEmpty() && inputModeStroke == null
             if (!alone) endErase()
@@ -675,6 +681,8 @@ class MechanicalKeyboardView(context: Context) :
         val stroke = KeyStroke(slot, key.id)
         stroke.neighborID = neighbor
         stroke.lastCursorX = x
+        stroke.lastCursorY = y
+        stroke.lastCursorTime = time
         stroke.direct = true
         stroke.pressedAt = time
         touchStrokes[pointer] = stroke
@@ -696,14 +704,40 @@ class MechanicalKeyboardView(context: Context) :
         if (stroke.erases && !stroke.inCursorMode) return
         if (stroke.inCursorMode) {
             val dx = x - stroke.lastCursorX
+            val dy = y - stroke.lastCursorY
+            val dtMs = time - stroke.lastCursorTime
             stroke.lastCursorX = x
-            stroke.cursorRemainder += dx
-            // Keep the fractional displacement so a 32 pt drag snaps to the
-            // nearest of the 12 pt caret stops, regardless of event frequency.
-            val steps = round((stroke.cursorRemainder / CURSOR_STEP).toDouble()).toInt()
-            if (steps != 0) {
-                stroke.cursorRemainder -= steps * CURSOR_STEP
-                ballStep(stroke, steps)
+            stroke.lastCursorY = y
+            stroke.lastCursorTime = time
+            if (!stroke.erases && usesContinuousCursorDrag) {
+                if (dx != 0f || dy != 0f) {
+                    stroke.stepped = true
+                    onCursorDrag?.invoke(dx, dy)
+                }
+            } else if (stroke.erases) {
+                stroke.cursorRemainder += dx
+                val steps = round((stroke.cursorRemainder / CURSOR_STEP).toDouble()).toInt()
+                if (steps != 0) {
+                    stroke.cursorRemainder -= steps * CURSOR_STEP
+                    ballStep(stroke, steps)
+                }
+            } else {
+                // 慢拖 12 dp 精准逐字，快拖平滑加速（最高 2.5 倍）。
+                val gainX = if (dtMs in 3L..149L) {
+                    val speed = kotlin.math.abs(dx) / (dtMs / 1000f)
+                    val ramp = ((speed - 220f) / 680f).coerceIn(0f, 1f)
+                    1f + 1.5f * ramp
+                } else {
+                    1f
+                }
+                stroke.cursorRemainder += dx * gainX
+                // Keep the fractional displacement so a 32 pt drag snaps to the
+                // nearest of the 12 pt caret stops, regardless of event frequency.
+                val steps = round((stroke.cursorRemainder / CURSOR_STEP).toDouble()).toInt()
+                if (steps != 0) {
+                    stroke.cursorRemainder -= steps * CURSOR_STEP
+                    ballStep(stroke, steps)
+                }
             }
             if (stroke.dragsTypeball) {
                 val keybed = selectric.keybed
@@ -724,7 +758,14 @@ class MechanicalKeyboardView(context: Context) :
         // A Shift that is modifying another finger's letters stays held wherever it drifts.
         if (stroke.holdsShift && !stroke.slidable) return
         val keybed = selectric.keybed
-        if (keybed.holds(stroke.slot, LayoutPoint(x, y))) return
+        if (keybed.holds(stroke.slot, LayoutPoint(x, y))) {
+            if (stroke.keyID == FunctionKeyID.space) {
+                stroke.lastCursorX = x
+                stroke.lastCursorY = y
+                stroke.lastCursorTime = time
+            }
+            return
+        }
         val hit = hitTestSlot(x, y)
         val key = hit?.let { flatKeys.getOrNull(it.first) }
         if (hit == null || key == null) {
@@ -744,6 +785,8 @@ class MechanicalKeyboardView(context: Context) :
             val next = KeyStroke(hit.first, key.id)
             next.neighborID = hit.second
             next.lastCursorX = x
+            next.lastCursorY = y
+            next.lastCursorTime = time
             next.pressedAt = time
             touchStrokes[pointer] = next
             next.previews = true

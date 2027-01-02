@@ -52,10 +52,24 @@ class TrialTextView(context: Context) : EditText(context) {
     var onSelection: (() -> Unit)? = null
     var onEdit: (() -> Unit)? = null
     var onScroll: (() -> Unit)? = null
+    var onFloatingCursorChanged: ((Boolean) -> Unit)? = null
+    var onFloatingCursorPoint: ((Float, Float) -> Unit)? = null
+    var isFloatingCursorActive = false
+        private set
 
     private val density = resources.displayMetrics.density
     private var loading = false
     private val glyphPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
+    private val floatingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = WorkbenchStyle.Trial.caret
+        style = Paint.Style.FILL
+        setShadowLayer(4f * density, 0f, 2f * density, 0x44000000)
+    }
+    private var floatingX = 0f
+    private var floatingY = 0f
+    private var floatingMinY = 0f
+    private var floatingMaxY = 0f
+    private var lastFloatingTimeNs = 0L
     private val scroller = OverScroller(context)
     private val clusters = BreakIterator.getCharacterInstance()
 
@@ -271,7 +285,90 @@ class TrialTextView(context: Context) : EditText(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        drawGlyphs(canvas, INK, scrollY - (translationY.toInt() + height), scrollY + 2 * height)
+        drawGlyphs(canvas, INK, scrollY, scrollY + height)
+        if (isFloatingCursorActive) {
+            val halfW = 1.4f * density
+            val halfH = (LINE * 0.56f) * density
+            val radius = halfW
+            canvas.drawRoundRect(
+                floatingX - halfW, floatingY - halfH,
+                floatingX + halfW, floatingY + halfH,
+                radius, radius, floatingPaint,
+            )
+        }
+    }
+
+    fun beginFloatingCursor() {
+        if (isFloatingCursorActive) return
+        val layout = layout
+        val pos = maxOf(0, selectionEnd).coerceAtMost(text.length)
+        if (layout != null) {
+            val line = layout.getLineForOffset(pos)
+            floatingX = totalPaddingLeft + layout.getPrimaryHorizontal(pos)
+            floatingY = totalPaddingTop + (layout.getLineTop(line) + layout.getLineBottom(line)) / 2f
+            floatingMinY = totalPaddingTop.toFloat()
+            floatingMaxY = max(totalPaddingTop + LINE * density, totalPaddingTop + layout.height.toFloat())
+        } else {
+            floatingX = totalPaddingLeft.toFloat()
+            floatingY = totalPaddingTop + (LINE * density) / 2f
+            floatingMinY = totalPaddingTop.toFloat()
+            floatingMaxY = totalPaddingTop + LINE * density
+        }
+        isFloatingCursorActive = true
+        lastFloatingTimeNs = System.nanoTime()
+        onFloatingCursorChanged?.invoke(true)
+        invalidate()
+    }
+
+    fun updateFloatingCursor(dxDp: Float, dyDp: Float) {
+        if (!isFloatingCursorActive) beginFloatingCursor()
+        val now = System.nanoTime()
+        val dtSec = (now - lastFloatingTimeNs) / 1e9f
+        lastFloatingTimeNs = now
+        val speedBoost = if (dtSec > 0.002f && dtSec < 0.15f) {
+            val speed = kotlin.math.hypot(dxDp.toDouble(), dyDp.toDouble()).toFloat() / dtSec
+            val ramp = ((speed - 200f) / 700f).coerceIn(0f, 1f)
+            1f + 0.8f * ramp
+        } else {
+            1f
+        }
+        val minX = totalPaddingLeft.toFloat()
+        val maxX = max(minX, (width - totalPaddingRight).toFloat())
+        floatingX = (floatingX + dxDp * density * 1.35f * speedBoost).coerceIn(minX, maxX)
+        floatingY = (floatingY + dyDp * density * 1.2f * speedBoost).coerceIn(floatingMinY, floatingMaxY)
+        val layout = layout
+        if (layout != null) {
+            val topMargin = 24f * density
+            val bottomMargin = 16f * density
+            val maxScroll = max(0, layout.height + totalPaddingTop + totalPaddingBottom - height)
+            if (floatingY < scrollY + topMargin) {
+                scrollTo(0, max(0, (floatingY - topMargin).roundToInt()))
+            } else if (floatingY > scrollY + height - bottomMargin) {
+                scrollTo(0, minOf(maxScroll, (floatingY - (height - bottomMargin)).roundToInt()))
+            }
+            val line = layout.getLineForVertical((floatingY - totalPaddingTop).roundToInt().coerceIn(0, max(0, layout.height - 1)))
+            val offset = layout.getOffsetForHorizontal(line, (floatingX - totalPaddingLeft).coerceAtLeast(0f)).coerceIn(0, text.length)
+            if (selectionStart != offset || selectionEnd != offset) {
+                setSelection(offset)
+            }
+        }
+        onFloatingCursorPoint?.invoke(floatingX, floatingY)
+        invalidate()
+    }
+
+    fun endFloatingCursor() {
+        if (!isFloatingCursorActive) return
+        val layout = layout
+        if (layout != null) {
+            val line = layout.getLineForVertical((floatingY - totalPaddingTop).roundToInt().coerceIn(0, max(0, layout.height - 1)))
+            val offset = layout.getOffsetForHorizontal(line, (floatingX - totalPaddingLeft).coerceAtLeast(0f)).coerceIn(0, text.length)
+            if (selectionStart != offset || selectionEnd != offset) {
+                setSelection(offset)
+            }
+        }
+        isFloatingCursorActive = false
+        invalidate()
+        onFloatingCursorChanged?.invoke(false)
     }
 
     /** The page places the caret on the printing line itself. */

@@ -200,15 +200,68 @@ class EnglishCommitTest {
     }
 
     @Test
-    fun touchOnKeyboardCancelsOnlyVisualAnimation() {
-        start("hel", true)
-        place("hello", deleteCount = 3)
-        session.selectCandidate(0)
-        assertEquals(listOf("l"), container.keyboardView.animated)
-        container.keyboardView.onManualTouch!!.invoke()
-        scheduler.advance(1.0)
-        assertEquals("hello ", proxy.text)
-        assertEquals("手动触摸后旧动画立刻取消", listOf("l"), container.keyboardView.animated)
+    fun candidateCommitInsertsDirectlyWithoutKeyReplayAnimation() {
+        for (host in listOf(TypingSession.Host.KEYBOARD_EXTENSION, TypingSession.Host.IN_APP_DEMO)) {
+            val s = TypingSession(
+                host, FakeSettings().apply { animatesCompletions = true; automaticWordSpace = true },
+                FakeSounds(), scheduler, CandidateEngine(listOf("hello", "help")),
+            )
+            val c = FakeContainer()
+            val p = FakeProxy("hel")
+            s.attach(c, p)
+            s.synchronizeField(force = true)
+            s.textDidChange()
+            scheduler.runBackground()
+            s.placeCandidatesForTesting(listOf(CandidateItem("hello", 3, "hello")))
+            s.selectCandidate(0)
+            assertEquals("hello ", p.text)
+            assertTrue("点击单词应直接输入，不再回放按键动画", c.keyboardView.animated.isEmpty())
+            scheduler.advance(1.0)
+            assertEquals("hello ", p.text)
+            assertTrue(c.keyboardView.animated.isEmpty())
+        }
+    }
+
+    @Test
+    fun floatingCursorProxyReceivesContinuous2DDragAndSkipsMidDragCandidateRefresh() {
+        var began = 0
+        var ended = 0
+        val deltas = ArrayList<Pair<Float, Float>>()
+        val floatingProxy = object : TypistTextProxy {
+            override var contextBefore: String? = "line one\nline two"
+            override val contextAfter: String? = ""
+            override val supportsFloatingCursor = true
+            override fun beginFloatingCursor() { began += 1 }
+            override fun updateFloatingCursor(dxDp: Float, dyDp: Float) { deltas.add(dxDp to dyDp) }
+            override fun endFloatingCursor() { ended += 1 }
+            override fun moveCursor(steps: Int) {}
+            override fun insertText(text: String) {}
+            override fun deleteBackward() {}
+        }
+        val c = FakeContainer()
+        var continuous = false
+        var dragHandler: ((Float, Float) -> Unit)? = null
+        val kb = object : TypingKeyboardView by c.keyboardView {
+            override var usesContinuousCursorDrag: Boolean
+                get() = continuous
+                set(value) { continuous = value }
+            override var onCursorDrag: ((Float, Float) -> Unit)?
+                get() = dragHandler
+                set(value) { dragHandler = value }
+        }
+        val wrapper = object : TypingContainer by c {
+            override val keyboardView: TypingKeyboardView = kb
+        }
+        val demo = TypingSession(TypingSession.Host.IN_APP_DEMO, FakeSettings(), FakeSounds(), scheduler)
+        demo.attach(wrapper, floatingProxy)
+        assertTrue(continuous)
+        kb.onCursorMode?.invoke(true)
+        dragHandler?.invoke(-12f, -24f)
+        demo.textDidChange()
+        kb.onCursorMode?.invoke(false)
+        assertEquals(1, began)
+        assertEquals(1, ended)
+        assertEquals(listOf(-12f to -24f), deltas)
     }
 
     @Test

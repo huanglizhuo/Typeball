@@ -289,7 +289,7 @@ class FakeSettings : TypingSettings {
     override var language = InputLanguage.ENGLISH
     override var automaticWordSpace = true
     override var autoCorrect = true
-    override var animatesCompletions = true
+    override var animatesCompletions = false
     override var theme = KeyboardTheme.SYSTEM
     override var learnsWords = true
     override var keptWords = emptyList<String>()

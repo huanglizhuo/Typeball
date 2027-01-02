@@ -36,4 +36,10 @@ interface TypistTextProxy {
     fun beginBatchEdit() {}
 
     fun endBatchEdit() {}
+
+    /** 是否支持进程内连续二维浮点光标拖动（仅主 App 试打台）。 */
+    val supportsFloatingCursor: Boolean get() = false
+    fun beginFloatingCursor() {}
+    fun updateFloatingCursor(dxDp: Float, dyDp: Float) {}
+    fun endFloatingCursor() {}
 }

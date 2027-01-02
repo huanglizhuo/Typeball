@@ -88,7 +88,6 @@ class MachineSettingsView(
     private val haptics: Switch
     private val keyPreview: Switch
     private val loupe: Switch
-    private val candidateAnimation: Switch
     private val holdSymbols: Switch
     private val numbersOnly: Switch
     private val learnsWords: Switch
@@ -154,7 +153,6 @@ class MachineSettingsView(
             haptics = toggle(group, R.string.key_haptics) { actions.onHaptics?.invoke(it) }
             keyPreview = toggle(group, R.string.key_preview) { actions.onKeyPreview?.invoke(it) }
             loupe = toggle(group, R.string.show_loupe) { actions.onLoupe?.invoke(it) }
-            candidateAnimation = toggle(group, R.string.candidate_mode) { actions.onMode?.invoke(it) }
         }
         card(R.string.clipboard, visible = inApp || clipboardList).let { group ->
             history = toggle(group, R.string.clipboard_history) { on ->
@@ -382,7 +380,6 @@ class MachineSettingsView(
         select(themes, settings.theme.ordinal)
         set(autoSpace, settings.automaticWordSpace)
         set(autoCorrect, settings.autoCorrect)
-        set(candidateAnimation, settings.animatesCompletions)
         set(sound, settings.soundEnabled)
         set(haptics, settings.hapticsEnabled)
         set(keyPreview, settings.keyPreviewEnabled)

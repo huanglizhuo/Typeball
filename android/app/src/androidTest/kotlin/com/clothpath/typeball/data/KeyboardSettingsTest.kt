@@ -49,7 +49,7 @@ class KeyboardSettingsTest {
         assertTrue(settings.loupeEnabled)
         assertTrue(settings.automaticWordSpace)
         assertTrue(settings.autoCorrect)
-        assertTrue(settings.animatesCompletions)
+        assertFalse(settings.animatesCompletions)
         assertEquals(KeyboardTheme.SYSTEM, settings.theme)
         val system = Resources.getSystem().configuration.locales.toLanguageTags().split(",")
         assertEquals(InputLanguage.preferred(system), settings.language)
@@ -67,12 +67,12 @@ class KeyboardSettingsTest {
         settings.hapticsEnabled = false
         settings.automaticWordSpace = false
         settings.autoCorrect = false
-        settings.animatesCompletions = false
+        settings.animatesCompletions = true
         settings.theme = KeyboardTheme.DARK
         settings.language = InputLanguage.CHINESE
         assertFalse(other.automaticWordSpace)
         assertFalse(other.autoCorrect)
-        assertFalse(other.animatesCompletions)
+        assertTrue(other.animatesCompletions)
         assertEquals(KeyboardTheme.DARK, other.theme)
         assertEquals(InputLanguage.CHINESE, other.language)
         other.reload()

@@ -40,22 +40,19 @@ class TypingSessionTest {
     }
 
     @Test
-    fun extensionCommitsFullSuffixAtOnceAndAnimatesVisuallyOnly() {
+    fun extensionCommitsFullSuffixAtOnceWithoutKeyReplayAnimation() {
         start("my poc")
         assertEquals(listOf("pocket", "pockets"), container.words)
         select()
         assertEquals("my pocket ", proxy.text)
         assertEquals(listOf("ket "), proxy.insertedPayloads)
-        assertEquals(listOf("k"), container.keyboardView.animated)
+        assertEquals(emptyList<String>(), container.keyboardView.animated)
         assertEquals("poc", container.undoTitle)
-        scheduler.advance(0.115)
-        assertEquals("my pocket ", proxy.text)
-        assertEquals(listOf("k", "e"), container.keyboardView.animated)
         scheduler.advance(1.0)
         scheduler.runBackground()
         assertEquals("my pocket ", proxy.text)
-        assertEquals(listOf("k", "e", "t", " "), container.keyboardView.animated)
-        assertEquals("动画不再向宿主插入任何字符", listOf("ket "), proxy.insertedPayloads)
+        assertEquals(emptyList<String>(), container.keyboardView.animated)
+        assertEquals(listOf("ket "), proxy.insertedPayloads)
     }
 
     @Test
@@ -74,15 +71,14 @@ class TypingSessionTest {
     }
 
     @Test
-    fun inAppDemoStrikesEachKey() {
+    fun inAppDemoCommitsCandidateDirectlyWithoutKeyReplay() {
         val demo = TypingSession(TypingSession.Host.IN_APP_DEMO, settings, sounds, scheduler, CandidateEngine(listOf("pocket")))
         proxy.text = "poc"
         demo.attach(container, proxy)
         scheduler.runBackground()
         demo.selectCandidate(0)
-        scheduler.advance(1.0)
         assertEquals("pocket ", proxy.text)
-        assertEquals(listOf("k", "e", "t", "space"), container.keyboardView.animated)
+        assertEquals(emptyList<String>(), container.keyboardView.animated)
     }
 
     @Test

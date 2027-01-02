@@ -15,26 +15,22 @@ import android.icu.text.Transliterator
 import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
-import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import com.clothpath.typeball.core.FunctionKeyID
 import com.clothpath.typeball.core.replayKey
 import com.clothpath.typeball.core.shareScale
-import com.clothpath.typeball.keyboard.reduceMotion
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The editor and replay copy use the same type measure and fixed printing line. */
+/** The editor and replay copy share the same type measure and scroll top-down. */
 class TrialPaperView(context: Context, private val editor: TrialTextView) : ViewGroup(context) {
     var onCaretPosition: ((Float, Boolean) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val copy = TrialTextView(context)
-    private val roll = TrialPaperRoll(context)
     private val hint = TextView(context).apply {
         text = context.getString(R.string.trial_hint)
         typeface = IosFont.regular.typeface
@@ -50,17 +46,11 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
             updateHint()
         }
     private val surface = Surface(context)
-    private var feed: Choreographer.FrameCallback? = null
-    private var feedStart = 0L
-    private var feedDistance = 0f
-    private var feedDuration = 0.18
-    val isFeeding get() = feed != null
+    val isFeeding get() = false
+    val isFloatingCursorActive get() = editor.isFloatingCursorActive
     private val copying get() = copy.visibility == VISIBLE
     private val sheet get() = if (copying) copy else editor
     private var replayCursor = 0
-    private var lastLine: Int? = null
-    private var rewindSheet: TrialTextView? = null
-    private var rewindClock: Choreographer.FrameCallback? = null
 
     /** A clipped sheet with 12 pt continuous top corners, masked against the page behind it. */
     private class Surface(context: Context) : ViewGroup(context) {
@@ -74,8 +64,9 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     }
 
     init {
+        surface.setBackgroundColor(WorkbenchStyle.Trial.paper)
         surface.stage.color = context.getColor(R.color.workbench_page)
-        for (view in listOf(roll.stock, editor, copy, hint, roll)) surface.addView(view)
+        for (view in listOf(editor, copy, hint)) surface.addView(view)
         addView(surface)
         copy.visibility = INVISIBLE
         copy.isFocusable = false
@@ -86,8 +77,6 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         hint.gravity = Gravity.CENTER_VERTICAL
         hint.setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, TypedValue.COMPLEX_UNIT_SP) // Whole at large text sizes, too.
         hint.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        editor.onScroll = { refreshRoll() }
-        copy.onScroll = { refreshRoll() }
     }
 
     fun restyle() {
@@ -113,22 +102,18 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         val width = max(0, r - l - 2 * side)
         val height = b - t
         if (!changed && width == surface.width && height == surface.height) return
-        settleFeed()
         exact(surface, side, 0, width, height)
         val margin = textMargin(width)
         val line = (TrialTextView.LINE * density).roundToInt()
-        val bottom = ((if (height < 120 * density) 8 else 16) * density).roundToInt()
-        val top = max(0, height - line - bottom)
-        for (view in listOfNotNull(editor, copy, rewindSheet)) {
+        val top = (16 * density).roundToInt()
+        val bottom = (16 * density).roundToInt()
+        for (view in listOf(editor, copy)) {
             // Half a pixel of slack: nineteen advances fill the line exactly.
             view.setPadding(margin, top, margin - 1, bottom)
             exact(view, 0, 0, width, height)
         }
         val leading = margin + (5 * density).roundToInt()
         exact(hint, leading, top, max(0, width - leading - margin), line)
-        roll.configure(width, height)
-        exact(roll.stock, 0, 0, width, height)
-        exact(roll, 0, 0, width, roll.radius)
         corners(width, height)
         position(animated = false)
     }
@@ -141,56 +126,11 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
         surface.corners.set(outside)
     }
 
-    fun refreshRoll(inkChanged: Boolean = false) {
-        val visible = rewindSheet ?: sheet
-        roll.update(visible, visible.scrollY - visible.translationY, inkChanged)
-    }
-
-    private fun settleFeed() {
-        feed?.let(Choreographer.getInstance()::removeFrameCallback)
-        feed = null
-        sheet.translationY = 0f
-        refreshRoll()
-    }
-
-    private fun startFeed() {
-        feed?.let(Choreographer.getInstance()::removeFrameCallback)
-        feedStart = System.nanoTime()
-        feed = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                val t = ((frameTimeNanos - feedStart) / 1e9 / feedDuration).coerceIn(0.0, 1.0).toFloat()
-                if (t >= 1) return settleFeed()
-                sheet.translationY = feedDistance * (1 - t) * (1 - t) * (1 + 1.4f * t)
-                sheet.invalidate()
-                refreshRoll()
-                Choreographer.getInstance().postFrameCallback(this)
-            }
-        }.also(Choreographer.getInstance()::postFrameCallback)
-    }
-
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        settleFeed()
-        endRewind()
-    }
-
-    fun finishFeedBeforeSystemInput() {
-        if (isFeeding) settleFeed()
-    }
-
-    fun prepareStroke(key: String) {
-        if (isFeeding && key.length == 1) {
-            val remaining = feedDuration - (System.nanoTime() - feedStart) / 1e9
-            if (remaining > 0.055) {
-                feedDistance = sheet.translationY
-                feedDuration = 0.055
-                startFeed()
-            }
+    fun followFloatingCursor(x: Float) {
+        val usable = editor.width - editor.paddingLeft - editor.paddingRight - 14 * density
+        if (usable > 0) {
+            onCaretPosition?.invoke(((x - editor.paddingLeft) / usable).coerceIn(0f, 1f), false)
         }
-    }
-
-    fun strike(key: String) {
-        if (isFeeding && key != FunctionKeyID.`return`) settleFeed()
     }
 
     fun position(animated: Boolean, edited: Boolean = false) {
@@ -204,73 +144,36 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
             val caretX = layout.getPrimaryHorizontal(at)
             onCaretPosition?.invoke((caretX / usable).coerceIn(0f, 1f), animated)
         }
-        val offset = max(0, layout.getLineTop(layout.getLineForOffset(at)))
-        val delta = offset - (lastLine ?: offset)
-        lastLine = offset
-        val residual = sheet.translationY
-        sheet.scrollTo(0, offset)
-        sheet.invalidate()
-        val moves = animated && !reduceMotion
-        if (abs(delta) > 8 * density && moves) {
-            feedDistance = (delta + residual).coerceIn(-height.toFloat(), height.toFloat())
-            sheet.translationY = feedDistance
-            feedDuration = 0.18
-            startFeed()
-        } else if (!moves) {
-            settleFeed()
+        if (sheet.height > 0) {
+            val line = layout.getLineForOffset(at)
+            val caretTop = sheet.paddingTop + layout.getLineTop(line)
+            val caretBottom = sheet.paddingTop + layout.getLineBottom(line)
+            val contentHeight = layout.height + sheet.paddingTop + sheet.paddingBottom
+            val maxScroll = max(0, contentHeight - sheet.height)
+            val visibleTop = sheet.scrollY + sheet.paddingTop
+            val visibleBottom = sheet.scrollY + sheet.height - sheet.paddingBottom
+            var target = sheet.scrollY
+            if (caretTop < visibleTop) {
+                target = caretTop - sheet.paddingTop
+            } else if (caretBottom > visibleBottom) {
+                target = caretBottom - (sheet.height - sheet.paddingBottom)
+            }
+            val clamped = target.coerceIn(0, maxScroll)
+            if (abs(clamped - sheet.scrollY) > 0) {
+                sheet.scrollTo(0, clamped)
+            }
         }
-        refreshRoll(inkChanged = edited || !animated)
+        sheet.invalidate()
     }
 
     /** Seconds. */
     fun rewind(duration: Double) {
-        settleFeed()
-        endRewind()
         replayCursor = 0
         copy.load("", 0, 0)
+        copy.scrollTo(0, 0)
         copy.visibility = VISIBLE
         editor.alpha = 0f
-        lastLine = null
-        position(animated = true)
-        if (duration <= 0) return
-        // Scroll the actual manuscript. Even lines above the visible page
-        // pass through the printing line on the way back to the beginning.
-        val rewind = TrialTextView(context)
-        rewind.isFocusable = false
-        rewind.isEnabled = false
-        rewind.isCursorVisible = false
-        rewind.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        rewind.setPadding(editor.paddingLeft, editor.paddingTop, editor.paddingRight, editor.paddingBottom)
-        surface.addView(rewind, surface.indexOfChild(copy))
-        exact(rewind, 0, 0, surface.width, surface.height)
-        rewind.load(editor.text.toString(), 0, 0)
-        copy.alpha = 0f
-        val from = editor.scrollY
-        rewind.scrollTo(0, from)
-        rewind.onScroll = { refreshRoll() }
-        rewindSheet = rewind
-        refreshRoll()
-        val start = System.nanoTime()
-        rewindClock = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                val t = ((frameTimeNanos - start) / 1e9 / duration).coerceIn(0.0, 1.0).toFloat()
-                val progress = t * t * (3 - 2 * t)
-                rewind.translationY = 50 * density * progress
-                rewind.scrollTo(0, (from * (1 - progress)).roundToInt())
-                rewind.invalidate()
-                refreshRoll()
-                if (t >= 1) endRewind() else Choreographer.getInstance().postFrameCallback(this)
-            }
-        }.also(Choreographer.getInstance()::postFrameCallback)
-    }
-
-    private fun endRewind() {
-        rewindClock?.let(Choreographer.getInstance()::removeFrameCallback)
-        rewindClock = null
-        rewindSheet?.let(surface::removeView)
-        rewindSheet = null
-        copy.alpha = 1f
-        refreshRoll()
+        position(animated = false)
     }
 
     fun loadDraft(text: String, location: Int, length: Int) {
@@ -285,12 +188,9 @@ class TrialPaperView(context: Context, private val editor: TrialTextView) : View
     }
 
     fun restore() {
-        settleFeed()
-        endRewind()
         copy.visibility = INVISIBLE
         copy.load("", 0, 0)
         editor.alpha = 1f
-        lastLine = null
         position(animated = false)
     }
 

@@ -66,6 +66,7 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     /** Flings and settles here, not in the ScrollView, so that the landing is a whole cap. */
     private val scroller = Scroller(context)
+    private var dragging = false
 
     init {
         isVerticalScrollBarEnabled = false
@@ -141,12 +142,13 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
     }
 
     /**
-     * An end with more past it fades into the caps' faces. Not the ScrollView's fading edge, which starts at
-     * the view's edge and so spends itself on the shadow margin.
+     * An end with more past it fades into the caps' faces ONLY while scrolling or off-snap,
+     * so snapped whole caps (such as `！` at rest) stay completely intact with their bottom shadow.
      */
     override fun dispatchDraw(canvas: Canvas) {
-        val above = scrollY > 0
-        val below = scrollY < range
+        val moving = dragging || !scroller.isFinished || scrollY != snapped(scrollY)
+        val above = moving && scrollY > 0
+        val below = moving && scrollY < range
         if (!above && !below) return super.dispatchDraw(canvas)
         val save = canvas.saveLayer(0f, scrollY.toFloat(), width.toFloat(), (scrollY + height).toFloat(), null)
         super.dispatchDraw(canvas)
@@ -180,14 +182,30 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         val intercepted = super.onInterceptTouchEvent(event)
+        if (intercepted) {
+            dragging = true
+            invalidate()
+        }
         if (event.actionMasked != MotionEvent.ACTION_DOWN || scroller.isFinished) return intercepted
         // A finger that stops a fling presses nothing.
         scroller.forceFinished(true)
+        dragging = true
+        invalidate()
         return true
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> if (!dragging) {
+                dragging = true
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                dragging = false
+                invalidate()
+            }
+        }
         val handled = super.onTouchEvent(event)
         val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
         if (ended && scroller.isFinished && snapped(scrollY) != scrollY) {
@@ -212,6 +230,8 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         if (scroller.computeScrollOffset()) {
             scrollTo(0, scroller.currY)
             postInvalidateOnAnimation()
+        } else if (!dragging) {
+            invalidate()
         }
     }
 

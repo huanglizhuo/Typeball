@@ -70,6 +70,13 @@ interface TypingKeyboardView {
     var onLetterContact: ((String, String?) -> Unit)?
     var onCursorMode: ((Boolean) -> Unit)?
     var onCursorStep: ((Int) -> Unit)?
+    /** 主 App 试打台原生二维浮点光标的连续位移（dp）；仅在 [usesContinuousCursorDrag] 为真时触发。 */
+    var onCursorDrag: ((Float, Float) -> Unit)?
+        get() = null
+        set(value) {}
+    var usesContinuousCursorDrag: Boolean
+        get() = false
+        set(value) {}
     /** R63: the double-tap delete mode on the ball, and its steps (negative deletes). */
     var onEraseMode: ((Boolean) -> Unit)?
     var onEraseStep: ((Int) -> Unit)?

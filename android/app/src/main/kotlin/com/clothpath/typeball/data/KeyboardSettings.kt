@@ -24,7 +24,7 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         set(value) = store.edit().putBoolean("clothtype.autoCorrect", value).apply()
 
     override var animatesCompletions: Boolean
-        get() = store.getBoolean("clothtype.animateCompletions", true)
+        get() = store.getBoolean("clothtype.animateCompletions", false)
         set(value) = store.edit().putBoolean("clothtype.animateCompletions", value).apply()
 
     override var theme: KeyboardTheme
