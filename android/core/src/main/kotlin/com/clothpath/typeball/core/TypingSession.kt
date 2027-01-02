@@ -333,6 +333,19 @@ class TypingSession(
             settings.nineKey = it
             applyLanguage()
         }
+        container.actions.onPinyinScheme = {
+            // 切换全拼/双拼编码不同，未上屏输入先按原文上屏并清除撤销。
+            endErase()
+            clearUndo()
+            commitAsTyped()
+            settings.pinyinScheme = it
+            applyLanguage()
+        }
+        container.actions.onEmojiSuggestions = {
+            settings.emojiSuggestions = it
+            configurePinyin()
+            refreshCandidates()
+        }
         container.onReading = { index ->
             typed()
             endErase()
@@ -681,7 +694,13 @@ class TypingSession(
     private fun configurePinyin() {
         val pinyin = pinyin ?: return
         pinyin.fieldAllowsLearning = mayLearn
-        pinyin.configure(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive)
+        pinyin.configure(
+            learns = settings.learnsWords,
+            fuzzy = settings.fuzzyPinyin,
+            nineKey = nineKeyActive,
+            scheme = settings.pinyinScheme,
+            emoji = settings.emojiSuggestions,
+        )
     }
 
     /** R39 点地球键切了语言、候选栏又空着时，提示长按换输入法。 */
@@ -745,7 +764,11 @@ class TypingSession(
         val text = event.insertedText ?: return false
         val character = text.firstGrapheme() ?: return false
         val asciiLetter = character.singleOrNull() in ('a'..'z') || character.singleOrNull() in ('A'..'Z')
-        if ((asciiLetter || (composing && character == "'")) && (composing || character.singleOrNull() in 'a'..'z')) {
+        val semicolonPinyin = composing && character == ";" && !nineKeyActive &&
+            (pinyin.scheme == PinyinScheme.MS || pinyin.scheme == PinyinScheme.SOGOU)
+        if ((asciiLetter || (composing && character == "'") || semicolonPinyin) &&
+            (composing || character.singleOrNull() in 'a'..'z')
+        ) {
             if (!composing) {
                 compositionStart = proxy?.contextBefore to proxy?.documentID
                 pinyin.fieldAllowsLearning = mayLearn // [pinyin] may have been assigned after the field started.
@@ -882,8 +905,9 @@ class TypingSession(
         val untouched = composition.preedit.isNotEmpty() && composition.preedit.all { it.code < 128 } &&
             '\'' !in letters
         // R69.9：九宫格打的数字对不出英文词，也不做邻键纠错。
+        val shuangpin = !nineKeyActive && pinyin?.scheme != null && pinyin?.scheme != PinyinScheme.FULL
         val offers = (if (untouched && !nineKeyActive) candidates?.englishOffers(letters) else null) ?: EnglishMix.Offers()
-        var shown = EnglishMix.merge(letters, composition.candidates, offers)
+        var shown = EnglishMix.merge(letters, composition.candidates, offers, shuangpin = shuangpin)
         val found = pinyin?.corrections(neighbors(letters.length)) ?: return shown
         // 后面同样的原候选（只转换了前几个音节的）不再列一遍。
         shown = shown.filterNot { entry -> (entry.index ?: -1) >= found.at && found.items.any { it.word == entry.word } }
@@ -973,7 +997,11 @@ class TypingSession(
         }
 
     /** [heldText] 末尾还在组词的那段拼音。 */
-    private val heldLetters: String get() = heldText.takeLastWhile { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' }
+    private val heldLetters: String
+        get() = heldText.takeLastWhile {
+            it in 'a'..'z' || it in 'A'..'Z' || it == '\'' ||
+                (it == ';' && !nineKeyActive && (settings.pinyinScheme == PinyinScheme.MS || settings.pinyinScheme == PinyinScheme.SOGOU))
+        }
 
     private fun takeHeld() = held.toList().also { held.clear() }
 

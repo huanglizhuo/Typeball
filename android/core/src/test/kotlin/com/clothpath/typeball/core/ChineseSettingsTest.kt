@@ -60,6 +60,28 @@ class ChineseSettingsTest {
         val late = FakeRime()
         session.pinyin = PinyinEngine(late)
         assertEquals("clothtype_pinyin_z_private", late.schema)
+
+        // Scheme switch commits unfinished composition as typed and selects Shuangpin schema.
+        type("ni")
+        container.actions.onPinyinScheme!!(PinyinScheme.XIAOHE)
+        assertEquals("ni", proxy.text)
+        assertEquals("clothtype_sp_xiaohe_z_private", late.schema)
+        assertEquals(PinyinScheme.XIAOHE, settings.pinyinScheme)
+
+        // Toggling emoji updates runtime option without switching schema.
+        late.schemaHistory.clear()
+        type("ni")
+        container.actions.onEmojiSuggestions!!(false)
+        assertFalse(settings.emojiSuggestions)
+        assertEquals(false, late.options["emoji"])
+        assertEquals("ni", container.preedit)
+        assertEquals(emptyList<String>(), late.schemaHistory)
+
+        // Password / no-learning field keeps Shuangpin on _private.
+        proxy.traits = FieldTraits(noPersonalizedLearning = true)
+        session.synchronizeField(force = true)
+        assertEquals("clothtype_sp_xiaohe_z_private", late.schema)
+        assertEquals(false, late.options["emoji"])
     }
 
     @Test
@@ -218,5 +240,82 @@ class ChineseSettingsTest {
         assertFalse(container.hasMore)
         container.onPinyinCandidate!!(119)
         assertEquals("一119", proxy.text)
+    }
+
+    @Test
+    fun msAndSogouRouteSemicolonToPinyinWhileComposing() {
+        for (scheme in listOf(PinyinScheme.MS, PinyinScheme.SOGOU)) {
+            val localSettings = FakeSettings().apply {
+                language = InputLanguage.CHINESE
+                pinyinScheme = scheme
+            }
+            val localRime = FakeRime()
+            val localEngine = PinyinEngine(localRime, scheme = scheme)
+            val localContainer = FakeContainer()
+            val localProxy = FakeProxy()
+            val localSession = TypingSession(
+                TypingSession.Host.KEYBOARD_EXTENSION, localSettings, FakeSounds(), scheduler, null, localEngine,
+            )
+            localSession.attach(localContainer, localProxy)
+
+            // Not composing: ';' is not routed as a syllable start; goes through direct input.
+            localContainer.onKey!!(";")
+            assertEquals(";", localProxy.text)
+            assertEquals("", localEngine.rawInput)
+
+            // Composing: ';' routes to pinyin.type(';') instead of committing.
+            "bzj;".forEach { localContainer.onKey!!(it.toString()) }
+            assertEquals(";", localProxy.text)
+            assertEquals("bzj;", localEngine.rawInput)
+            assertEquals("bzj;", localContainer.preedit)
+
+            // Deleting backward cleanly removes ';'.
+            localContainer.onKey!!(FunctionKeyID.delete)
+            assertEquals("bzj", localEngine.rawInput)
+            assertEquals(";", localProxy.text)
+
+            // Corrections stay disabled for shuangpin even with ';'.
+            localContainer.onKey!!(";")
+            assertNull(localEngine.corrections(List(4) { 'a' }))
+        }
+
+        // Full pinyin, Xiaohe, and ZRM do not treat ';' as a pinyin letter: composing commits + ';'.
+        for (scheme in listOf(PinyinScheme.FULL, PinyinScheme.XIAOHE, PinyinScheme.ZRM)) {
+            val localSettings = FakeSettings().apply {
+                language = InputLanguage.CHINESE
+                pinyinScheme = scheme
+            }
+            val localRime = FakeRime()
+            val localEngine = PinyinEngine(localRime, scheme = scheme)
+            val localContainer = FakeContainer()
+            val localProxy = FakeProxy()
+            val localSession = TypingSession(
+                TypingSession.Host.KEYBOARD_EXTENSION, localSettings, FakeSounds(), scheduler, null, localEngine,
+            )
+            localSession.attach(localContainer, localProxy)
+
+            "ni;".forEach { localContainer.onKey!!(it.toString()) }
+            assertEquals("你;", localProxy.text)
+            assertEquals("", localEngine.rawInput)
+        }
+
+        // Nine-key mode ignores ';' even if MS/Sogou is saved in settings.
+        val nineSettings = FakeSettings().apply {
+            language = InputLanguage.CHINESE
+            pinyinScheme = PinyinScheme.MS
+            nineKey = true
+        }
+        val nineRime = FakeRime()
+        val nineEngine = PinyinEngine(nineRime, scheme = PinyinScheme.MS, nineKey = true)
+        val nineContainer = FakeContainer()
+        val nineProxy = FakeProxy()
+        val nineSession = TypingSession(
+            TypingSession.Host.KEYBOARD_EXTENSION, nineSettings, FakeSounds(), scheduler, null, nineEngine,
+        )
+        nineSession.attach(nineContainer, nineProxy)
+        nineContainer.onKey!!(NineKey.id('6'))
+        nineContainer.onKey!!(";")
+        assertFalse(nineEngine.rawInput.contains(';'))
+        assertTrue(nineProxy.text.endsWith(";"))
     }
 }

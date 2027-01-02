@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.res.Resources
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardTheme
+import com.clothpath.typeball.core.PinyinScheme
 import com.clothpath.typeball.core.forgetKeptWords
 import com.clothpath.typeball.core.keepWord
 import org.junit.Assert.assertEquals
@@ -51,6 +53,9 @@ class KeyboardSettingsTest {
         assertTrue(settings.autoCorrect)
         assertFalse(settings.animatesCompletions)
         assertEquals(KeyboardTheme.SYSTEM, settings.theme)
+        assertEquals(FuzzyPinyin.DEFAULT, settings.fuzzyPinyin)
+        assertEquals(PinyinScheme.FULL, settings.pinyinScheme)
+        assertTrue(settings.emojiSuggestions)
         val system = Resources.getSystem().configuration.locales.toLanguageTags().split(",")
         assertEquals(InputLanguage.preferred(system), settings.language)
         assertFalse(context.getSharedPreferences(suite, Context.MODE_PRIVATE).contains("clothtype.language"))
@@ -103,5 +108,17 @@ class KeyboardSettingsTest {
         other.reload()
         assertFalse(other.keyPreviewEnabled)
         assertFalse(context.getSharedPreferences(suite, Context.MODE_PRIVATE).getBoolean("clothtype.keyPreviewEnabled", true))
+
+        // 新增拼音设置：模糊音空集与默认集区分、双拼方案、Emoji 候选持久化。
+        settings.fuzzyPinyin = emptySet()
+        assertEquals(emptySet<FuzzyPinyin>(), KeyboardSettings(context, suite).fuzzyPinyin)
+        assertEquals("", context.getSharedPreferences(suite, Context.MODE_PRIVATE).getString("clothtype.fuzzyPinyin", null))
+        settings.fuzzyPinyin = setOf(FuzzyPinyin.FH, FuzzyPinyin.RL)
+        assertEquals(setOf(FuzzyPinyin.FH, FuzzyPinyin.RL), other.fuzzyPinyin)
+        settings.pinyinScheme = PinyinScheme.MS
+        settings.emojiSuggestions = false
+        val reloaded = KeyboardSettings(context, suite)
+        assertEquals(PinyinScheme.MS, reloaded.pinyinScheme)
+        assertFalse(reloaded.emojiSuggestions)
     }
 }

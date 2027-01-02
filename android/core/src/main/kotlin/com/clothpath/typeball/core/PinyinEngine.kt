@@ -1,19 +1,39 @@
 package com.clothpath.typeball.core
 
-/** 模糊音分组；[letter] 是方案名里的字母，声明顺序即拼接顺序。 */
+/** 模糊音分组；[letter] 是方案名里的字母，声明顺序即拼接顺序（z、n、l、f、r）。 */
 enum class FuzzyPinyin(val letter: String) {
     ZCS("z"), // z/zh、c/ch、s/sh
     NASAL("n"), // an/ang、en/eng、in/ing
     NL("l"), // n/l
+    FH("f"), // f/h
+    RL("r"), // r/l
     ;
 
     companion object {
-        /** 设置里的存法，如 `zn`：固定顺序 z、n、l。 */
+        /** 未设置过偏好时的默认模糊音：只开启 z/zh、前后鼻音、n/l 三组；f/h 与 r/l 默认关闭。 */
+        val DEFAULT: Set<FuzzyPinyin> = setOf(ZCS, NASAL, NL)
+
+        /** 设置里的存法，如 `zn`：固定顺序 z、n、l、f、r。 */
         fun letters(fuzzy: Set<FuzzyPinyin>) = entries.filter { it in fuzzy }.joinToString("") { it.letter }
 
         /** 不认识的字母忽略。 */
         fun parse(letters: String?): Set<FuzzyPinyin> =
             entries.filterTo(LinkedHashSet()) { letters?.contains(it.letter) == true }
+    }
+}
+
+/** 拼音方案；[rawValue] 用作偏好存储值以及双拼 schema 名后缀（`clothtype_sp_<rawValue>`）。 */
+enum class PinyinScheme(val rawValue: String) {
+    FULL("full"),
+    XIAOHE("xiaohe"),
+    ZRM("zrm"),
+    MS("ms"),
+    SOGOU("sogou"),
+    ;
+
+    companion object {
+        operator fun invoke(rawValue: String?): PinyinScheme? =
+            entries.firstOrNull { it.rawValue == rawValue }
     }
 }
 
@@ -38,6 +58,8 @@ interface RimeSession {
     fun processKey(keycode: Int): Boolean
     fun getInput(): String
     fun setInput(input: String)
+    fun setOption(option: String, value: Boolean) {}
+    fun getOption(option: String): Boolean = false
     fun selectCandidate(index: Int): Boolean
     fun commitComposition()
     fun clearComposition()
@@ -52,12 +74,14 @@ interface RimeSession {
     fun commitPreview(index: Int): String?
 }
 
-/** 全拼输入。 */
+/** 中文拼音输入（全拼、九宫格、双拼）。 */
 class PinyinEngine(
     private val rime: RimeSession,
     learns: Boolean = true,
     fuzzy: Set<FuzzyPinyin> = emptySet(),
     nineKey: Boolean = false,
+    scheme: PinyinScheme = PinyinScheme.FULL,
+    emoji: Boolean = true,
 ) {
     /** R44 后续词表，随引擎在后台打开；缺了就不联想。 */
     var nextTable: SqliteStore? = null
@@ -99,18 +123,46 @@ class PinyinEngine(
     var nineKey: Boolean = nineKey
         private set
 
+    /** 拼音方案：全拼或四种双拼。 */
+    var scheme: PinyinScheme = scheme
+        private set
+
+    /** 是否展示 Emoji 候选（通过 librime `emoji` option 动态生效）。 */
+    var emoji: Boolean = emoji
+        private set
+
     /** Password and no-learning fields set this to false; it wins over [configure]. */
     var fieldAllowsLearning = true
-        set(value) = switching { field = value }
+        set(value) {
+            switching { field = value }
+        }
 
     /** Whether commits are remembered now: the user's choice and the field's. */
     val learns: Boolean get() = userLearns && fieldAllowsLearning
 
-    /** 切换是否记词、模糊音与九宫格；方案有变化时放弃正在进行的组合。 */
-    fun configure(learns: Boolean, fuzzy: Set<FuzzyPinyin>, nineKey: Boolean = false) = switching {
-        userLearns = learns
-        this.fuzzy = fuzzy.toSet()
-        this.nineKey = nineKey
+    /**
+     * 切换是否记词、模糊音、九宫格、双拼方案与 Emoji 选项。
+     * schema 变化时放弃正在进行的组合并重选方案；仅 Emoji 变化时不切方案，直接应用 option 并刷新。
+     */
+    fun configure(
+        learns: Boolean,
+        fuzzy: Set<FuzzyPinyin>,
+        nineKey: Boolean = false,
+        scheme: PinyinScheme = this.scheme,
+        emoji: Boolean = this.emoji,
+    ) {
+        val optionsChanged = emoji != this.emoji
+        this.emoji = emoji
+        val switched = switching {
+            userLearns = learns
+            this.fuzzy = fuzzy.toSet()
+            this.nineKey = nineKey
+            this.scheme = scheme
+        }
+        if (!switched && optionsChanged) {
+            applyOptions()
+            if (isComposing) refresh()
+        }
     }
 
     /** 追加下一批候选。 */
@@ -133,24 +185,40 @@ class PinyinEngine(
         return removed && loaded
     }
 
-    private fun schema(fuzzy: Set<FuzzyPinyin>): String {
+    private fun schema(fuzzy: Set<FuzzyPinyin>, scheme: PinyinScheme = this.scheme): String {
         val letters = FuzzyPinyin.letters(fuzzy)
-        return "clothtype_" + (if (nineKey) "t9" else "pinyin") +
-            (if (letters.isEmpty()) "" else "_$letters") + if (learns) "" else "_private"
+        val base = when {
+            nineKey -> "clothtype_t9"
+            scheme == PinyinScheme.FULL -> "clothtype_pinyin"
+            else -> "clothtype_sp_${scheme.rawValue}"
+        }
+        return base + (if (letters.isEmpty()) "" else "_$letters") + if (learns) "" else "_private"
+    }
+
+    private fun applyOptions() {
+        rime.setOption(OPTION_EMOJI, emoji)
     }
 
     /**
-     * 按当前配置选方案；新建的会话还没有方案，交出去之前要调用一次。加载不了时退回同样记词状态的
-     * 无模糊音方案。都不行则停在不可用的方案上：宁可打不了中文，也不能在不该记词时记词。
+     * 按当前配置选方案；新建的会话还没有方案，交出去之前要调用一次。
+     * 加载失败时按同记词状态逐级回退：先无模糊音同模式方案，双拼再退回全拼无模糊音方案。
+     * 都不行则停在不可用的方案上：宁可打不了中文，也不能在不该记词时记词。
      */
-    fun selectSchema() = rime.selectSchema(schema(fuzzy)) || rime.selectSchema(schema(emptySet()))
+    fun selectSchema(): Boolean {
+        val loaded = rime.selectSchema(schema(fuzzy)) ||
+            (fuzzy.isNotEmpty() && rime.selectSchema(schema(emptySet()))) ||
+            (!nineKey && scheme != PinyinScheme.FULL && rime.selectSchema(schema(emptySet(), PinyinScheme.FULL)))
+        if (loaded) applyOptions()
+        return loaded
+    }
 
-    private inline fun switching(change: () -> Unit) {
+    private inline fun switching(change: () -> Unit): Boolean {
         val before = schema(fuzzy)
         change()
-        if (schema(fuzzy) == before) return
+        if (schema(fuzzy) == before) return false
         reset()
         selectSchema()
+        return true
     }
 
     val isComposing: Boolean get() = rawInput.isNotEmpty()
@@ -214,7 +282,7 @@ class PinyinEngine(
      * 借用当前会话，查完把原拼音打回去，组合与候选不变。
      */
     fun corrections(neighbors: List<Char?>): Corrections? {
-        if (nineKey) return null // R69.9：九宫格不做邻键纠错
+        if (nineKey || scheme != PinyinScheme.FULL) return null // R69.9：九宫格与双拼不做全拼邻键纠错
         val typed = rawInput
         if (!untouched || neighbors.size != typed.length || '\'' in typed || EnglishMix.isFullPinyin(typed)) return null
         val swaps = neighbors.mapIndexedNotNull { at, neighbor ->
@@ -374,6 +442,8 @@ class PinyinEngine(
         const val SCANNED = 10
 
         const val BACKSPACE = 0xff08
+
+        const val OPTION_EMOJI = "emoji"
 
         /** 所示读音里的一段：音节的字母，或一个 '。 */
         val PIECES = Regex("[a-z]+|'")

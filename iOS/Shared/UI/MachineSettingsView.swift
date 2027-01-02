@@ -6,6 +6,20 @@ private extension FuzzyPinyin {
         case .zcs: return String(localized: "平翘舌 z/zh c/ch s/sh")
         case .nasal: return String(localized: "前后鼻音 an/ang en/eng in/ing")
         case .nl: return String(localized: "n / l 不分")
+        case .fh: return String(localized: "f / h 不分")
+        case .rl: return String(localized: "r / l 不分")
+        }
+    }
+}
+
+private extension PinyinScheme {
+    var title: String {
+        switch self {
+        case .full: return String(localized: "全拼")
+        case .xiaohe: return String(localized: "小鹤双拼")
+        case .zrm: return String(localized: "自然码双拼")
+        case .ms: return String(localized: "微软双拼")
+        case .sogou: return String(localized: "搜狗双拼")
         }
     }
 }
@@ -27,6 +41,8 @@ final class SettingsActions {
     var onFuzzy: ((Set<FuzzyPinyin>) -> Void)?
     /// R69：中文键盘改用九宫格（true）或全键盘。
     var onNineKey: ((Bool) -> Void)?
+    var onPinyinScheme: ((PinyinScheme) -> Void)?
+    var onEmojiSuggestions: ((Bool) -> Void)?
     /// 清除已学词语；引擎可能还在加载，是否成功经回调给出。
     var onClearWords: ((@escaping (Bool) -> Void) -> Void)?
     var onClipboardHistory: ((Bool) -> Void)?
@@ -65,9 +81,14 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private var clearArmed = false
     private var clearTimer: Timer?
     private let learnsWords = UISwitch()
+    private let emojiSuggestions = UISwitch()
     private let fuzzy = FuzzyPinyin.allCases.map { _ in UISwitch() }
     /// R69：中文键盘全键盘或九宫格。
     private let chineseKeyboard = UISegmentedControl(items: [String(localized: "全键盘"), String(localized: "九宫格")])
+    private var selectedScheme: PinyinScheme = .full
+    private var schemeEnabled = true
+    private var schemeHeaderRow: UITableViewCell?
+    private var schemeRows: [UITableViewCell] = []
 
     private let inApp: Bool
     private let list = UITableView(frame: .zero, style: .insetGrouped)
@@ -165,7 +186,12 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
         on(numberHintsOnly) { $0.actions.onNumberHintsOnly?($0.numberHintsOnly.isOn) }
         on(learnsWords) { $0.actions.onLearnsWords?($0.learnsWords.isOn) }
-        on(chineseKeyboard) { $0.actions.onNineKey?($0.chineseKeyboard.selectedSegmentIndex == 1) }
+        on(emojiSuggestions) { $0.actions.onEmojiSuggestions?($0.emojiSuggestions.isOn) }
+        on(chineseKeyboard) {
+            let nineKey = $0.chineseKeyboard.selectedSegmentIndex == 1
+            $0.actions.onNineKey?(nineKey)
+            $0.enablePinyinScheme(!nineKey)
+        }
         for toggle in fuzzy {
             on(toggle) { $0.actions.onFuzzy?(Set(zip(FuzzyPinyin.allCases, $0.fuzzy).filter { $0.1.isOn }.map(\.0))) }
         }
@@ -302,6 +328,73 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         return cell
     }
 
+    private func schemeHeaderCell() -> UITableViewCell {
+        let cell = paperCell()
+        let label = UILabel()
+        label.text = String(localized: "拼音方案")
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.textColor = .secondaryLabel
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(label)
+        let topInset: CGFloat = inApp ? 10 : 6
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.rowInset),
+            label.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -Self.rowInset),
+            label.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: topInset),
+            label.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -topInset)
+        ])
+        return cell
+    }
+
+    private func schemeCell(for scheme: PinyinScheme) -> UITableViewCell {
+        let cell = UITableViewCell()
+        cell.selectionStyle = .default
+        let label = UILabel()
+        label.text = scheme.title
+        label.font = .preferredFont(forTextStyle: .body)
+        label.textColor = .label
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(label)
+        let inset: CGFloat = inApp ? 12 : 8
+        let minHeight = cell.contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        minHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            minHeight,
+            label.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.rowInset),
+            label.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -Self.rowInset),
+            label.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: inset),
+            label.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -inset)
+        ])
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = scheme.title
+        cell.accessibilityIdentifier = "settings.scheme.\(scheme.rawValue)"
+        return cell
+    }
+
+    private func updateSchemeRows() {
+        schemeHeaderRow?.contentView.alpha = schemeEnabled ? 1 : 0.5
+        for (scheme, cell) in zip(PinyinScheme.allCases, schemeRows) {
+            let selected = scheme == selectedScheme
+            cell.accessoryType = selected ? .checkmark : .none
+            cell.selectionStyle = schemeEnabled ? .default : .none
+            cell.isUserInteractionEnabled = schemeEnabled
+            cell.contentView.alpha = schemeEnabled ? 1 : 0.5
+            var traits: UIAccessibilityTraits = [.button]
+            if selected { traits.insert(.selected) }
+            if !schemeEnabled { traits.insert(.notEnabled) }
+            cell.accessibilityTraits = traits
+        }
+    }
+
+    private func enablePinyinScheme(_ enabled: Bool) {
+        schemeEnabled = enabled
+        updateSchemeRows()
+    }
+
     private func buildGroups() {
         clipboardRows = [row(String(localized: "剪贴板历史"), clipboardHistory, note: clipboardNote)]
         if !inApp { clipboardRows.insert(row(nil, openClipboard), at: 0) }
@@ -314,8 +407,15 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
                      row(String(localized: "长按输入符号"), holdForSymbols),
                      row(String(localized: "只显示数字角标"), numberHintsOnly)]
         let looks = [row(String(localized: "外观"), themes)]
-        let chinese = [row(String(localized: "中文键盘"), chineseKeyboard), row(String(localized: "记住选过的词"), learnsWords),
-                       row(nil, clearWords)]
+        let header = schemeHeaderCell()
+        schemeHeaderRow = header
+        schemeRows = PinyinScheme.allCases.map { schemeCell(for: $0) }
+        updateSchemeRows()
+        var chinese = [row(String(localized: "中文键盘"), chineseKeyboard), header]
+        chinese.append(contentsOf: schemeRows)
+        chinese.append(contentsOf: [row(String(localized: "Emoji 候选"), emojiSuggestions),
+                                    row(String(localized: "记住选过的词"), learnsWords),
+                                    row(nil, clearWords)])
         let fuzzyRows = zip(FuzzyPinyin.allCases, fuzzy).map { row($0.title, $1) }
         let calibrationGroup = Group(kind: .calibration, title: String(localized: "工作台"), rows: [calibrationCell])
         let links = Group(kind: .links, title: nil, rows: [privacyRow, aboutRow])
@@ -361,9 +461,16 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         visibleGroups[section].kind == .input ? hint : nil
     }
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
         let cell = tableView.cellForRow(at: indexPath)
         if cell === privacyRow { actions.onOpenPrivacy?() }
         else if cell === aboutRow { actions.onOpenAbout?() }
+        else if schemeEnabled, let index = schemeRows.firstIndex(where: { $0 === cell }) {
+            let scheme = PinyinScheme.allCases[index]
+            selectedScheme = scheme
+            updateSchemeRows()
+            actions.onPinyinScheme?(scheme)
+        }
     }
     func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
         guard let header = view as? UITableViewHeaderFooterView else { return }
@@ -399,7 +506,10 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         numberHintsOnly.isOn = settings.numberHintsOnly
         enableNumberHints(settings.holdForSymbols)
         learnsWords.isOn = settings.learnsWords
+        emojiSuggestions.isOn = settings.emojiSuggestions
         chineseKeyboard.selectedSegmentIndex = settings.nineKey ? 1 : 0
+        selectedScheme = settings.pinyinScheme
+        enablePinyinScheme(!settings.nineKey)
         cancelClipboardOff()
         clipboardHistory.isOn = settings.clipboardHistory
         for (group, toggle) in zip(FuzzyPinyin.allCases, fuzzy) { toggle.isOn = settings.fuzzyPinyin.contains(group) }

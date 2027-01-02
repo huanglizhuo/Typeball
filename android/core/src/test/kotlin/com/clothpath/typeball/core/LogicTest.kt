@@ -635,13 +635,103 @@ class PinyinEngineTest {
         assertFalse(engine.isComposing)
         engine.fieldAllowsLearning = false
         engine.configure(learns = true, fuzzy = FuzzyPinyin.entries.toSet())
-        assertEquals("clothtype_pinyin_znl_private", rime.schema)
+        assertEquals("clothtype_pinyin_znlfr_private", rime.schema)
         assertFalse(engine.learns)
         engine.fieldAllowsLearning = true
-        assertEquals("clothtype_pinyin_znl", rime.schema)
+        assertEquals("clothtype_pinyin_znlfr", rime.schema)
         engine.configure(learns = false, fuzzy = emptySet())
         engine.fieldAllowsLearning = true
         assertEquals("clothtype_pinyin_private", rime.schema)
+    }
+
+    @Test
+    fun fuzzyDefaultExcludesFhAndRlAndKeepsFixedOrder() {
+        assertEquals(
+            setOf(FuzzyPinyin.ZCS, FuzzyPinyin.NASAL, FuzzyPinyin.NL),
+            FuzzyPinyin.DEFAULT,
+        )
+        assertFalse(FuzzyPinyin.FH in FuzzyPinyin.DEFAULT)
+        assertFalse(FuzzyPinyin.RL in FuzzyPinyin.DEFAULT)
+        assertEquals("znlfr", FuzzyPinyin.letters(FuzzyPinyin.entries.toSet()))
+        assertEquals(
+            setOf(FuzzyPinyin.ZCS, FuzzyPinyin.NASAL, FuzzyPinyin.NL, FuzzyPinyin.FH, FuzzyPinyin.RL),
+            FuzzyPinyin.parse("rfnlz"),
+        )
+    }
+
+    @Test
+    fun shuangpinAndNineKeySchemaRoutingAndPrivateFallback() {
+        val allFuzzy = FuzzyPinyin.entries.toSet()
+        for (scheme in listOf(PinyinScheme.XIAOHE, PinyinScheme.ZRM, PinyinScheme.MS, PinyinScheme.SOGOU)) {
+            engine.configure(learns = true, fuzzy = allFuzzy, scheme = scheme)
+            assertEquals("clothtype_sp_${scheme.rawValue}_znlfr", rime.schema)
+
+            engine.configure(learns = true, fuzzy = emptySet(), scheme = scheme)
+            assertEquals("clothtype_sp_${scheme.rawValue}", rime.schema)
+
+            // Password / no-learning fields win over user preference for Shuangpin too.
+            engine.fieldAllowsLearning = false
+            assertEquals("clothtype_sp_${scheme.rawValue}_private", rime.schema)
+            engine.fieldAllowsLearning = true
+            assertEquals("clothtype_sp_${scheme.rawValue}", rime.schema)
+        }
+
+        // Nine-key always uses clothtype_t9 regardless of Shuangpin scheme.
+        engine.configure(learns = true, fuzzy = setOf(FuzzyPinyin.FH, FuzzyPinyin.RL), nineKey = true, scheme = PinyinScheme.XIAOHE)
+        assertEquals("clothtype_t9_fr", rime.schema)
+        engine.configure(learns = false, fuzzy = allFuzzy, nineKey = true, scheme = PinyinScheme.SOGOU)
+        assertEquals("clothtype_t9_znlfr_private", rime.schema)
+
+        // Fallback chain never switches to a non-_private schema when learns = false.
+        rime.missing += "clothtype_sp_xiaohe_f_private"
+        rime.missing += "clothtype_sp_xiaohe_private"
+        rime.schemaHistory.clear()
+        engine.configure(learns = false, fuzzy = setOf(FuzzyPinyin.FH), nineKey = false, scheme = PinyinScheme.XIAOHE)
+        assertEquals(
+            listOf("clothtype_sp_xiaohe_f_private", "clothtype_sp_xiaohe_private", "clothtype_pinyin_private"),
+            rime.schemaHistory,
+        )
+        assertEquals("clothtype_pinyin_private", rime.schema)
+    }
+
+    @Test
+    fun runtimeOptionsApplyAfterSchemaSelectAndDoNotSwitchSchemaAlone() {
+        engine.configure(learns = true, fuzzy = emptySet(), scheme = PinyinScheme.XIAOHE, emoji = false)
+        assertEquals("clothtype_sp_xiaohe", rime.schema)
+        assertEquals(false, rime.options["emoji"])
+
+        rime.schemaHistory.clear()
+        rime.optionHistory.clear()
+        type("ni")
+        engine.configure(learns = true, fuzzy = emptySet(), scheme = PinyinScheme.XIAOHE, emoji = true)
+        // Toggling options alone must NOT re-select schema or drop composition.
+        assertEquals(emptyList<String>(), rime.schemaHistory)
+        assertEquals("ni", engine.rawInput)
+        assertEquals(listOf("emoji" to true), rime.optionHistory)
+
+        // Switching schema re-applies current options automatically.
+        rime.optionHistory.clear()
+        engine.configure(learns = true, fuzzy = emptySet(), scheme = PinyinScheme.ZRM, emoji = true)
+        assertEquals("clothtype_sp_zrm", rime.schema)
+        assertEquals(listOf("emoji" to true), rime.optionHistory)
+    }
+
+    @Test
+    fun shuangpinSkipsFullPinyinNeighborCorrectionsAndPreservesEnglishMixOrder() {
+        engine.configure(learns = true, fuzzy = emptySet(), scheme = PinyinScheme.XIAOHE)
+        type("nihap")
+        assertNull(engine.corrections(listOf(null, null, null, null, 'o')))
+
+        // Full pinyin behavior unchanged: non-pinyin 2-letter word ("to") stays at index 1.
+        val offers = EnglishMix.Offers(equal = "to")
+        val fullMix = EnglishMix.merge("to", listOf("一", "二", "三"), offers, shuangpin = false)
+        assertEquals(listOf("一", "to", "二", "三"), fullMix.map { it.word })
+
+        // Shuangpin mode: ≤3-letter input does not steal position 0 or 1.
+        val spMix = EnglishMix.merge("to", listOf("一", "二", "三"), offers, shuangpin = true)
+        assertEquals(listOf("一", "二", "to", "三"), spMix.map { it.word })
+        val spThree = EnglishMix.merge("the", listOf("他", "她", "它"), EnglishMix.Offers(equal = "the"), shuangpin = true)
+        assertEquals(listOf("他", "她", "the", "它"), spThree.map { it.word })
     }
 
     @Test

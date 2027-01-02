@@ -1,14 +1,28 @@
 import CRime
 import Foundation
 
-/// 模糊音分组；rawValue 是方案名里的字母。
+/// 模糊音分组；rawValue 是方案名里的字母，声明顺序即拼接顺序（z、n、l、f、r）。
 enum FuzzyPinyin: String, CaseIterable {
     case zcs = "z"   // z/zh、c/ch、s/sh
     case nasal = "n" // an/ang、en/eng、in/ing
     case nl = "l"    // n/l
+    case fh = "f"    // f/h
+    case rl = "r"    // r/l
+
+    /// 未设置过偏好时的默认模糊音：只开启 z/zh、前后鼻音、n/l 三组；f/h 与 r/l 默认关闭。
+    static let defaultSet: Set<FuzzyPinyin> = [.zcs, .nasal, .nl]
 }
 
-/// 全拼输入：对 librime C API 的最小封装。librime 是进程级单例：在哪个线程创建都行（见 PinyinLoader），之后只在主线程使用。
+/// 拼音方案；rawValue 用作偏好存储值以及双拼 schema 名后缀（`clothtype_sp_<rawValue>`）。
+enum PinyinScheme: String, CaseIterable {
+    case full
+    case xiaohe
+    case zrm
+    case ms
+    case sogou
+}
+
+/// 中文拼音输入（全拼、九宫格、双拼）：对 librime C API 的最小封装。librime 是进程级单例：在哪个线程创建都行（见 PinyinLoader），之后只在主线程使用。
 final class PinyinEngine {
 
     struct State: Equatable {
@@ -37,12 +51,13 @@ final class PinyinEngine {
     private static let scanned = 10
 
     /// 随应用打包的词库；缺失或无法加载时为 nil。只经 PinyinLoader 调用。
-    fileprivate static func bundled(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool) -> PinyinEngine? {
+    fileprivate static func bundled(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool,
+                                    scheme: PinyinScheme = .full, emoji: Bool = true) -> PinyinEngine? {
         guard let data = Bundle.keyboardResources.url(forResource: "pinyin-data", withExtension: nil),
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         return PinyinEngine(dataDirectory: data, userDirectory: support.appendingPathComponent("Rime"),
-                            learns: learns, fuzzy: fuzzy, nineKey: nineKey)
+                            learns: learns, fuzzy: fuzzy, nineKey: nineKey, scheme: scheme, emoji: emoji)
     }
 
     private(set) var state = State()
@@ -67,6 +82,10 @@ final class PinyinEngine {
     private(set) var fuzzy: Set<FuzzyPinyin> = []
     /// R69 九宫格：打的是数字，所示的是对回去的字母。
     private(set) var nineKey = false
+    /// 拼音方案：全拼或四种双拼。
+    private(set) var scheme: PinyinScheme = .full
+    /// 是否展示 Emoji 候选（通过 librime `emoji` option 动态生效）。
+    private(set) var emoji = true
     private let api: RimeApi
     private let userDirectory: URL
     /// 0 表示已关闭。记词方案的会话开着时持有 userdb/LOCK 的文件锁，带着它被挂起会被系统杀掉
@@ -81,12 +100,15 @@ final class PinyinEngine {
     }
     private static let batch = 50
 
-    /// 一开始就按 learns 与 fuzzy 选方案：不记词时从不加载记词方案，也不必加载两次。
+    /// 一开始就按 learns、fuzzy 与方案选方案：不记词时从不加载记词方案，也不必加载两次。
     /// 九宫格方案同理，只在 nineKey 时选用（R69.12）。
-    init?(dataDirectory: URL, userDirectory: URL, learns: Bool = true, fuzzy: Set<FuzzyPinyin> = [], nineKey: Bool = false) {
+    init?(dataDirectory: URL, userDirectory: URL, learns: Bool = true, fuzzy: Set<FuzzyPinyin> = [],
+          nineKey: Bool = false, scheme: PinyinScheme = .full, emoji: Bool = true) {
         self.learns = learns
         self.fuzzy = fuzzy
         self.nineKey = nineKey
+        self.scheme = scheme
+        self.emoji = emoji
         guard let api = rime_get_api()?.pointee else { return nil }
         self.api = api
         self.userDirectory = userDirectory
@@ -122,7 +144,7 @@ final class PinyinEngine {
         api.initialize?(&traits)
 
         // 这里在后台线程：只检查方案能读，不建会话，所以加载完成时不持锁。
-        guard readable(plainSchema) else { return nil }
+        guard readable(plainSchema) || (!nineKey && scheme != .full && readable(fullPlainSchema)) else { return nil }
     }
 
     deinit { close() }
@@ -171,14 +193,27 @@ final class PinyinEngine {
         }
     }
 
-    /// 切换是否记词、模糊音与九宫格；值有变化时放弃正在进行的组合。
-    func configure(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool = false) {
-        guard learns != self.learns || fuzzy != self.fuzzy || nineKey != self.nineKey else { return }
-        self.learns = learns
-        self.fuzzy = fuzzy
-        self.nineKey = nineKey
-        reset()
-        if session != 0 { selectSchema() }
+    /// 切换是否记词、模糊音、九宫格、双拼方案与 Emoji 选项；
+    /// schema 变化时放弃正在进行的组合并重选方案；仅 Emoji 变化时不切方案，直接应用 option 并刷新。
+    func configure(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool = false,
+                   scheme: PinyinScheme? = nil, emoji: Bool? = nil) {
+        let nextScheme = scheme ?? self.scheme
+        let nextEmoji = emoji ?? self.emoji
+        let schemaChanged = learns != self.learns || fuzzy != self.fuzzy || nineKey != self.nineKey || nextScheme != self.scheme
+        let emojiChanged = nextEmoji != self.emoji
+        guard schemaChanged || emojiChanged else { return }
+        self.emoji = nextEmoji
+        if schemaChanged {
+            self.learns = learns
+            self.fuzzy = fuzzy
+            self.nineKey = nineKey
+            self.scheme = nextScheme
+            reset()
+            if session != 0 { selectSchema() }
+        } else if session != 0 {
+            applyOptions()
+            if isComposing { refresh() }
+        }
     }
 
     /// 追加下一批候选。
@@ -205,19 +240,39 @@ final class PinyinEngine {
         return removed
     }
 
-    /// 当前配置的方案；加载不了时退回同样记词状态的无模糊音方案。都不行则停在不可用的方案上：
-    /// 宁可打不了中文，也不能在 learns == false 时记词。
-    @discardableResult
-    private func selectSchema() -> Bool {
-        let suffix = learns ? "" : "_private"
+    /// 按当前配置拼装 librime schema 名；顺序固定为 z、n、l、f、r。
+    static func schemaName(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool = false, scheme: PinyinScheme = .full) -> String {
+        let base: String
+        if nineKey {
+            base = "clothtype_t9"
+        } else if scheme == .full {
+            base = "clothtype_pinyin"
+        } else {
+            base = "clothtype_sp_\(scheme.rawValue)"
+        }
         let letters = FuzzyPinyin.allCases.filter(fuzzy.contains).map(\.rawValue).joined()
-        let wanted = letters.isEmpty ? plainSchema : base + "_" + letters + suffix
-        return select(wanted) || select(plainSchema)
+        return base + (letters.isEmpty ? "" : "_" + letters) + (learns ? "" : "_private")
     }
 
-    /// 方案和用户词典保留改名前的名字，与 Android 一致，学过的词才还在。九宫格打数字，是另一个方案，词典共用。
-    private var base: String { nineKey ? "clothtype_t9" : "clothtype_pinyin" }
-    private var plainSchema: String { base + (learns ? "" : "_private") }
+    private func applyOptions() {
+        api.set_option?(session, "emoji", emoji ? 1 : 0)
+    }
+
+    /// 当前配置的方案；加载失败时按同记词状态逐级回退：先无模糊音同模式方案，双拼再退回全拼无模糊音方案。
+    /// 都不行则停在不可用的方案上：宁可打不了中文，也不能在 learns == false 时记词。
+    @discardableResult
+    private func selectSchema() -> Bool {
+        let wanted = Self.schemaName(learns: learns, fuzzy: fuzzy, nineKey: nineKey, scheme: scheme)
+        let loaded = select(wanted)
+            || (!fuzzy.isEmpty && select(plainSchema))
+            || (!nineKey && scheme != .full && select(fullPlainSchema))
+        if loaded { applyOptions() }
+        return loaded
+    }
+
+    /// 方案和用户词典保留改名前的名字，与 Android 一致，学过的词才还在。九宫格打数字，双拼各用独立方案，词典共用。
+    private var plainSchema: String { Self.schemaName(learns: learns, fuzzy: [], nineKey: nineKey, scheme: scheme) }
+    private var fullPlainSchema: String { Self.schemaName(learns: learns, fuzzy: [], nineKey: false, scheme: .full) }
 
     private func select(_ schema: String) -> Bool {
         // 方案不存在时 select_schema 也返回成功，所以再读一遍配置确认。
@@ -322,7 +377,7 @@ final class PinyinEngine {
     /// R21：neighbors 按 rawInput 的字母给出落点偏向的邻键。只在拼音不完整、还没选过词时查询；
     /// 借用当前会话，查完把原拼音打回去，组合与候选不变。
     func corrections(neighbors: [Character?]) -> Corrections? {
-        guard !nineKey else { return nil }  // R69.9：九宫格不做邻键纠错
+        guard !nineKey, scheme == .full else { return nil }  // R69.9：九宫格与双拼不做全拼邻键纠错
         let typed = rawInput
         // 关着时不为查纠错重开：退后台后的界面刷新也会走到这里。
         guard session != 0, untouched, neighbors.count == typed.count, !typed.contains("'"), !EnglishMix.isFullPinyin(typed) else { return nil }
@@ -559,21 +614,31 @@ final class PinyinLoader {
     typealias Load = (_ learns: Bool, _ fuzzy: Set<FuzzyPinyin>, _ nineKey: Bool,
                       _ completion: @escaping (PinyinEngine?) -> Void) -> Void
 
-    static let shared = PinyinLoader { PinyinEngine.bundled(learns: $0, fuzzy: $1, nineKey: $2) }
+    static let shared = PinyinLoader {
+        PinyinEngine.bundled(learns: $0, fuzzy: $1, nineKey: $2, scheme: $3, emoji: $4)
+    }
 
-    private let make: (Bool, Set<FuzzyPinyin>, Bool) -> PinyinEngine?
+    private let make: (Bool, Set<FuzzyPinyin>, Bool, PinyinScheme, Bool) -> PinyinEngine?
     private var engine: PinyinEngine?
     private var waiting: [(PinyinEngine?) -> Void] = []
 
-    init(make: @escaping (Bool, Set<FuzzyPinyin>, Bool) -> PinyinEngine?) { self.make = make }
+    init(make: @escaping (Bool, Set<FuzzyPinyin>, Bool) -> PinyinEngine?) {
+        self.make = { learns, fuzzy, nineKey, _, _ in make(learns, fuzzy, nineKey) }
+    }
+
+    init(make: @escaping (Bool, Set<FuzzyPinyin>, Bool, PinyinScheme, Bool) -> PinyinEngine?) {
+        self.make = make
+    }
 
     /// 交付的引擎可能是按别人的配置建的：用之前先 configure。九宫格方案只在 nineKey 时选用（R69.12）。
-    func load(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool = false, completion: @escaping (PinyinEngine?) -> Void) {
+    func load(learns: Bool, fuzzy: Set<FuzzyPinyin>, nineKey: Bool = false,
+              scheme: PinyinScheme = .full, emoji: Bool = true,
+              completion: @escaping (PinyinEngine?) -> Void) {
         if let engine { return completion(engine) }
         waiting.append(completion)
         guard waiting.count == 1 else { return }
         DispatchQueue.global(qos: .userInitiated).async { [make] in
-            let made = make(learns, fuzzy, nineKey)
+            let made = make(learns, fuzzy, nineKey, scheme, emoji)
             DispatchQueue.main.async {
                 self.engine = made
                 let callbacks = self.waiting

@@ -5,6 +5,7 @@ import android.content.res.Resources
 import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardTheme
+import com.clothpath.typeball.core.PinyinScheme
 import com.clothpath.typeball.core.TypingSettings
 
 /**
@@ -51,15 +52,25 @@ class KeyboardSettings(context: Context, suiteName: String = SUITE_NAME) : Typin
         get() = store.getInt("clothtype.switchHintCount", 0)
         set(value) = store.edit().putInt("clothtype.switchHintCount", value).apply()
 
-    /** 没存过是默认全开；存了空串是用户全关了。 */
+    /** 没存过是默认只开 z/n/l 三组（f/h、r/l 默认关）；存了空串是用户全关了。 */
     override var fuzzyPinyin: Set<FuzzyPinyin>
-        get() = store.getString("clothtype.fuzzyPinyin", null)?.let { FuzzyPinyin.parse(it) } ?: FuzzyPinyin.entries.toSet()
+        get() = store.getString("clothtype.fuzzyPinyin", null)?.let { FuzzyPinyin.parse(it) } ?: FuzzyPinyin.DEFAULT
         set(value) = store.edit().putString("clothtype.fuzzyPinyin", FuzzyPinyin.letters(value)).apply()
 
     /** R69 中文键盘用九宫格，默认全键盘。 */
     override var nineKey: Boolean
         get() = store.getBoolean("clothtype.nineKey", false)
         set(value) = store.edit().putBoolean("clothtype.nineKey", value).apply()
+
+    /** 拼音方案（全拼或四种双拼），默认全拼。 */
+    override var pinyinScheme: PinyinScheme
+        get() = PinyinScheme(store.getString("clothtype.pinyinScheme", null)) ?: PinyinScheme.FULL
+        set(value) = store.edit().putString("clothtype.pinyinScheme", value.rawValue).apply()
+
+    /** 是否显示 Emoji 候选，默认开启。 */
+    override var emojiSuggestions: Boolean
+        get() = store.getBoolean("clothtype.emojiSuggestions", true)
+        set(value) = store.edit().putBoolean("clothtype.emojiSuggestions", value).apply()
 
     /** Cached switches as last read or set: another instance's writes wait for [reload]. */
     private val switches = HashMap<String, Boolean>()

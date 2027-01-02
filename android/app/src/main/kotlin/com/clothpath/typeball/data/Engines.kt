@@ -77,11 +77,13 @@ object Engines {
         val fuzzy = settings.fuzzyPinyin
         // R69：九宫格方案只打中文时用，同会话的算法，免得键盘一连上就再换一次方案。
         val nineKey = settings.nineKey && settings.language == InputLanguage.CHINESE
+        val scheme = settings.pinyinScheme
+        val emoji = settings.emojiSuggestions
         thread(name = "EngineLoader") {
             val english = database?.let(::open)?.let { CandidateEngine(it, mixed = mixedWords()) }
             val engine = try {
                 NativeRimeSession.create(shared, File(app.filesDir, "Rime"))
-                    ?.let { PinyinEngine(it, learns, fuzzy, nineKey) }
+                    ?.let { PinyinEngine(it, learns, fuzzy, nineKey, scheme, emoji) }
                     ?.takeIf { it.selectSchema() }
                     ?.also { it.nextTable = open(File(shared, "next.sqlite")) } // R44
             } catch (e: LinkageError) {
@@ -150,6 +152,10 @@ class NativeRimeSession private constructor(private var id: Long) : RimeSession 
     override fun setInput(input: String) {
         RimeNative.setInput(id, input)
     }
+    override fun setOption(option: String, value: Boolean) {
+        RimeNative.setOption(id, option, value)
+    }
+    override fun getOption(option: String) = RimeNative.getOption(id, option)
     override fun selectCandidate(index: Int) = RimeNative.selectCandidate(id, index)
     override fun commitComposition() {
         RimeNative.commitComposition(id)

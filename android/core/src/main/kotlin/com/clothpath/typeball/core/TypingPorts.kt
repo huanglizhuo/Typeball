@@ -50,6 +50,16 @@ interface TypingSettings {
         get() = false
         set(value) {}
 
+    /** 拼音方案：全拼或四种双拼。 */
+    var pinyinScheme: PinyinScheme
+        get() = PinyinScheme.FULL
+        set(value) {}
+
+    /** 是否显示 Emoji 候选。 */
+    var emojiSuggestions: Boolean
+        get() = true
+        set(value) {}
+
     /** 重新读取（键盘唤起时刷新另一侧的改动）。 */
     fun reload()
 }
@@ -124,6 +134,8 @@ class SettingsActions {
     var onFuzzyPinyin: ((Set<FuzzyPinyin>) -> Unit)? = null
     /** R69：中文键盘改用九宫格（true）或全键盘。 */
     var onNineKey: ((Boolean) -> Unit)? = null
+    var onPinyinScheme: ((PinyinScheme) -> Unit)? = null
+    var onEmojiSuggestions: ((Boolean) -> Unit)? = null
     /** False if the words could not be cleared. */
     var onClearLearnedWords: ((done: (Boolean) -> Unit) -> Unit)? = null
 }

@@ -7,6 +7,7 @@
 set -euo pipefail
 
 LIBRIME_COMMIT=49c36d6d1b637962900ac0be4e9fc78b5c09ef33   # 1.19.0
+LIBRIME_OCTAGRAM_COMMIT=57d18b9f58e5284bd891d559f6bdd16cf60341e9
 BOOST_VERSION=1.92.0                                      # from librime/action-versions.sh
 BOOST_SHA256=c4a3b310ddd2472416e091067166b0713be97c63f38c212c484ada022fd296ce
 IOS_MIN=16.0
@@ -28,6 +29,51 @@ if [[ -z ${LIBRIME_SRC:-} ]]; then
 fi
 [[ $(git -C "$src" rev-parse HEAD) == "$LIBRIME_COMMIT" ]] ||
   { echo "$src is not at $LIBRIME_COMMIT" >&2; exit 1; }
+
+# Pin lotem/librime-octagram (BSD-3-Clause) and merge it statically into librime.a.
+fetch_octagram() { # <dir>
+  local d=$1
+  if [[ ! -d $d/.git ]]; then
+    mkdir -p "$(dirname "$d")"
+    git clone --filter=blob:none https://github.com/lotem/librime-octagram.git "$d"
+  fi
+  if ! git -C "$d" cat-file -e "$LIBRIME_OCTAGRAM_COMMIT^{commit}" 2>/dev/null; then
+    git -C "$d" fetch origin "$LIBRIME_OCTAGRAM_COMMIT"
+  fi
+  git -C "$d" checkout -q "$LIBRIME_OCTAGRAM_COMMIT"
+  [[ $(git -C "$d" rev-parse HEAD) == "$LIBRIME_OCTAGRAM_COMMIT" ]] ||
+    { echo "$d is not at $LIBRIME_OCTAGRAM_COMMIT" >&2; exit 1; }
+}
+
+rime_src=$src
+if [[ -z ${LIBRIME_SRC:-} ]]; then
+  fetch_octagram "$src/plugins/octagram"
+else
+  # Never write into a caller-supplied (potentially read-only) LIBRIME_SRC.
+  if [[ -d $src/plugins/octagram/.git ]] &&
+    [[ $(git -C "$src/plugins/octagram" rev-parse HEAD 2>/dev/null || true) == "$LIBRIME_OCTAGRAM_COMMIT" ]]; then
+    rime_src=$src
+  else
+    octagram_src=$work/librime-octagram
+    fetch_octagram "$octagram_src"
+    rime_src=$work/librime-staged
+    rm -rf "$rime_src"
+    mkdir -p "$rime_src/plugins"
+    for entry in "$src"/* "$src"/.[!.]* "$src"/..?*; do
+      [[ -e $entry ]] || continue
+      name=$(basename "$entry")
+      [[ $name == plugins ]] && continue
+      ln -s "$entry" "$rime_src/$name"
+    done
+    for entry in "$src/plugins"/*; do
+      [[ -e $entry ]] || continue
+      name=$(basename "$entry")
+      [[ $name == octagram ]] && continue
+      ln -s "$entry" "$rime_src/plugins/$name"
+    done
+    ln -s "$octagram_src" "$rime_src/plugins/octagram"
+  fi
+fi
 
 boost_name=boost_${BOOST_VERSION//./_}
 tarball=${BOOST_TARBALL:-$work/$boost_name.tar.gz}
@@ -78,9 +124,10 @@ build_slice() {
   cp "$dir/opencc/src/libopencc.a" "$prefix/lib/"
   cp "$src"/deps/opencc/src/*.{h,hpp} "$dir/opencc/src/Opencc_Export.h" "$prefix/include/opencc/"
 
-  configure "$src" "$dir/rime" -DCMAKE_POLICY_DEFAULT_CMP0167=OLD \
+  configure "$rime_src" "$dir/rime" -DCMAKE_POLICY_DEFAULT_CMP0167=OLD \
     -DBoost_INCLUDE_DIR="$work/$boost_name" \
     -DBUILD_STATIC=ON -DBUILD_TEST=OFF -DBUILD_DATA=OFF -DBUILD_SAMPLE=OFF \
+    -DBUILD_MERGED_PLUGINS=ON -DBUILD_TOOLS=OFF \
     -DENABLE_LOGGING=OFF -DENABLE_EXTERNAL_PLUGINS=OFF
   compile "$dir/rime" --target rime-static
 

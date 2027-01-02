@@ -67,12 +67,17 @@ class EnglishMix(text: String = "") {
             return fewest[letters.length]
         }
 
-        /** 把英文排进中文候选。 */
-        fun merge(letters: String, chinese: List<String>, offers: Offers): List<Entry> {
+        /** 把英文排进中文候选。[shuangpin] 为真时，≤3 字母可能是双拼完整音节，不抢占前两位。 */
+        fun merge(letters: String, chinese: List<String>, offers: Offers, shuangpin: Boolean = false): List<Entry> {
             val result = chinese.mapIndexedTo(ArrayList()) { index, word -> Entry(word, index) }
             var after = 0
             offers.equal?.let {
-                val first = if (isFullPinyin(letters)) 2 else if (letters.length >= 4) 0 else 1
+                val first = when {
+                    shuangpin && letters.length <= 3 -> 2
+                    isFullPinyin(letters) -> 2
+                    letters.length >= 4 -> 0
+                    else -> 1
+                }
                 val place = minOf(result.size, first)
                 result.add(place, Entry(it, null))
                 after = place + 1

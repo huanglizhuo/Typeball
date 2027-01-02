@@ -1,18 +1,38 @@
-Pinyin dictionary: Wanxiang (万象拼音), rime_wanxiang by amzxyz
+Pinyin dictionary & language model: Wanxiang (万象拼音), rime_wanxiang & RIME-LMDG by amzxyz
 
-Source:  https://github.com/amzxyz/rime_wanxiang
-Commit:  aa1a3350729ed4d6fa6295c01f8c3c14042cbadd
+Sources:
+- https://github.com/amzxyz/rime_wanxiang
+  Commit: f8e0ce2439941447af8611e3a7251c41577b3dcc
+  Files used: opencc/wanxiang/emoji.txt (Emoji suggestions only; no Traditional Chinese tables are included)
+- https://github.com/amzxyz/RIME-LMDG
+  Commit: dbae1415119bd0caf8abeaf2121e24413291ee02
+  Release asset: https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram
+                 (SHA-256: f524299e34277883f36068ec2cd036bac91d16656c39f66279c91408aa0a742b)
+  Files used: dicts/{zi,jichu,duoyin,cuoyin,diming,mingren,yiren,mixed,yixue,yaopin,fangyan,taifeng}.dict.yaml
+
 Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
          https://creativecommons.org/licenses/by/4.0/
          Provided without warranties; see section 5 of the licence.
+         (Only data files from the upstream repositories are used; no upstream
+         program code is incorporated.)
 
-Files used: dicts/{jichu,zi,duoyin,diming,mingren}.dict.yaml, and
-lua/data/charset.reverse.bin (to select the character set).
-
-Modifications made by Typeball:
-- trimmed: low-frequency words removed, and only characters in the
-  通用规范汉字表 (8105 characters) kept;
-- tone marks stripped from the pinyin (ü written as v), duplicate entries merged;
-- combined into a single dictionary and compiled to librime binary form.
+Modifications made by Typeball (iOS & Android shared pinyin data):
+- Merged Wanxiang core, polyphone, common mispronunciation, place, celebrity,
+  entertainer, mixed (pure legal pinyin rows only), medical, medicine, dialect,
+  and typhoon dictionaries; kept only entries whose pinyin codes consist of
+  legal syllables; kept all single Han character readings from zi.dict.yaml and
+  filtered multi-character words by character set (zi.dict.yaml) and minimum
+  frequency threshold (min_weight=30; cuoyin kept unconditionally).
+- Stripped tone marks from pinyin (ü written as v), normalized interjections,
+  and merged duplicate entries.
+- Compiled into a single librime binary table (clothtype_pinyin.table.bin) and
+  prisms for full pinyin, nine-key (T9), and four double-pinyin layouts
+  (Xiaohe, Ziranma, Microsoft, Sogou) across 32 fuzzy-pinyin combinations
+  (z, n, l, f, r) in both normal and private (no user dictionary) variants.
+- Pruned wanxiang-lts-zh-hans.gram offline via stratified length-budget
+  selection and rebuilt it as wanxiang.gram (Rime::Grammar/1.0).
+- Compiled OpenCC Emoji text dictionary (emoji.txt) into OpenCC binary format
+  (opencc/wanxiang/emoji.ocd2) with config opencc/wanxiang_emoji.json.
+  No Simplified-to-Traditional Chinese conversion tables are included.
 
 This does not imply that the author of Wanxiang endorses Typeball.

@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.clothpath.typeball.core.DictionaryStatus
 import com.clothpath.typeball.core.FuzzyPinyin
+import com.clothpath.typeball.core.PinyinScheme
 import com.clothpath.typeball.data.Engines
 import com.clothpath.typeball.data.KeyboardSettings
 import org.junit.Assert.assertEquals
@@ -137,6 +138,48 @@ class SettingsChineseTest {
         } finally {
             settings.soundEnabled = sound
             settings.hapticsEnabled = haptics
+        }
+    }
+
+    private fun findByText(view: View, text: String): View? {
+        if (view is android.widget.TextView && view.text?.toString() == text && view.isClickable) return view
+        if (view !is ViewGroup) return null
+        return (0 until view.childCount).firstNotNullOfOrNull { findByText(view.getChildAt(it), text) }
+    }
+
+    @Test
+    fun newChineseSettingsRowsAreStored() {
+        val prefs = context.getSharedPreferences(KeyboardSettings.SUITE_NAME, Context.MODE_PRIVATE)
+        val settings = KeyboardSettings(context)
+        val savedScheme = settings.pinyinScheme
+        val savedEmoji = settings.emojiSuggestions
+        val savedFuzzy = settings.fuzzyPinyin
+        val savedNineKey = settings.nineKey
+        try {
+            settings.nineKey = false
+            settings.pinyinScheme = PinyinScheme.FULL
+            settings.emojiSuggestions = true
+            settings.fuzzyPinyin = FuzzyPinyin.DEFAULT
+            ActivityScenario.launch(SettingsActivity::class.java).use { page ->
+                page.onActivity { activity ->
+                    val scheme = findByText(activity.window.decorView, "小鹤双拼")
+                    assertNotNull("小鹤双拼", scheme)
+                    scheme!!.performClick()
+                }
+                page.click("Emoji 候选")
+                page.click("f / h 不分")
+                page.click("r / l 不分")
+            }
+            settings.reload()
+            assertEquals(PinyinScheme.XIAOHE, settings.pinyinScheme)
+            assertEquals(false, settings.emojiSuggestions)
+            assertEquals("znlfr", prefs.getString("clothtype.fuzzyPinyin", null))
+            assertEquals(FuzzyPinyin.entries.toSet(), settings.fuzzyPinyin)
+        } finally {
+            settings.nineKey = savedNineKey
+            settings.pinyinScheme = savedScheme
+            settings.emojiSuggestions = savedEmoji
+            settings.fuzzyPinyin = savedFuzzy
         }
     }
 

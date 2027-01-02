@@ -29,7 +29,7 @@ final class PinyinInterfaceTests: XCTestCase {
 
     override func setUpWithError() throws {
         engine = try XCTUnwrap(PinyinEngineTests.engine)
-        engine.configure(learns: true, fuzzy: [])
+        engine.configure(learns: true, fuzzy: [], scheme: .full, emoji: true)
         engine.reset()
         for suite in [sharedSuite, localSuite] { UserDefaults.standard.removePersistentDomain(forName: suite) }
         shared = UserDefaults(suiteName: sharedSuite)
@@ -38,7 +38,7 @@ final class PinyinInterfaceTests: XCTestCase {
 
     override func tearDown() {
         TypistKeyboardController.clearProcessSavedCompositionForTesting()
-        engine.configure(learns: true, fuzzy: [])
+        engine.configure(learns: true, fuzzy: [], scheme: .full, emoji: true)
         engine.reset()
         for suite in [sharedSuite, localSuite] { UserDefaults.standard.removePersistentDomain(forName: suite) }
     }
@@ -408,18 +408,100 @@ final class PinyinInterfaceTests: XCTestCase {
     func testLearningAndFuzzySettingsRoundTrip() {
         let settings = keyboardStore
         XCTAssertTrue(settings.learnsWords)
-        XCTAssertEqual(settings.fuzzyPinyin, Set(FuzzyPinyin.allCases), "没存过：默认全开")
+        XCTAssertEqual(FuzzyPinyin.defaultSet, [.zcs, .nasal, .nl])
+        XCTAssertFalse(FuzzyPinyin.defaultSet.contains(.fh))
+        XCTAssertFalse(FuzzyPinyin.defaultSet.contains(.rl))
+        XCTAssertEqual(settings.fuzzyPinyin, FuzzyPinyin.defaultSet, "没存过：默认只开启 z/n/l，不含 f/r")
+        XCTAssertEqual(settings.pinyinScheme, .full)
+        XCTAssertTrue(settings.emojiSuggestions)
         XCTAssertNil(settings.learnedWordsClearedAt)
         settings.learnsWords = false
         settings.fuzzyPinyin = [.nl, .zcs]
         XCTAssertFalse(keyboardStore.learnsWords)
         XCTAssertEqual(keyboardStore.fuzzyPinyin, [.zcs, .nl])
         XCTAssertEqual(local.string(forKey: "clothtype.fuzzyPinyin"), "zl")
+        settings.fuzzyPinyin = [.rl, .nl, .fh, .nasal, .zcs]
+        XCTAssertEqual(local.string(forKey: "clothtype.fuzzyPinyin"), "znlfr")
         settings.fuzzyPinyin = []
         XCTAssertEqual(keyboardStore.fuzzyPinyin, [], "全关存成空串，不会被当成没设置")
         local.set("xnq", forKey: "clothtype.fuzzyPinyin")
         shared.removeObject(forKey: "clothtype.fuzzyPinyin")
         XCTAssertEqual(keyboardStore.fuzzyPinyin, [.nasal])
+
+        for scheme in PinyinScheme.allCases {
+            settings.pinyinScheme = scheme
+            XCTAssertEqual(keyboardStore.pinyinScheme, scheme)
+            XCTAssertEqual(local.string(forKey: "clothtype.pinyinScheme"), scheme.rawValue)
+        }
+        local.set("unknown_scheme", forKey: "clothtype.pinyinScheme")
+        shared.removeObject(forKey: "clothtype.pinyinScheme")
+        XCTAssertEqual(keyboardStore.pinyinScheme, .full)
+
+        settings.emojiSuggestions = false
+        XCTAssertFalse(keyboardStore.emojiSuggestions)
+        settings.emojiSuggestions = true
+        XCTAssertTrue(keyboardStore.emojiSuggestions)
+    }
+
+    func testSchemaNamingAndShuangpinEnglishMixOrder() {
+        XCTAssertEqual(PinyinEngine.schemaName(learns: true, fuzzy: [], nineKey: false, scheme: .full), "clothtype_pinyin")
+        XCTAssertEqual(PinyinEngine.schemaName(learns: false, fuzzy: Set(FuzzyPinyin.allCases), nineKey: false, scheme: .full),
+                       "clothtype_pinyin_znlfr_private")
+        for scheme in [PinyinScheme.xiaohe, .zrm, .ms, .sogou] {
+            XCTAssertEqual(PinyinEngine.schemaName(learns: true, fuzzy: Set(FuzzyPinyin.allCases), nineKey: false, scheme: scheme),
+                           "clothtype_sp_\(scheme.rawValue)_znlfr")
+            XCTAssertEqual(PinyinEngine.schemaName(learns: false, fuzzy: [], nineKey: false, scheme: scheme),
+                           "clothtype_sp_\(scheme.rawValue)_private")
+        }
+        XCTAssertEqual(PinyinEngine.schemaName(learns: true, fuzzy: [.fh, .rl], nineKey: true, scheme: .xiaohe), "clothtype_t9_fr")
+        XCTAssertEqual(PinyinEngine.schemaName(learns: false, fuzzy: Set(FuzzyPinyin.allCases), nineKey: true, scheme: .sogou),
+                       "clothtype_t9_znlfr_private")
+
+        // Full pinyin behavior unchanged: non-pinyin 2-letter word ("to") stays at index 1.
+        let fullMix = EnglishMix.merge("to", chinese: ["一", "二", "三"], offers: (equal: "to", completion: nil), shuangpin: false)
+        XCTAssertEqual(fullMix.map(\.word), ["一", "to", "二", "三"])
+
+        // Shuangpin mode: ≤3-letter input does not steal position 0 or 1.
+        let spMix = EnglishMix.merge("to", chinese: ["一", "二", "三"], offers: (equal: "to", completion: nil), shuangpin: true)
+        XCTAssertEqual(spMix.map(\.word), ["一", "二", "to", "三"])
+        let spThree = EnglishMix.merge("the", chinese: ["他", "她", "它"], offers: (equal: "the", completion: nil), shuangpin: true)
+        XCTAssertEqual(spThree.map(\.word), ["他", "她", "the", "它"])
+    }
+
+    func testMicrosoftAndSogouSemicolonRoutingInController() {
+        for scheme in [PinyinScheme.ms, .sogou] {
+            proxy.text = ""
+            appStore.pinyinScheme = scheme
+            appStore.nineKey = false
+            start(.keyboardExtension)
+            // Not composing: ';' commits directly.
+            controller.handleKey(";")
+            XCTAssertEqual(proxy.text, ";")
+            XCTAssertEqual(engine.rawInput, "")
+
+            // Composing: ';' routes to pinyin.type(";") instead of committing.
+            type("bzj")
+            controller.handleKey(";")
+            XCTAssertEqual(proxy.text, ";")
+            XCTAssertEqual(engine.rawInput, "bzj;")
+            // Corrections stay disabled for shuangpin.
+            XCTAssertNil(engine.corrections(neighbors: Array(repeating: "a", count: 4)))
+            controller.handleKey(FunctionKeyID.delete)
+            XCTAssertEqual(engine.rawInput, "bzj")
+            engine.reset()
+        }
+
+        // Full pinyin, Xiaohe, and ZRM commit on ';' while composing.
+        for scheme in [PinyinScheme.full, .xiaohe, .zrm] {
+            proxy.text = ""
+            appStore.pinyinScheme = scheme
+            appStore.nineKey = false
+            start(.keyboardExtension)
+            type("ni")
+            controller.handleKey(";")
+            XCTAssertFalse(engine.isComposing)
+            XCTAssertTrue(proxy.text.hasSuffix(";"))
+        }
     }
 
     // MARK: - 清除的交接

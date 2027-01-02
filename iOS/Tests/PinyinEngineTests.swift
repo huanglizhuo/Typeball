@@ -15,7 +15,7 @@ final class PinyinEngineTests: XCTestCase {
 
     override func setUpWithError() throws {
         engine = try XCTUnwrap(Self.engine)
-        engine.configure(learns: true, fuzzy: [])
+        engine.configure(learns: true, fuzzy: [], nineKey: false, scheme: .full, emoji: true)
         engine.reset()
     }
 
@@ -244,7 +244,7 @@ final class PinyinEngineTests: XCTestCase {
     }
 
     func testEveryConfigurationLoadsItsOwnRules() {
-        XCTAssertEqual(allFuzzy.count, 8)
+        XCTAssertEqual(allFuzzy.count, 32)
         for learns in [true, false] {
             for fuzzy in allFuzzy {
                 engine.configure(learns: learns, fuzzy: fuzzy)
@@ -384,6 +384,115 @@ final class PinyinEngineTests: XCTestCase {
         _ = teach("pangqiuzhe")
         engine.configure(learns: true, fuzzy: [])
         XCTAssertEqual(first("pangqiuzhe"), original)
+    }
+
+    // MARK: - 统一万象词库、Emoji、双拼、模糊音 f/h r/l、九宫格注释与 _private 方案
+
+    func testUnifiedGrammarHotwordsAndRareChars() {
+        engine.configure(learns: false, fuzzy: [], nineKey: false, scheme: .full, emoji: false)
+        XCTAssertEqual(first("woxiangqingjiayitian"), "我想请假一天")
+        XCTAssertEqual(first("damoxing"), "大模型")
+
+        engine.reset()
+        type("zhe")
+        while engine.state.candidates.count < 100, engine.state.hasMore { engine.loadMore() }
+        XCTAssertTrue(engine.state.candidates.prefix(100).contains("喆"), "超 8105 生僻字 喆 应可打出")
+    }
+
+    func testEmojiOptionTogglesWithoutDroppingComposition() {
+        engine.configure(learns: false, fuzzy: [], nineKey: false, scheme: .full, emoji: true)
+        type("kaixin")
+        XCTAssertTrue(engine.state.candidates.prefix(10).contains("😄"),
+                      "emoji 开启时 kaixin 应含 😄，实际：\(Array(engine.state.candidates.prefix(10)))")
+
+        engine.configure(learns: false, fuzzy: [], nineKey: false, scheme: .full, emoji: false)
+        XCTAssertEqual(engine.rawInput, "kaixin", "仅切换 emoji 不应丢失组合")
+        XCTAssertFalse(engine.state.candidates.prefix(10).contains("😄"),
+                       "emoji 关闭时 kaixin 不应含 😄，实际：\(Array(engine.state.candidates.prefix(10)))")
+
+        engine.configure(learns: false, fuzzy: [], nineKey: false, scheme: .full, emoji: true)
+        XCTAssertEqual(engine.rawInput, "kaixin", "切回 emoji 开启不应丢失组合")
+        XCTAssertTrue(engine.state.candidates.prefix(10).contains("😄"))
+    }
+
+    func testFourShuangpinLayouts() {
+        let cases: [(PinyinScheme, String, String)] = [
+            (.xiaohe, "nihc", "你好"),
+            (.xiaohe, "vsgo", "中国"),
+            (.xiaohe, "bwjk", "北京"),
+            (.xiaohe, "ai", "爱"),
+            (.xiaohe, "er", "二"),
+            (.zrm, "nihk", "你好"),
+            (.zrm, "vsgo", "中国"),
+            (.zrm, "bzjy", "北京"),
+            (.zrm, "ai", "爱"),
+            (.zrm, "er", "二"),
+            (.ms, "nihk", "你好"),
+            (.ms, "vsgo", "中国"),
+            (.ms, "bzj;", "北京"),
+            (.ms, "ol", "爱"),
+            (.ms, "or", "二"),
+            (.sogou, "nihk", "你好"),
+            (.sogou, "vsgo", "中国"),
+            (.sogou, "bzj;", "北京"),
+            (.sogou, "ol", "爱"),
+            (.sogou, "or", "二"),
+        ]
+        for (scheme, input, expected) in cases {
+            engine.configure(learns: false, fuzzy: [], nineKey: false, scheme: scheme, emoji: false)
+            engine.reset()
+            type(input)
+            XCTAssertTrue(engine.state.candidates.prefix(5).contains(expected),
+                          "\(scheme.rawValue) \(input) 期望含 \(expected)，实际：\(Array(engine.state.candidates.prefix(5)))")
+        }
+    }
+
+    func testFuzzyFHAndRL() {
+        engine.configure(learns: false, fuzzy: [.fh], nineKey: false, scheme: .full, emoji: false)
+        XCTAssertEqual(first("feiji"), "飞机")
+        XCTAssertEqual(first("hunan"), "湖南")
+        type("heiji")
+        XCTAssertTrue(engine.state.candidates.prefix(5).contains("飞机"))
+        engine.reset()
+        type("funan")
+        XCTAssertTrue(engine.state.candidates.prefix(8).contains("湖南"))
+
+        engine.configure(learns: false, fuzzy: [.rl], nineKey: false, scheme: .full, emoji: false)
+        XCTAssertEqual(first("ren"), "人")
+        engine.reset()
+        type("len")
+        XCTAssertTrue(engine.state.candidates.prefix(5).contains("人"))
+        engine.reset()
+        type("laoshi")
+        XCTAssertTrue(engine.state.candidates.prefix(2).contains("老师"))
+        engine.reset()
+        type("raoshi")
+        XCTAssertTrue(engine.state.candidates.prefix(5).contains("老师"))
+    }
+
+    func testNineKeyKeepsCommentWhenEmojiEnabled() {
+        engine.configure(learns: false, fuzzy: [], nineKey: true, scheme: .full, emoji: true)
+        type("64426")
+        XCTAssertTrue(engine.state.candidates.prefix(5).contains("你好"))
+        XCTAssertFalse(engine.state.comment.isEmpty, "九宫格开启 Emoji 时应保留首选拼音 comment")
+    }
+
+    func testPrivateVariantsWorkWithoutLearning() {
+        XCTAssertTrue(engine.clearLearnedWords())
+        engine.configure(learns: false, fuzzy: [.fh, .rl], nineKey: false, scheme: .xiaohe, emoji: true)
+        XCTAssertFalse(engine.learns)
+        XCTAssertEqual(PinyinEngine.schemaName(learns: false, fuzzy: [.fh, .rl], nineKey: false, scheme: .xiaohe),
+                       "clothtype_sp_xiaohe_fr_private")
+        type("nihc")
+        XCTAssertTrue(engine.state.candidates.prefix(5).contains("你好"))
+        XCTAssertEqual(engine.commitFirst(), "你好")
+        XCTAssertFalse(Self.holdsUserLock(), "_private 隐私方案不应持有 userdb 锁")
+
+        engine.configure(learns: false, fuzzy: [.fh, .rl], nineKey: true, scheme: .full, emoji: true)
+        type("64426")
+        XCTAssertTrue(engine.state.candidates.prefix(5).contains("你好"))
+        XCTAssertFalse(engine.state.comment.isEmpty)
+        XCTAssertFalse(Self.holdsUserLock())
     }
 
     func testPunctuation() {

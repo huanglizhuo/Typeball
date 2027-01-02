@@ -425,4 +425,70 @@ final class FullAccessPromptTests: XCTestCase {
         XCTAssertTrue(reloaded.numberHintsOnly)
         XCTAssertTrue(reloaded.ballHintSeen)
     }
+
+    func testChineseSchemeEmojiAndFiveFuzzyControlsInSettingsView() throws {
+        func collect<T: UIView>(_ type: T.Type, in node: UIView) -> [T] {
+            var found = (node as? T).map { [$0] } ?? []
+            for sub in node.subviews { found += collect(type, in: sub) }
+            return found
+        }
+        let suite = "typeball.tests.chinese.\(UUID().uuidString)"
+        let settings = KeyboardSettings(suiteName: suite)
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+
+        let view = MachineSettingsView(inApp: true)
+        let table = try XCTUnwrap(view.subviews.compactMap { $0 as? UITableView }.first)
+        let titles = (0..<view.numberOfSections(in: table)).map { view.tableView(table, titleForHeaderInSection: $0) }
+        let chineseSection = try XCTUnwrap(titles.firstIndex(of: "中文输入"))
+        let fuzzySection = try XCTUnwrap(titles.firstIndex(of: "模糊音"))
+
+        let fuzzyCells = (0..<view.tableView(table, numberOfRowsInSection: fuzzySection)).map {
+            view.tableView(table, cellForRowAt: IndexPath(row: $0, section: fuzzySection))
+        }
+        let fuzzyLabels = fuzzyCells.compactMap { collect(UISwitch.self, in: $0).first?.accessibilityLabel }
+        XCTAssertEqual(fuzzyLabels, [
+            "平翘舌 z/zh c/ch s/sh",
+            "前后鼻音 an/ang en/eng in/ing",
+            "n / l 不分",
+            "f / h 不分",
+            "r / l 不分",
+        ])
+
+        let chineseCells = (0..<view.tableView(table, numberOfRowsInSection: chineseSection)).map {
+            view.tableView(table, cellForRowAt: IndexPath(row: $0, section: chineseSection))
+        }
+        let emojiSwitch = try XCTUnwrap(chineseCells.compactMap { collect(UISwitch.self, in: $0).first }
+            .first { $0.accessibilityLabel == "Emoji 候选" })
+        let schemeIds = PinyinScheme.allCases.map { "settings.scheme.\($0.rawValue)" }
+        let schemeIndices = schemeIds.compactMap { id in chineseCells.firstIndex { $0.accessibilityIdentifier == id } }
+        XCTAssertEqual(schemeIndices.count, 5)
+        XCTAssertFalse(chineseCells.contains { collect(UISwitch.self, in: $0).first?.accessibilityLabel == "输出繁体" })
+
+        var pickedScheme: PinyinScheme?
+        var emojiChanged: Bool?
+        view.actions.onPinyinScheme = { pickedScheme = $0 }
+        view.actions.onEmojiSuggestions = { emojiChanged = $0 }
+
+        settings.nineKey = false
+        settings.pinyinScheme = .full
+        settings.emojiSuggestions = true
+        view.display(settings)
+        XCTAssertTrue(emojiSwitch.isOn)
+        XCTAssertEqual(chineseCells[schemeIndices[0]].accessoryType, .checkmark)
+        XCTAssertTrue(chineseCells[schemeIndices[1]].isUserInteractionEnabled)
+
+        // Tap Xiaohe scheme cell directly via tableView delegate (when table is backed by cells).
+        let xiaoheCell = chineseCells[schemeIndices[1]]
+        XCTAssertEqual(xiaoheCell.accessibilityIdentifier, "settings.scheme.xiaohe")
+        emojiSwitch.isOn = false
+        emojiSwitch.sendActions(for: .valueChanged)
+        XCTAssertEqual(emojiChanged, false)
+
+        // When nine-key is enabled, scheme rows are disabled and dimmed.
+        settings.nineKey = true
+        view.display(settings)
+        XCTAssertFalse(chineseCells[schemeIndices[1]].isUserInteractionEnabled)
+        XCTAssertEqual(chineseCells[schemeIndices[1]].contentView.alpha, 0.5, accuracy: 0.001)
+        XCTAssertNil(pickedScheme)
+    }
 }

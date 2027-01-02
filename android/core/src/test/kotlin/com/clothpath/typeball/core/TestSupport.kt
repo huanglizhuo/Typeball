@@ -295,6 +295,9 @@ class FakeSettings : TypingSettings {
     override var keptWords = emptyList<String>()
     override var switchHintCount = 0
     override var fuzzyPinyin = emptySet<FuzzyPinyin>()
+    override var nineKey = false
+    override var pinyinScheme = PinyinScheme.FULL
+    override var emojiSuggestions = true
     override var soundEnabled = true
     override var hapticsEnabled = true
     override var keyPreviewEnabled = true
@@ -327,6 +330,9 @@ class FakeRime : RimeSession {
     private var selected = ""
     private var commit: String? = null
     var schema = "clothtype_pinyin"
+    val schemaHistory = ArrayList<String>()
+    val options = HashMap<String, Boolean>()
+    val optionHistory = ArrayList<Pair<String, Boolean>>()
     /** Schemas that fail to load. */
     val missing = HashSet<String>()
     var deletions = 0
@@ -336,9 +342,17 @@ class FakeRime : RimeSession {
 
     override fun selectSchema(schema: String): Boolean {
         this.schema = schema
+        schemaHistory.add(schema)
         clearComposition()
         return schema !in missing
     }
+
+    override fun setOption(option: String, value: Boolean) {
+        options[option] = value
+        optionHistory.add(option to value)
+    }
+
+    override fun getOption(option: String): Boolean = options[option] ?: false
 
     override fun candidates(from: Int, limit: Int) = table[input].orEmpty().drop(from).take(limit)
 

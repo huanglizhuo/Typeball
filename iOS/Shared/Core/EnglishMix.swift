@@ -66,13 +66,25 @@ struct EnglishMix {
     }
 
     /// 把英文排进中文候选。返回各项：中文给它在原候选里的下标，英文为 nil。
-    static func merge(_ letters: String, chinese: [String], offers: (equal: String?, completion: String?))
+    /// shuangpin 为真时，≤3 字母可能是双拼完整音节，不抢占前两位。
+    static func merge(_ letters: String, chinese: [String], offers: (equal: String?, completion: String?),
+                      shuangpin: Bool = false)
         -> [(word: String, index: Int?)] {
         var result = chinese.enumerated().map { (word: $0.element, index: Int?.some($0.offset)) }
         let full = isFullPinyin(letters)
         var after = 0
         if let equal = offers.equal {
-            let place = min(result.count, full ? 2 : letters.count >= 4 ? 0 : 1)
+            let first: Int
+            if shuangpin && letters.count <= 3 {
+                first = 2
+            } else if full {
+                first = 2
+            } else if letters.count >= 4 {
+                first = 0
+            } else {
+                first = 1
+            }
+            let place = min(result.count, first)
             result.insert((equal, nil), at: place)
             after = place + 1
         }

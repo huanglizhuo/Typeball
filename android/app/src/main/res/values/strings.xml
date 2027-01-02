@@ -69,6 +69,13 @@
     <string name="chinese_keyboard">Chinese keyboard</string>
     <string name="keyboard_full">Full keyboard</string>
     <string name="keyboard_nine_key">9-key</string>
+    <string name="pinyin_scheme">Pinyin scheme</string>
+    <string name="scheme_full">Full pinyin</string>
+    <string name="scheme_xiaohe">Xiaohe double pinyin</string>
+    <string name="scheme_zrm">Ziranma double pinyin</string>
+    <string name="scheme_ms">Microsoft double pinyin</string>
+    <string name="scheme_sogou">Sogou double pinyin</string>
+    <string name="emoji_suggestions">Emoji suggestions</string>
     <string name="clear_learned">Clear learned words</string>
     <string name="clear_learned_confirm">Tap again to clear</string>
     <string name="clear_learned_done">Cleared</string>
@@ -76,6 +83,8 @@
     <string name="fuzzy_retroflex">z/zh, c/ch, s/sh</string>
     <string name="fuzzy_nasal">an/ang, en/eng, in/ing</string>
     <string name="fuzzy_nl">n / l</string>
+    <string name="fuzzy_fh">f / h</string>
+    <string name="fuzzy_rl">r / l</string>
     <string name="language_chinese">Chinese</string>
     <string name="language_english">English</string>
     <string name="return_go">Go</string>

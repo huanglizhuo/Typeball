@@ -44,6 +44,11 @@ JNI(void, nativeInitialize)(JNIEnv* env, jobject, jbyteArray shared, jbyteArray 
   traits.app_name = "rime.typeball";
   traits.log_dir = "";
   traits.min_log_level = 2;
+  // Leaving traits.modules null lets librime load kDefaultModules. With BUILD_MERGED_PLUGINS=ON
+  // and plugins/octagram present, librime's setup.cc appends "octagram" to kDefaultModules and
+  // rime_api.cc calls rime_require_module_octagram() inside rime_declare_module_dependencies()
+  // during setup(); initialize() then loads the "octagram" module group ("grammar"), registering
+  // OctagramComponent. Whole-archive linking preserves the static module initializers.
   api()->setup(&traits);
   api()->initialize(&traits);
 }
@@ -94,6 +99,14 @@ JNI(jbyteArray, nativeGetInput)(JNIEnv* env, jobject, jlong session) {
 
 JNI(jboolean, nativeSetInput)(JNIEnv* env, jobject, jlong session, jbyteArray input) {
   return api()->set_input(session, str(env, input).c_str()) != 0;
+}
+
+JNI(void, nativeSetOption)(JNIEnv* env, jobject, jlong session, jbyteArray option, jboolean value) {
+  api()->set_option(session, str(env, option).c_str(), value != 0);
+}
+
+JNI(jboolean, nativeGetOption)(JNIEnv* env, jobject, jlong session, jbyteArray option) {
+  return api()->get_option(session, str(env, option).c_str()) != 0;
 }
 
 JNI(jboolean, selectCandidate)(JNIEnv*, jobject, jlong session, jint index) {

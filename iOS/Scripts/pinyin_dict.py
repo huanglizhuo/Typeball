@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Trim the Wanxiang dictionaries into one toneless Rime dictionary.
+"""Build the shared Wanxiang pinyin dictionary and next-word SQLite table (iOS + Android).
 
-pinyin_dict.py syllables <dicts-dir>                       # every toneless syllable in zi
-pinyin_dict.py build <dicts-dir> <charset.txt> <min> <out>  # write the trimmed dict.yaml
-pinyin_dict.py next <dicts-dir> <charset.txt> <out.sqlite>  # R44: next-word table
-pinyin_dict.py next-check <next.sqlite> <next-check.tsv>    # R44.4: measure it
+pinyin_dict.py build <dicts-dir> <min-weight> <out-dict.yaml>
+pinyin_dict.py next <dicts-dir> <out.sqlite>
+pinyin_dict.py next-check <next.sqlite> <next-check.tsv>
 """
 import collections
 import heapq
@@ -14,7 +13,7 @@ import sys
 import time
 import unicodedata
 
-# Toneless syllables accepted as codes. Anything else aborts the build.
+# Toneless syllables accepted as codes.
 LEGAL = set("""
 a ai an ang ao ba bai ban bang bao bei ben beng bi bian biang biao bie bin bing bo bu
 ca cai can cang cao ce cei cen ceng cha chai chan chang chao che chen cheng chi chong chou
@@ -43,23 +42,39 @@ za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng
 zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo
 """.split())
 
-WORD_FILES = ("jichu", "duoyin", "diming", "mingren")
+# abbrev.dict.yaml is intentionally excluded: 33,898/34,124 rows are unweighted bare consonant
+# abbreviations already handled by the schema's abbrev/ algebra rules.
+# mixed.dict.yaml is scanned permissively: only pure legal pinyin rows are kept (non-pinyin codes
+# containing Latin acronyms/digits are skipped).
+WORD_FILES = (
+    "jichu",
+    "duoyin",
+    "cuoyin",
+    "diming",
+    "mingren",
+    "yiren",
+    "mixed",
+    "yixue",
+    "yaopin",
+    "fangyan",
+    "taifeng",
+)
+# Keep curated small correction dictionary even below MIN_WEIGHT.
+ALWAYS_KEEP_FILES = {"cuoyin"}
 # As whole syllables, n/m/ng/hm would stop those keys from abbreviating (typing "n" would
 # offer only 嗯). Type 嗯 as "en"; the m/hm readings are dropped.
 INTERJECTIONS = {"n": "en", "ng": "en", "m": None, "hm": None}
 
 
-def toneless(syllable):
+def toneless_or_none(syllable):
     # u-umlaut becomes v before the other combining marks are dropped.
     decomposed = unicodedata.normalize("NFD", syllable).replace("u\u0308", "v")
     code = "".join(c for c in decomposed if not unicodedata.combining(c))
-    if code not in LEGAL:
-        sys.exit(f"illegal pinyin syllable: {syllable!r} -> {code!r}")
-    return code
+    return code if code in LEGAL else None
 
 
 def entries(path):
-    """(word, toned pinyin) -> weight. Lines without a numeric weight count as 0."""
+    """(word, raw pinyin) -> weight. Lines without a numeric weight count as 0."""
     result = {}
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -81,12 +96,67 @@ def respell(code):
     return None if None in syllables else " ".join(syllables)
 
 
-def merged(path):
-    """(word, toneless code) -> weight; tone variants in one file are summed."""
+def merged(path, strict=False):
+    """(word, toneless code) -> weight; tone variants in one file are summed.
+    Returns (Counter, skipped_count).
+    """
     result = collections.Counter()
+    skipped = 0
     for (word, pinyin), weight in entries(path).items():
-        result[word, " ".join(map(toneless, pinyin.split()))] += weight
-    return result
+        parts = pinyin.replace("'", " ").split()
+        if not parts:
+            skipped += 1
+            continue
+        codes = [toneless_or_none(p) for p in parts]
+        if any(c is None for c in codes):
+            if strict:
+                sys.exit(f"illegal pinyin syllable in {path}: {word!r} {pinyin!r}")
+            skipped += 1
+            continue
+        result[word, " ".join(codes)] += weight
+    return result, skipped
+
+
+def build_dict(dicts, minimum, out):
+    zi, zi_skipped = merged(f"{dicts}/zi.dict.yaml", strict=True)
+    # Remove the 8105 hard cap: keep every single Han character reading present in zi.dict.yaml.
+    charset = {word for word, _ in zi if len(word) == 1}
+    table = collections.Counter()
+    for (word, code), weight in zi.items():
+        rc = respell(code)
+        if word in charset and rc:
+            table[word, rc] += weight
+    missing = charset - {word for word, _ in table}
+    if missing:
+        print(f"note: {len(missing)} single chars dropped only due to m/hm interjection readings")
+
+    kept_by_file = {}
+    for name in WORD_FILES:
+        path = f"{dicts}/{name}.dict.yaml"
+        if not os.path.exists(path):
+            print(f"warning: missing optional dict {path}", file=sys.stderr)
+            continue
+        data, skipped = merged(path, strict=False)
+        floor = 0 if name in ALWAYS_KEEP_FILES else minimum
+        added = 0
+        for (word, code), weight in data.items():
+            rc = respell(code)
+            if not rc:
+                continue
+            if weight >= floor and set(word) <= charset:
+                table[word, rc] = max(weight, table[word, rc])
+                added += 1
+        kept_by_file[name] = (added, skipped)
+
+    with open(out, "w", encoding="utf-8") as f:
+        f.write('---\nname: clothtype_pinyin\nversion: "2"\nsort: by_weight\n...\n')
+        for (word, code), weight in sorted(table.items()):
+            f.write(f"{word}\t{code}\t{weight}\n")
+    singles = sum(len(word) == 1 for word, _ in table)
+    print(f"zi: {len(charset)} unique chars (skipped {zi_skipped})")
+    for name, (added, skipped) in kept_by_file.items():
+        print(f"  {name:8s}: eligible={added:7d} skipped_non_pinyin={skipped}")
+    print(f"total entries: {len(table)} ({singles} character readings, {len(table) - singles} words), min_weight={minimum}")
 
 
 # R44: the next-word table. Longer words give continuations: 中国人民 says 人民 follows 中国.
@@ -94,6 +164,7 @@ def merged(path):
 NEXT_FILES = ("jichu", "duoyin")  # no diming/mingren: place and person names
 NEXT_WORD_WEIGHT = 1000  # both sides of a split must be a word at least this frequent ...
 NEXT_CHARS = 1000        # ... or one of the most frequent characters
+NEXT_CHARSET_LIMIT = 8105
 NEXT_MIN_SCORE = int(os.environ.get("NEXT_MIN_SCORE", 100))  # pruning, also sets the file size
 NEXT_CONTEXT = 3         # characters; 4 measured the same
 NEXT_SINGLE = 0.6        # single-character continuations rank below words
@@ -101,8 +172,6 @@ NEXT_SHOWN = 5
 NEXT_STOP_WEIGHT = int(os.environ.get("NEXT_STOP_WEIGHT", 1000))  # see "stop rows" below
 
 # Plain lists against the obvious; not a content filter. All match as substrings.
-# ponytail: review the table by eye when the dictionary pin moves.
-
 # Sensitive subjects: nothing is suggested after them, and no suggestion contains them.
 NEXT_SILENT = """
 种族 民族 族群 族裔 国族 部族 汉族 满族 回族 藏族 苗族 彝族 壮族 蒙古族 维吾尔 维族 傣族 瑶族 土家族 朝鲜族 哈萨克
@@ -172,20 +241,23 @@ def next_silent(context):
             or any(context.endswith(place + "人") for place in NEXT_PLACES))
 
 
-def next_table(dicts, charset_path, out):
-    with open(charset_path, encoding="utf-8") as f:
-        charset = set(f.read().split())
+def next_table(dicts, out):
+    chars = collections.Counter()
+    zi, _ = merged(f"{dicts}/zi.dict.yaml")
+    for (char, _), weight in zi.items():
+        if len(char) == 1:
+            chars[char] += weight
+    # Restrict next-word continuations to the most common characters so rare chars don't pollute suggestions.
+    charset = {c for c, _ in chars.most_common(NEXT_CHARSET_LIMIT)}
+
     words = collections.Counter()
     for name in NEXT_FILES:
         per_file = collections.Counter()
-        for (word, _), weight in merged(f"{dicts}/{name}.dict.yaml").items():
+        data, _ = merged(f"{dicts}/{name}.dict.yaml")
+        for (word, _), weight in data.items():
             per_file[word] += weight
         for word, weight in per_file.items():
             words[word] = max(weight, words[word])
-    chars = collections.Counter()
-    for (char, _), weight in merged(f"{dicts}/zi.dict.yaml").items():
-        if char in charset:
-            chars[char] += weight
 
     good = {w for w, v in words.items() if len(w) > 1 and v >= NEXT_WORD_WEIGHT and set(w) <= charset}
     good.update(c for c, _ in chars.most_common(NEXT_CHARS))
@@ -206,8 +278,6 @@ def next_table(dicts, charset_path, out):
              for left, x in found.items()}
 
     # Stop rows: an empty list ends the lookup, so that it never answers for a piece of a word.
-    # Every silent word gets one, and every frequent word with nothing of its own to offer
-    # whose tail would otherwise be taken for the context (看一下 is not 下).
     for term in NEXT_SILENT + [place + "人" for place in NEXT_PLACES]:
         table[term[-NEXT_CONTEXT:]] = []
     for word, weight in words.items():
@@ -228,7 +298,7 @@ def next_table(dicts, charset_path, out):
     print(f"next words: {sum(map(bool, table.values()))} contexts, {sum(not v for v in table.values())} stop rows, {os.path.getsize(out)} bytes (score >= {NEXT_MIN_SCORE})")
 
 
-# What the app would run: every suffix of the text before the cursor, the longest one wins.
+# What the app runs: every suffix of the text before the cursor, the longest one wins.
 NEXT_QUERY = (f"SELECT words FROM next WHERE context IN ({', '.join('?' * NEXT_CONTEXT)}) "
               "ORDER BY length(context) DESC LIMIT 1")
 
@@ -257,7 +327,7 @@ def next_metrics(sentences, suggest):
     for clause in clauses(sentences):
         text = "".join(clause)
         characters += len(text)
-        position = tapped = 0  # tapped: end of what earlier taps already typed
+        position = tapped = 0
         for word, following in zip(clause, clause[1:]):
             position += len(word)
             suggested = suggest(text[:position])
@@ -285,21 +355,22 @@ NEXT_SAMPLES = """我 你 他 我们 你们 今天 明天 昨天 现在 晚上 �
 一下 看一下 吃 喝 去 想 要 会 工作 公司 会议 项目 问题 时间 电话 消息 谢谢 不好意思 知道 觉得 喜欢 开会 回家
 生日 身体 天气 老板 麻烦 请""".split()
 
-
 NEXT_MUST_BE_SILENT = "黑人 宗教 同性恋 共产党 汉族 佛教 基督教徒 伊斯兰教 美国人 中国人 总统 傻瓜 他妈的".split()
 
 
 def next_check(path, sentences_path):
-    with open(sentences_path, encoding="utf-8") as f:
-        sentences = [line for line in f.read().splitlines() if line and not line.startswith("#")]
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     for text in NEXT_MUST_BE_SILENT:
         if next_words(db, text):
             sys.exit(f"nothing may follow {text}: {next_words(db, text)}")
+    if not sentences_path or not os.path.exists(sentences_path):
+        print(f"next safety check passed: {db.execute('SELECT count(*) FROM next').fetchone()[0]} rows, {os.path.getsize(path)} bytes")
+        return
+    with open(sentences_path, encoding="utf-8") as f:
+        sentences = [line for line in f.read().splitlines() if line and not line.startswith("#")]
     halves = {"tuning": sentences[0::2], "held out": sentences[1::2]}
     for name, half in halves.items():
         print(f"== {name}: {len(half)} sentences\n  table: {next_metrics(half, lambda t: next_words(db, t))}")
-        # Baselines: always the same five, by the dictionary's weights or counted on the tuning half.
         common = collections.Counter(w for c in clauses(halves["tuning"]) for w in c)
         for label, five in (("的 是 了 一 在", "的 是 了 一 在".split()),
                             ("tuning half's top 5", [w for w, _ in common.most_common(5)])):
@@ -322,7 +393,6 @@ def next_check(path, sentences_path):
         fresh = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         next_words(fresh, text)
         fresh.close()
-    # The OS file cache stays warm: this is "first query of a new connection", not a cold disk.
     print(f"  new connection + query: {timed(cold)}")
     print(f"  open connection:        {timed(lambda t: next_words(db, t))}")
     print("== samples")
@@ -331,41 +401,15 @@ def next_check(path, sentences_path):
 
 
 def main():
-    command, dicts = sys.argv[1], sys.argv[2]
-    if command == "next":
-        return next_table(dicts, sys.argv[3], sys.argv[4])
-    if command == "next-check":
-        return next_check(dicts, sys.argv[3])
-    zi = merged(f"{dicts}/zi.dict.yaml")
-    if command == "syllables":
-        print("\n".join(sorted({code for _, code in zi})))
-        return
-
-    charset_path, minimum, out = sys.argv[3], int(sys.argv[4]), sys.argv[5]
-    with open(charset_path, encoding="utf-8") as f:
-        charset = set(f.read().split())
-    # Every reading of every kept character, whatever its weight.
-    table = collections.Counter()
-    for (word, code), weight in zi.items():
-        if word in charset and respell(code):
-            table[word, respell(code)] += weight
-    missing = charset - {word for word, _ in table}
-    if missing:
-        sys.exit(f"characters left without a reading: {''.join(sorted(missing))}")
-    for name in WORD_FILES:
-        # Across files the same (word, code) is the same count seen twice: keep the max.
-        for (word, code), weight in merged(f"{dicts}/{name}.dict.yaml").items():
-            code = respell(code)
-            if code and weight >= minimum and set(word) <= charset:
-                table[word, code] = max(weight, table[word, code])
-
-    with open(out, "w", encoding="utf-8") as f:
-        f.write('---\nname: clothtype_pinyin\nversion: "1"\nsort: by_weight\n...\n')
-        for (word, code), weight in sorted(table.items()):
-            f.write(f"{word}\t{code}\t{weight}\n")
-    singles = sum(len(word) == 1 for word, _ in table)
-    print(f"entries: {len(table)} ({singles} character readings, {len(table) - singles} words); "
-          f"charset {len(charset)}, all typeable")
+    cmd = sys.argv[1]
+    if cmd == "build":
+        return build_dict(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+    if cmd == "next":
+        return next_table(sys.argv[2], sys.argv[3])
+    if cmd == "next-check":
+        return next_check(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
+    sys.exit(f"unknown command: {cmd}")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -9,7 +9,8 @@ set -euo pipefail
 
 android=$(cd "$(dirname "$0")/.." && pwd)
 ios_script=$android/../iOS/Scripts/build-librime.sh
-pins=$(grep -E '^(LIBRIME_COMMIT|BOOST_VERSION|BOOST_SHA256|DEPS)=' "$ios_script")
+# Reuse upstream librime/octagram/boost/deps pins from iOS/Scripts/build-librime.sh.
+pins=$(grep -E '^(LIBRIME_COMMIT|LIBRIME_OCTAGRAM_COMMIT|BOOST_VERSION|BOOST_SHA256|DEPS)=' "$ios_script")
 eval "$pins"
 
 ABI=arm64-v8a
@@ -34,6 +35,51 @@ if [[ -z ${LIBRIME_SRC:-} ]]; then
 fi
 [[ $(git -C "$src" rev-parse HEAD) == "$LIBRIME_COMMIT" ]] ||
   { echo "$src is not at $LIBRIME_COMMIT" >&2; exit 1; }
+
+# Pin lotem/librime-octagram (BSD-3-Clause) and merge it statically into librime.a.
+fetch_octagram() { # <dir>
+  local d=$1
+  if [[ ! -d $d/.git ]]; then
+    mkdir -p "$(dirname "$d")"
+    git clone --filter=blob:none https://github.com/lotem/librime-octagram.git "$d"
+  fi
+  if ! git -C "$d" cat-file -e "$LIBRIME_OCTAGRAM_COMMIT^{commit}" 2>/dev/null; then
+    git -C "$d" fetch origin "$LIBRIME_OCTAGRAM_COMMIT"
+  fi
+  git -C "$d" checkout -q "$LIBRIME_OCTAGRAM_COMMIT"
+  [[ $(git -C "$d" rev-parse HEAD) == "$LIBRIME_OCTAGRAM_COMMIT" ]] ||
+    { echo "$d is not at $LIBRIME_OCTAGRAM_COMMIT" >&2; exit 1; }
+}
+
+rime_src=$src
+if [[ -z ${LIBRIME_SRC:-} ]]; then
+  fetch_octagram "$src/plugins/octagram"
+else
+  # Never write into a caller-supplied (potentially read-only) LIBRIME_SRC.
+  if [[ -d $src/plugins/octagram/.git ]] &&
+    [[ $(git -C "$src/plugins/octagram" rev-parse HEAD 2>/dev/null || true) == "$LIBRIME_OCTAGRAM_COMMIT" ]]; then
+    rime_src=$src
+  else
+    octagram_src=$work/librime-octagram
+    fetch_octagram "$octagram_src"
+    rime_src=$work/librime-staged
+    rm -rf "$rime_src"
+    mkdir -p "$rime_src/plugins"
+    for entry in "$src"/* "$src"/.[!.]* "$src"/..?*; do
+      [[ -e $entry ]] || continue
+      name=$(basename "$entry")
+      [[ $name == plugins ]] && continue
+      ln -s "$entry" "$rime_src/$name"
+    done
+    for entry in "$src/plugins"/*; do
+      [[ -e $entry ]] || continue
+      name=$(basename "$entry")
+      [[ $name == octagram ]] && continue
+      ln -s "$entry" "$rime_src/plugins/$name"
+    done
+    ln -s "$octagram_src" "$rime_src/plugins/octagram"
+  fi
+fi
 
 boost_name=boost_${BOOST_VERSION//./_}
 tarball=${BOOST_TARBALL:-$work/$boost_name.tar.gz}
@@ -81,9 +127,10 @@ compile "$dir/opencc" --target libopencc
 cp "$dir/opencc/src/libopencc.a" "$prefix/lib/"
 cp "$src"/deps/opencc/src/*.{h,hpp} "$dir/opencc/src/Opencc_Export.h" "$prefix/include/opencc/"
 
-configure "$src" "$dir/rime" -DCMAKE_POLICY_DEFAULT_CMP0167=OLD \
+configure "$rime_src" "$dir/rime" -DCMAKE_POLICY_DEFAULT_CMP0167=OLD \
   -DBoost_INCLUDE_DIR="$work/$boost_name" \
   -DBUILD_STATIC=ON -DBUILD_TEST=OFF -DBUILD_DATA=OFF -DBUILD_SAMPLE=OFF \
+  -DBUILD_MERGED_PLUGINS=ON -DBUILD_TOOLS=OFF \
   -DENABLE_LOGGING=OFF -DENABLE_EXTERNAL_PLUGINS=OFF
 compile "$dir/rime" --target rime-static
 

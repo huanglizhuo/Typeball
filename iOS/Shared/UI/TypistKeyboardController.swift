@@ -103,7 +103,7 @@ public final class TypistKeyboardController: NSObject {
     private var contactContext: String?
     private var contactDocument: UUID?
     private(set) var candidateItems: [CandidateItem] = []
-    private let loadEngine: PinyinLoader.Load
+    private let loadEngine: PinyinLoader.Load?
     private var pinyin: PinyinEngine?
     private var isLoadingPinyin = false
     /// 扩展冷启动时把 librime 加载延后到 keyboardWillAppear 之后，避免抢占首帧 CPU 与内存峰值。
@@ -141,7 +141,7 @@ public final class TypistKeyboardController: NSObject {
     /// 设置与引擎只在测试时换掉：librime 每个进程只能初始化一个用户目录。
     init(host: Host = .inAppDemo, settings: KeyboardSettings = KeyboardSettings(),
          deferPinyinLoad: Bool = false,
-         pinyin: @escaping PinyinLoader.Load = PinyinLoader.shared.load) {
+         pinyin: PinyinLoader.Load? = nil) {
         self.host = host
         self.settings = settings
         loadEngine = pinyin
@@ -329,6 +329,21 @@ public final class TypistKeyboardController: NSObject {
             self.settings.nineKey = $0
             self.reloadSettings()
             self.onNineKeyChanged?()
+        }
+        container.actions.onPinyinScheme = { [weak self] in
+            guard let self else { return }
+            // 切换全拼/双拼编码不同，未上屏输入先按原文上屏并清除撤销。
+            self.container?.keyboardView.endErase()
+            self.clearUndo()
+            self.commitAsTyped()
+            self.settings.pinyinScheme = $0
+            self.reloadSettings()
+        }
+        container.actions.onEmojiSuggestions = { [weak self] in
+            guard let self else { return }
+            self.settings.emojiSuggestions = $0
+            self.configurePinyin()
+            self.refreshCandidates()
         }
         container.onReading = { [weak self] index in
             guard let self else { return }
@@ -802,7 +817,9 @@ public final class TypistKeyboardController: NSObject {
         // R69：方案跟着语言、输入框和设置走，先于排版和候选。换了输入框时也到这里，旧拼音不能上屏：
         // 这里不提交，方案真换了就由 configure 丢掉它。英文不换方案（来回换费时间）。
         if isChinese {
-            pinyin?.configure(learns: settings.learnsWords, fuzzy: settings.fuzzyPinyin, nineKey: nineKeyActive)
+            pinyin?.configure(learns: settings.learnsWords, fuzzy: settings.fuzzyPinyin,
+                              nineKey: nineKeyActive, scheme: settings.pinyinScheme,
+                              emoji: settings.emojiSuggestions)
         }
         container?.keyboardView.setLanguage(language)
         showPage()
@@ -824,7 +841,9 @@ public final class TypistKeyboardController: NSObject {
             return true
         }
         guard let text = event.insertedText, let character = text.first else { return false }
-        if character.isASCII, character.isLetter || (composing && character == "'"),
+        let semicolonPinyin = composing && character == ";" && !nineKeyActive &&
+            (pinyin.scheme == .ms || pinyin.scheme == .sogou)
+        if character.isASCII, character.isLetter || (composing && character == "'") || semicolonPinyin,
            composing || character.isLowercase {
             if !composing { compositionStart = (proxy?.contextBefore, proxy?.documentID) }
             pinyinNeighbors = neighbors(pinyin.rawInput.count) + [neighbor]
@@ -965,8 +984,9 @@ public final class TypistKeyboardController: NSObject {
         // 已经选掉一部分（预编辑里有汉字）时不给英文。
         let untouched = !composition.preedit.isEmpty && composition.preedit.allSatisfy(\.isASCII) && !letters.contains("'")
         // R69.9：九宫格打的数字对不出英文词，也不做邻键纠错。
+        let shuangpin = !nineKeyActive && pinyin?.scheme != nil && pinyin?.scheme != .full
         let offers = untouched && !nineKeyActive ? candidates.englishOffers(letters) : (nil, nil)
-        var shown: [PinyinChoice] = EnglishMix.merge(letters, chinese: composition.candidates, offers: offers)
+        var shown: [PinyinChoice] = EnglishMix.merge(letters, chinese: composition.candidates, offers: offers, shuangpin: shuangpin)
             .map { ($0.word, $0.index, nil) }
         guard let found = pinyin?.corrections(neighbors: neighbors(letters.count)) else { return shown }
         // 后面同样的原候选（只转换了前几个音节的）不再列一遍。
@@ -999,13 +1019,23 @@ public final class TypistKeyboardController: NSObject {
     private var isReplaying = false
     private var isDismissed = false
 
+    private func requestPinyin(_ completion: @escaping (PinyinEngine?) -> Void) {
+        if let loadEngine {
+            loadEngine(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive, completion)
+        } else {
+            PinyinLoader.shared.load(learns: settings.learnsWords, fuzzy: settings.fuzzyPinyin,
+                                     nineKey: nineKeyActive, scheme: settings.pinyinScheme,
+                                     emoji: settings.emojiSuggestions, completion: completion)
+        }
+    }
+
     private func loadPinyin() {
         pinyinLoadWork?.cancel()
         pinyinLoadWork = nil
         guard pinyin == nil, !isLoadingPinyin else { return }
         pinyinDeferred = false
         isLoadingPinyin = true
-        loadEngine(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive) { [weak self] in self?.pinyinLoaded($0) }
+        requestPinyin { [weak self] in self?.pinyinLoaded($0) }
     }
 
     private func pinyinLoaded(_ engine: PinyinEngine?) {
@@ -1064,7 +1094,10 @@ public final class TypistKeyboardController: NSObject {
 
     /// heldText 末尾还在组词的那段拼音。
     private var heldLetters: String {
-        String(heldText.reversed().prefix { $0.isASCII && ($0.isLetter || $0 == "'") }.reversed())
+        let allowsSemicolon = !nineKeyActive && (settings.pinyinScheme == .ms || settings.pinyinScheme == .sogou)
+        return String(heldText.reversed().prefix {
+            $0.isASCII && ($0.isLetter || $0 == "'" || (allowsSemicolon && $0 == ";"))
+        }.reversed())
     }
 
     /// asTyped：没有引擎可用（加载失败，或换语言时还没加载完），按直接输入上屏，一个字母不丢。
@@ -1119,12 +1152,15 @@ public final class TypistKeyboardController: NSObject {
             return
         }
         let learns = settings.learnsWords, fuzzy = settings.fuzzyPinyin
-        // 英文时不动九宫格方案（同 applyLanguage）；回到中文时再换。
+        let scheme = settings.pinyinScheme, emoji = settings.emojiSuggestions
+        // 英文时不动九宫格与双拼方案（同 applyLanguage）；回到中文时再换。
         let nineKey = isChinese ? nineKeyActive : pinyin.nineKey
-        if pinyin.isComposing, learns != pinyin.learns || fuzzy != pinyin.fuzzy || nineKey != pinyin.nineKey {
+        let targetScheme = isChinese ? scheme : pinyin.scheme
+        if pinyin.isComposing, learns != pinyin.learns || fuzzy != pinyin.fuzzy ||
+            nineKey != pinyin.nineKey || targetScheme != pinyin.scheme {
             commitPinyin(typedLetters(pinyin.letters))
         }
-        pinyin.configure(learns: learns, fuzzy: fuzzy, nineKey: nineKey)
+        pinyin.configure(learns: learns, fuzzy: fuzzy, nineKey: nineKey, scheme: targetScheme, emoji: emoji)
         // App 与键盘各有一份词典：App 里清除过的，键盘在这里跟着清。
         if host == .keyboardExtension { settings.applyPendingClear { pinyin.clearLearnedWords() } }
     }
@@ -1134,7 +1170,7 @@ public final class TypistKeyboardController: NSObject {
         Self.savedComposition = nil
         settings.forgetKeptWords()
         retryPinyin()
-        loadEngine(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive) { [weak self] engine in
+        requestPinyin { [weak self] engine in
             guard let self, engine != nil, let pinyin else { return done(false) }
             if pinyin.isComposing { commitPinyin(typedLetters(pinyin.letters)) }
             let cleared = pinyin.clearLearnedWords()

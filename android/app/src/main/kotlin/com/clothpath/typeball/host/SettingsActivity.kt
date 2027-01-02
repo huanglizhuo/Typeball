@@ -35,6 +35,8 @@ class SettingsActivity : WorkbenchActivity() {
         controls.actions.onLearnsWords = { settings.learnsWords = it }
         controls.actions.onFuzzyPinyin = { settings.fuzzyPinyin = it }
         controls.actions.onNineKey = { settings.nineKey = it }
+        controls.actions.onPinyinScheme = { settings.pinyinScheme = it }
+        controls.actions.onEmojiSuggestions = { settings.emojiSuggestions = it }
         // The keyboard applies both when it next appears; clearing needs the engine now.
         Engines.load(this) {}
         controls.actions.onClearLearnedWords = { done ->

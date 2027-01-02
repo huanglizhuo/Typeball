@@ -52,8 +52,9 @@ __pycache__/
 
 # Built by iOS/Scripts/build-librime.sh (scratch lives in build/, ignored above)
 iOS/Vendor/librime/librime.xcframework/
-# Generated pinyin data (iOS/Scripts/build-pinyin-data.sh)
+# Generated pinyin data & host build tools (iOS/Scripts/build-pinyin-data.sh)
 iOS/Vendor/pinyin-data/
+iOS/Vendor/pinyin-data-host/
 
 # Android (build/ is ignored above)
 android/.gradle/

@@ -127,9 +127,13 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
         "Shared/Resources/wordlist.txt",
         "Shared/Resources/mixed-words.txt",
     ).map(ios::resolve)
-    inputs.files(files, folders.values.map { fileTree(it) }).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(files, folders.values.map { fileTree(it) })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     required = (files + (folders.values - pinyinData)).associateWith { "It is part of the iOS tree." } +
-        (pinyinData.resolve("build") to "Generate it first: iOS/Scripts/build-pinyin-data.sh")
+        (pinyinData.resolve("build") to "Generate it first: iOS/Scripts/build-pinyin-data.sh") +
+        (pinyinData.resolve("wanxiang.gram") to "Generate it first: iOS/Scripts/build-pinyin-data.sh") +
+        (pinyinData.resolve("opencc") to "Generate it first: iOS/Scripts/build-pinyin-data.sh") +
+        (pinyinData.resolve("next.sqlite") to "Generate it first: iOS/Scripts/build-pinyin-data.sh")
     content = Action {
         from(files)
         folders.forEach { (name, dir) ->
@@ -140,11 +144,27 @@ val syncSharedAssets = tasks.register<CopyShared>("syncSharedAssets") {
         }
     }
     doLast {
-        // Password and no-learning fields rely on these: full pinyin and nine-key, 8 fuzzy sets each.
-        val private = output.dir("pinyin-data/build").get().asFile.listFiles().orEmpty()
+        val syncedPinyin = output.dir("pinyin-data").get().asFile
+        check(syncedPinyin.resolve("wanxiang.gram").isFile) {
+            "Missing wanxiang.gram in synced assets: run iOS/Scripts/build-pinyin-data.sh"
+        }
+        check(syncedPinyin.resolve("opencc/wanxiang_emoji.json").isFile &&
+            syncedPinyin.resolve("opencc/wanxiang/emoji.ocd2").isFile) {
+            "Missing OpenCC Emoji files in synced assets: run iOS/Scripts/build-pinyin-data.sh"
+        }
+        check(!syncedPinyin.resolve("opencc/wanxiang_s2t.json").exists() &&
+            !syncedPinyin.resolve("opencc/wanxiang/STCharacters.ocd2").exists() &&
+            !syncedPinyin.resolve("opencc/wanxiang/STPhrases.ocd2").exists()) {
+            "Unexpected Traditional Chinese OpenCC files in synced assets: remove them and re-run iOS/Scripts/build-pinyin-data.sh"
+        }
+        check(syncedPinyin.resolve("next.sqlite").isFile) {
+            "Missing next.sqlite in synced assets: run iOS/Scripts/build-pinyin-data.sh"
+        }
+        // Password and no-learning fields rely on these: (full + T9 + 4 double-pinyin) x 32 fuzzy sets = 192.
+        val private = syncedPinyin.resolve("build").listFiles().orEmpty()
             .filter { it.name.endsWith("_private.schema.yaml") }
-        check(private.size == 16 && private.all { "enable_user_dict: false" in it.readText() }) {
-            "The pinyin data lacks its schemas without a user dictionary: run iOS/Scripts/build-pinyin-data.sh"
+        check(private.size == 192 && private.all { "enable_user_dict: false" in it.readText() }) {
+            "The pinyin data lacks its 192 private schemas without a user dictionary (found ${private.size}): run iOS/Scripts/build-pinyin-data.sh"
         }
     }
 }

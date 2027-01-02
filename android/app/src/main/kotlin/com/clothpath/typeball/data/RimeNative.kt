@@ -43,6 +43,12 @@ object RimeNative {
 
     fun setInput(session: Long, input: String): Boolean = nativeSetInput(session, input.utf8())
 
+    fun setOption(session: Long, option: String, value: Boolean) {
+        nativeSetOption(session, option.utf8(), value)
+    }
+
+    fun getOption(session: Long, option: String): Boolean = nativeGetOption(session, option.utf8())
+
     external fun selectCandidate(session: Long, index: Int): Boolean
 
     external fun commitComposition(session: Long): Boolean
@@ -69,6 +75,8 @@ object RimeNative {
     private external fun nativeSelectSchema(session: Long, schema: ByteArray): Boolean
     private external fun nativeGetInput(session: Long): ByteArray
     private external fun nativeSetInput(session: Long, input: ByteArray): Boolean
+    private external fun nativeSetOption(session: Long, option: ByteArray, value: Boolean)
+    private external fun nativeGetOption(session: Long, option: ByteArray): Boolean
     private external fun nativeGetCommit(session: Long): ByteArray?
     private external fun nativeCommitPreview(session: Long, index: Int): ByteArray?
     private external fun nativeGetContext(session: Long): Array<ByteArray>?

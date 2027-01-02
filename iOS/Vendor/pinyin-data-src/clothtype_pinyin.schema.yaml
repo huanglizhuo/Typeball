@@ -1,13 +1,19 @@
-# Typeball full pinyin. The app handles punctuation, language switching and selection,
-# so there is no punctuator, key_binder, simplifier or ascii mode here.
+# Typeball unified full pinyin schema (iOS + Android).
 #
-# build-pinyin-data.sh makes 32 schemas from this one: 8 fuzzy-pinyin combinations (their
-# rules replace the FUZZY line; one prism each) x with and without the user dictionary, each
-# also as the nine-key clothtype_t9 variant (R69) that spells every syllable in digits.
+# build-pinyin-data.sh generates 384 schemas from this file:
+#   (full pinyin + nine-key T9 + 4 double-pinyin layouts) x 32 fuzzy-pinyin sets x (normal + private).
+# All schemas share one dictionary table (clothtype_pinyin.table.bin) and one pruned grammar model
+# (wanxiang.gram). Only Emoji suggestions are supported (no Traditional Chinese conversion),
+# toggled at runtime via set_option("emoji", ...).
 schema:
   schema_id: clothtype_pinyin
   name: 拼音
-  version: "1"
+  version: "2"
+
+switches:
+  - name: emoji
+    reset: 1
+    states: [ 🈚, 😄 ]
 
 engine:
   processors:
@@ -19,7 +25,20 @@ engine:
   translators:
     - script_translator
   filters:
+    - simplifier@emoji
     - uniquifier
+
+emoji:
+  opencc_config: wanxiang_emoji.json
+  option_name: emoji
+  tips: none
+  show_in_comment: false
+  inherit_comment: true
+
+grammar:
+  language: wanxiang
+  collocation_max_length: 5
+  collocation_min_length: 2
 
 speller:
   alphabet: zyxwvutsrqponmlkjihgfedcba
@@ -27,14 +46,16 @@ speller:
   algebra:
     - derive/^([nl])ve$/$1ue/          # lue, nue
     # FUZZY
-    - derive/ng$/gn/                   # typo: zhogn -> zhong (after FUZZY, so it covers those too)
-    - abbrev/^([a-z]).+$/$1/           # 简拼: nh -> 你好
-    - abbrev/^([zcs]h).+$/$1/          # zh ch sh as one initial
+    # TYPO
+    # ABBREV
 
 translator:
   dictionary: clothtype_pinyin
   enable_sentence: true
   enable_completion: true
+  contextual_suggestions: false
+  max_homophones: 7
+  max_homographs: 7
   user_dict: clothtype_pinyin
   enable_user_dict: true
 

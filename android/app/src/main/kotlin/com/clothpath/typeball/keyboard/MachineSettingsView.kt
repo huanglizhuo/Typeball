@@ -31,6 +31,7 @@ import com.clothpath.typeball.core.ClearConfirmation
 import com.clothpath.typeball.core.FuzzyPinyin
 import com.clothpath.typeball.core.InputLanguage
 import com.clothpath.typeball.core.KeyboardTheme
+import com.clothpath.typeball.core.PinyinScheme
 import com.clothpath.typeball.core.SettingsActions
 import com.clothpath.typeball.core.TypingSettings
 import com.clothpath.typeball.data.Clipboard
@@ -40,7 +41,22 @@ import com.clothpath.typeball.host.rounded
 import kotlin.math.roundToInt
 
 /** In [FuzzyPinyin] order. */
-private val FUZZY_TITLES = listOf(R.string.fuzzy_retroflex, R.string.fuzzy_nasal, R.string.fuzzy_nl)
+private val FUZZY_TITLES = listOf(
+    R.string.fuzzy_retroflex,
+    R.string.fuzzy_nasal,
+    R.string.fuzzy_nl,
+    R.string.fuzzy_fh,
+    R.string.fuzzy_rl,
+)
+
+/** In [PinyinScheme] order. */
+private val SCHEME_TITLES = listOf(
+    R.string.scheme_full,
+    R.string.scheme_xiaohe,
+    R.string.scheme_zrm,
+    R.string.scheme_ms,
+    R.string.scheme_sogou,
+)
 
 /** The app supplies its navigation bar and theme. Inside an input view the toolbar stays
  * pinned while the same preferences list scrolls, including in landscape, in the
@@ -66,6 +82,9 @@ class MachineSettingsView(
     private val language: RadioGroup
     /** R69：中文键盘全键盘或九宫格。 */
     private val chineseKeyboard: RadioGroup
+    private val pinyinSchemeLabel: TextView
+    private val pinyinScheme: RadioGroup
+    private val emojiSuggestions: Switch
     var onOpenClipboard: (() -> Unit)? = null
     /** R32.2: this view reads and writes the history setting itself. */
     private val clipboard = Clipboard(context)
@@ -173,8 +192,17 @@ class MachineSettingsView(
         }
         card(R.string.section_chinese).let { group ->
             chineseKeyboard = choices(group, R.string.chinese_keyboard, R.string.keyboard_full, R.string.keyboard_nine_key) {
-                actions.onNineKey?.invoke(it == 1)
+                val nineKey = it == 1
+                actions.onNineKey?.invoke(nineKey)
+                enablePinyinScheme(!nineKey)
             }
+            divider(group)
+            pinyinSchemeLabel = text(group, context.getString(R.string.pinyin_scheme), 16f)
+            pinyinScheme = radioGroup(SCHEME_TITLES.toIntArray(), context.getString(R.string.pinyin_scheme)) {
+                actions.onPinyinScheme?.invoke(PinyinScheme.entries[it])
+            }.apply { orientation = RadioGroup.VERTICAL }
+            group.addView(pinyinScheme)
+            emojiSuggestions = toggle(group, R.string.emoji_suggestions) { actions.onEmojiSuggestions?.invoke(it) }
             learnsWords = toggle(group, R.string.learns_words) { actions.onLearnsWords?.invoke(it) }
             divider(group)
             clearButton = button(group) { confirmation.tap() }
@@ -373,6 +401,15 @@ class MachineSettingsView(
         numbersOnly.alpha = if (enabled) 1f else 0.5f
     }
 
+    private fun enablePinyinScheme(enabled: Boolean) {
+        pinyinSchemeLabel.alpha = if (enabled) 1f else 0.5f
+        pinyinScheme.isEnabled = enabled
+        pinyinScheme.alpha = if (enabled) 1f else 0.5f
+        for (i in 0 until pinyinScheme.childCount) {
+            pinyinScheme.getChildAt(i).isEnabled = enabled
+        }
+    }
+
     fun display(settings: TypingSettings) {
         set(history, clipboard.enabled)
         clipboard.history.items()
@@ -388,6 +425,9 @@ class MachineSettingsView(
         set(numbersOnly, settings.numberHintsOnly)
         enableNumberHints(settings.holdForSymbols)
         select(chineseKeyboard, if (settings.nineKey) 1 else 0)
+        select(pinyinScheme, settings.pinyinScheme.ordinal)
+        enablePinyinScheme(!settings.nineKey)
+        set(emojiSuggestions, settings.emojiSuggestions)
         set(learnsWords, settings.learnsWords)
         FuzzyPinyin.entries.zip(fuzzy).forEach { (group, toggle) -> set(toggle, group in settings.fuzzyPinyin) }
     }

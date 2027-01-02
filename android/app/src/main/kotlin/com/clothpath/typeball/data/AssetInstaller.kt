@@ -73,7 +73,7 @@ object AssetInstaller {
         }
         assets.open(path).use { input ->
             FileOutputStream(destination).use { output ->
-                input.copyTo(output, 1 shl 16)
+                input.copyTo(output, 1 shl 17)
                 output.fd.sync()
             }
         }

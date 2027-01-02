@@ -102,15 +102,27 @@ public struct KeyboardSettings {
         nonmutating set { write(newValue, "clothtype.ballHintSeen") }
     }
 
-    /// 没存过是默认全开；存了空串是用户全关了，不能当成没设置。
+    /// 没存过时只开启默认三组（z/zh、前后鼻音、n/l）；存了空串是用户全关了，不能当成没设置。
     var fuzzyPinyin: Set<FuzzyPinyin> {
         get {
-            guard let stored = read("clothtype.fuzzyPinyin") as? String else { return Set(FuzzyPinyin.allCases) }
+            guard let stored = read("clothtype.fuzzyPinyin") as? String else { return FuzzyPinyin.defaultSet }
             return Set(stored.compactMap { FuzzyPinyin(rawValue: String($0)) })
         }
         nonmutating set {
             write(FuzzyPinyin.allCases.filter(newValue.contains).map(\.rawValue).joined(), "clothtype.fuzzyPinyin")
         }
+    }
+
+    /// 拼音方案（全拼或四种双拼），默认全拼。
+    var pinyinScheme: PinyinScheme {
+        get { PinyinScheme(rawValue: read("clothtype.pinyinScheme") as? String ?? "") ?? .full }
+        nonmutating set { write(newValue.rawValue, "clothtype.pinyinScheme") }
+    }
+
+    /// 是否展示 Emoji 候选，默认开启。
+    var emojiSuggestions: Bool {
+        get { flag("clothtype.emojiSuggestions") ?? true }
+        nonmutating set { write(newValue, "clothtype.emojiSuggestions") }
     }
 
     /// R69 中文键盘用九宫格，默认全键盘。
