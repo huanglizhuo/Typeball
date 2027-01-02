@@ -14,7 +14,7 @@ on:
       marketing_version:
         description: "CFBundleShortVersionString (matches App Store Connect version)"
         type: string
-        default: "1.0.0"
+        default: "1.0.1"
       build_number:
         description: "Optional CFBundleVersion override (defaults to github.run_number)"
         type: string

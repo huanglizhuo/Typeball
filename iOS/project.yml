@@ -50,7 +50,7 @@ targets:
       path: Typeball/Info.plist
       properties:
         CFBundleDisplayName: Typeball
-        CFBundleShortVersionString: "1.0.0"
+        CFBundleShortVersionString: "1.0.1"
         CFBundleVersion: "1"
         ITSAppUsesNonExemptEncryption: false
         UILaunchStoryboardName: LaunchScreen
@@ -79,7 +79,7 @@ targets:
       path: KeyboardExtension/Info.plist
       properties:
         CFBundleDisplayName: Typeball
-        CFBundleShortVersionString: "1.0.0"
+        CFBundleShortVersionString: "1.0.1"
         CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
