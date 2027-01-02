@@ -16,7 +16,7 @@ public struct CandidateItem: Equatable, Sendable {
 }
 
 /// Offline English completion, correction and next-word prediction.
-public final class CandidateEngine {
+public final class CandidateEngine: @unchecked Sendable {
     public static let maxCompletionCount = 2
     public static let maxNextWordCount = 2
     public static let minCorrectionPrefixLength = 3
@@ -26,6 +26,8 @@ public final class CandidateEngine {
     public var words: [String] { model?.vocabulary ?? fallback }
     public var vocabularyCount: Int { model?.vocabularyCount ?? fallback.count }
     private let nextWords: [String: [String]]
+
+    func shrinkMemory() { model?.shrinkMemory() }
 
     /// 词表资源见 Bundle.keyboardResources（wordlist.txt，每行一词，按频率降序）。
     public init(bundle: Bundle = .keyboardResources) {

@@ -8,10 +8,8 @@ public final class KeyboardSoundBank: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// 轻量构造：仅定位样本资源。会话/引擎/解码推迟到 `prepare()` 或首次 `play`。
-    public init() {
-        resolveSampleURLs()
-    }
+    /// 轻量构造：不扫描样本目录，零磁盘与路径分配。会话/引擎/解码推迟到 `prepare()` 或首次 `play`。
+    public init() {}
 
     public func prepare() {
         let generation = currentGeneration
@@ -58,6 +56,11 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         voice.lastScheduled = CFAbsoluteTimeGetCurrent()
     }
 
+    /// 释放 PCM 缓存（内存告急时调用）；下次播放按需重建。
+    public func releaseCache() {
+        queue.async { [weak self] in self?.releasePCMCache() }
+    }
+
     /// 停止全部击键音（键盘收起/失焦/内存告急）。幂等；之后 `play` 可重启。
     public func stop() {
         invalidatePendingAudio()
@@ -69,7 +72,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     }
 
     /// 预留并发声部给选字、击打、进位和上一键的余音。
-    public let voiceCount = 8
+    public let voiceCount = 6
 
     deinit {
         warnSource?.cancel()
@@ -123,10 +126,22 @@ public final class KeyboardSoundBank: @unchecked Sendable {
 
     private let stateLock = NSLock()
     private let queue = DispatchQueue(label: "typeball.kbsound", qos: .userInitiated)
-    private var sampleURLs: [String: URL] = [:]
+    /// 首次实际使用音频时才扫描一次 Samples 目录，未开启声音或无完全访问时零分配。
+    private static let sampleURLs: [String: URL] = {
+        var urls: [String: URL] = [:]
+        for url in Bundle.keyboardResources.urls(forResourcesWithExtension: "wav", subdirectory: "Samples") ?? [] {
+            urls[url.deletingPathExtension().lastPathComponent] = url
+        }
+        return urls
+    }()
+    /// 冷启动只预热最常用的 3 个样本，其余按需解码。
+    private static let prefetchSamples = ["mech-impact", "mech-spring", "space"]
+    private static let maxCachedBuffers = 12
+
     private var engine: AVAudioEngine?
     private var voices: [VoiceBox] = []
     private var buffers: [String: AVAudioPCMBuffer] = [:]
+    private var bufferOrder: [String] = []
     private var wantsRunning = false
     private var generation = 0
     private var prefetchGeneration: Int?
@@ -139,17 +154,10 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     private var interruptionObserver: NSObjectProtocol?
     private var routeObserver: NSObjectProtocol?
 
-    /// 一次枚举目录得到所有样本。
-    private func resolveSampleURLs() {
-        for url in Bundle.keyboardResources.urls(forResourcesWithExtension: "wav", subdirectory: "Samples") ?? [] {
-            sampleURLs[url.deletingPathExtension().lastPathComponent] = url
-        }
-    }
-
     /// 会话/引擎/观察者一次性就绪（音频队列调用）。返回是否可用。
     @discardableResult
     private func ensurePrepared() -> Bool {
-        guard !sampleURLs.isEmpty else { return false }
+        guard !Self.sampleURLs.isEmpty else { return false }
         configureSession()
         registerObservers()
         startMemoryPressureSources()
@@ -197,12 +205,23 @@ public final class KeyboardSoundBank: @unchecked Sendable {
 
     // MARK: PCM 解码（有界缓存）
 
-    /// 取或解码一个样本的 PCM 缓冲（首键同步、后台预热复用同一路径）。
+    /// 取或解码一个样本的 PCM 缓冲（首键同步、后台预热复用同一路径），最多保留 24 个 LRU 缓冲。
     private func bufferFor(fileName: String) -> AVAudioPCMBuffer? {
-        if let cached = buffers[fileName] { return cached }
-        guard let url = sampleURLs[fileName] else { return nil }
+        if let cached = buffers[fileName] {
+            if let idx = bufferOrder.firstIndex(of: fileName) {
+                bufferOrder.remove(at: idx)
+                bufferOrder.append(fileName)
+            }
+            return cached
+        }
+        guard let url = Self.sampleURLs[fileName] else { return nil }
         guard let buffer = Self.decode(url: url) else { return nil }
         buffers[fileName] = buffer
+        bufferOrder.append(fileName)
+        while bufferOrder.count > Self.maxCachedBuffers {
+            let evicted = bufferOrder.removeFirst()
+            buffers.removeValue(forKey: evicted)
+        }
         return buffer
     }
 
@@ -237,10 +256,10 @@ public final class KeyboardSoundBank: @unchecked Sendable {
     }
 
     private func prefetch(index: Int, generation: Int) {
-        guard index < Self.keySamples.count, currentGeneration == generation else { return }
+        guard index < Self.prefetchSamples.count, currentGeneration == generation else { return }
         queue.async { [weak self] in
             guard let self, self.currentGeneration == generation else { return }
-            _ = self.bufferFor(fileName: Self.keySamples[index].1)
+            _ = self.bufferFor(fileName: Self.prefetchSamples[index])
             self.prefetch(index: index + 1, generation: generation)
         }
     }
@@ -291,6 +310,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         for v in voices { v.node.stop() }
         if let e = engine, e.isRunning { e.stop() }
         buffers.removeAll()
+        bufferOrder.removeAll()
     }
 
     /// critical：连引擎与声部一并释放；之后首次 play 全量重建。
@@ -302,5 +322,6 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         engine = nil
         voices = []
         buffers.removeAll()
+        bufferOrder.removeAll()
     }
 }

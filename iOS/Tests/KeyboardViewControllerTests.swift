@@ -24,7 +24,8 @@ final class KeyboardViewControllerTests: XCTestCase {
         window.isHidden = true
         keyboard = nil
         window = nil
-        for key in ["clothtype.language", "clothtype.language.changedAt"] {
+        for key in ["clothtype.language", "clothtype.language.changedAt",
+                    "clothtype.lastKnownSystemStyle", "clothtype.lastKnownSystemStyle.changedAt"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         super.tearDown()
@@ -221,5 +222,62 @@ final class KeyboardViewControllerTests: XCTestCase {
         window.overrideUserInterfaceStyle = .light
         spin(0.1)
         XCTAssertFalse(chassis.openingsOnly)
+    }
+
+    /// Spotlight 强制 dark 外观时，依据已知系统外观决定是否覆盖为浅色并自绘机身。
+    func testSpotlightFollowsKnownSystemAppearanceWithoutBreakingDarkMode() throws {
+        let suite = "typeball.tests.spotlight.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let local = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let settings = KeyboardSettings(local: local, shared: nil)
+        settings.theme = .system
+
+        let host = UIView(frame: window.bounds)
+        host.overrideUserInterfaceStyle = .dark
+        window.addSubview(host)
+        let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 375, height: 251))
+        host.addSubview(container)
+        container.systemDock = true
+        container.applyAppearance(settings)
+        let chassis = try XCTUnwrap(container.subviews.compactMap { $0 as? SelectricChassisView }.first)
+
+        let vc = KeyboardViewController()
+        vc.systemStyleSettingsOverride = settings
+        vc.processStartTimeOverride = Date().timeIntervalSince1970 + 1000
+
+        // 1. 浅色系统下的 Spotlight（appearance=.dark, host=.dark, known=.light）-> 覆盖为浅色并自绘机身。
+        vc.seededSystemStyleOverride = .light
+        let lightSpotlight = vc.resolveSystemStyle(appearance: .dark, host: .dark)
+        XCTAssertEqual(lightSpotlight, .light)
+        container.systemStyle = lightSpotlight
+        container.layoutIfNeeded()
+        XCTAssertEqual(container.overrideUserInterfaceStyle, .light)
+        XCTAssertFalse(chassis.openingsOnly)
+        XCTAssertEqual(container.backgroundColor?.cgColor.alpha, 1)
+
+        // 2. 深色系统下的 Spotlight（appearance=.dark, host=.dark, known=.dark）-> 保持 .unspecified（透明深色底座）。
+        vc.seededSystemStyleOverride = .dark
+        let darkSpotlight = vc.resolveSystemStyle(appearance: .dark, host: .dark)
+        XCTAssertEqual(darkSpotlight, .unspecified)
+        container.systemStyle = darkSpotlight
+        container.layoutIfNeeded()
+        XCTAssertEqual(container.overrideUserInterfaceStyle, .unspecified)
+        XCTAssertTrue(chassis.openingsOnly)
+        XCTAssertLessThan(try XCTUnwrap(container.backgroundColor).cgColor.alpha, 0.02)
+
+        // 3. 深色模式设置页（appearance=.light, host=.dark）-> 更新 known=.dark，不回退到浅色。
+        vc.seededSystemStyleOverride = .light
+        vc.processStartTimeOverride = Date().timeIntervalSince1970 - 10
+        let settingsResult = vc.resolveSystemStyle(appearance: .light, host: .dark)
+        XCTAssertEqual(settingsResult, .unspecified)
+        XCTAssertEqual(settings.lastKnownSystemStyle, .dark)
+        XCTAssertEqual(vc.currentKnownSystemStyle, .dark)
+
+        // 4. 在普通 App 从浅色切到深色后再打开 Spotlight -> Spotlight 为深色（.unspecified）。
+        let afterSwitch = vc.resolveSystemStyle(appearance: .dark, host: .dark)
+        XCTAssertEqual(afterSwitch, .unspecified)
+        container.systemStyle = afterSwitch
+        container.layoutIfNeeded()
+        XCTAssertTrue(chassis.openingsOnly)
     }
 }

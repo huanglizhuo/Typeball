@@ -652,6 +652,74 @@ final class SelectricLayoutTests: XCTestCase {
             XCTAssertLessThanOrEqual(min(abs(d * e), abs(d * (1 - e))), 1.1, "u \(Double(i) / 1000)")
         }
     }
+
+    func testReadingStripUnmaskedAtRestAndCapsMeetMinimumHeight() {
+        let seLayout = SelectricLayout(size: CGSize(width: 375, height: 280.14), clearance: 0).displayed()
+        let seBed = SelectricLayout.Keybed.forDisplay(
+            size: seLayout.bed.size, compactLandscape: seLayout.landscapeCompact, nineKey: true
+        )
+        XCTAssertEqual(seBed.stripCount, 4)
+        XCTAssertGreaterThanOrEqual(seBed.stripItem, 33)
+        let strip = ReadingStripView { SelectricKeycapView.makeStripCap(bank: nil) }
+        strip.place(strip: seBed.strip, hitWidth: seBed.strip.width, item: seBed.stripItem,
+                    gap: seBed.stripGap, count: seBed.stripCount, unit: 375 / 390, landscape: false)
+        strip.layoutIfNeeded()
+        XCTAssertNil(strip.layer.mask, "静止停在第 0 项时不应遮罩第 4 枚键帽（！）")
+
+        // 滚动离开整帽对齐位置时恢复边缘渐隐。
+        strip.setContentOffset(CGPoint(x: 0, y: 10), animated: false)
+        strip.layoutIfNeeded()
+        XCTAssertNotNil(strip.layer.mask)
+
+        // 停在下一整帽对齐位置时再次移除遮罩。
+        strip.setContentOffset(CGPoint(x: 0, y: seBed.stripItem + seBed.stripGap), animated: false)
+        strip.layoutIfNeeded()
+        XCTAssertNil(strip.layer.mask)
+    }
+
+    func testSwitchingFromFullToNineKeyRestylesSpecialKeycaps() throws {
+        let keybed = SelectricKeybedView()
+        let bedSize = CGSize(width: 390, height: 286)
+        keybed.frame = CGRect(origin: .zero, size: bedSize)
+        let fullKeys = KeyboardLayout.rows(page: .letters).flatMap { $0 }
+        keybed.configure(fullKeys, secondRowCount: 9, nineKey: false)
+        keybed.layoutIfNeeded()
+
+        let nineKeys = KeyboardLayout.rows(page: .letters, language: .chinese, nineKey: true).flatMap { $0 }
+        keybed.configure(nineKeys, secondRowCount: 9, nineKey: true)
+        keybed.layoutIfNeeded()
+
+        let caps = keybed.subviews.compactMap { $0 as? SelectricKeycapView }
+        XCTAssertEqual(caps.count, 17)
+
+        let dark = keybed.traitCollection.userInterfaceStyle == .dark
+        let scale = min(3, max(1, keybed.traitCollection.displayScale > 0
+                               ? keybed.traitCollection.displayScale : UIScreen.main.scale))
+        let referenceBank = SelectricKeycapView.ArtworkBank(dark: dark, scale: scale)
+
+        func capBytes(_ cap: SelectricKeycapView) throws -> Data {
+            if cap.frame.isEmpty {
+                cap.frame = CGRect(x: 0, y: 0, width: 46, height: 52)
+                cap.layoutIfNeeded()
+            }
+            let imageView = try XCTUnwrap(cap.subviews.first as? UIImageView)
+            let cg = try XCTUnwrap(imageView.image?.cgImage)
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+
+        let ivoryBytes = try capBytes(SelectricKeycapView.makeCap(slot: 0, nineKey: true, bank: referenceBank))
+        let navySlots: Set<Int> = [3, 7, 12, 13, 15]
+        let enterSlot = 16
+
+        for slot in caps.indices {
+            let actual = try capBytes(caps[slot])
+            let expected = try capBytes(SelectricKeycapView.makeCap(slot: slot, nineKey: true, bank: referenceBank))
+            XCTAssertEqual(actual, expected, "slot \(slot) 键帽贴图应与 makeCap 一致")
+            if navySlots.contains(slot) || slot == enterSlot {
+                XCTAssertNotEqual(actual, ivoryBytes, "slot \(slot) 特殊键帽不应退化为普通象牙色")
+            }
+        }
+    }
 }
 
 /// R23：最后打出的字留在字球上是黑的。读的是交给渲染器的值。
@@ -1011,7 +1079,7 @@ final class DarkKeyboardTests: XCTestCase {
         let light = try XCTUnwrap(TypewriterSkin.artwork("housing", extension: "png")).deletingLastPathComponent()
         let names = try FileManager.default.contentsOfDirectory(atPath: light.path)
             .filter { $0.hasSuffix(".png") && ($0.hasPrefix("key-") || $0.hasPrefix("housing")) }
-        XCTAssertEqual(names.count, 4) // R52：三条键帽和一张素机壳
+        XCTAssertEqual(names.count, 5) // R52 + 拆分：三条键帽、顶部 housing.png、素机身 housing-body.png
         for name in names {
             let a = try XCTUnwrap(UIImage(contentsOfFile: light.appendingPathComponent(name).path)?.cgImage)
             let b = try XCTUnwrap(UIImage(contentsOfFile: light.appendingPathComponent("dark/" + name).path)?.cgImage,
@@ -1392,6 +1460,24 @@ final class SlidingWindowAlignmentTests: XCTestCase {
                        accuracy: 0.001)
         XCTAssertEqual(bed.keys[10].minY - bed.keys[0].minY, 35.5, accuracy: 0.01)
         XCTAssertEqual(layout.bar.maxY, 44, accuracy: 0.01)
+    }
+
+    func testDockedPortraitPaperClearanceUsesScreenPoints() {
+        let phones: [(width: CGFloat, screenHeight: CGFloat, safe: CGFloat)] = [
+            (320, 568, 0), (375, 667, 0), (390, 844, 34), (440, 956, 34),
+        ]
+        for phone in phones {
+            let height = SelectricLayout.phoneHeight(width: phone.width, screenHeight: phone.screenHeight) + phone.safe
+            let layout = SelectricLayout(size: CGSize(width: phone.width, height: height), clearance: phone.safe)
+            let barHeight = layout.bar.height
+            let paper = SelectricLayout.candidatePaper(barHeight: barHeight, dockedPhonePortrait: true)
+            let clearance = paper.minY * barHeight / 38
+            XCTAssertGreaterThanOrEqual(clearance, 4.5 - 0.001)
+            XCTAssertLessThanOrEqual(clearance, 6)
+            XCTAssertEqual(paper.midY, 19, accuracy: 0.001)
+            XCTAssertEqual(SelectricLayout.candidatePaper(barHeight: barHeight, dockedPhonePortrait: false),
+                           SelectricLayout.artworkCandidatePaper)
+        }
     }
 
     func testCompactLandscapeKeybedKeepsProportionsAndBallInsideBay() {

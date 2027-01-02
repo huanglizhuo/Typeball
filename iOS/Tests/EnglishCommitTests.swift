@@ -77,7 +77,8 @@ final class EnglishCommitTests: XCTestCase {
         start("hel", animates: true)
         place([CandidateItem(word: "hello", deleteCount: 3, insertText: "hello")])
         controller.selectCandidate(at: 0)
-        XCTAssertEqual(ticker.createdTimers, 1)
+        XCTAssertEqual(ticker.createdTimers, 0)
+        XCTAssertEqual(proxy.fullDocument, "hello ")
 
         start("hel", animates: false)
         place([CandidateItem(word: "hello", deleteCount: 3, insertText: "hello")])
@@ -90,12 +91,8 @@ final class EnglishCommitTests: XCTestCase {
         start("hel", host: .inAppDemo, animates: true)
         place([CandidateItem(word: "hello", deleteCount: 3, insertText: "hello")])
         controller.selectCandidate(at: 0)
-        XCTAssertEqual(proxy.fullDocument, "hel", "试打台不立即写入后缀，仍按键帽演示逐字上屏")
-        let deadline = Date().addingTimeInterval(4)
-        while proxy.fullDocument != "hello ", Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        }
-        XCTAssertEqual(proxy.fullDocument, "hello ")
+        XCTAssertEqual(ticker.createdTimers, 0, "试打台点击候选也直接写入，不再启动逐键补打定时器")
+        XCTAssertEqual(proxy.fullDocument, "hello ", "试打台点击候选立即直接写入完整后缀")
     }
 
     func testCarriageMovesOnceForNetCommitAndNeverAgainDuringAnimation() {

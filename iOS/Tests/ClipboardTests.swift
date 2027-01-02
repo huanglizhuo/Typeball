@@ -74,6 +74,48 @@ final class ClipboardTests: XCTestCase {
         XCTAssertNil(button, "不是文字")
     }
 
+    func testPasteControlKeepsItsUntransformedIntrinsicBoundsOnTheStrip() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 667, height: 375))
+        window.addSubview(container)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        container.systemDock = true
+        start()
+        copySomething()
+        let button = try XCTUnwrap(button)
+        let bar = container.candidateBar
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while button.intrinsicContentSize == .zero, Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        let size = button.intrinsicContentSize
+        XCTAssertGreaterThan(size.width, 0)
+        XCTAssertGreaterThan(size.height, 0)
+
+        let chassis = try XCTUnwrap(container.subviews.compactMap { $0 as? SelectricChassisView }.first)
+        for frame in [CGRect(x: 0, y: 0, width: 375, height: 280),
+                      CGRect(x: 0, y: 0, width: 667, height: 160)] {
+            container.frame = frame
+            container.setNeedsLayout()
+            container.layoutIfNeeded()
+            bar.layoutIfNeeded()
+            XCTAssertEqual(button.transform, .identity, "UIPasteControl must stay untransformed for pasteboardd authentication")
+            XCTAssertEqual(button.bounds.size, size)
+            XCTAssertEqual(button.center.y, bar.strip.midY, accuracy: 0.01)
+            if !bar.landscapeCompact {
+                let expectedRight = SelectricLayout.artworkCandidatePaper.maxX * frame.width / 390
+                XCTAssertEqual(button.frame.maxX, expectedRight, accuracy: 0.05)
+                XCTAssertLessThanOrEqual(bar.strip.maxX, button.frame.minX - 5.9,
+                                         "paper strip must terminate 6 pt left of the paste socket")
+                XCTAssertEqual(chassis.candidatePaper, bar.artworkPaper)
+            } else {
+                XCTAssertEqual(button.frame.maxX, bar.bounds.maxX - 2, accuracy: 0.05)
+                XCTAssertGreaterThanOrEqual(button.frame.minX, bar.bounds.minX - 0.01)
+                XCTAssertLessThanOrEqual(button.frame.maxX, bar.bounds.maxX + 0.01)
+            }
+        }
+    }
+
     func testOfferSurvivesARestartOfTheProcess() {
         start()
         copySomething()

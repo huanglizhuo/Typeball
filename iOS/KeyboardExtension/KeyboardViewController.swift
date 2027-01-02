@@ -18,7 +18,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildInterface() {
-        let controller = TypistKeyboardController(host: .keyboardExtension)
+        let controller = TypistKeyboardController(host: .keyboardExtension, deferPinyinLoad: true)
         controller.fullAccessProvider = { false }
         controller.switchKeyboard = { [weak self] in self?.advanceToNextInputMode() }
         let container = TypistKeyboardContainerView()
@@ -60,29 +60,59 @@ final class KeyboardViewController: UIInputViewController {
         container?.setNeedsLayout()
     }
 
-    // 宿主可以给键盘强制与屏幕相反的外观。此时跟随系统应跟着屏幕走：
-    // 只在键盘外观显式为深 / 浅色且与屏幕冲突时覆盖，其余交给 UIKit 继承。
-    private var lastHostStyle: UIUserInterfaceStyle?
-    private var lastScreenStyle: UIUserInterfaceStyle = .unspecified
-    private var screenStyleIsStale = false
-    private var liveWindowStyle: UIUserInterfaceStyle?
-    private var stopObservingWindow: (() -> Void)?
+    // 扩展进程冷启动时 UIScreen.main.traitCollection.userInterfaceStyle 能准确反映真实系统外观，
+    // 但若进程存活期间系统切换外观则不会实时更新；普通 App（keyboardAppearance != .dark）的
+    // view.traitCollection.userInterfaceStyle 以及主 App 写入 App Group 的时间戳记录则总是实时值。
+    private static let processStartTime = Date().timeIntervalSince1970
+    private static var seededScreenStyle: UIUserInterfaceStyle = {
+        let style = UIScreen.main.traitCollection.userInterfaceStyle
+        return (style == .light || style == .dark) ? style : .unspecified
+    }()
+    private var lastPersistedSystemStyle: UIUserInterfaceStyle = .unspecified
+    private var hasAppeared = false
+    /// 测试注入：替代 processStartTime / seededScreenStyle 与 KeyboardSettings。
+    var systemStyleSettingsOverride: KeyboardSettings?
+    var seededSystemStyleOverride: UIUserInterfaceStyle?
+    var processStartTimeOverride: TimeInterval?
+
+    private var systemStyleSettings: KeyboardSettings {
+        systemStyleSettingsOverride ?? controller?.settings ?? KeyboardSettings()
+    }
+
+    var currentKnownSystemStyle: UIUserInterfaceStyle {
+        let settings = systemStyleSettings
+        let start = processStartTimeOverride ?? Self.processStartTime
+        let seeded = seededSystemStyleOverride ?? Self.seededScreenStyle
+        if let record = settings.lastKnownSystemStyleRecord, record.changedAt >= start {
+            return record.style
+        }
+        if seeded == .light || seeded == .dark { return seeded }
+        return settings.lastKnownSystemStyleRecord?.style ?? .unspecified
+    }
+
+    func resolveSystemStyle(appearance: UIKeyboardAppearance, host: UIUserInterfaceStyle,
+                            recordHostStyle: Bool = true) -> UIUserInterfaceStyle {
+        if appearance != .dark, host == .light || host == .dark {
+            if recordHostStyle, lastPersistedSystemStyle != host {
+                lastPersistedSystemStyle = host
+                systemStyleSettings.lastKnownSystemStyle = host
+            }
+            return .unspecified
+        }
+        if appearance == .dark, host == .dark, currentKnownSystemStyle == .light {
+            return .light
+        }
+        return .unspecified
+    }
 
     private func refreshSystemStyle() {
-        guard let container, let window = viewIfLoaded?.window else { return }
-        let host = traitCollection.userInterfaceStyle
-        let screen = liveWindowStyle ?? window.screen.traitCollection.userInterfaceStyle
-        // 键盘可见时宿主已切换而 screen 仍是旧值，后续布局也要保留新外观，直到屏幕更新。
-        if screen != lastScreenStyle || host == screen {
-            screenStyleIsStale = false
-        } else if let lastHostStyle, lastHostStyle != .unspecified, host != lastHostStyle {
-            screenStyleIsStale = true
-        }
-        lastHostStyle = host
-        lastScreenStyle = screen
-        let appearance = textDocumentProxy.keyboardAppearance
-        let forced = appearance == .dark || appearance == .light
-        container.systemStyle = forced && !screenStyleIsStale && host != screen ? screen : .unspecified
+        guard let container, let view = viewIfLoaded else { return }
+        let appearance = textDocumentProxy.keyboardAppearance ?? .default
+        let host = view.traitCollection.userInterfaceStyle
+        container.systemStyle = resolveSystemStyle(
+            appearance: appearance, host: host,
+            recordHostStyle: hasAppeared && view.window != nil
+        )
     }
 
     private var calibrationFit: (document: UUID, profile: String, height: CGFloat)?
@@ -167,8 +197,6 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         if container == nil { buildInterface() }
-        lastHostStyle = nil
-        screenStyleIsStale = false
         refreshSystemStyle()
         KeyboardPerfTrace.shared.measure(.keyboardAppear) {
             container?.showsGlobe = needsInputModeSwitchKey
@@ -184,27 +212,26 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // 输入框锁定键盘外观时，控制器可能收不到变化，单独监听所在窗口。
-        stopObservingWindow?()
-        if #available(iOS 17.0, *), let window = view.window {
-            let token = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
-                [weak self] (window: UIWindow, _: UITraitCollection) in
-                self?.liveWindowStyle = window.traitCollection.userInterfaceStyle
-                self?.refreshSystemStyle()
-            }
-            stopObservingWindow = { [weak window] in window?.unregisterForTraitChanges(token) }
-        }
+        hasAppeared = true
         refreshSystemStyle()
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        controller?.handleMemoryWarning()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
         controller?.textDidChange()
-        view.setNeedsLayout()
+        if controller?.isCursorDragging != true {
+            view.setNeedsLayout()
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        hasAppeared = false
         calibrationTimer?.invalidate()
         calibrationTimer = nil
         calibrationFit = nil
@@ -215,9 +242,6 @@ final class KeyboardViewController: UIInputViewController {
     // 组词已在 viewWillDisappear 里存好。
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        stopObservingWindow?()
-        stopObservingWindow = nil
-        liveWindowStyle = nil
         container?.removeFromSuperview()
         container = nil
         controller = nil

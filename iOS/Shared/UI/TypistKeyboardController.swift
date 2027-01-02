@@ -1,9 +1,8 @@
 import UIKit
 
 private actor PredictionWorker {
-    private lazy var engine = CandidateEngine()
-
-    func lookup(_ context: String, after: String?, correcting: Bool, nearbyKeys: [Int: String], keeping kept: [String])
+    func lookup(_ context: String, after: String?, correcting: Bool, nearbyKeys: [Int: String],
+                keeping kept: [String], using engine: CandidateEngine)
         -> (items: [CandidateItem], strong: Int?) {
         guard !Task.isCancelled else { return ([], nil) }
         let correction = correcting ? engine.correction(before: context, after: after, nearbyKeys: nearbyKeys, keeping: kept) : nil
@@ -24,7 +23,14 @@ public final class TypistKeyboardController: NSObject {
 
     public let host: Host
     public let engine = KeyboardInputEngine()
-    public lazy var candidates = CandidateEngine()
+    private var _candidates: CandidateEngine?
+    /// 与 PredictionWorker 共享同一份按需打开的 CandidateEngine（单一 english.sqlite 连接）。
+    public var candidates: CandidateEngine {
+        if let _candidates { return _candidates }
+        let made = CandidateEngine()
+        _candidates = made
+        return made
+    }
     private let predictions = PredictionWorker()
     private var predictionTask: Task<Void, Never>?
     var willPerformKey: ((String) -> Void)?
@@ -49,23 +55,15 @@ public final class TypistKeyboardController: NSObject {
     /// 扩展传入 { hasFullAccess }；nil 或 App 场景视为不限制。
     public var fullAccessProvider: (() -> Bool)?
 
-    private var completionTimer: Timer?
-    /// 仅试打台逐字演示的剩余文字；真实键盘点选即完整提交，不写入此字段。
-    private var pendingText: Substring = ""
-    /// 01c：真实键盘补打动画只驱动画面，字符在点选时已一次提交。定时器工厂可注入可控时钟。
+    /// 定时器工厂（供光标校准与合并发送使用），测试可注入可控时钟。
     var completionTicker: (TimeInterval, @escaping () -> Void) -> (() -> Void) = { interval, action in
         let timer = Timer(timeInterval: interval, repeats: true) { _ in action() }
         timer.fireDate = Date(timeIntervalSinceNow: timer.timeInterval)
         RunLoop.main.add(timer, forMode: .common)
         return { timer.invalidate() }
     }
-    private var completionAnimationCancel: (() -> Void)?
-    private var completionAnimationChars: [Character] = []
-    private var completionAnimationActive: Bool { completionAnimationCancel != nil || !completionAnimationChars.isEmpty }
     private var addsSpaceAtEnd = false
     private var automaticBoundary: (context: String, document: UUID?)?
-    private var expectedContext: String?
-    private var expectedDocument: UUID?
     private var isEditingCandidate = false
 
     private struct CandidateUndo {
@@ -108,6 +106,10 @@ public final class TypistKeyboardController: NSObject {
     private let loadEngine: PinyinLoader.Load
     private var pinyin: PinyinEngine?
     private var isLoadingPinyin = false
+    /// 扩展冷启动时把 librime 加载延后到 keyboardWillAppear 之后，避免抢占首帧 CPU 与内存峰值。
+    private var pinyinDeferred = false
+    private var pinyinLoadWork: DispatchWorkItem?
+    private var soundPrepareWork: DispatchWorkItem?
     /// 只对当前输入框生效的语言；nil 时用设置里的选择。
     private var fieldLanguage: InputLanguage?
     /// 网址、邮箱、数字等默认英文的输入框：切成中文也不联想（R44.3）。
@@ -138,6 +140,7 @@ public final class TypistKeyboardController: NSObject {
 
     /// 设置与引擎只在测试时换掉：librime 每个进程只能初始化一个用户目录。
     init(host: Host = .inAppDemo, settings: KeyboardSettings = KeyboardSettings(),
+         deferPinyinLoad: Bool = false,
          pinyin: @escaping PinyinLoader.Load = PinyinLoader.shared.load) {
         self.host = host
         self.settings = settings
@@ -149,7 +152,11 @@ public final class TypistKeyboardController: NSObject {
                      UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(closePinyin), name: name, object: nil)
         }
-        loadPinyin()
+        if deferPinyinLoad {
+            pinyinDeferred = true
+        } else {
+            loadPinyin()
+        }
     }
 
     /// 挂起时不能持有用户词典的锁；下次按键时引擎自己重开。
@@ -193,16 +200,52 @@ public final class TypistKeyboardController: NSObject {
         container.keyboardView.isSecureField = proxy.isSecureTextEntry == true
         clearUndo()
         container.keyboardView.onLetterContact = { [weak self] in self?.contact = ($0, $1) }
+        container.keyboardView.usesContinuousCursorDrag = proxy.supportsFloatingCursor
         var cursorOffset = 0
         var movedCursor = false
         container.keyboardView.onCursorMode = { [weak self] active in
-            if active { self?.startCursorTrail() } else { self?.releaseCursorTrail() }
+            guard let self else { return }
+            self.isCursorDragging = active
             cursorOffset = 0
             movedCursor = false
-            self?.container?.candidateBar.showCursorMode(active)
+            if self.proxy?.supportsFloatingCursor == true {
+                if active {
+                    self.clearUndo()
+                    self.forgetTypingContext()
+                    self.digitMark = nil
+                    self.proxy?.beginFloatingCursor()
+                } else {
+                    self.proxy?.endFloatingCursor()
+                    self.refreshCandidates()
+                }
+            } else {
+                if active { self.startCursorTrail() }
+                else {
+                    self.releaseCursorTrail()
+                    self.refreshCandidates()
+                }
+            }
+            self.container?.candidateBar.showCursorMode(active)
+        }
+        container.keyboardView.onCursorDrag = { [weak self] delta in
+            guard let self, self.proxy?.supportsFloatingCursor == true else { return }
+            if !movedCursor {
+                if !self.settings.ballHintSeen { self.settings.ballHintSeen = true }
+                movedCursor = true
+            }
+            self.proxy?.updateFloatingCursor(by: delta)
         }
         container.keyboardView.onCursorStep = { [weak self] steps in
             guard let self else { return }
+            if self.proxy?.supportsFloatingCursor == true && self.isCursorDragging {
+                if !movedCursor {
+                    if !self.settings.ballHintSeen { self.settings.ballHintSeen = true }
+                    movedCursor = true
+                }
+                self.proxy?.updateFloatingCursor(by: CGVector(dx: CGFloat(steps) * 14, dy: 0))
+                self.showCursor(self.proxy?.contextBefore, onlyIfChanged: true)
+                return
+            }
             self.isSteppingCursor = true
             defer { self.isSteppingCursor = false }
             let moved = self.dragCursor(by: steps)
@@ -212,8 +255,9 @@ public final class TypistKeyboardController: NSObject {
                 movedCursor = true
             }
             cursorOffset += moved
-            self.textDidChange()
-            // R49 在 textDidChange 之后：自动大写可能刚换了球。没有记录就等系统回报（R62.5）。
+            if self.host == .keyboardExtension {
+                self.container?.keyboardView.followCaret(CGFloat(self.column) / 18, animated: true)
+            }
             if let before = self.cursorTrail?.before { self.showCursor(before) }
             // R67.4 校准在每次真正发送时安排（shiftCursor），不在每一步。
             self.container?.candidateBar.showCursorOffset(cursorOffset)
@@ -305,15 +349,15 @@ public final class TypistKeyboardController: NSObject {
         container.actions.onClipboardHistory = { [weak self] in self?.setClipboardHistory($0) }
         // 试打页不是键盘自己的私有存储，那里没有剪贴板。
         container.actions.onOpenClipboard = host == .keyboardExtension ? { [weak self] in self?.showClipboard() } : nil
-        container.clipboard.onPaste = { [weak self] in
+        container.onClipboardPaste = { [weak self] in
             self?.container?.setClipboard(visible: false)
             self?.insertPasted($0)
         }
-        container.clipboard.onPin = { [weak self] pinned, text in
+        container.onClipboardPin = { [weak self] pinned, text in
             self?.updateClipboard { $0.setPinned(pinned, text, now: $1) }
         }
-        container.clipboard.onDelete = { [weak self] text in self?.updateClipboard { $0.delete(text, now: $1) } }
-        container.clipboard.onClearAll = { [weak self] in self?.updateClipboard { history, _ in history.clear(); return [] } }
+        container.onClipboardDelete = { [weak self] text in self?.updateClipboard { $0.delete(text, now: $1) } }
+        container.onClipboardClearAll = { [weak self] in self?.updateClipboard { history, _ in history.clear(); return [] } }
         container.onSettingsTap = { [weak self] in self?.toggleSettingsPanel() }
         container.actions.onTheme = { [weak self] theme in
             guard let self else { return }
@@ -341,6 +385,7 @@ public final class TypistKeyboardController: NSObject {
         container.keyboardView.onSymbolHold = { [weak self] in self?.vibrateKey() }
         container.keyboardView.onWordDelete = { [weak self] in self?.selectWords($0) }
         container.keyboardView.onWordDeleteEnd = { [weak self] in self?.endWordDelete(commit: $0) }
+        settings.reload()
         showPage()
         synchronizeField()
         synchronizeReturnFace()
@@ -411,6 +456,7 @@ public final class TypistKeyboardController: NSObject {
         if event.deleteCount > 0 { digitMark = nil }
         settleDigitMark(before: event.insertedText)
         let neighbor = tapped?.key == keyID ? tapped?.neighbor?.first : nil
+        if pinyinDeferred { loadPinyin() }
         if isLoadingPinyin, hold(event, keyID: keyID, neighbor: neighbor) { return }
         defer { rememberDigitMark(keyID: keyID) }
         if isChinese, handlePinyin(event, keyID: keyID, neighbor: neighbor) {
@@ -728,7 +774,7 @@ public final class TypistKeyboardController: NSObject {
 
     private var language: InputLanguage { fieldLanguage ?? settings.language }
     /// 加载中的中文还是中文：不出英文候选、不自动大写。
-    private var isChinese: Bool { language == .chinese && (pinyin != nil || isLoadingPinyin) }
+    private var isChinese: Bool { language == .chinese && (pinyin != nil || isLoadingPinyin || pinyinDeferred) }
     /// R69：设置开了、在打中文、输入框不强制英文才是九宫格；引擎的方案和键盘的排版都看它。
     private var nineKeyActive: Bool { isChinese && !isEnglishField && settings.nineKey }
     /// 有未上屏的拼音：引擎在组词，或加载中扣着键。
@@ -746,6 +792,7 @@ public final class TypistKeyboardController: NSObject {
         automaticBoundary = nil
         spaceShortcut.reset()
         applyLanguage()
+        if new == .chinese && pinyinDeferred { loadPinyin() }
     }
 
     private func applyLanguage() {
@@ -953,7 +1000,10 @@ public final class TypistKeyboardController: NSObject {
     private var isDismissed = false
 
     private func loadPinyin() {
+        pinyinLoadWork?.cancel()
+        pinyinLoadWork = nil
         guard pinyin == nil, !isLoadingPinyin else { return }
+        pinyinDeferred = false
         isLoadingPinyin = true
         loadEngine(settings.learnsWords, settings.fuzzyPinyin, nineKeyActive) { [weak self] in self?.pinyinLoaded($0) }
     }
@@ -965,7 +1015,11 @@ public final class TypistKeyboardController: NSObject {
         guard container != nil else { return }
         dropHeldIfMoved()
         // 先让引擎跟上设置再补打：关了记词就不能用记词方案组词。
-        reloadSettings()
+        // 不重跑 applyAppearance，避免异步加载完成时打断当前外观或触发多余重排。
+        settings.reload()
+        configurePinyin()
+        applyLanguage()
+        soundPreflight()
         let keys = held
         held = []
         replay(keys, asTyped: engine == nil)
@@ -1270,12 +1324,16 @@ public final class TypistKeyboardController: NSObject {
 
     public func textDidChange() {
         guard !isEditingCandidate else { return }
+        // 试打页原生浮点光标拖动中：跳过候选/大小写等重计算，只轻量同步字球朝向，松手时再统一刷新。
+        if isCursorDragging && proxy?.supportsFloatingCursor == true {
+            showCursor(proxy?.contextBefore, onlyIfChanged: true)
+            return
+        }
         if undo != nil && !undoMatches { clearUndo() }
         if let pending = digitMark,
            proxy?.contextBefore != pending.context || proxy?.documentID != pending.document { digitMark = nil }
         if let boundary = automaticBoundary,
            proxy?.contextBefore != boundary.context || proxy?.documentID != boundary.document { automaticBoundary = nil }
-        if (!pendingText.isEmpty || completionAnimationActive) && !completionContextMatches { stopCompletion() }
         synchronizeField()
         synchronizeReturnFace()
         discardMovedComposition()
@@ -1318,7 +1376,10 @@ public final class TypistKeyboardController: NSObject {
     private var cursorTrail: CursorTrail?
     private var cursorSettleCancel: (() -> Void)?
     private var isSteppingCursor = false
-    /// R67 键盘扩展里拖动攒下、还没发给系统的净步数，以及 0.1 s 合并发送的重复计时器。
+    /// 是否正处于字球或空格拖动光标状态（供扩展跳过拖动期间不必要的根视图 relayout）。
+    public private(set) var isCursorDragging = false
+    /// R67 键盘扩展里拖动攒下、还没发给系统的净步数，以及 40 ms 合并发送的重复计时器。
+    static let cursorSendInterval: TimeInterval = 0.04
     private var cursorSendPending = 0
     private var cursorSendCancel: (() -> Void)?
     /// 攒着的步里按当时系统值裁过、预计宿主真会走的净格数：记录未知时数系统值滞后多少用。
@@ -1364,6 +1425,7 @@ public final class TypistKeyboardController: NSObject {
         if cursorTrail == nil { cursorTrail = CursorTrail() }
         guard var trail = cursorTrail, var before = trail.before else { return markStepped(moveCursor(by: steps)) }
         var count = min(abs(steps), (steps < 0 ? before : trail.after).count)
+        let utf16Offset: Int
         if count == 0 {
             // 记录走完了：系统给出确定的边界才算到头（UIKit 会截断上下文）。
             let current = proxy?.contextBefore
@@ -1372,17 +1434,22 @@ public final class TypistKeyboardController: NSObject {
             if cursorSettleCancel != nil, lagsBehindRecord(steps, before: before, after: trail.after) { return 0 }
             trail.before = nil
             count = abs(steps)
+            utf16Offset = steps < 0 ? -count : count
         } else if steps < 0 {
-            trail.after = before.suffix(count) + trail.after
+            let skipped = before.suffix(count)
+            utf16Offset = -skipped.utf16.count
+            trail.after = skipped + trail.after
             before.removeLast(count)
             trail.before = before
         } else {
-            trail.before = before + trail.after.prefix(count)
+            let skipped = trail.after.prefix(count)
+            utf16Offset = skipped.utf16.count
+            trail.before = before + skipped
             trail.after.removeFirst(count)
         }
         cursorTrail = trail
         let moved = steps < 0 ? -count : count
-        shiftCursor(by: moved, counting: moved)
+        shiftCursor(by: utf16Offset, counting: moved)
         return markStepped(moved)
     }
 
@@ -1445,6 +1512,11 @@ public final class TypistKeyboardController: NSObject {
         if trail.editedAt != nil { return settleErase() }
         // 还没走格：只更新记录，不转字球（R34.4）。
         if !trail.stepped { return readCursorTrail() }
+        // 宿主已回报上一批移动：若拖动中还有攒着的步，不等计时器直接提前发出以压低延迟。
+        if isCursorDragging, cursorSendPending != 0 {
+            sendPendingCursor()
+            restartCursorSendTimer()
+        }
         // 没有待校准就没有在途的移动，回报即真值。
         if cursorSettleCancel == nil { return settleCursor() }
         // 在途时不让回报改字；换了球才重新对准。
@@ -1772,7 +1844,7 @@ public final class TypistKeyboardController: NSObject {
         scheduleCursorSettle()
     }
 
-    /// R67.1 第一步立即发；之后 0.1 s 内的步累加，到点合成一次；没有新步就停表。
+    /// R67.1 第一步立即发；之后 40 ms 内的步累加，到点或宿主提前回报时合成一次；没有新步就停表。
     private func accumulateCursorSend(_ steps: Int, moved: Int) {
         // R67.5 记录未知时反向：越界的步可能被宿主裁掉，先发出旧的，不让它们抵掉真实的步。
         if cursorSendPending != 0, (cursorSendPending < 0) != (steps < 0), cursorTrail?.before == nil {
@@ -1784,7 +1856,12 @@ public final class TypistKeyboardController: NSObject {
             return
         }
         sendCursorMove(steps)
-        cursorSendCancel = completionTicker(0.1) { [weak self] in self?.cursorSendTick() }
+        restartCursorSendTimer()
+    }
+
+    private func restartCursorSendTimer() {
+        cursorSendCancel?()
+        cursorSendCancel = completionTicker(Self.cursorSendInterval) { [weak self] in self?.cursorSendTick() }
     }
 
     private func cursorSendTick() {
@@ -1840,7 +1917,7 @@ public final class TypistKeyboardController: NSObject {
         pinyinShown = mixed(composition)
         container?.setPinyin(preedit: composition.preedit, candidates: pinyinShown.map(\.word))
         showReadings()
-        container?.candidateBar.isUnavailable = language == .chinese && pinyin == nil && !isLoadingPinyin
+        container?.candidateBar.isUnavailable = language == .chinese && pinyin == nil && !isLoadingPinyin && !pinyinDeferred
         if isChinese, engine.page == .letters || !composition.preedit.isEmpty {
             predictionTask?.cancel()
             lastNumeric = nil
@@ -1878,8 +1955,10 @@ public final class TypistKeyboardController: NSObject {
         let nearbyKeys = nearbyKeys, after = proxy?.contextAfter, correcting = correctionAllowed
         let kept = settings.keptWords
         let worker = predictions
+        let sharedCandidates = candidates
         predictionTask = Task { @MainActor [weak self] in
-            let found = await worker.lookup(context, after: after, correcting: correcting, nearbyKeys: nearbyKeys, keeping: kept)
+            let found = await worker.lookup(context, after: after, correcting: correcting,
+                                            nearbyKeys: nearbyKeys, keeping: kept, using: sharedCandidates)
             guard !Task.isCancelled, let self, self.candidateContextSnapshot == context else { return }
             self.candidateItems = found.items
             self.container?.candidateBar.setItems(found.items, currentWord: current, strong: found.strong)
@@ -1963,6 +2042,7 @@ public final class TypistKeyboardController: NSObject {
         addsSpaceAtEnd = shortcuts == nil && settings.automaticWordSpace &&
             proxy?.contextAfter?.first?.isWhitespace != true
         let suffix = (item.word + (addsSpaceAtEnd ? " " : "")).dropFirst(shared)
+        willPerformKey?("")
         isEditingCandidate = true
         let removed = max(0, item.deleteCount - shared)
         deleteText(removed)
@@ -1971,90 +2051,15 @@ public final class TypistKeyboardController: NSObject {
             undo = CandidateUndo(original: original, inserted: String(original.prefix(shared)),
                                  before: before, after: proxy?.contextAfter, document: proxy?.documentID)
         }
-        // 快捷输入原样一次插入（".com" 没有对应的键可演示）。真实键盘始终一次提交完整后缀，
-        // 不在代理里留未提交字符，也不依赖定时器补字；补打动画只驱动键帽与字球画面。
-        let isShortcut = item.deleteCount == 0 && shortcuts?.contains(item.word) == true
-        if host == .keyboardExtension || !settings.animatesCompletions || suffix.isEmpty || isShortcut {
-            KeyboardPerfTrace.shared.measure(.candidateCommit) {
-                if !suffix.isEmpty { insertText(String(suffix)) }
-                updateUndo(appending: String(suffix))
-                rememberAutomaticBoundary()
-                isEditingCandidate = false
-                refreshCandidates()
-            }
-            if host == .keyboardExtension, settings.animatesCompletions, !suffix.isEmpty, !isShortcut {
-                startCompletionAnimation(String(suffix))
-            }
-            return
+        // 点选候选始终立即直接写入完整后缀（主 App 试打页与键盘扩展一致），不再触发自动逐键重按动画。
+        KeyboardPerfTrace.shared.measure(.candidateCommit) {
+            if !suffix.isEmpty { insertText(String(suffix)) }
+            updateUndo(appending: String(suffix))
+            rememberAutomaticBoundary()
+            isEditingCandidate = false
+            refreshCandidates()
         }
-        if engine.page != .letters {
-            _ = engine.handleKey(FunctionKeyID.letters)
-            showPage()
-        }
-        expectedContext = proxy?.contextBefore
-        expectedDocument = proxy?.documentID
-        pendingText = suffix
-        isEditingCandidate = false
-        typeNextCharacter()
-        if !pendingText.isEmpty {
-            let timer = Timer(timeInterval: 0.115, repeats: true) { [weak self] _ in self?.typeNextCharacter() }
-            // Timer(timeInterval:) has an immediate first fire date.
-            timer.fireDate = Date(timeIntervalSinceNow: timer.timeInterval)
-            completionTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
-        }
-    }
-
-    private func startCompletionAnimation(_ text: String) {
-        stopCompletionAnimationVisuals()
-        completionAnimationChars = Array(text)
-        expectedContext = proxy?.contextBefore
-        expectedDocument = proxy?.documentID
-        stepCompletionAnimation()
-        guard !completionAnimationChars.isEmpty else { return }
-        completionAnimationCancel = completionTicker(0.115) { [weak self] in self?.stepCompletionAnimation() }
-    }
-
-    private func stepCompletionAnimation() {
-        guard !completionAnimationChars.isEmpty else { stopCompletionAnimationVisuals(); return }
-        guard completionContextMatches else { stopCompletion(); return }
-        let character = completionAnimationChars.removeFirst()
-        container?.keyboardView.animateCompletionCharacter(character)
-        if completionAnimationChars.isEmpty { stopCompletionAnimationVisuals() }
-    }
-
-    private func stopCompletionAnimationVisuals() {
-        completionAnimationCancel?()
-        completionAnimationCancel = nil
-        completionAnimationChars.removeAll()
-    }
-
-    private var completionContextMatches: Bool {
-        guard let expectedContext, let proxy else { return false }
-        return proxy.contextBefore == expectedContext && proxy.documentID == expectedDocument
-    }
-
-    private func typeNextCharacter() {
-        guard completionContextMatches, !pendingText.isEmpty else { stopCompletion(); return }
-        if let ch = pendingText.first, let keyboard = container?.keyboardView {
-            keyboard.animateKey(ch == " " ? "space" : ch.lowercased(), speed: 1.4) { [weak self] in
-                guard let self, self.completionContextMatches, self.pendingText.first == ch else { return }
-                self.insertNextCharacter(animate: false)
-            }
-        } else {
-            insertNextCharacter(animate: true)
-        }
-    }
-    private func insertNextCharacter(animate: Bool) {
-        let character = pendingText.removeFirst()
-        isEditingCandidate = true
-        insertText(String(character))
-        updateUndo(appending: String(character))
-        expectedContext = proxy?.contextBefore
-        isEditingCandidate = false
-        if animate { container?.keyboardView.animateCompletionCharacter(character) }
-        if pendingText.isEmpty { rememberAutomaticBoundary(); completionTimer?.invalidate(); completionTimer = nil }
-        refreshCandidates()
+        didPerformKey?()
     }
 
     // A new physical keystroke follows the accepted word. If the user moved the
@@ -2067,18 +2072,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     func finishPendingCompletion() {
-        if !pendingText.isEmpty && completionContextMatches {
-            let text = String(pendingText)
-            let withSpace = addsSpaceAtEnd
-            stopCompletion()
-            isEditingCandidate = true
-            insertText(text)
-            updateUndo(appending: text)
-            isEditingCandidate = false
-            addsSpaceAtEnd = withSpace
-            rememberAutomaticBoundary()
-            refreshCandidates()
-        } else { stopCompletion() }
+        stopCompletion()
     }
 
     private var undoMatches: Bool { undo.map(matches) ?? false }
@@ -2182,13 +2176,7 @@ public final class TypistKeyboardController: NSObject {
     }
 
     func stopCompletion() {
-        completionTimer?.invalidate()
-        completionTimer = nil
-        stopCompletionAnimationVisuals()
-        pendingText = ""
         addsSpaceAtEnd = false
-        expectedContext = nil
-        expectedDocument = nil
         container?.keyboardView.cancelPlayback()
     }
 
@@ -2254,17 +2242,32 @@ public final class TypistKeyboardController: NSObject {
         if settings.hapticsEnabled, hapticFeedback == nil { hapticGenerator.prepare() }
     }
     public func soundPreflight() {
+        soundPrepareWork?.cancel()
+        soundPrepareWork = nil
         audioActive = settings.soundEnabled && (fullAccessProvider?() ?? true)
-        if audioActive {
-            soundBank.prepare()
-        } else {
+        guard audioActive else {
             soundBank.stop()
+            return
+        }
+        if host == .keyboardExtension {
+            // 错峰 0.5s 预热音频引擎，避免与冷启动 UI 峰值叠加；若用户 0.5s 内按键，play() 会立刻 ensurePrepared()。
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.isDismissed, self.audioActive else { return }
+                self.soundPrepareWork = nil
+                self.soundBank.prepare()
+            }
+            soundPrepareWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        } else {
+            soundBank.prepare()
         }
     }
 
     /// 键盘收起：停止声音（计划要求收起后无循环声）。
     public func keyboardWillDisappear() {
         // R67.3 收起键盘：未发的步作废，计时器也不再发。
+        isCursorDragging = false
+        proxy?.endFloatingCursor()
         discardCursorSend()
         dropCursorTrail()
         container?.keyboardView.endErase()
@@ -2286,6 +2289,10 @@ public final class TypistKeyboardController: NSObject {
                 clearedAt: settings.learnedWordsClearedAt)
         }
         isDismissed = true
+        pinyinLoadWork?.cancel()
+        pinyinLoadWork = nil
+        soundPrepareWork?.cancel()
+        soundPrepareWork = nil
         digitMark = nil
         held = []
         audioActive = false
@@ -2305,7 +2312,20 @@ public final class TypistKeyboardController: NSObject {
         stopCompletion()
         container?.keyboardView.hideKeyPreviews()
         soundBank.stop()
+        soundBank.releaseCache()
+        _candidates?.shrinkMemory()
+        container?.keyboardView.trimWheels()
+        container?.keyboardView.releaseTravelFrames()
         container?.dismissSettingsPanel()
+    }
+
+    /// 内存告急：裁剪未用字球、回收键帽行程帧、释放音频 PCM 缓存与 SQLite 页缓存、关闭空闲 Rime 会话。
+    public func handleMemoryWarning() {
+        container?.keyboardView.trimWheels()
+        container?.keyboardView.releaseTravelFrames()
+        soundBank.releaseCache()
+        _candidates?.shrinkMemory()
+        pinyin?.shrinkMemory()
     }
 
     /// 键盘再次出现：满足 R14 条件时把原始字母重新输入引擎以恢复拼音和候选。
@@ -2314,6 +2334,17 @@ public final class TypistKeyboardController: NSObject {
         KeyboardPerfTrace.shared.mark(.keyboardFocus)
         defer { KeyboardPerfTrace.shared.mark(.keyboardReady) }
         isDismissed = false
+        if pinyinDeferred, language == .chinese {
+            // 错峰 0.15s 启动 librime，避免与首帧渲染峰值重叠；若用户提前按键，handleKey 会立即触发并补打。
+            pinyinLoadWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.isDismissed, self.pinyinDeferred, self.language == .chinese else { return }
+                self.pinyinLoadWork = nil
+                self.loadPinyin()
+            }
+            pinyinLoadWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        }
         startClipboard()
         guard Self.savedComposition != nil else { return }
         attemptKeptCompositionRestore()

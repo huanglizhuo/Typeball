@@ -11,6 +11,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         window = UIWindow(windowScene: windowScene)
+        recordSystemStyle(windowScene)
+        if #available(iOS 17.0, *) {
+            windowScene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (env: UITraitEnvironment, _) in
+                self?.recordSystemStyle(env as? UIWindowScene)
+            }
+        }
         applyTheme()
         NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
             name: .keyboardAppearanceChanged, object: nil)
@@ -22,7 +28,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
     }
 
+    private func recordSystemStyle(_ windowScene: UIWindowScene?) {
+        guard let style = windowScene?.traitCollection.userInterfaceStyle,
+              style == .light || style == .dark else { return }
+        KeyboardSettings().lastKnownSystemStyle = style
+    }
+
     @objc private func applyTheme() { window?.overrideUserInterfaceStyle = KeyboardSettings().theme.style }
     func sceneDidEnterBackground(_ scene: UIScene) { TrialViewController.invalidateDockedHeight() }
-    func sceneWillEnterForeground(_ scene: UIScene) { applyTheme() }
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        recordSystemStyle(window?.windowScene)
+        applyTheme()
+    }
 }

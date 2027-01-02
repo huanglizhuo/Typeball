@@ -70,6 +70,44 @@ final class ChassisReviewTests: XCTestCase {
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
+    func testDockedPortraitPaperClearsTheTopAndMatchesTheOpening() throws {
+        let width: CGFloat = 375
+        let height = SelectricLayout.phoneHeight(width: width, screenHeight: 667)
+        let (initialSettings, _, container, chassis) = makeKeyboard(size: CGSize(width: width, height: height))
+        try XCTSkipUnless(container.traitCollection.userInterfaceIdiom == .phone)
+        let bedFrame = container.keyboardView.frame
+        let bar = container.candidateBar
+        let barFrame = bar.frame
+        let touchHeight = bar.touchHeight
+        var settings = initialSettings
+        settings.theme = .system
+        container.systemDock = true
+        container.applyAppearance(settings)
+        container.layoutIfNeeded()
+        bar.layoutIfNeeded()
+
+        let paper = bar.strip
+        let path = try XCTUnwrap((chassis.layer.mask as? CAShapeLayer)?.path)
+        XCTAssertGreaterThanOrEqual(paper.minY, 4)
+        XCTAssertLessThanOrEqual(paper.minY, 6)
+        XCTAssertEqual(paper.midY, bar.bounds.midY, accuracy: 0.01)
+        XCTAssertFalse(path.contains(CGPoint(x: paper.midX, y: paper.minY - 0.25)))
+        XCTAssertTrue(path.contains(CGPoint(x: paper.midX, y: paper.minY + 0.25)))
+        XCTAssertTrue(path.contains(CGPoint(x: paper.midX, y: paper.maxY - 0.25)))
+        XCTAssertFalse(path.contains(CGPoint(x: paper.midX, y: paper.maxY + 0.25)))
+        XCTAssertEqual(container.keyboardView.frame, bedFrame)
+        XCTAssertEqual(bar.frame, barFrame)
+        XCTAssertEqual(bar.touchHeight, touchHeight)
+        XCTAssertEqual(bar.words[0].frame.height, bar.bounds.height, accuracy: 0.01)
+
+        container.superview?.overrideUserInterfaceStyle = .light
+        settings.theme = .dark
+        container.applyAppearance(settings)
+        container.layoutIfNeeded()
+        XCTAssertNil(chassis.layer.mask)
+        XCTAssertEqual(bar.strip, paper)
+    }
+
     /// R52：机身不带键孔，9 键与 10 键页共用一张底图，换页不重画。
     func testControllerPageSwitchKeepsTheCleanDeck() {
         let (_, controller, container, chassis) = makeKeyboard()

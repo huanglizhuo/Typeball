@@ -1,5 +1,8 @@
+import CoreGraphics
+import ImageIO
+import Metal
+import simd
 import UIKit
-import MetalKit
 
 /// `.bin`：UInt32 顶点数 + 32 字节顶点（位置、法线、uv）+ UInt16 索引，整个文件就是一个缓冲。
 struct TypeballMesh {
@@ -33,6 +36,7 @@ final class TypeballAssets {
 
     init() {
         // Cycles captures use the same area lights and AgX transform as the Blender preview.
+        // Studio maps (satin/face/edge) and grain are already baked at 128×128 on disk.
         let maps = [("grain", false), ("satin", true), ("face", true), ("edge", true)]
             .compactMap { Self.texture($0.0, color: $0.1) }
         if maps.count == 4, let shell = Self.mesh("shell") {
@@ -52,12 +56,18 @@ final class TypeballAssets {
         for wheel in TypeWheel.allCases { _ = wheelAssets(for: wheel) }
     }
 
+    func trimWheels(keeping keep: Set<TypeWheel>) {
+        lock.lock()
+        defer { lock.unlock() }
+        wheels = wheels.filter { keep.contains($0.key) }
+    }
+
     func wheelAssets(for wheel: TypeWheel) -> TypeWheelAssets {
         // 加载也在锁内：一只球约 10 ms，等后台预载做完比两边各载一份划算。
         lock.lock()
         defer { lock.unlock() }
         if let cached = wheels[wheel] { return cached }
-        // The occlusion atlas stores linear visibility data, not colors.
+        // Occlusion atlases are already stored at 784×168 on disk (linear visibility data).
         let made = TypeWheelAssets(mesh: Self.mesh(wheel.rawValue),
                                    occlusion: Self.texture(wheel.rawValue + "-occlusion", color: false))
         wheels[wheel] = made
@@ -93,15 +103,84 @@ final class TypeballAssets {
         return buffer.map { TypeballMesh(buffer: $0, indexOffset: start, indexCount: (size - start) / 2) }
     }
 
-    private static func texture(_ name: String, color: Bool) -> MTLTexture? {
-        guard let device = TypeballRenderer.shared?.device,
+    /// Pure Metal + ImageIO texture loader (avoids linking MetalKit / ModelIO / SceneKit / MPS).
+    private static func texture(_ name: String, color: Bool, downsample: Bool = false) -> MTLTexture? {
+        guard let renderer = TypeballRenderer.shared,
               let url = TypewriterSkin.artwork("typeball-" + name, extension: "png") else { return nil }
-        // 每次新建 loader：后台预载和主线程各用各的。
-        return try? MTKTextureLoader(device: device).newTexture(URL: url, options: [
-            .SRGB: color, .origin: MTKTextureLoader.Origin.topLeft,
-            .generateMipmaps: !color,
-            .textureStorageMode: MTLStorageMode.private.rawValue
-        ])
+        return autoreleasepool {
+            let decoded: (pixels: [UInt8], width: Int, height: Int, bytesPerRow: Int)? = autoreleasepool {
+                let sourceOpts: CFDictionary = [
+                    kCGImageSourceShouldCache: false,
+                    kCGImageSourceShouldCacheImmediately: false
+                ] as CFDictionary
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOpts) else { return nil }
+                let image: CGImage?
+                let targetWidth: Int
+                let targetHeight: Int
+                if downsample,
+                   let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                   let origW = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                   let origH = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+                   origW > 0, origH > 0 {
+                    targetWidth = max(1, origW / 2)
+                    targetHeight = max(1, origH / 2)
+                    let thumbOpts: CFDictionary = [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: false,
+                        kCGImageSourceThumbnailMaxPixelSize: max(1, max(origW, origH) / 2),
+                        kCGImageSourceShouldCache: false,
+                        kCGImageSourceShouldCacheImmediately: false
+                    ] as CFDictionary
+                    image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts)
+                        ?? CGImageSourceCreateImageAtIndex(source, 0, sourceOpts)
+                } else {
+                    let full = CGImageSourceCreateImageAtIndex(source, 0, sourceOpts)
+                    image = full
+                    targetWidth = downsample ? max(1, (full?.width ?? 0) / 2) : (full?.width ?? 0)
+                    targetHeight = downsample ? max(1, (full?.height ?? 0) / 2) : (full?.height ?? 0)
+                }
+                guard let cg = image, targetWidth > 0, targetHeight > 0 else { return nil }
+                let bytesPerRow = targetWidth * 4
+                var pixels = [UInt8](repeating: 0, count: bytesPerRow * targetHeight)
+                let space = (color ? CGColorSpace(name: CGColorSpace.sRGB) : CGColorSpaceCreateDeviceRGB())
+                    ?? CGColorSpaceCreateDeviceRGB()
+                let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+                guard let context = CGContext(
+                    data: &pixels, width: targetWidth, height: targetHeight, bitsPerComponent: 8,
+                    bytesPerRow: bytesPerRow, space: space, bitmapInfo: bitmapInfo.rawValue
+                ) else { return nil }
+                context.interpolationQuality = .high
+                // CGContext draws the visual top of the image at row 0 (top-left memory origin).
+                context.draw(cg, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+                return (pixels, targetWidth, targetHeight, bytesPerRow)
+            }
+            guard let decoded else { return nil }
+
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: color ? .rgba8Unorm_srgb : .rgba8Unorm,
+                width: decoded.width, height: decoded.height, mipmapped: !color
+            )
+            descriptor.usage = .shaderRead
+            // Unified memory: .shared accepts direct replace() without a second staging buffer.
+            descriptor.storageMode = .shared
+            guard let texture = renderer.device.makeTexture(descriptor: descriptor) else { return nil }
+            decoded.pixels.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                texture.replace(
+                    region: MTLRegionMake2D(0, 0, decoded.width, decoded.height),
+                    mipmapLevel: 0, withBytes: base, bytesPerRow: decoded.bytesPerRow
+                )
+            }
+            if !color, descriptor.mipmapLevelCount > 1,
+               let commandBuffer = renderer.queue.makeCommandBuffer(),
+               let blit = commandBuffer.makeBlitCommandEncoder() {
+                blit.generateMipmaps(for: texture)
+                blit.endEncoding()
+                commandBuffer.commit()
+                commandBuffer.waitUntilCompleted()
+            }
+            return texture
+        }
     }
 }
 
@@ -148,7 +227,6 @@ final class TypeballRenderer {
     }
 
     /// 4x 多重采样和深度只在一帧内用：真机上 memoryless 不占内存（模拟器不支持）。
-    /// MTKView 自建的多重采样缓冲是 private 的，所以自己建。
     func attachments(width: Int, height: Int) -> (color: MTLTexture, depth: MTLTexture)? {
         func make(_ format: MTLPixelFormat) -> MTLTexture? {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(

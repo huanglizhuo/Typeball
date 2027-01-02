@@ -78,9 +78,9 @@ final class TypingBehaviorTests: XCTestCase {
         let suite = "typeball.tests."+UUID().uuidString
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let settings = KeyboardSettings(suiteName: suite)
-        XCTAssertTrue(settings.animatesCompletions)
-        settings.animatesCompletions = false
-        XCTAssertFalse(KeyboardSettings(suiteName: suite).animatesCompletions)
+        XCTAssertFalse(settings.animatesCompletions)
+        settings.animatesCompletions = true
+        XCTAssertTrue(KeyboardSettings(suiteName: suite).animatesCompletions)
         XCTAssertEqual(settings.theme, .system)
         settings.theme = .dark
         XCTAssertEqual(KeyboardSettings(suiteName: suite).theme, .dark)

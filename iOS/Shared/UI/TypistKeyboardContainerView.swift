@@ -1,5 +1,14 @@
 import UIKit
 
+private final class CandidatePasteControl: UIPasteControl {
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        // UIKit can learn the size after the control is attached.
+        (superview as? CandidateBarView)?.notifyPasteSlotChanged()
+        superview?.setNeedsLayout()
+    }
+}
+
 final class CandidateBarView: UIView {
     let settings = UIButton(type: .system)
     private let settingsIcon = UIImageView()
@@ -35,15 +44,13 @@ final class CandidateBarView: UIView {
             setNeedsLayout()
         }
     }
-    /// 系统底座上的 iPhone 竖屏：纸条加高，内容对准新的纸条中线。
-    var raisedPaper = false {
+    /// 候选内容对准 390 × 38 设计坐标里的纸条。
+    var artworkPaper = SelectricLayout.artworkCandidatePaper {
         didSet {
-            guard oldValue != raisedPaper else { return }
+            guard oldValue != artworkPaper else { return }
             setNeedsLayout()
         }
     }
-    /// 内容上移的量：纸条中线比栏中线高出多少（标准纸条与横屏为 0）。按钮与点击区不动，只有印出来的内容移动。
-    private var lift: CGFloat { raisedPaper ? barHeight / 2 - strip.midY : 0 }
     private func updateExpand() {
         expand.setImage(UIImage(systemName: isExpanded ? "chevron.up" : "chevron.down"), for: .normal)
         expand.accessibilityLabel = isExpanded ? String(localized: "收起候选") : String(localized: "展开候选")
@@ -61,20 +68,82 @@ final class CandidateBarView: UIView {
     /// R32.1 系统的粘贴按钮：点它不弹系统询问，键盘在点之前读不到内容。
     private(set) var pasteControl: UIPasteControl?
     var onPasteProviders: (([NSItemProvider]) -> Void)?
+    /// 竖屏下右侧为粘贴按钮预留的宽度（按钮宽 + 6 pt 间隔）；隐藏或未测出尺寸时为 0。
+    var onPasteSlotChanged: (() -> Void)?
+    private var lastPasteSlotWidth: CGFloat = 0
+    private var pasteStyleOverride: UIUserInterfaceStyle = .unspecified
+    private var lastPasteStyle: UIUserInterfaceStyle = .unspecified
+
+    var pasteSlotWidth: CGFloat {
+        guard let pasteControl, !pasteControl.isHidden else { return 0 }
+        let width = pasteControl.intrinsicContentSize.width
+        return width > 0 ? width + 6 : 0
+    }
+
+    fileprivate func notifyPasteSlotChanged() {
+        let width = pasteSlotWidth
+        guard abs(width - lastPasteSlotWidth) > 0.01 else { return }
+        lastPasteSlotWidth = width
+        onPasteSlotChanged?()
+    }
+
+    private func effectivePasteStyle(_ style: UIUserInterfaceStyle) -> UIUserInterfaceStyle {
+        style == .unspecified ? traitCollection.userInterfaceStyle : style
+    }
+
+    private func makePasteControl() -> CandidatePasteControl {
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconAndLabel
+        configuration.cornerStyle = .fixed
+        configuration.cornerRadius = 6
+        configuration.baseBackgroundColor = KeyboardColor.pasteKey
+        configuration.baseForegroundColor = KeyboardColor.functionLegend
+        let control = CandidatePasteControl(configuration: configuration)
+        if #available(iOS 17.0, *) {
+            control.traitOverrides.preferredContentSizeCategory = .extraSmall
+        }
+        control.overrideUserInterfaceStyle = pasteStyleOverride
+        lastPasteStyle = effectivePasteStyle(pasteStyleOverride)
+        pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
+        control.target = self
+        control.accessibilityIdentifier = "clipboard.paste"
+        addSubview(control)
+        return control
+    }
+
+    /// 外观切换时同步 UIPasteControl，必要时重建以避免 pasted 渲染出错误底色。
+    func syncPasteAppearance(_ style: UIUserInterfaceStyle) {
+        pasteStyleOverride = style
+        guard let control = pasteControl else { return }
+        let effective = effectivePasteStyle(style)
+        let styleFlipped = lastPasteStyle != .unspecified && effective != .unspecified && lastPasteStyle != effective
+        control.overrideUserInterfaceStyle = style
+        lastPasteStyle = effective
+        guard styleFlipped else { return }
+        let wasHidden = control.isHidden
+        control.removeFromSuperview()
+        if pasteOffered {
+            let rebuilt = makePasteControl()
+            rebuilt.isHidden = wasHidden
+            pasteControl = rebuilt
+        } else {
+            pasteControl = nil
+        }
+        setNeedsLayout()
+        notifyPasteSlotChanged()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
+            syncPasteAppearance(pasteStyleOverride)
+        }
+    }
+
     func showPaste(_ visible: Bool) {
         if visible { hideSwitchHint() }
         if visible, pasteControl == nil {
-            let configuration = UIPasteControl.Configuration()
-            configuration.displayMode = .iconAndLabel
-            configuration.cornerStyle = .capsule
-            configuration.baseBackgroundColor = KeyboardColor.paper
-            configuration.baseForegroundColor = KeyboardColor.ink
-            let control = UIPasteControl(configuration: configuration)
-            pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
-            control.target = self
-            control.accessibilityIdentifier = "clipboard.paste"
-            addSubview(control)
-            pasteControl = control
+            pasteControl = makePasteControl()
             setNeedsLayout()
         }
         guard pasteOffered != visible else { return }
@@ -176,6 +245,7 @@ final class CandidateBarView: UIView {
         settings.isHidden = !preeditLabel.isHidden
         settingsIcon.isHidden = settings.isHidden
         preeditSeparator.isHidden = preeditLabel.isHidden
+        notifyPasteSlotChanged()
         setNeedsLayout()
         onComposing?()
     }
@@ -193,14 +263,24 @@ final class CandidateBarView: UIView {
     }
     private var barHeight: CGFloat { stripHeight > 0 ? stripHeight : bounds.height }
     private func layoutPaste() {
-        guard let pasteControl else { return }
-        let slot = words[2].frame
-        let h = barHeight
+        guard let pasteControl, !pasteControl.isHidden else {
+            pasteControl?.bounds = .zero
+            return
+        }
         let size = pasteControl.intrinsicContentSize
-        let width = min(max(slot.width - 4, 44), size.width)
-        let height = min(max(h - 4, 28), size.height)
-        pasteControl.frame = CGRect(x: slot.midX - width / 2, y: max(0, strip.midY - height / 2),
-                                    width: width, height: height)
+        guard bounds.width > 0, barHeight > 0, size.width > 0, size.height > 0 else {
+            pasteControl.bounds = .zero
+            return
+        }
+        // Keep UIPasteControl at its native untransformed size: shrinking its bounds drops
+        // the remote label (leaving a blue placeholder), and scaling via transform fails
+        // pasteboardd's ButtonTooTransformed authentication check.
+        let rightEdge = landscapeCompact
+            ? bounds.maxX - 2
+            : SelectricLayout.artworkCandidatePaper.maxX * bounds.width / 390
+        pasteControl.transform = .identity
+        pasteControl.bounds = CGRect(origin: .zero, size: size)
+        pasteControl.center = CGPoint(x: rightEdge - size.width / 2, y: barHeight / 2)
     }
     private func layoutUndo() {
         let slot = words[2].frame
@@ -221,9 +301,7 @@ final class CandidateBarView: UIView {
         undo.frame = CGRect(x: slot.minX, y: 0, width: slot.width, height: h)
         var config = undo.configuration ?? UIButton.Configuration.plain()
         config.baseForegroundColor = KeyboardColor.undoInk
-        // 点击区仍是整栏高，文字和图标对准纸条中线。
-        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: inset + pad,
-                                                       bottom: 2 * lift, trailing: inset + pad)
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: inset + pad, bottom: 0, trailing: inset + pad)
         if undoArrowShown {
             let symbol = UIImage.SymbolConfiguration(pointSize: textSize * 0.9, weight: .medium)
             config.image = UIImage(systemName: "arrow.uturn.backward", withConfiguration: symbol)
@@ -246,15 +324,13 @@ final class CandidateBarView: UIView {
     var strip: CGRect {
         let h = barHeight
         if landscapeCompact { return CGRect(x: 0, y: 0, width: bounds.width, height: h) }
-        return SelectricLayout.candidatePaper(raised: raisedPaper)
-            .applying(CGAffineTransform(scaleX: bounds.width / 390, y: h / 38))
+        return artworkPaper.applying(CGAffineTransform(scaleX: bounds.width / 390, y: h / 38))
     }
     /// 390 宽时的字号 `size`，按宽缩放，矮纸条按高收小。
     private func fontSize(_ size: CGFloat) -> CGFloat {
         let scale = landscapeCompact ? 1 : min(1.2, bounds.width / 390)
-        // 纸条加高不放大字号：竖屏仍按原 29 高的纸条收小。
-        let limit = landscapeCompact ? strip.height : 29 * barHeight / 38
-        return max(10, min(size * scale, limit * size / 29))
+        let heightScale = landscapeCompact ? strip.height / 29 : barHeight / 38
+        return max(10, size * min(scale, heightScale))
     }
     /// R59 一行：拼音、竖线、候选；拼音与候选同一基线。
     private func layoutPinyin() {
@@ -289,10 +365,10 @@ final class CandidateBarView: UIView {
             highlightY: strip.minY + 3.6, highlightHeight: max(0, strip.height - 7.2),
             corner: 5, minWidth: 36, padding: 18)
     }
-    /// 分隔线只在两侧都有内容时画；第三格的内容也可能是撤销或粘贴。
+    /// 分隔线只在两侧都有内容时画；第三格的内容也可能是撤销（粘贴按钮在纸条外侧独立插槽）。
     private func layoutDividers() {
         var filled = words.map { !$0.isHidden && !($0.currentTitle ?? "").isEmpty }
-        filled[2] = filled[2] || !undo.isHidden || pasteControl?.isHidden == false
+        filled[2] = filled[2] || !undo.isHidden
         let strip = strip, length = min(14, strip.height * 0.5)
         for (i, divider) in dividers.enumerated() {
             divider.isHidden = !(filled[i] && filled[i + 1])
@@ -407,11 +483,11 @@ final class CandidateBarView: UIView {
             button.titleLabel?.font = wordFont(strong: button.tag == strong)
         }
         layoutUndo()
-        cursorLabel.frame = words[0].frame.union(words[2].frame).offsetBy(dx: 0, dy: -lift)
+        cursorLabel.frame = words[0].frame.union(words[2].frame)
         let countW: CGFloat = deletionCountLabel.isHidden ? 0 : min(92, 99 * unit)
         deletionCountLabel.font = .systemFont(ofSize: min(13, wordFont(strong: false).pointSize), weight: .semibold)
-        deletionCountLabel.frame = CGRect(x: 54 * unit, y: -lift, width: countW, height: h)
-        deletionLabel.frame = CGRect(x: 56 * unit + countW, y: -lift, width: max(0, 299 * unit - countW), height: h)
+        deletionCountLabel.frame = CGRect(x: 54 * unit, y: 0, width: countW, height: h)
+        deletionLabel.frame = CGRect(x: 56 * unit + countW, y: 0, width: max(0, 299 * unit - countW), height: h)
     }
     private func layoutLandscapeBar() {
         let h = barHeight
@@ -753,16 +829,57 @@ public final class TypistKeyboardContainerView: UIView {
     var onPinyinChange: ((Bool) -> Void)?
     var onLoadMore: (() -> Void)?
     var onRetryPinyin: (() -> Void)?
-    /// 展开的候选网格，盖在键区上。
-    let grid = CandidateList(grid: true)
-    /// R69：九宫格的左列（标点 / 读法），盖在键区的左列上，自己收触摸。
-    private lazy var readingsStrip = ReadingStripView { [unowned keyboardView] in keyboardView.makeStripCap() }
+    /// 展开的候选网格，盖在键区上；首次展开或被读取时才创建。
+    private var _grid: CandidateList?
+    var grid: CandidateList {
+        if let _grid { return _grid }
+        let list = CandidateList(grid: true)
+        list.layer.cornerRadius = 8
+        list.isHidden = true
+        list.accessibilityIdentifier = "pinyin.grid"
+        list.onSelect = { [weak self] in self?.onPinyinCandidate?($0) }
+        list.onNearEnd = { [weak self] in self?.onLoadMore?() }
+        insertSubview(list, aboveSubview: gridPaper)
+        _grid = list
+        return list
+    }
+    /// R69：九宫格的左列（标点 / 读法），盖在键区的左列上，自己收触摸；按需懒创建。
+    private var _readingsStrip: ReadingStripView?
+    private func makeReadingsStrip() -> ReadingStripView {
+        if let _readingsStrip { return _readingsStrip }
+        let strip = ReadingStripView { [unowned keyboardView] in keyboardView.makeStripCap() }
+        strip.onReading = { [weak self] in self?.onReading?($0) }
+        strip.onPress = { [unowned keyboardView] in keyboardView.pressStripKey($0, id: $1, sound: $2, action: $3) }
+        strip.isUserInteractionEnabled = !replaying
+        strip.isHidden = true
+        insertSubview(strip, belowSubview: gridPaper)
+        _readingsStrip = strip
+        return strip
+    }
     private(set) var isExpanded = false
     private var gridStart = 0
     /// 网格的纸底，一直接到候选栏，不露出中间的字球槽。
     private let gridPaper = UIView()
     var onPasteProviders: (([NSItemProvider]) -> Void)?
-    let clipboard = ClipboardListView()
+    var onClipboardPaste: ((String) -> Void)?
+    var onClipboardPin: ((Bool, String) -> Void)?
+    var onClipboardDelete: ((String) -> Void)?
+    var onClipboardClearAll: (() -> Void)?
+    /// 剪贴板列表：首次打开或被读取时才创建，冷启动不分配 UITableView。
+    private var _clipboard: ClipboardListView?
+    var clipboard: ClipboardListView {
+        if let _clipboard { return _clipboard }
+        let list = ClipboardListView()
+        list.isHidden = true
+        list.onPaste = { [weak self] in self?.onClipboardPaste?($0) }
+        list.onPin = { [weak self] in self?.onClipboardPin?($0, $1) }
+        list.onDelete = { [weak self] in self?.onClipboardDelete?($0) }
+        list.onClearAll = { [weak self] in self?.onClipboardClearAll?() }
+        list.close.addAction(UIAction { [weak self] _ in self?.setClipboard(visible: false) }, for: .touchUpInside)
+        insertSubview(list, belowSubview: candidateBar)
+        _clipboard = list
+        return list
+    }
     func setClipboard(visible: Bool) {
         if visible {
             dismissSettingsPanel()
@@ -770,12 +887,15 @@ public final class TypistKeyboardContainerView: UIView {
             keyboardView.cancelTouches()
             keyboardView.cancelPlayback()
             keyboardView.hideKeyPreviews()
+            clipboard.isHidden = false
+        } else {
+            guard _clipboard != nil else { return }
+            _clipboard?.isHidden = true
+            _clipboard?.cancelClear()
         }
-        clipboard.isHidden = !visible
         gridPaper.isHidden = !visible && !isExpanded
         keyboardView.isHidden = visible || isExpanded || isSettingsPanelVisible
         updateReadingsStrip()
-        if !visible { clipboard.cancelClear() }
         setNeedsLayout()
         layoutIfNeeded()
         UIAccessibility.post(notification: .layoutChanged, argument: visible ? clipboard.close : candidateBar.settings)
@@ -789,10 +909,16 @@ public final class TypistKeyboardContainerView: UIView {
         setNeedsLayout()
     }
     /// R69：九宫格的左列；空的读法显示标点。
-    public func setReadings(_ readings: [String]) { readingsStrip.setReadings(readings) }
+    public func setReadings(_ readings: [String]) {
+        guard keyboardView.nineKey || !readings.isEmpty || _readingsStrip != nil else { return }
+        makeReadingsStrip().setReadings(readings)
+    }
     /// R69：左列属于九宫格的键区，键区被盖住时一起藏，恢复时一起回来。
     private func updateReadingsStrip() {
-        readingsStrip.isHidden = keyboardView.isHidden || !keyboardView.nineKey
+        let shouldShow = !keyboardView.isHidden && keyboardView.nineKey
+        guard shouldShow || _readingsStrip != nil else { return }
+        if shouldShow { makeReadingsStrip().isHidden = false }
+        else { _readingsStrip?.isHidden = true }
     }
     func setPinyin(preedit: String, candidates: [String]) {
         let old = (preedit: candidateBar.preedit, words: candidateBar.pinyin)
@@ -871,27 +997,14 @@ public final class TypistKeyboardContainerView: UIView {
         chassis.isUserInteractionEnabled = false
         addSubview(chassis)
         addSubview(keyboardView)
-        // R69：左列在键区之上、网格与候选栏之下；点标点如同点 26 键的同一个键。
-        readingsStrip.onReading = { [weak self] in self?.onReading?($0) }
-        readingsStrip.onPress = { [unowned keyboardView] in keyboardView.pressStripKey($0, id: $1, sound: $2, action: $3) }
-        readingsStrip.isHidden = true
-        addSubview(readingsStrip)
         // 与候选栏的纸条同色同墨。
         gridPaper.backgroundColor = KeyboardColor.paper
         gridPaper.layer.cornerRadius = 8
         gridPaper.isHidden = true
         addSubview(gridPaper)
-        grid.layer.cornerRadius = 8
-        grid.isHidden = true
-        grid.accessibilityIdentifier = "pinyin.grid"
-        grid.onSelect = { [weak self] in self?.onPinyinCandidate?($0) }
-        grid.onNearEnd = { [weak self] in self?.onLoadMore?() }
-        addSubview(grid)
-        clipboard.isHidden = true
-        clipboard.close.addAction(UIAction { [weak self] _ in self?.setClipboard(visible: false) }, for: .touchUpInside)
-        addSubview(clipboard)
         addSubview(candidateBar)
         candidateBar.onPasteProviders = { [weak self] in self?.onPasteProviders?($0) }
+        candidateBar.onPasteSlotChanged = { [weak self] in self?.setNeedsLayout() }
         candidateBar.pinyinRow.onNearEnd = { [weak self] in self?.onLoadMore?() }
         candidateBar.onExpand = { [weak self] in
             guard let self else { return }
@@ -911,7 +1024,7 @@ public final class TypistKeyboardContainerView: UIView {
     /// R69：左列盖在键区的左列上，与键同一坐标系。右到键帽旁那条缝的中间（缝里的点归近的一侧）。
     private func placeReadingsStrip(_ metrics: SelectricLayout, _ kb: SelectricLayout.Keybed) {
         guard kb.nineKey, let first = kb.keys.first else { return }
-        readingsStrip.place(
+        makeReadingsStrip().place(
             strip: kb.strip.offsetBy(dx: metrics.bed.minX, dy: metrics.bed.minY),
             hitWidth: (kb.strip.maxX + first.minX) / 2 - kb.strip.minX,
             item: kb.stripItem, gap: kb.stripGap, count: kb.stripCount,
@@ -933,13 +1046,17 @@ public final class TypistKeyboardContainerView: UIView {
             nineKey: keyboardView.nineKey
         )
         chassis.frame = metrics.casting
-        // 系统底座上的 iPhone 竖屏：候选纸条加高，三处共用同一个开口。
-        let raisedPaper = systemDock && traitCollection.userInterfaceIdiom == .phone && !metrics.landscapeCompact
-        chassis.raisedPaper = raisedPaper
-        candidateBar.raisedPaper = raisedPaper
-        chassis.setGeometry(metrics, keybed: kb)
+        let dockedPhonePortrait = systemDock && traitCollection.userInterfaceIdiom == .phone && !metrics.landscapeCompact
+        var paper = SelectricLayout.candidatePaper(barHeight: metrics.bar.height, dockedPhonePortrait: dockedPhonePortrait)
+        let pasteReserve = (!metrics.landscapeCompact && bounds.width > 0) ? candidateBar.pasteSlotWidth : 0
+        if pasteReserve > 0 {
+            paper.size.width = max(40, paper.size.width - pasteReserve * 390 / bounds.width)
+        }
+        chassis.candidatePaper = paper
+        candidateBar.artworkPaper = paper
         // Docked and not painting: the host draws the backdrop and rounds its corners.
         paintBody()
+        chassis.setGeometry(metrics, keybed: kb)
         layer.cornerRadius = paintsBody ? min(13, metrics.bar.height * 0.4) : 0
         chassis.finishEdges(at: metrics.bed.maxY, extendsBelowKeys: bottomClearance > 0)
         candidateBar.landscapeCompact = metrics.landscapeCompact
@@ -958,43 +1075,46 @@ public final class TypistKeyboardContainerView: UIView {
         updateReadingsStrip()
         // 网格排在候选栏的点击区之下（横屏的候选栏从 landscapeGap 起，比 bar.maxY 低）；纸底仍从 bar.maxY 接起。
         let top = candidateBar.frame.minY + candidateBar.touchHeight
-        grid.frame = CGRect(x: 8, y: top, width: max(0, bounds.width - 16), height: max(0, metrics.bed.maxY - top - 4))
+        let gridFrame = CGRect(x: 8, y: top, width: max(0, bounds.width - 16), height: max(0, metrics.bed.maxY - top - 4))
         let paperTop = metrics.bar.maxY + (metrics.landscapeCompact ? 0 : 1)
-        gridPaper.frame = CGRect(x: 8, y: paperTop, width: grid.frame.width,
-                                 height: max(0, grid.frame.maxY - paperTop))
-        let compact = metrics.landscapeCompact || metrics.bar.height < 30
-        let cell: CGFloat = compact ? 34 : 44
-        grid.style = CandidateList.Style(size: compact ? 17 : 20, textY: 0, textHeight: cell,
-                                         highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 12)
-        clipboard.frame = metrics.landscapeCompact ? grid.frame : gridPaper.frame
+        gridPaper.frame = CGRect(x: 8, y: paperTop, width: gridFrame.width,
+                                 height: max(0, gridFrame.maxY - paperTop))
+        if let grid = _grid {
+            grid.frame = gridFrame
+            let compact = metrics.landscapeCompact || metrics.bar.height < 30
+            let cell: CGFloat = compact ? 34 : 44
+            grid.style = CandidateList.Style(size: compact ? 17 : 20, textY: 0, textHeight: cell,
+                                             highlightY: 4, highlightHeight: cell - 8, corner: 6, minWidth: 48, padding: 12)
+        }
+        _clipboard?.frame = metrics.landscapeCompact ? gridFrame : gridPaper.frame
         panel?.frame = bounds
         panel?.bottomClearance = bottomClearance
     }
-    /// 系统底座的底色由宿主按它自己的外观画，扩展改不了：只有固定的浅 / 深色与宿主相反时才自己画机身。
+    /// 系统底座的底色由宿主按它自己的外观画，扩展改不了：有效外观与宿主相反时自己画机身。
     private var paintsBody: Bool {
         guard systemDock else { return true }
-        let theme = preferences?.theme.style ?? .unspecified
+        let effective = overrideUserInterfaceStyle
         let host = superview?.traitCollection.userInterfaceStyle ?? .unspecified
-        return theme != .unspecified && host != .unspecified && theme != host
+        return effective != .unspecified && host != .unspecified && effective != host
     }
     private func paintBody() {
         let paints = paintsBody
         backgroundColor = paints ? KeyboardColor.enamel : Self.dockedBackground
         if chassis.openingsOnly == paints { chassis.openingsOnly = !paints }
-        // 跟随系统时容器自身仍透明，只有面板要盖住宿主的底色。
-        let foreground = overrideUserInterfaceStyle
-        let host = superview?.traitCollection.userInterfaceStyle ?? .unspecified
-        let mismatch = foreground != .unspecified && host != .unspecified && foreground != host
-        panel?.backgroundColor = (paints || mismatch) ? .systemGroupedBackground : Self.dockedBackground
+        panel?.backgroundColor = paints ? .systemGroupedBackground : Self.dockedBackground
     }
-    /// 宿主强制的外观与屏幕不一致时，由控制器写入屏幕的外观；固定主题时忽略。
+    /// 宿主强制的外观与系统不一致时（如浅色系统下的 Spotlight），由控制器写入系统外观；固定主题时忽略。
     var systemStyle: UIUserInterfaceStyle = .unspecified {
-        didSet { if systemStyle != oldValue, preferences?.theme == .system { applyTheme() } }
+        didSet {
+            guard systemStyle != oldValue else { return }
+            if preferences == nil || preferences?.theme == .system { applyTheme() }
+        }
     }
     private func applyTheme() {
         let fixed = preferences?.theme.style ?? .unspecified
         overrideUserInterfaceStyle = fixed == .unspecified ? systemStyle : fixed
         paintBody()
+        candidateBar.syncPasteAppearance(overrideUserInterfaceStyle)
     }
     func applyAppearance(_ settings: KeyboardSettings) {
         preferences = settings
@@ -1009,7 +1129,7 @@ public final class TypistKeyboardContainerView: UIView {
         didSet {
             candidateBar.isHidden = replaying || isSettingsPanelVisible
             keyboardView.isUserInteractionEnabled = !replaying
-            readingsStrip.isUserInteractionEnabled = !replaying
+            _readingsStrip?.isUserInteractionEnabled = !replaying
             if replaying { setExpanded(false) }
             accessibilityElementsHidden = replaying
         }

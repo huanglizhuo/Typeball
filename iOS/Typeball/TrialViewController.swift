@@ -249,11 +249,16 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(stopPlayback),
             name: UIApplication.willResignActiveNotification, object: nil)
-        controller.attach(container: container, proxy: TextViewProxy(textView: textView))
-        container.keyboardView.onStrokeBegan = { [weak self] in self?.paper.prepareStroke($0) }
-        container.keyboardView.onStrike = { [weak self] key in
-            self?.paper.strike(key)
+        let textProxy = TextViewProxy(textView: textView)
+        textProxy.onFloatingCursorChanged = { [weak self] active in
+            guard let self else { return }
+            self.paper.setFloatingCursor(active: active)
+            if !active { self.saveDraft() }
         }
+        textProxy.onFloatingCursorPoint = { [weak self] point in
+            self?.paper.followFloatingCursor(at: point)
+        }
+        controller.attach(container: container, proxy: textProxy)
         container.onPinyinChange = { [weak self] composing in
             self?.paper.setComposing(composing)
             self?.updateDocumentActions()
@@ -418,13 +423,12 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             self.showMechanical()
         }
     }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { paper?.refreshRoll() }
     func textViewDidBeginEditing(_ textView: UITextView) { updateOptions() }
     func textViewDidEndEditing(_ textView: UITextView) { updateOptions() }
     func textViewDidChangeSelection(_ textView: UITextView) {
         guard playback == nil else { return }
         controller?.textDidChange()
-        if !performingKey {
+        if !performingKey && !paper.isFloatingCursorActive {
             paper.position(animated: true)
             saveDraft()
         }
@@ -435,9 +439,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         controller?.textDidChange()
     }
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-        if playback == nil, !wantsMechanical, !text.isEmpty, !text.allSatisfy({ $0.isNewline }) {
-            paper.finishFeedBeforeSystemInput()
-        }
         return playback == nil
     }
     private func updateDocumentActions() {
@@ -449,9 +450,9 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     }
     private func documentChanged() {
         if textView.hasText, clearedDraft != nil { dismissClearUndo() }
-        saveDraft()
         paper.position(animated: true, edited: true)
         updateDocumentActions()
+        saveDraft()
     }
     @objc private func clearManuscript() {
         stopPlayback()
@@ -578,11 +579,6 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
             for character in manuscript {
                 do { try await clock.sleep(until: next) } catch { return }
                 guard !Task.isCancelled else { return }
-                // Let the platen reach its detent before starting the next stroke.
-                while self.paper.isFeeding {
-                    do { try await clock.sleep(for: .milliseconds(5)) } catch { return }
-                    next = clock.now
-                }
                 let started = clock.now
                 var landed = false
                 let printCharacter = { [weak self] in

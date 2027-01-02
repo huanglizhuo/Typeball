@@ -781,8 +781,6 @@ final class BallStepTests: XCTestCase {
         cell = 0
         moved = []
         controller.selectCandidate(at: 2)
-        let deadline = Date().addingTimeInterval(3)
-        while buffer.text != "The ", Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
         XCTAssertEqual(buffer.text, "The ")
     }
     private var words: [String] { controller.candidateItems.map(\.word) }
@@ -1222,9 +1220,9 @@ final class BallDragTests: XCTestCase {
         grab()
         step(-1); step(-1); step(1)
         XCTAssertEqual(shown, ["abc", "ab", "abc"])
-        // R67：第一步立即发；后两步在 0.1 s 内相抵，到点也不再发。
+        // R67：第一步立即发；后两步在合并窗口内相抵，到点也不再发。
         XCTAssertEqual(host.moves, [-1])
-        ticker.advance(to: 0.1)
+        ticker.advance(to: TypistKeyboardController.cursorSendInterval)
         XCTAssertEqual(host.moves, [-1])
     }
 
@@ -1307,7 +1305,7 @@ final class BallDragTests: XCTestCase {
         host.before = "xyz" // 系统窗口之外还有字。
         step(-3)
         XCTAssertEqual(host.moves, [-2], "R67：第一步立即发，紧接着的第二步先攒着")
-        ticker.advance(to: 0.1)
+        ticker.advance(to: TypistKeyboardController.cursorSendInterval)
         XCTAssertEqual(host.moves, [-2, -3], "到点合成一次发出")
         XCTAssertEqual(shown, [""], "超出记录后等回报")
         report("uvw")
@@ -1355,35 +1353,75 @@ final class BallDragTests: XCTestCase {
 
     // MARK: 移动合并发送（R67）
 
-    func testTheFirstStepGoesAtOnceThenStepsMergeEveryTenthOfASecondAndTheTimerStops() {
+    func testTheFirstStepGoesAtOnceThenStepsMergeEverySendIntervalAndTheTimerStops() {
+        let dt = TypistKeyboardController.cursorSendInterval
         start("abcdef")
         grab()
         step(-1)
         XCTAssertEqual(host.moves, [-1], "第一步立即发")
         step(-1); step(1); step(-1)
-        XCTAssertEqual(host.moves, [-1], "0.1 s 内的步先攒着")
+        XCTAssertEqual(host.moves, [-1], "窗口内的步先攒着")
         XCTAssertEqual(shown, ["abcde", "abcd", "abcde", "abcd"], "字球仍每步立即反应")
-        ticker.advance(to: 0.12)
+        ticker.advance(to: dt + 0.01)
         XCTAssertEqual(host.moves, [-1, -1], "到点把净步数合成一次")
         step(-1); step(-1)
-        ticker.advance(to: 0.17)
-        XCTAssertEqual(host.moves, [-1, -1], "两次发送之间至少隔 0.1 s")
+        ticker.advance(to: dt * 1.5)
+        XCTAssertEqual(host.moves, [-1, -1], "未到下一窗口且无宿主回报时不重发")
         step(-1)
-        ticker.advance(to: 0.22)
+        ticker.advance(to: dt * 2 + 0.01)
         XCTAssertEqual(host.moves, [-1, -1, -3])
-        ticker.advance(to: 0.31)
+        ticker.advance(to: dt * 3 + 0.01)
         XCTAssertEqual(host.moves, [-1, -1, -3], "没有新步就停表")
         step(1)
         XCTAssertEqual(host.moves, [-1, -1, -3, 1], "停表之后的第一步又立即发")
         lift()
     }
 
+    func testHostReportMidDragFlushesPendingStepsEarly() {
+        start("abcdef")
+        grab()
+        step(-1)
+        step(-1); step(-1)
+        XCTAssertEqual(host.moves, [-1])
+        ticker.advance(to: 0.015)
+        report("abcde", "f")
+        XCTAssertEqual(host.moves, [-1, -2], "宿主提前回报时立即冲刷攒着的步")
+        lift()
+    }
+
+    func testEmojiCursorStepUsesUTF16Offset() {
+        start("a😀b", "")
+        grab()
+        step(-1) // skip 'b' (1 UTF-16)
+        step(-1) // skip '😀' (2 UTF-16)
+        lift()
+        XCTAssertEqual(host.moves, [-1, -2], "emoji 占 2 个 UTF-16 单元，应发 -2")
+    }
+
+    func testHorizontalDragCrossesNewlinesSmoothly() {
+        start("ab\ncd", "\nef")
+        grab()
+        // 向左跨过 \n 到上一行末尾，再继续向左进入上一行。
+        step(-1) // 'd'
+        step(-1) // 'c'
+        step(-1) // '\n'
+        step(-1) // 'b'
+        XCTAssertEqual(shown, ["ab\nc", "ab\n", "ab", "a"])
+        // 向右跨过两个 \n 进入第三行。
+        step(5) // 'b', '\n', 'c', 'd', '\n'
+        step(1) // 'e'
+        lift()
+        XCTAssertEqual(shown.last, "ab\ncd\ne")
+        XCTAssertEqual(host.moves.reduce(0, +), 2)
+    }
+
     func testOppositeStepsCancelButAnUnknownRecordSendsTheOldStepsBeforeReversing() {
+        let dt = TypistKeyboardController.cursorSendInterval
         start("abc", "def")
         grab()
         step(1); step(-1); step(1)
         XCTAssertEqual(host.moves, [1])
-        ticker.advance(to: 0.1)
+        ticker.advance(to: dt)
         XCTAssertEqual(host.moves, [1], "正反相抵，净值为 0 不发")
         lift()
         // 记录未知（有选区）：越界的步可能被宿主裁掉，反向时先发旧的再累加新的。
@@ -1392,7 +1430,7 @@ final class BallDragTests: XCTestCase {
         step(1); step(-1)
         step(1)
         XCTAssertEqual(host.moves, [1, -1], "反向时先把攒着的发出去")
-        ticker.advance(to: ticker.now + 0.1)
+        ticker.advance(to: ticker.now + dt)
         XCTAssertEqual(host.moves, [1, -1, 1], "新方向的步到点再发")
         lift()
     }
@@ -1463,19 +1501,20 @@ final class BallDragTests: XCTestCase {
     }
 
     func testTheSettleIsCountedFromTheLastSendNotTheLastStep() {
+        let dt = TypistKeyboardController.cursorSendInterval
         start("abcd")
         grab()
         step(-1) // 立即发；校准排在 0.15。
-        ticker.advance(to: 0.09)
+        ticker.advance(to: dt - 0.01)
         step(-1) // 攒着。
-        ticker.advance(to: 0.1) // 发出；校准改排在 0.25。
+        ticker.advance(to: dt) // 发出；校准改排在 dt + 0.15。
         report("xyz")
         XCTAssertEqual(shown.last, "ab")
-        ticker.advance(to: 0.24)
+        ticker.advance(to: dt + 0.14)
         XCTAssertEqual(shown.last, "ab", "离最后一步已过 150 ms，但校准从最后一次发送算")
         report("xyz")
         XCTAssertEqual(shown.last, "ab", "还有在途的移动时回报不改字")
-        ticker.advance(to: 0.25)
+        ticker.advance(to: dt + 0.15)
         XCTAssertEqual(shown.last, "xyz", "最后一次发送后 150 ms 才校准")
     }
 
@@ -1691,5 +1730,39 @@ final class BallDragTests: XCTestCase {
         XCTAssertEqual(host.deletes, 0, "拼音删完不接着删正文")
         hold(1, 1.5)
         XCTAssertEqual(container.candidateBar.preedit, "n", "拼音也逐个放回")
+    }
+
+    func testTextViewProxyFloatingCursorSupportsOmnidirectionalDrag() {
+        let tv = UITextView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
+        tv.font = .monospacedSystemFont(ofSize: 18, weight: .regular)
+        tv.text = "line one\nline two\nline three\nline four\nline five"
+        tv.layoutIfNeeded()
+        tv.selectedRange = NSRange(location: tv.text.utf16.count, length: 0)
+        let startLocation = tv.selectedRange.location
+        let proxy = TextViewProxy(textView: tv)
+        XCTAssertTrue(proxy.supportsFloatingCursor)
+        var states: [Bool] = []
+        var points: [CGPoint] = []
+        proxy.onFloatingCursorChanged = { states.append($0) }
+        proxy.onFloatingCursorPoint = { points.append($0) }
+
+        let demo = TypistKeyboardController(host: .inAppDemo)
+        let box = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 375, height: 280))
+        box.layoutIfNeeded()
+        demo.attach(container: box, proxy: proxy)
+        XCTAssertTrue(box.keyboardView.usesContinuousCursorDrag)
+
+        box.keyboardView.onCursorMode?(true)
+        XCTAssertTrue(proxy.isFloatingCursorActive)
+        // 连续向上跨多行拖动到第一行。
+        box.keyboardView.onCursorDrag?(CGVector(dx: -30, dy: -40))
+        box.keyboardView.onCursorDrag?(CGVector(dx: -20, dy: -60))
+        let draggedLocation = tv.selectedRange.location
+        XCTAssertLessThan(draggedLocation, 9, "向上跨多行拖动时 selectedTextRange 应同步落到第一行（当前 \(draggedLocation)）")
+        box.keyboardView.onCursorMode?(false)
+        XCTAssertFalse(proxy.isFloatingCursorActive)
+        XCTAssertEqual(tv.selectedRange.location, draggedLocation, "松手后光标应停在拖动落点，不回弹到起始位置 \(startLocation)")
+        XCTAssertEqual(states, [true, false])
+        XCTAssertEqual(points.count, 2)
     }
 }

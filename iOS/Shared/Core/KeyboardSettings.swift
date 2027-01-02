@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// 键盘输入语言。
 public enum InputLanguage: String, CaseIterable {
@@ -57,7 +58,7 @@ public struct KeyboardSettings {
     var clipboardHistoryOffAt: TimeInterval? { read("clothtype.clipboardHistoryOffAt") as? TimeInterval }
 
     var animatesCompletions: Bool {
-        get { flag("clothtype.animateCompletions") ?? true }
+        get { flag("clothtype.animateCompletions") ?? false }
         nonmutating set { write(newValue, "clothtype.animateCompletions") }
     }
 
@@ -208,6 +209,33 @@ public struct KeyboardSettings {
     var theme: KeyboardTheme {
         get { KeyboardTheme(rawValue: read("clothtype.theme") as? String ?? "") ?? .system }
         nonmutating set { write(newValue.rawValue, "clothtype.theme") }
+    }
+
+    private static let lastKnownSystemStyleKey = "clothtype.lastKnownSystemStyle"
+
+    /// 最近一次确认的系统外观（light / dark）及写入时间，供键盘扩展在 Spotlight 等强制深色宿主下判断系统外观。
+    var lastKnownSystemStyleRecord: (style: UIUserInterfaceStyle, changedAt: TimeInterval)? {
+        let localRaw = local.object(forKey: Self.lastKnownSystemStyleKey) as? Int
+        let localTime = local.double(forKey: Self.lastKnownSystemStyleKey + ".changedAt")
+        let sharedRaw = shared?.object(forKey: Self.lastKnownSystemStyleKey) as? Int
+        let sharedTime = shared?.double(forKey: Self.lastKnownSystemStyleKey + ".changedAt") ?? 0
+        let chosen: (raw: Int?, time: TimeInterval)
+        if sharedRaw != nil, localRaw == nil || sharedTime > localTime {
+            chosen = (sharedRaw, sharedTime)
+        } else {
+            chosen = (localRaw, localTime)
+        }
+        guard let raw = chosen.raw, let style = UIUserInterfaceStyle(rawValue: raw),
+              style == .light || style == .dark else { return nil }
+        return (style, chosen.time)
+    }
+
+    var lastKnownSystemStyle: UIUserInterfaceStyle {
+        get { lastKnownSystemStyleRecord?.style ?? .unspecified }
+        nonmutating set {
+            guard newValue == .light || newValue == .dark else { return }
+            write(newValue.rawValue, Self.lastKnownSystemStyleKey)
+        }
     }
     var language: InputLanguage {
         get {

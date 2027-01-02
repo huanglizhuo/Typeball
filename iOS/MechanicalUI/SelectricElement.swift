@@ -1,11 +1,66 @@
 import UIKit
-import MetalKit
+import Metal
+import QuartzCore
+
+/// Lightweight CAMetalLayer-backed view replacing MTKView so we don't pull in MetalKit.
+private final class TypeballMetalView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+    var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+    var onDraw: ((CAMetalDrawable) -> Void)?
+    private var needsRender = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        metalLayer.device = TypeballRenderer.shared?.device
+        metalLayer.pixelFormat = TypeballRenderer.colorFormat
+        metalLayer.isOpaque = false
+        metalLayer.framebufferOnly = true
+        metalLayer.maximumDrawableCount = 2
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateDrawableSize()
+    }
+
+    func updateDrawableSize() {
+        let scale = max(1, contentScaleFactor)
+        metalLayer.contentsScale = scale
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        if size.width > 0, size.height > 0, metalLayer.drawableSize != size {
+            metalLayer.drawableSize = size
+            requestDraw()
+        }
+    }
+
+    func requestDraw() {
+        guard !isHidden, window != nil, metalLayer.drawableSize.width > 0, metalLayer.drawableSize.height > 0 else {
+            return
+        }
+        guard !needsRender else { return }
+        needsRender = true
+        metalLayer.setNeedsDisplay()
+    }
+
+    override func display(_ layer: CALayer) {
+        needsRender = false
+        guard !isHidden, window != nil, metalLayer.drawableSize.width > 0, metalLayer.drawableSize.height > 0,
+              let drawable = metalLayer.nextDrawable() else { return }
+        onDraw?(drawable)
+    }
+}
 
 /// Rotating type element. A view-space nickel finish lights the raised type and
 /// machined panels independently of the sphere’s position on the shaft.
 final class SelectricElement: UIView {
-    private let metalView = MTKView(frame: .zero, device: TypeballRenderer.shared?.device)
+    private let metalView = TypeballMetalView(frame: .zero)
     private let lensEdgeView = LensEdgeView()
+    private static let isAppExtension = Bundle.main.bundleURL.pathExtension == "appex"
 
     private let fallback = UILabel()
     /// 主球上装着的球：换球时就是进来的那只。
@@ -115,7 +170,7 @@ final class SelectricElement: UIView {
 
     // MARK: - Init
 
-    init(preloadInBackground: Bool = true) {
+    init(preloadInBackground: Bool = !SelectricElement.isAppExtension) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         isOpaque = false
@@ -133,7 +188,18 @@ final class SelectricElement: UIView {
         lensEdgeView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(lensEdgeView)
 
-        installWheel(.letters)
+        // 只定位初始姿态，不在 init 里强制加载 .letters 网格与贴图：
+        // rows 随附着立刻设到实际需要的球（例如 .lowercase / .nineKey），避免冷启动多载一只球。
+        activeWheel = .letters
+        metalView.isHidden = assets.body == nil
+        fallback.isHidden = !metalView.isHidden
+        if let cell = SelectricCharacterMap(activeWheel.home, on: activeWheel) {
+            yaw = cell.yaw
+            tilt = cell.tilt
+            inkAmount = 0
+            inkOnArrival = false
+            highlight(cell, inked: false, resetInk: false)
+        }
         applyTransforms()
         if preloadInBackground {
             assets.preloadQueue.async { [assets] in _ = assets.wheelAssets(for: .lowercase) }
@@ -148,9 +214,10 @@ final class SelectricElement: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // Resolve subpixel serifs and highlights before compositing into the rail.
-        let scale = traitCollection.displayScale * 2
-        if scale > 0, metalView.contentScaleFactor != scale { metalView.contentScaleFactor = scale }
+        // 4× MSAA already resolves subpixel serifs smoothly; match screen scale to cut drawable memory 4×.
+        let scale = max(1, traitCollection.displayScale)
+        if metalView.contentScaleFactor != scale { metalView.contentScaleFactor = scale }
+        metalView.updateDrawableSize()
         let side = min(bounds.width, bounds.height) * 0.9
         fallback.frame = CGRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
         fallback.layer.cornerRadius = side / 2
@@ -160,27 +227,34 @@ final class SelectricElement: UIView {
         assets.preloadAll()
     }
 
+    func trimWheels(keeping extra: Set<TypeWheel> = []) {
+        var keep = extra
+        keep.insert(activeWheel)
+        if exchange != nil, let out = outgoing?.wheel { keep.insert(out) }
+        assets.trimWheels(keeping: keep)
+        attachments = nil
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         redraw()
     }
 
     @objc private func redraw() {
-        metalView.setNeedsDisplay()
+        metalView.requestDraw()
     }
 
     fileprivate static let lensRadius: Float = 0.56
 
     private func setupMetalView() {
-        metalView.isPaused = true
-        metalView.enableSetNeedsDisplay = true
-        metalView.isOpaque = false
-        metalView.backgroundColor = .clear
-        metalView.isUserInteractionEnabled = false
-        metalView.colorPixelFormat = TypeballRenderer.colorFormat
-        metalView.delegate = self
         metalView.frame = bounds
         metalView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        metalView.onDraw = { [weak self] drawable in
+            guard let self, let commandBuffer = TypeballRenderer.shared?.queue.makeCommandBuffer() else { return }
+            self.encode(into: drawable.texture, commandBuffer: commandBuffer)
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
+        }
         addSubview(metalView)
     }
 
@@ -269,6 +343,7 @@ final class SelectricElement: UIView {
         travelTime = 0
         mainOffset = 0
         installWheel(wheel)
+        if Self.isAppExtension { assets.trimWheels(keeping: [wheel]) }
     }
 
     private var currentBall: Ball {
@@ -537,7 +612,12 @@ final class SelectricElement: UIView {
         }
         if let ex = exchange {
             let u = ex.progress(at: time)
-            if ex.backward ? u <= 0 : u >= 1 { exchange = nil }
+            if ex.backward ? u <= 0 : u >= 1 {
+                exchange = nil
+                if Self.isAppExtension && pendingWheel == nil {
+                    assets.trimWheels(keeping: [activeWheel])
+                }
+            }
             placeBalls(at: time)
             needsRender = true
         }
@@ -601,21 +681,6 @@ final class SelectricElement: UIView {
     }
 }
 
-extension SelectricElement: MTKViewDelegate {
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-        view.setNeedsDisplay()
-    }
-
-    func draw(in view: MTKView) {
-        guard window != nil, view.drawableSize.width > 0, view.drawableSize.height > 0,
-              let drawable = view.currentDrawable,
-              let commandBuffer = TypeballRenderer.shared?.queue.makeCommandBuffer() else { return }
-        encode(into: drawable.texture, commandBuffer: commandBuffer)
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
-    }
-}
-
 /// R49 汉字的拼音首字母：用系统 CoreFoundation 拼音转换，不带字典。
 enum PinyinInitial {
     static func of(_ scalar: Unicode.Scalar) -> Character? {
@@ -669,36 +734,39 @@ private final class LensEdgeView: UIView {
         let ulx: Float = -0.6, uly: Float = 0.8
         let halfW = Float(width) * 0.5
         let halfH = Float(height) * 0.5
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        for y in 0..<height {
-            // OpenGL gl_FragCoord.y points up; bitmap row 0 is at the top.
-            let qy = (halfH - (Float(y) + 0.5)) * px
-            for x in 0..<width {
-                let qx = ((Float(x) + 0.5) - halfW) * px
-                let r = sqrt(qx * qx + qy * qy)
-                let invR = 1 / max(r, 0.001)
-                let ul = (qx * ulx + qy * uly) * invR
-                let e = (r - lensRadius) / px
-                let bev = exp(-e * e / 1.1)
-                let inner = exp(-(e + 2.4) * (e + 2.4) / 2.2)
-                let outer = exp(-(e - 2.2) * (e - 2.2) / 3.5)
-                let dark = 0.42 * inner + 0.26 * outer
-                var glow = bev * (0.10 + 0.62 * pow(max(ul, 0), 1.5) + 0.36 * pow(max(-ul, 0), 2.0))
-                let k = r / lensRadius
-                glow += 0.42 * smoothstep(0.80, 0.85, k) * (1 - smoothstep(0.90, 0.94, k)) * smoothstep(0.72, 0.95, ul)
-                glow += 0.16 * smoothstep(0.84, 0.95, k) * (1 - smoothstep(0.95, 1.0, k)) * smoothstep(0.80, 0.97, -ul)
-                glow = min(1, max(0, glow))
-                let alpha = min(1, max(0, glow + dark * (1 - glow)))
-                guard alpha > 0.001 else { continue }
-                let o = (y * width + x) * 4
-                bytes[o] = UInt8((0.88 * glow * 255).rounded())
-                bytes[o + 1] = UInt8((0.94 * glow * 255).rounded())
-                bytes[o + 2] = UInt8((1.00 * glow * 255).rounded())
-                bytes[o + 3] = UInt8((alpha * 255).rounded())
+        var data = Data(count: width * height * 4)
+        data.withUnsafeMutableBytes { raw in
+            guard let bytes = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+            for y in 0..<height {
+                // OpenGL gl_FragCoord.y points up; bitmap row 0 is at the top.
+                let qy = (halfH - (Float(y) + 0.5)) * px
+                for x in 0..<width {
+                    let qx = ((Float(x) + 0.5) - halfW) * px
+                    let r = sqrt(qx * qx + qy * qy)
+                    let invR = 1 / max(r, 0.001)
+                    let ul = (qx * ulx + qy * uly) * invR
+                    let e = (r - lensRadius) / px
+                    let bev = exp(-e * e / 1.1)
+                    let inner = exp(-(e + 2.4) * (e + 2.4) / 2.2)
+                    let outer = exp(-(e - 2.2) * (e - 2.2) / 3.5)
+                    let dark = 0.42 * inner + 0.26 * outer
+                    var glow = bev * (0.10 + 0.62 * pow(max(ul, 0), 1.5) + 0.36 * pow(max(-ul, 0), 2.0))
+                    let k = r / lensRadius
+                    glow += 0.42 * smoothstep(0.80, 0.85, k) * (1 - smoothstep(0.90, 0.94, k)) * smoothstep(0.72, 0.95, ul)
+                    glow += 0.16 * smoothstep(0.84, 0.95, k) * (1 - smoothstep(0.95, 1.0, k)) * smoothstep(0.80, 0.97, -ul)
+                    glow = min(1, max(0, glow))
+                    let alpha = min(1, max(0, glow + dark * (1 - glow)))
+                    guard alpha > 0.001 else { continue }
+                    let o = (y * width + x) * 4
+                    bytes[o] = UInt8((0.88 * glow * 255).rounded())
+                    bytes[o + 1] = UInt8((0.94 * glow * 255).rounded())
+                    bytes[o + 2] = UInt8((1.00 * glow * 255).rounded())
+                    bytes[o + 3] = UInt8((alpha * 255).rounded())
+                }
             }
         }
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let provider = CGDataProvider(data: data as CFData),
               let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                                bytesPerRow: width * 4, space: space,
                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),

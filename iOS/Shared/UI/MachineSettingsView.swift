@@ -72,7 +72,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let inApp: Bool
     private let list = UITableView(frame: .zero, style: .insetGrouped)
     private let language = UISegmentedControl(items: [String(localized: "中文"), String(localized: "英文")])
-    private let candidateAnimation = UISwitch()
     private let themes = UISegmentedControl(items: KeyboardTheme.allCases.map(\.title))
     private let autoSpace = UISwitch()
     private let autoCorrect = UISwitch()
@@ -152,7 +151,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         if !inApp { list.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1)) }
 
         on(language) { $0.actions.onLanguage?($0.language.selectedSegmentIndex == 0 ? .chinese : .english) }
-        on(candidateAnimation) { $0.actions.onMode?($0.candidateAnimation.isOn) }
         on(themes) { $0.actions.onTheme?(KeyboardTheme.allCases[$0.themes.selectedSegmentIndex]) }
         on(autoSpace) { $0.actions.onAutoSpace?($0.autoSpace.isOn) }
         on(autoCorrect) { $0.actions.onAutoCorrect?($0.autoCorrect.isOn) }
@@ -310,8 +308,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         var feedback = [row(String(localized: "按键音"), sound, note: soundNote)]
         if UIDevice.current.userInterfaceIdiom != .pad { feedback.append(row(String(localized: "按键震动"), haptics)) }
         feedback.append(contentsOf: [row(String(localized: "按键预览"), keyPreview),
-                                     row(String(localized: "显示放大镜"), loupe),
-                                     row(String(localized: "候选动画"), candidateAnimation)])
+                                     row(String(localized: "显示放大镜"), loupe)])
         let input = [row(String(localized: "输入语言"), language), row(String(localized: "确认单词后加空格"), autoSpace, note: autoSpaceNote),
                      row(String(localized: "自动纠错"), autoCorrect),
                      row(String(localized: "长按输入符号"), holdForSymbols),
@@ -391,7 +388,6 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
 
     func display(_ settings: KeyboardSettings) {
         language.selectedSegmentIndex = settings.language == .chinese ? 0 : 1
-        candidateAnimation.isOn = settings.animatesCompletions
         themes.selectedSegmentIndex = KeyboardTheme.allCases.firstIndex(of: settings.theme) ?? 0
         autoSpace.isOn = settings.automaticWordSpace
         autoCorrect.isOn = settings.autoCorrect

@@ -1,6 +1,6 @@
 import UIKit
 
-/// The editor and replay copy use the same type measure and fixed printing line.
+/// The editor and replay copy share the same type measure and scroll top-down.
 final class TrialPaperView: UIView {
     var onCaretPosition: ((CGFloat, Bool) -> Void)?
     private let editor: UITextView
@@ -21,22 +21,12 @@ final class TrialPaperView: UIView {
                 .foregroundColor: UIColor(rgb: 0x13232C), .paragraphStyle: paragraph]
     }()
     private static func textMargin(_ width: CGFloat) -> CGFloat { min(49, width * 0.135) }
-    private let roll = TrialPaperRoll()
-    private var feedClock: CADisplayLink?
-    private var feedStart: CFTimeInterval = 0
-    private var feedDistance: CGFloat = 0
-    private var feedDuration = 0.18
-    var isFeeding: Bool { feedClock != nil }
+    var isFeeding: Bool { false }
     private var sheet: UITextView { copy.isHidden ? editor : copy }
     private var replayCursor = 0
     private(set) var isComposing = false
-    private var lastLine: CGFloat?
+    private(set) var isFloatingCursorActive = false
     private var previousSize = CGSize.zero
-    private var rewindSheet: UITextView?
-    private var rewindClock: CADisplayLink?
-    private var rewindStart: CFTimeInterval = 0
-    private var rewindDuration: CFTimeInterval = 0
-    private var rewindOffset: CGFloat = 0
 
     init(editor: UITextView) {
         self.editor = editor
@@ -49,7 +39,6 @@ final class TrialPaperView: UIView {
         surface.clipsToBounds = true
         surface.backgroundColor = WorkbenchStyle.Trial.paper
         addSubview(surface)
-        surface.addSubview(roll.stock)
         for sheet in [editor, copy] {
             sheet.backgroundColor = .clear
             sheet.typingAttributes = Self.ink
@@ -72,25 +61,16 @@ final class TrialPaperView: UIView {
         hint.numberOfLines = 1
         hint.maximumContentSizeCategory = .extraExtraExtraLarge
         surface.addSubview(hint)
-        surface.addSubview(roll)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.size != previousSize else {
-            if roll.configure(size: surface.bounds.size, traits: surface.traitCollection) {
-                refreshRoll(inkChanged: true)
-            }
-            return
-        }
-        settleFeed()
+        guard bounds.size != previousSize else { return }
         previousSize = bounds.size
         surface.frame = bounds.insetBy(dx: Self.sideInset, dy: 0)
         let margin = Self.textMargin(surface.bounds.width)
-        let bottomInset: CGFloat = surface.bounds.height < 120 ? 8 : 16
-        let textInset = UIEdgeInsets(top: max(0, surface.bounds.height - Self.lineHeight - bottomInset),
-                                     left: margin, bottom: bottomInset, right: margin)
+        let textInset = UIEdgeInsets(top: 16, left: margin, bottom: 16, right: margin)
         for sheet in [editor, copy] {
             sheet.frame = surface.bounds
             sheet.textContainerInset = textInset
@@ -99,58 +79,42 @@ final class TrialPaperView: UIView {
         hint.frame = CGRect(x: hintLeading, y: textInset.top,
                             width: max(0, surface.bounds.width - hintLeading - textInset.right),
                             height: Self.lineHeight)
-        roll.configure(size: surface.bounds.size, traits: surface.traitCollection)
         position(animated: false)
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) ||
-            traitCollection.displayScale != previousTraitCollection?.displayScale {
-            setNeedsLayout()
-        }
-    }
-    func refreshRoll(inkChanged: Bool = false) {
-        let visible = rewindSheet ?? sheet
-        roll.update(text: visible, offset: visible.contentOffset.y - visible.transform.ty, inkChanged: inkChanged)
-    }
-    private func settleFeed() {
-        feedClock?.invalidate()
-        feedClock = nil
-        sheet.transform = .identity
-        refreshRoll()
-    }
-    @objc private func advanceFeed(_ clock: CADisplayLink) {
-        let t = min(1, max(0, (clock.targetTimestamp - feedStart) / feedDuration))
-        if t >= 1 { settleFeed(); return }
-        let remaining = (1 - t) * (1 - t) * (1 + 1.4 * t)
-        sheet.transform = CGAffineTransform(translationX: 0, y: feedDistance * remaining)
-        refreshRoll()
-    }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window == nil { settleFeed(); endRewind() }
-    }
-    func finishFeedBeforeSystemInput() {
-        if isFeeding { settleFeed() }
-    }
-    func prepareStroke(_ key: String) {
-        if isFeeding, key.count == 1 {
-            let now = CACurrentMediaTime()
-            let remaining = feedDuration - (now - feedStart)
-            if remaining > 0.055 {
-                feedDistance = sheet.transform.ty
-                feedStart = now
-                feedDuration = 0.055
-            }
-        }
-    }
-    func strike(_ key: String) {
-        if isFeeding && key != FunctionKeyID.return { settleFeed() }
-    }
     func setComposing(_ value: Bool) {
         isComposing = value
         updateHint()
+    }
+
+    func setFloatingCursor(active: Bool) {
+        guard isFloatingCursorActive != active else { return }
+        isFloatingCursorActive = active
+        if !active {
+            position(animated: true)
+        }
+    }
+
+    /// 试打页浮点光标实时移动时平滑卷动稿纸并同步水平字球比例。
+    func followFloatingCursor(at point: CGPoint) {
+        let inset = editor.textContainerInset
+        let topMargin: CGFloat = 24
+        let bottomMargin: CGFloat = 16
+        let currentOffset = editor.contentOffset.y
+        let used = editor.layoutManager.usedRect(for: editor.textContainer)
+        let extra = editor.layoutManager.extraLineFragmentRect
+        let contentHeight = max(editor.contentSize.height, max(used.maxY, extra.maxY) + inset.top + inset.bottom)
+        let maxOffset = max(0, contentHeight - editor.bounds.height)
+        if point.y < currentOffset + topMargin {
+            editor.setContentOffset(CGPoint(x: 0, y: max(0, point.y - topMargin)), animated: false)
+        } else if point.y > currentOffset + editor.bounds.height - bottomMargin {
+            let target = min(maxOffset, point.y - (editor.bounds.height - bottomMargin))
+            editor.setContentOffset(CGPoint(x: 0, y: max(0, target)), animated: false)
+        }
+        let usableWidth = editor.bounds.width - inset.left - inset.right - 14
+        if usableWidth > 0, point.x.isFinite {
+            onCaretPosition?(min(1, max(0, (point.x - inset.left) / usableWidth)), false)
+        }
     }
     private func updateHint() {
         hint.isHidden = editor.hasText || !copy.isHidden || isComposing
@@ -158,86 +122,47 @@ final class TrialPaperView: UIView {
 
     func position(animated: Bool, edited: Bool = false) {
         updateHint()
-        guard bounds.height > 0, let position = sheet.position(from: sheet.beginningOfDocument, offset: copy.isHidden ? editor.selectedRange.location : replayCursor) else { return }
+        let loc = copy.isHidden ? editor.selectedRange.location : replayCursor
+        guard bounds.height > 0, let position = sheet.position(from: sheet.beginningOfDocument, offset: loc) else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         sheet.layoutManager.ensureLayout(for: sheet.textContainer)
         let caret = sheet.caretRect(for: position)
         let inset = sheet.textContainerInset
+        if sheet.bounds.height > 0 {
+            let currentOffset = sheet.contentOffset.y
+            let contentHeight = max(sheet.contentSize.height,
+                                    sheet.layoutManager.usedRect(for: sheet.textContainer).height + inset.top + inset.bottom)
+            let maxOffset = max(0, contentHeight - sheet.bounds.height)
+            let visibleTop = currentOffset + inset.top
+            let visibleBottom = currentOffset + sheet.bounds.height - inset.bottom
+            var targetOffset = currentOffset
+            if caret.minY < visibleTop {
+                targetOffset = caret.minY - inset.top
+            } else if caret.maxY > visibleBottom {
+                targetOffset = caret.maxY - (sheet.bounds.height - inset.bottom)
+            }
+            let clampedOffset = min(maxOffset, max(0, targetOffset))
+            if abs(clampedOffset - currentOffset) > 0.5 {
+                sheet.setContentOffset(CGPoint(x: 0, y: clampedOffset), animated: false)
+            }
+        }
+        sheet.layoutIfNeeded()
+        CATransaction.commit()
         let usableWidth = sheet.bounds.width - inset.left - inset.right - 14
         if usableWidth > 0, caret.midX.isFinite {
-            onCaretPosition?(min(1,max(0,(caret.midX-inset.left)/usableWidth)), animated)
+            onCaretPosition?(min(1, max(0, (caret.midX - inset.left) / usableWidth)), animated)
         }
-        let offset = max(0, caret.minY - sheet.textContainerInset.top)
-        let delta = offset - (lastLine ?? offset)
-        lastLine = offset
-        let residual = sheet.transform.ty
-        sheet.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-        let moves = animated && !UIAccessibility.isReduceMotionEnabled
-        let feed = abs(delta) > 8
-        if feed && moves {
-            feedClock?.invalidate()
-            feedDistance = min(bounds.height, max(-bounds.height, delta + residual))
-            sheet.transform = CGAffineTransform(translationX: 0, y: feedDistance)
-            feedDuration = 0.18
-            feedStart = CACurrentMediaTime()
-            let clock = CADisplayLink(target: self, selector: #selector(advanceFeed(_:)))
-            clock.add(to: .main, forMode: .common)
-            feedClock = clock
-        } else if !moves {
-            settleFeed()
-        }
-        refreshRoll(inkChanged: edited || !animated)
     }
 
     func rewind(duration: TimeInterval) {
-        settleFeed()
-        endRewind()
         replayCursor = 0
         copy.text = ""
-        copy.selectedRange = .init(location: 0, length: 0)
+        copy.selectedRange = NSRange(location: 0, length: 0)
+        copy.contentOffset = .zero
         copy.isHidden = false
         editor.alpha = 0
-        lastLine = nil
-        position(animated: true)
-        guard duration > 0 else { return }
-        // Scroll the actual manuscript. Even lines above the visible page
-        // pass through the printing line on the way back to the beginning.
-        let rewind = UITextView(frame: surface.bounds)
-        rewind.isEditable = false
-        rewind.isSelectable = false
-        rewind.isUserInteractionEnabled = false
-        rewind.contentInsetAdjustmentBehavior = .never
-        rewind.showsVerticalScrollIndicator = false
-        rewind.backgroundColor = editor.backgroundColor
-        rewind.textContainer.lineFragmentPadding = 0
-        rewind.textContainerInset = editor.textContainerInset
-        rewind.attributedText = editor.attributedText
-        surface.insertSubview(rewind, belowSubview: copy)
-        copy.alpha = 0
-        rewindOffset = editor.contentOffset.y
-        rewind.setContentOffset(CGPoint(x: 0, y: rewindOffset), animated: false)
-        rewindSheet = rewind
-        refreshRoll()
-        rewindStart = CACurrentMediaTime()
-        rewindDuration = duration
-        let clock = CADisplayLink(target: self, selector: #selector(windPaper(_:)))
-        clock.add(to: .main, forMode: .common)
-        rewindClock = clock
-    }
-    @objc private func windPaper(_ clock: CADisplayLink) {
-        let t = min(1, max(0, (clock.targetTimestamp-rewindStart)/rewindDuration))
-        let progress = CGFloat(t*t*(3-2*t))
-        rewindSheet?.setContentOffset(CGPoint(x: 0, y: rewindOffset*(1-progress)), animated: false)
-        rewindSheet?.transform = CGAffineTransform(translationX: 0, y: 50*progress)
-        refreshRoll()
-        if t >= 1 { endRewind() }
-    }
-    private func endRewind() {
-        rewindClock?.invalidate()
-        rewindClock = nil
-        rewindSheet?.removeFromSuperview()
-        rewindSheet = nil
-        copy.alpha = 1
-        refreshRoll()
+        position(animated: false)
     }
 
     func loadDraft(_ text: String, selection: NSRange) {
@@ -255,12 +180,9 @@ final class TrialPaperView: UIView {
     }
 
     func restore() {
-        settleFeed()
-        endRewind()
         copy.isHidden = true
         copy.text = ""
         editor.alpha = 1
-        lastLine = nil
         position(animated: false)
     }
     #if DEBUG

@@ -46,6 +46,10 @@ public final class MechanicalKeyboardView: UIView {
     public var onLetterContact: ((String, String?) -> Void)?
     public var onCursorMode: ((Bool) -> Void)?
     public var onCursorStep: ((Int) -> Void)?
+    /// 原生二维浮点光标模式下的连续手指位移（pt）；仅在 `usesContinuousCursorDrag` 为真时触发。
+    public var onCursorDrag: ((CGVector) -> Void)?
+    /// 为真时非删除光标拖动走连续 `onCursorDrag`，跳过 12 pt 离散步进（主 App 试打页）。
+    var usesContinuousCursorDrag = false
     /// R63 删除模式进出；模式里字球的每一步走 onEraseStep（负删、正放回），不走光标回调。
     public var onEraseMode: ((Bool) -> Void)?
     public var onEraseStep: ((Int) -> Void)?
@@ -65,6 +69,8 @@ public final class MechanicalKeyboardView: UIView {
         get { selectric.showsLoupe }
         set { selectric.showsLoupe = newValue }
     }
+    func trimWheels() { selectric.trimWheels() }
+    func releaseTravelFrames() { selectric.releaseTravelFrames() }
     var compactLandscape: Bool? {
         get { selectric.compactLandscape }
         set { selectric.compactLandscape = newValue }
@@ -129,6 +135,7 @@ public final class MechanicalKeyboardView: UIView {
     // The language key is an ordinary key standing in the globe's slot, so
     // hit testing, travel and accessibility need no special case for it.
     private func configureKeys() {
+        guard !rows.isEmpty else { return }
         var next = rows.flatMap { $0 }
         if sideKey == .language, let slot = next.firstIndex(where: { $0.id == FunctionKeyID.nextKeyboard }) {
             next[slot] = (FunctionKeyID.language, "")
@@ -167,7 +174,7 @@ public final class MechanicalKeyboardView: UIView {
     // MARK: - Rendering State
 
     private var currentPage = KeyboardPage.letters
-    private var currentWheel: TypeWheel = .lowercase
+    private var currentWheel: TypeWheel?
     private var flatKeys: [(id: String, label: String)] = []
 
     private let selectric = SelectricKeybedView()
@@ -205,6 +212,8 @@ public final class MechanicalKeyboardView: UIView {
         var cursorTimer: Timer?
         var inCursorMode = false
         var lastCursorX: CGFloat = 0
+        var lastCursorY: CGFloat = 0
+        var lastCursorTime: TimeInterval = 0
         var cursorRemainder: CGFloat = 0
         var neighborID: String?
         /// This finger has already pressed Shift; sliding back must not press it again.
@@ -288,7 +297,6 @@ public final class MechanicalKeyboardView: UIView {
         backgroundColor = .clear
         isAccessibilityElement = false
 
-        selectric.element.setWheel(.lowercase, animated: false)
         selectric.followCaret(caretFraction, animated: false)
         addSubview(selectric)
 
@@ -712,6 +720,8 @@ public final class MechanicalKeyboardView: UIView {
                 stroke.dragStartX = pt.x
                 stroke.dragStartFraction = displayedCaretFraction
                 stroke.lastCursorX = pt.x
+                stroke.lastCursorY = pt.y
+                stroke.lastCursorTime = touch.timestamp
                 stroke.pressedAt = touch.timestamp
                 let alone = touchStrokes.isEmpty && inputModeStroke == nil
                 if !alone { endErase() }
@@ -744,6 +754,8 @@ public final class MechanicalKeyboardView: UIView {
             let stroke = KeyStroke(slot: hit.slot, keyID: key.id, ballKey: ballCharacter(for: key.id) ?? key.id)
             stroke.neighborID = hit.neighbor
             stroke.lastCursorX = pt.x
+            stroke.lastCursorY = pt.y
+            stroke.lastCursorTime = touch.timestamp
             stroke.startedByTouch = true
             stroke.pressedAt = touch.timestamp
             touchStrokes[ObjectIdentifier(touch)] = stroke
@@ -768,14 +780,41 @@ public final class MechanicalKeyboardView: UIView {
             if stroke.erases && !stroke.inCursorMode { continue }
             if stroke.inCursorMode {
                 let dx = pt.x - stroke.lastCursorX
+                let dy = pt.y - stroke.lastCursorY
+                let dt = touch.timestamp - stroke.lastCursorTime
                 stroke.lastCursorX = pt.x
-                stroke.cursorRemainder += dx
-                // Keep the fractional displacement so a 32 pt drag snaps to the
-                // nearest of the 12 pt caret stops, regardless of event frequency.
-                let steps = Int((stroke.cursorRemainder / Self.cursorStepPoints).rounded(.toNearestOrEven))
-                if steps != 0 {
-                    stroke.cursorRemainder -= CGFloat(steps) * Self.cursorStepPoints
-                    ballStep(stroke, steps)
+                stroke.lastCursorY = pt.y
+                stroke.lastCursorTime = touch.timestamp
+                if !stroke.erases && usesContinuousCursorDrag {
+                    if dx != 0 || dy != 0 {
+                        stroke.stepped = true
+                        onCursorDrag?(CGVector(dx: dx, dy: dy))
+                    }
+                } else if stroke.erases {
+                    stroke.cursorRemainder += dx
+                    let steps = Int((stroke.cursorRemainder / Self.cursorStepPoints).rounded(.toNearestOrEven))
+                    if steps != 0 {
+                        stroke.cursorRemainder -= CGFloat(steps) * Self.cursorStepPoints
+                        ballStep(stroke, steps)
+                    }
+                } else {
+                    // 键盘扩展横向拖动：慢拖 12 pt 精准逐字，快拖平滑加速（最高 2.5 倍）。
+                    let gainX: CGFloat
+                    if dt > 0.002 && dt < 0.15 {
+                        let speed = abs(dx) / CGFloat(dt)
+                        let ramp = min(1, max(0, (speed - 220) / 680))
+                        gainX = 1 + 1.5 * ramp
+                    } else {
+                        gainX = 1
+                    }
+                    stroke.cursorRemainder += dx * gainX
+                    // Keep the fractional displacement so a 32 pt drag snaps to the
+                    // nearest of the 12 pt caret stops, regardless of event frequency.
+                    let steps = Int((stroke.cursorRemainder / Self.cursorStepPoints).rounded(.toNearestOrEven))
+                    if steps != 0 {
+                        stroke.cursorRemainder -= CGFloat(steps) * Self.cursorStepPoints
+                        ballStep(stroke, steps)
+                    }
                 }
                 if stroke.dragsTypeball {
                     let track = max(1, railTrack)
@@ -810,7 +849,14 @@ public final class MechanicalKeyboardView: UIView {
             }
 
             // 8 pt 容差内留在原键；滑出左、右、下沿保留最后的键，向上进球头区才取消。
-            if selectric.layout.holds(stroke.slot, at: pt) { continue }
+            if selectric.layout.holds(stroke.slot, at: pt) {
+                if stroke.keyID == FunctionKeyID.space {
+                    stroke.lastCursorX = pt.x
+                    stroke.lastCursorY = pt.y
+                    stroke.lastCursorTime = touch.timestamp
+                }
+                continue
+            }
             let targetSlot: Int
             if let slot = selectric.layout.hit(pt), flatKeys.indices.contains(slot) {
                 targetSlot = slot
@@ -833,6 +879,8 @@ public final class MechanicalKeyboardView: UIView {
                 let next = KeyStroke(slot: targetSlot, keyID: key.id, ballKey: ballCharacter(for: key.id) ?? key.id)
                 next.neighborID = neighbor(for: targetSlot, x: pt.x)
                 next.lastCursorX = pt.x
+                next.lastCursorY = pt.y
+                next.lastCursorTime = touch.timestamp
                 next.pressedAt = touch.timestamp
                 touchStrokes[tid] = next
                 beginStroke(next)
@@ -1082,6 +1130,7 @@ public final class MechanicalKeyboardView: UIView {
         guard displayLink == nil else { return }
         lastTick = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
     }

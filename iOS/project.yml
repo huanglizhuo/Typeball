@@ -52,6 +52,7 @@ targets:
         CFBundleDisplayName: Typeball
         CFBundleShortVersionString: "1.0.1"
         CFBundleVersion: "1"
+        CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
         UILaunchStoryboardName: LaunchScreen
         UIApplicationSceneManifest:
@@ -81,6 +82,7 @@ targets:
         CFBundleDisplayName: Typeball
         CFBundleShortVersionString: "1.0.1"
         CFBundleVersion: "1"
+        CADisableMinimumFrameDurationOnPhone: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController

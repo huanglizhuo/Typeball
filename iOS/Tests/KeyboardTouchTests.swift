@@ -375,6 +375,52 @@ final class KeyboardTouchTests: XCTestCase {
         XCTAssertFalse(events.contains(where: { $0.hasPrefix("strike ") }), "拖球头不应击打球 \(events)")
     }
 
+    func testNonContinuousCursorDragIgnoresVerticalFingerMotion() {
+        var cursorSteps: [Int] = []
+        view.usesContinuousCursorDrag = false
+        view.onCursorStep = { cursorSteps.append($0) }
+        let lens = view.loupeBounds
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+        finger.withPoint(CGPoint(x: start.x, y: start.y + 42))
+        view.touchesMoved([finger], with: nil)
+        finger.withPoint(CGPoint(x: start.x, y: start.y - 42))
+        view.touchesMoved([finger], with: nil)
+        up(finger)
+        XCTAssertTrue(cursorSteps.isEmpty, "非连续模式（键盘扩展）竖向拖动不应触发光标跳转")
+
+        // 长按空格同样只响应横向位移。
+        let space = down("space")
+        wait(0.4)
+        let sp = space.point
+        space.withPoint(CGPoint(x: sp.x, y: sp.y - 36))
+        view.touchesMoved([space], with: nil)
+        space.withPoint(CGPoint(x: sp.x, y: sp.y + 36))
+        view.touchesMoved([space], with: nil)
+        up(space)
+        XCTAssertTrue(cursorSteps.isEmpty, "长按空格竖向拖动不应触发光标跳转")
+    }
+
+    func testContinuousCursorDragForwardsRaw2DDeltaWithoutDiscretizing() {
+        var deltas: [CGVector] = []
+        var discreteSteps: [Int] = []
+        view.usesContinuousCursorDrag = true
+        view.onCursorDrag = { deltas.append($0) }
+        view.onCursorStep = { discreteSteps.append($0) }
+        let lens = view.loupeBounds
+        let start = CGPoint(x: lens.midX, y: lens.midY)
+        let finger = touch("shift").withPoint(start)
+        view.touchesBegan([finger], with: nil)
+        finger.withPoint(CGPoint(x: start.x + 5, y: start.y - 7))
+        view.touchesMoved([finger], with: nil)
+        up(finger)
+        XCTAssertEqual(deltas.count, 1)
+        XCTAssertEqual(deltas[0].dx, 5, accuracy: 0.01)
+        XCTAssertEqual(deltas[0].dy, -7, accuracy: 0.01)
+        XCTAssertTrue(discreteSteps.isEmpty, "连续浮点光标模式下不发 12pt 离散步")
+    }
+
     func testTypeballDragHardStopsAtWindowEndsAndReversesImmediately() {
         let pane = view.paneBounds
         let lens = view.loupeBounds

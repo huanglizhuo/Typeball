@@ -3,7 +3,8 @@ import SQLite3
 
 /// A read-only projection of KenLM's ARPA triples (history, word, log10 probability)
 /// and backoff weights. SQLite pages the index on demand in the keyboard extension.
-final class EnglishLanguageModel {
+final class EnglishLanguageModel: @unchecked Sendable {
+    private let lock = NSLock()
     private var database: OpaquePointer?
     private var statements: [String: OpaquePointer] = [:]
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -14,14 +15,27 @@ final class EnglishLanguageModel {
     }
     init?(url: URL) {
         guard sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
-        sqlite3_exec(database, "PRAGMA cache_size=-512", nil, nil, nil)
+        sqlite3_exec(database, "PRAGMA cache_size=-128", nil, nil, nil)
     }
     deinit {
+        lock.lock()
         for statement in statements.values { sqlite3_finalize(statement) }
+        statements.removeAll()
         sqlite3_close(database)
+        database = nil
+        lock.unlock()
+    }
+
+    func shrinkMemory() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let database { sqlite3_db_release_memory(database) }
     }
 
     private func query<T>(_ sql: String, _ parameters: [String] = [], row: (OpaquePointer) -> T) -> [T] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let database else { return [] }
         if statements[sql] == nil {
             var handle: OpaquePointer?
             guard sqlite3_prepare_v2(database, sql, -1, &handle, nil) == SQLITE_OK else { return [] }

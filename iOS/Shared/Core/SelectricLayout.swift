@@ -48,8 +48,14 @@ struct SelectricLayout: Equatable {
 
     /// 390 × 38 设计坐标。机身贴图、开口遮罩、阴影和候选内容共用同一个纸条位置。
     static let artworkCandidatePaper = CGRect(x: 12.7, y: 4.5, width: 364.6, height: 29)
-    static let raisedCandidatePaper = CGRect(x: 12.7, y: 1, width: 364.6, height: 33)
-    static func candidatePaper(raised: Bool) -> CGRect { raised ? raisedCandidatePaper : artworkCandidatePaper }
+
+    static func candidatePaper(barHeight: CGFloat, dockedPhonePortrait: Bool) -> CGRect {
+        guard dockedPhonePortrait, barHeight > 0 else { return artworkCandidatePaper }
+        // 宿主在扩展上方画的留白会变。纸条居中，在扩展内至少留 4.5 pt，极矮时给纸条保留栏高的三分之二。
+        let clearance = min(4.5, barHeight / 6)
+        let inset = max(0, clearance * 38 / barHeight - artworkCandidatePaper.minY)
+        return artworkCandidatePaper.insetBy(dx: 0, dy: inset)
+    }
 
     /// R29：手指越过 ⌫ 左沿容差线（键左沿再往左 8 pt）多少，选中几个词。没越过是 0。
     static func wordDeleteCount(past distance: CGFloat) -> Int {

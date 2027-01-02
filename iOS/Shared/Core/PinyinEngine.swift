@@ -46,8 +46,23 @@ final class PinyinEngine {
     }
 
     private(set) var state = State()
-    /// R44 后续词表，随引擎在后台打开；缺了就不联想。
-    var nextTable: EnglishLanguageModel?
+    private let nextTableURL: URL
+    private var nextTableLoaded = false
+    private var _nextTable: EnglishLanguageModel?
+    /// R44 后续词表，首次读取时按需打开；缺了就不联想。测试可直接赋值或置 nil。
+    var nextTable: EnglishLanguageModel? {
+        get {
+            if !nextTableLoaded {
+                nextTableLoaded = true
+                _nextTable = EnglishLanguageModel(url: nextTableURL)
+            }
+            return _nextTable
+        }
+        set {
+            nextTableLoaded = true
+            _nextTable = newValue
+        }
+    }
     private(set) var learns = true
     private(set) var fuzzy: Set<FuzzyPinyin> = []
     /// R69 九宫格：打的是数字，所示的是对回去的字母。
@@ -75,7 +90,7 @@ final class PinyinEngine {
         guard let api = rime_get_api()?.pointee else { return nil }
         self.api = api
         self.userDirectory = userDirectory
-        nextTable = EnglishLanguageModel(url: dataDirectory.appendingPathComponent("next.sqlite"))
+        self.nextTableURL = dataDirectory.appendingPathComponent("next.sqlite")
         do {
             try FileManager.default.createDirectory(at: userDirectory, withIntermediateDirectories: true)
         } catch { return nil }
@@ -114,12 +129,21 @@ final class PinyinEngine {
 
     /// 释放会话与用户词典的文件锁；组合与 state 保留，下次用到时自动重开。
     func close() {
+        _nextTable?.shrinkMemory()
         guard session != 0 else { return }
         suspended = rawInput
         _ = api.destroy_session?(session)
         session = 0
+        api.cleanup_stale_sessions?()
         released?.signal()
         released = nil
+    }
+
+    /// 内存告急：关闭空闲会话、清理过期会话并释放已打开的 next.sqlite 页缓存。
+    func shrinkMemory() {
+        if !isComposing { close() }
+        api.cleanup_stale_sessions?()
+        _nextTable?.shrinkMemory()
     }
 
     // ponytail: 重开约 30 ms、进程内首次约 90 ms（模拟器实测），都落在按键上；若能感觉到，改在 keyboardWillAppear 里预开。

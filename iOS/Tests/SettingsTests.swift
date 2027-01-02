@@ -291,7 +291,7 @@ final class SettingsTests: XCTestCase {
             }
             let labels = toggles.map { $0.accessibilityLabel ?? "" }
             XCTAssertTrue(labels.contains("自动纠错"))
-            XCTAssertTrue(labels.contains("候选动画"))
+            XCTAssertFalse(labels.contains("候选动画"))
             // 设置页用系统色：开关与分段控件都不带自定义颜色。
             for toggle in toggles { XCTAssertNil(toggle.onTintColor, toggle.accessibilityLabel ?? "") }
             XCTAssertEqual(selectors.count, 3, "语言、外观、中文键盘三组分段控件")
@@ -311,13 +311,6 @@ final class SettingsTests: XCTestCase {
             } else {
                 XCTAssertTrue(contains(view.calibration, in: view.tableView(table, cellForRowAt: IndexPath(row: 0, section: 0))), "校准时该行在最前")
             }
-            var modes: [Bool] = []
-            view.actions.onMode = { modes.append($0) }
-            let animation = try XCTUnwrap(toggles.first { $0.accessibilityLabel == "候选动画" })
-            let next = !animation.isOn
-            animation.isOn = next
-            animation.sendActions(for: .valueChanged)
-            XCTAssertEqual(modes, [next])
         }
     }
 
