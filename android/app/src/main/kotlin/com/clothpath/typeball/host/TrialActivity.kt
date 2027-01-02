@@ -93,9 +93,11 @@ class TrialActivity : WorkbenchActivity() {
         editor = TrialTextView(this)
         editor.id = View.generateViewId()
         paper = TrialPaperView(this, editor)
+        paper.onFillSample = { fillSampleManuscript() }
         toolbar = TrialToolbar(this)
         toolbar.setNavigationOnClickListener { finish() }
         toolbar.play.setOnClickListener { togglePlayback() }
+        toolbar.share.setOnClickListener { shareManuscript() }
         toolbar.more.setOnClickListener { showOptions() }
         undoClearButton = makeUndoButton()
 
@@ -324,6 +326,9 @@ class TrialActivity : WorkbenchActivity() {
             TrialToolbar.Item(getString(if (wantsMechanical) R.string.system_keyboard else R.string.typewriter_keyboard), R.drawable.ic_globe, idle) {
                 if (wantsMechanical) useSystemKeyboard() else returnToMechanicalKeyboard()
             },
+            TrialToolbar.Item(getString(R.string.gestures_title), R.drawable.ic_keyboard, enabled = true) {
+                startActivity(Intent(this, GestureGuideActivity::class.java).putExtra(GestureGuideActivity.EXTRA_FROM_TRIAL, true))
+            },
             TrialToolbar.Item(getString(R.string.share_sheet), R.drawable.ic_square_and_arrow_up, idle && editor.text.isNotEmpty()) { shareManuscript() },
             TrialToolbar.Item(getString(R.string.clear_text), R.drawable.ic_trash, editor.text.isNotEmpty(), destructive = true) { clearManuscript() },
         )
@@ -385,10 +390,24 @@ class TrialActivity : WorkbenchActivity() {
 
     // MARK: Document
 
+    private fun fillSampleManuscript() {
+        if (playback != null) return
+        val sample = if (controller.language == InputLanguage.CHINESE) {
+            getString(R.string.trial_sample_chinese)
+        } else {
+            getString(R.string.trial_sample_english)
+        }
+        controller.keyboardWillDisappear(keepPinyin = false)
+        paper.loadDraft(sample, sample.length, 0)
+        controller.textDidChange()
+        documentChanged()
+    }
+
     private fun updateDocumentActions() {
         val hasText = editor.text.isNotEmpty()
         ViewCompat.setStateDescription(editor, if (hasText || paper.pinyinActive) null else getString(R.string.trial_hint))
         toolbar.setPlayEnabled(hasText)
+        toolbar.setShareEnabled(hasText && playback == null)
     }
 
     private fun documentChanged() {
@@ -478,6 +497,7 @@ class TrialActivity : WorkbenchActivity() {
         container.setRows(KeyboardLayout.rows(replayPage, replayShift, replayLanguage))
         container.setShiftState(replayShift)
         toolbar.setReplayButton(playing = true)
+        toolbar.setShareEnabled(false)
         val rewind = if (reduceMotion) 0.0 else 0.52
         paper.rewind(rewind)
         replay(manuscript.graphemes(), 0, SystemClock.uptimeMillis() + (rewind * 1000).toLong(), ++generation)
@@ -554,6 +574,7 @@ class TrialActivity : WorkbenchActivity() {
         editor.setSelection(selection.first.coerceIn(0, editor.text.length), selection.last.coerceIn(0, editor.text.length))
         paper.restore()
         toolbar.setReplayButton(playing = false)
+        updateDocumentActions()
     }
 
     /** UIKit's keyboard layout guide: toolbar, paper down to the keyboard, keyboard. */

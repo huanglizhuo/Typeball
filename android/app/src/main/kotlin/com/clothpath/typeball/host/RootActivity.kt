@@ -77,6 +77,12 @@ class RootActivity : WorkbenchActivity() {
         }
         val sheet = column(caption, preview, art, gap = 16).apply {
             setPadding(dp(22), dp(22), dp(22), dp(22))
+            isClickable = true
+            isFocusable = true
+            tag = "home.sheet"
+            val ripple = TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
+            foreground = getDrawable(ripple.resourceId)
+            setOnClickListener { open("TrialActivity") }
         }
 
         val start = keyButton(getString(R.string.home_start), R.drawable.ic_arrow_right)
@@ -144,7 +150,13 @@ class RootActivity : WorkbenchActivity() {
         row.addView(guideArrow, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(8) })
         row.isFocusable = true
         row.tag = "home.guide"
-        row.setOnClickListener { open("GuideActivity") }
+        row.setOnClickListener {
+            if (KeyboardStatus.of(this) == KeyboardStatus.ENABLED) {
+                getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+            } else {
+                open("GuideActivity")
+            }
+        }
         return row
     }
 
@@ -191,7 +203,7 @@ class RootActivity : WorkbenchActivity() {
 
     private fun refreshStatus() {
         val status = KeyboardStatus.of(this)
-        val prominent = status == KeyboardStatus.DISABLED
+        val prominent = status != KeyboardStatus.SELECTED
         guideDetail.setText(
             when (status) {
                 KeyboardStatus.DISABLED -> R.string.status_disabled

@@ -150,14 +150,20 @@ class TrialPageTest {
     fun offersSharingOnlyWithTextAndOutsideReplay() {
         val page = open()
         fun TrialActivity.share() = options().single { it.title == "分享稿纸" }
-        page.on { assertFalse(share().enabled) }
+        page.on {
+            assertFalse(share().enabled)
+            assertFalse(toolbar.share.isEnabled)
+        }
         page.on { paper.loadDraft("中文 text", 0, 0) }
         page.on {
             assertTrue(share().enabled)
+            assertTrue(toolbar.share.isEnabled)
             togglePlayback()
             assertFalse(share().enabled)
+            assertFalse(toolbar.share.isEnabled)
             togglePlayback()
             assertTrue(share().enabled)
+            assertTrue(toolbar.share.isEnabled)
         }
     }
 

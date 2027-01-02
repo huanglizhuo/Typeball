@@ -40,6 +40,7 @@ final class SettingsViewController: UIViewController {
         controls.actions.onLearnsWords = { [weak self] in self?.settings.learnsWords = $0 }
         controls.actions.onFuzzy = { [weak self] in self?.settings.fuzzyPinyin = $0 }
         controls.actions.onNineKey = { [weak self] in self?.settings.nineKey = $0 }
+        controls.actions.onOpenGestures = { [weak self] in self?.navigationController?.pushViewController(GestureGuideViewController(), animated: true) }
         controls.actions.onOpenPrivacy = { [weak self] in self?.navigationController?.pushViewController(SettingsDetailViewController(kind: .privacy), animated: true) }
         controls.actions.onOpenAbout = { [weak self] in self?.navigationController?.pushViewController(SettingsDetailViewController(kind: .about), animated: true) }
         controls.actions.onClearWords = { [weak self] done in

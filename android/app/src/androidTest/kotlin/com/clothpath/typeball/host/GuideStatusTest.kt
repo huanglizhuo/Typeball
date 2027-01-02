@@ -29,6 +29,10 @@ class GuideStatusTest {
             listOf(StepPhase.DONE, StepPhase.DONE, StepPhase.CURRENT),
             guidePhases(KeyboardStatus.SELECTED),
         )
+        assertEquals(
+            listOf(StepPhase.DONE, StepPhase.DONE, StepPhase.DONE),
+            guidePhases(KeyboardStatus.SELECTED, practiceSucceeded = true),
+        )
 
         ActivityScenario.launch(GuideActivity::class.java).use { page ->
             page.onActivity { activity ->
@@ -41,15 +45,25 @@ class GuideStatusTest {
                     KeyboardStatus.ENABLED to Triple(1, 1, 1),
                     KeyboardStatus.SELECTED to Triple(2, 1, 0),
                 )
+                val expectedBottomText = mapOf(
+                    KeyboardStatus.DISABLED to R.string.guide_open_settings,
+                    KeyboardStatus.ENABLED to R.string.guide_select_typeball,
+                    KeyboardStatus.SELECTED to R.string.guide_step3_title,
+                )
                 for ((status, counts) in expected) {
-                    activity.render(status)
+                    activity.render(status, succeeded = false)
                     val states = stateDescriptions(root).filter { it in listOf(complete, current, todo) }
                     assertEquals(listOf(complete, current, todo).map { label -> states.count { it == label } }, listOf(counts.first, counts.second, counts.third))
                     val expectedChoose = if (status == KeyboardStatus.ENABLED) View.VISIBLE else View.GONE
                     assertEquals(expectedChoose, root.findViewWithTag<View>("guide.choose").visibility)
                     assertEquals(View.VISIBLE, root.findViewWithTag<View>("guide.openSettings").visibility)
-                    assertEquals(View.VISIBLE, root.findViewWithTag<View>("guide.practice").visibility)
+                    val practice = root.findViewWithTag<TextView>("guide.practice")
+                    assertEquals(View.VISIBLE, practice.visibility)
+                    assertEquals(activity.getString(expectedBottomText.getValue(status)), practice.text.toString())
                 }
+                activity.render(KeyboardStatus.SELECTED, succeeded = true)
+                val doneStates = stateDescriptions(root).filter { it in listOf(complete, current, todo) }
+                assertEquals(listOf(3, 0, 0), listOf(complete, current, todo).map { label -> doneStates.count { it == label } })
                 assertTrue(root.findViewWithTag<View>("guide.practice.field") is TextView)
             }
         }

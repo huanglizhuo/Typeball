@@ -15,9 +15,10 @@ import android.widget.TextView
 import android.widget.Toolbar
 import com.clothpath.typeball.R
 
-/** The bar of the trial page: back, "试打" over the app name, replay and more. */
+/** The bar of the trial page: back, "试打" over the app name, replay, share and more. */
 class TrialToolbar(context: Context) : Toolbar(context) {
     val play = Button(context, null, android.R.attr.borderlessButtonStyle)
+    val share = ImageButton(context, null, android.R.attr.borderlessButtonStyle)
     val more = ImageButton(context, null, android.R.attr.borderlessButtonStyle)
 
     /** 横屏单行紧凑栏：只留标题，给稿纸让出高度。 */
@@ -51,6 +52,9 @@ class TrialToolbar(context: Context) : Toolbar(context) {
 
         more.setImageResource(R.drawable.ic_ellipsis)
         more.contentDescription = context.getString(R.string.more)
+        share.setImageResource(R.drawable.ic_square_and_arrow_up)
+        share.contentDescription = context.getString(R.string.share_sheet)
+        share.tag = "trial.share"
         play.isAllCaps = false
         play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         play.minWidth = context.dp(48)
@@ -58,8 +62,10 @@ class TrialToolbar(context: Context) : Toolbar(context) {
         play.setPadding(context.dp(6), 0, context.dp(6), 0)
         // At the end of a bar, the first child added is the outermost.
         addView(more, LayoutParams(context.dp(48), context.dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(share, LayoutParams(context.dp(48), context.dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
         addView(play, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
         setReplayButton(playing = false)
+        setShareEnabled(enabled = false)
         restyle()
     }
 
@@ -70,6 +76,7 @@ class TrialToolbar(context: Context) : Toolbar(context) {
         setSubtitleTextColor(WorkbenchStyle.Trial.model(context))
         navigationIcon?.setTint(title)
         more.imageTintList = ColorStateList.valueOf(title)
+        share.imageTintList = ColorStateList.valueOf(title)
         play.setTextColor(title)
         play.compoundDrawableTintList = ColorStateList.valueOf(title)
     }
@@ -83,6 +90,11 @@ class TrialToolbar(context: Context) : Toolbar(context) {
     fun setPlayEnabled(enabled: Boolean) {
         play.isEnabled = enabled
         play.alpha = if (enabled) 1f else 0.3f
+    }
+
+    fun setShareEnabled(enabled: Boolean) {
+        share.isEnabled = enabled
+        share.alpha = if (enabled) 1f else 0.3f
     }
 
     class Item(val title: String, val icon: Int, val enabled: Boolean, val destructive: Boolean = false, val action: () -> Unit)

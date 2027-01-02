@@ -107,6 +107,8 @@ class TypingSession(
     private var readingsShown: List<String>? = null
     private var undoExpiry: Cancellable? = null
     private var switchHintExpiry: Cancellable? = null
+    private val deleteTapTimes = ArrayDeque<Double>()
+    private var pendingWordDeleteHint = false
     private var contact: Pair<String, String?>? = null
     private val wordContacts = HashMap<Int, String>()
     private var contactContext: String? = null
@@ -381,8 +383,10 @@ class TypingSession(
             return
         }
         finishPendingCompletion()
+        if (keyID != FunctionKeyID.delete) deleteTapTimes.clear()
         val change = pendingCorrection
         if (keyID == FunctionKeyID.delete && held.isEmpty() && change != null && matches(change)) {
+            deleteTapTimes.clear()
             willPerformKey?.invoke(keyID)
             restore(change)
             didPerformKey?.invoke()
@@ -475,6 +479,9 @@ class TypingSession(
         // R33：按下前就知道没有东西可删，球不动。
         if (!isReplaying && keyID == FunctionKeyID.delete && event.deleteCount > 0 && typed != "") {
             container?.keyboardView?.backspace(proxy?.contextBefore)
+            recordBodyDeleteTap()
+        } else if (keyID == FunctionKeyID.delete) {
+            deleteTapTimes.clear()
         }
         val new = if (tapped != null && tapped.first == keyID) proxy?.contextBefore else null
         val prefix = CandidateEngine.currentWord(new)
@@ -809,8 +816,19 @@ class TypingSession(
 
     /** R33.5：球对准组合里剩下的最后一个字母；组合删空后回到正文。 */
     private fun deleteComposed(pinyin: PinyinEngine) {
+        deleteTapTimes.clear()
         composed(pinyin) { pinyin.deleteBackward() }
         container?.keyboardView?.backspace(pinyin.letters.trimEnd('\'').ifEmpty { proxy?.contextBefore })
+    }
+
+    private fun recordBodyDeleteTap() {
+        if (traits.isPassword || settings.wordDeleteHintSeen) return
+        val now = scheduler.now()
+        while (deleteTapTimes.isNotEmpty() && now - deleteTapTimes.first() > WORD_DELETE_HINT_WINDOW) {
+            deleteTapTimes.removeFirst()
+        }
+        deleteTapTimes.addLast(now)
+        if (deleteTapTimes.size >= WORD_DELETE_HINT_TAPS) pendingWordDeleteHint = true
     }
 
     /** 空格取首选：可能是英文词（R31.4）。 */
@@ -1043,6 +1061,7 @@ class TypingSession(
 
     /** 长按退格连删（onDeleteRepeat）：按住满 1 秒起按词删除。 */
     fun handleDeleteRepeat() {
+        deleteTapTimes.clear()
         val now = scheduler.now()
         deleteRepeat(heldFor = now - (deleteDownAt ?: now.also { deleteDownAt = it }))
     }
@@ -1084,6 +1103,10 @@ class TypingSession(
     private fun slideDelete(words: Int) {
         val proxy = proxy ?: return
         typed()
+        if (words > 0) {
+            settings.wordDeleteHintSeen = true
+            deleteTapTimes.clear()
+        }
         val slide = slide ?: run {
             finishPendingCompletion()
             clearUndo()
@@ -1453,10 +1476,24 @@ class TypingSession(
 
     private fun refreshCandidates() {
         KeyboardPerfTrace.measure(KeyboardPerfSpan.CANDIDATES_REFRESH) { refreshCandidatesBody() }
-        if (host == Host.IN_APP_DEMO && !isReplaying && !traits.isPassword && !settings.ballHintSeen &&
+        var showedHint = false
+        if (pendingWordDeleteHint) {
+            pendingWordDeleteHint = false
+            if (!isReplaying && !traits.isPassword && !settings.wordDeleteHintSeen &&
+                container?.showWordDeleteHint() == true
+            ) {
+                settings.wordDeleteHintSeen = true
+                deleteTapTimes.clear()
+                switchHintExpiry?.cancel()
+                switchHintExpiry = scheduler.schedule(3.0) { hideSwitchHint() }
+                showedHint = true
+            }
+        }
+        if (!showedHint && host == Host.IN_APP_DEMO && !isReplaying && !traits.isPassword && !settings.ballHintSeen &&
             !proxy?.contextBefore.isNullOrEmpty() && container?.showBallHint() == true
         ) {
             settings.ballHintSeen = true
+            switchHintExpiry?.cancel()
             switchHintExpiry = scheduler.schedule(3.0) { hideSwitchHint() }
         }
     }
@@ -1788,6 +1825,8 @@ class TypingSession(
         isDismissed = true
         digitMark = null
         held.clear()
+        deleteTapTimes.clear()
+        pendingWordDeleteHint = false
         audioActive = false
         hideSwitchHint()
         holdShift(false)
@@ -1912,5 +1951,7 @@ class TypingSession(
 
     private companion object {
         val closingPunctuation = setOf(".", ",", "!", "?", ":", ";", "\n", ")", "]")
+        const val WORD_DELETE_HINT_TAPS = 5
+        const val WORD_DELETE_HINT_WINDOW = 4.0
     }
 }

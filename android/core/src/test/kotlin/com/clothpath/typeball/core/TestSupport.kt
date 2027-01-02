@@ -268,12 +268,21 @@ class FakeContainer : TypingContainer {
     override fun showCursorMode(active: Boolean) {}
     override var canHoldToSwitch = false
     var switchHint = false
+    var wordDeleteHint = false
+    var wordDeleteHintAttempts = 0
     override fun showSwitchHint(): Boolean {
         switchHint = items.isEmpty() && preedit.isEmpty() && status == null && undoTitle == null
         return switchHint
     }
+    override fun showWordDeleteHint(): Boolean {
+        wordDeleteHintAttempts++
+        val idle = items.isEmpty() && preedit.isEmpty() && status == null && undoTitle == null
+        if (idle) wordDeleteHint = true
+        return idle
+    }
     override fun hideSwitchHint() {
         switchHint = false
+        wordDeleteHint = false
     }
     override fun applyAppearance(settings: TypingSettings) {}
     override fun setSettingsPanel(visible: Boolean) {
@@ -302,6 +311,7 @@ class FakeSettings : TypingSettings {
     override var holdForSymbols = true
     override var numberHintsOnly = false
     override var ballHintSeen = false
+    override var wordDeleteHintSeen = false
     override fun reload() {}
 }
 

@@ -2802,7 +2802,7 @@
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "頓號，或分詞"
+      "value": "顿号，或分词"
      }
     }
    }
@@ -3654,6 +3654,535 @@
      "stringUnit": {
       "state": "translated",
       "value": "需开启完全访问，不联网"
+     }
+    }
+   }
+  },
+  "已收到「%@」，但尚未启用 Typeball，请先完成第 1 步。": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Got “%@”, but Typeball isn’t turned on yet. Finish step 1 first."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已收到「%@」，但尚未启用 Typeball，请先完成第 1 步。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已收到「%@」，但尚未启用 Typeball，请先完成第 1 步。"
+     }
+    }
+   }
+  },
+  "中": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "中"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "中"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "中"
+     }
+    }
+   }
+  },
+  "长按中/英键换输入法": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold 中/En to switch keyboards"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "长按中/英键换输入法"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "长按中/英键换输入法"
+     }
+    }
+   }
+  },
+  "开启剪贴板历史": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Turn on history"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启剪贴板历史"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启剪贴板历史"
+     }
+    }
+   }
+  },
+  "手势与技巧": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Gestures & tips"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "手势与技巧"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "手势与技巧"
+     }
+    }
+   }
+  },
+  "去试打台体验": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Try it on the desk"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "去试打台体验"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "去试打台体验"
+     }
+    }
+   }
+  },
+  "掌握这些打字机手势，输入和修改更顺手。": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Master these typewriter gestures for faster typing and editing."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "掌握这些打字机手势，输入和修改更顺手。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "掌握这些打字机手势，输入和修改更顺手。"
+     }
+    }
+   }
+  },
+  "移动光标": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Move the cursor"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "移动光标"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "移动光标"
+     }
+    }
+   }
+  },
+  "拖动字球或长按空格，左右滑动即可精确移动光标。": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Drag the typeball or hold Space, then slide left or right to place the cursor."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "拖动字球或长按空格，左右滑动即可精确移动光标。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "拖动字球或长按空格，左右滑动即可精确移动光标。"
+     }
+    }
+   }
+  },
+  "双击字球擦除": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Double-tap ball to erase"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "双击字球擦除"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "双击字球擦除"
+     }
+    }
+   }
+  },
+  "双击字球进入擦除模式：左滑删字、右滑放回、停在两端加速。": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Double-tap the typeball to enter erase mode: slide left to delete, right to put back, and hold at either end to speed up."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "双击字球进入擦除模式：左滑删字、右滑放回、停在两端加速。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "双击字球进入擦除模式：左滑删字、右滑放回、停在两端加速。"
+     }
+    }
+   }
+  },
+  "按词删除": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete by word"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按词删除"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按词删除"
+     }
+    }
+   }
+  },
+  "在 ⌫ 上左滑按词选中并删除，右滑回退取消。": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Slide left on ⌫ to select and delete words; slide right to undo selection."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在 ⌫ 上左滑按词选中并删除，右滑回退取消。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在 ⌫ 上左滑按词选中并删除，右滑回退取消。"
+     }
+    }
+   }
+  },
+  "长按输入数字与符号": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold for numbers & symbols"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "长按输入数字与符号"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "长按输入数字与符号"
+     }
+    }
+   }
+  },
+  "长按字母键，可直接输入右上角的数字或常用符号。": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold a letter key to type the number or symbol shown in its top-right corner."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "长按字母键，可直接输入右上角的数字或常用符号。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "长按字母键，可直接输入右上角的数字或常用符号。"
+     }
+    }
+   }
+  },
+  "在 ⌫ 上左滑可按词删除": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Slide left on ⌫ to delete by word"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在 ⌫ 上左滑可按词删除"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在 ⌫ 上左滑可按词删除"
+     }
+    }
+   }
+  },
+  "震动": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Haptics"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "震动"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "震动"
+     }
+    }
+   }
+  },
+  "需完全访问": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Needs Full Access"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "需完全访问"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "需完全访问"
+     }
+    }
+   }
+  },
+  "未开启": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Off"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未开启"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未开启"
+     }
+    }
+   }
+  },
+  "填入示例试试重播": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fill a sample to try replay"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "填入示例试试重播"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "填入示例试试重播"
+     }
+    }
+   }
+  },
+  "你好，世界。\n打字机装在口袋里。": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hello, world.\nA typewriter in my pocket."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你好，世界。\n打字机装在口袋里。"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "你好，世界。\n打字机装在口袋里。"
+     }
+    }
+   }
+  },
+  "分享": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Share"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "分享"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "分享"
+     }
+    }
+   }
+  },
+  "开启完全访问以启用击键声": {
+   "extractionState": "manual",
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Turn on Full Access for key sounds"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启完全访问以启用击键声"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启完全访问以启用击键声"
      }
     }
    }

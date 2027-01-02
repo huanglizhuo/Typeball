@@ -50,6 +50,11 @@ class SettingsPanelTest {
                 }
                 assertEquals(1, headers.size)
                 assertTrue(shown(headers.first()))
+                assertTrue(keyboardPanel.findViewWithTag<View>("quick.clipboard") != null)
+                assertTrue(trialPanel.findViewWithTag<View>("quick.clipboard") == null)
+                assertTrue(trialPanel.findViewWithTag<View>("quick.sound") != null)
+                val appPanel = MachineSettingsView(context, inApp = true)
+                assertTrue(appPanel.findViewWithTag<View>("quick.sound") == null)
 
                 val clear = views(trialPanel).filterIsInstance<Button>()
                     .single { it.contentDescription?.toString() == context.getString(R.string.clear_learned) }

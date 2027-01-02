@@ -30,6 +30,7 @@ public struct KeyboardSettings {
     public static let loupeEnabledKey = "clothtype.loupeEnabled"
     public static let holdForSymbolsKey = "clothtype.holdForSymbols"
     static let hadFullAccessKey = "clothtype.keyboardHadFullAccess"
+    static let lastKeyboardUsedAtKey = "clothtype.keyboardLastUsedAt"
 
     /// 实际使用的 suite；nil 表示本地模式（standard）。
     public let suiteName: String?
@@ -100,6 +101,12 @@ public struct KeyboardSettings {
     public var ballHintSeen: Bool {
         get { flag("clothtype.ballHintSeen") ?? false }
         nonmutating set { write(newValue, "clothtype.ballHintSeen") }
+    }
+
+    /// 连续退格删除正文时提示一次“在 ⌫ 上左滑可按词删除”。
+    var wordDeleteHintSeen: Bool {
+        get { flag("clothtype.wordDeleteHintSeen") ?? false }
+        nonmutating set { write(newValue, "clothtype.wordDeleteHintSeen") }
     }
 
     /// 没存过是默认全开；存了空串是用户全关了，不能当成没设置。
@@ -184,6 +191,12 @@ public struct KeyboardSettings {
     var switchHintCount: Int {
         get { local.integer(forKey: "clothtype.switchHintCount") }
         set { local.set(newValue, forKey: "clothtype.switchHintCount") }
+    }
+
+    /// 未开启完全访问时的击键声温和提示次数（最多 2 次，仅存本地）。
+    var fullAccessHintCount: Int {
+        get { local.integer(forKey: "clothtype.fullAccessHintCount") }
+        set { local.set(newValue, forKey: "clothtype.fullAccessHintCount") }
     }
 
     /// 本进程刚清除了自己的词典。`writable` 表示能否写共享存储；能写才记下时间通知另一侧。
@@ -281,9 +294,24 @@ public struct KeyboardSettings {
     /// 扩展是否带「完全访问」出现过。没有完全访问写不进 App Group，所以 App 只能知道"开过"。
     public var keyboardHadFullAccess: Bool { shared?.bool(forKey: Self.hadFullAccessKey) ?? false }
 
+    /// 扩展最近一次被使用的时间戳（仅在可写共享容器时更新）。
+    public var lastKeyboardUsedAt: TimeInterval? {
+        shared?.object(forKey: Self.lastKeyboardUsedAtKey) as? TimeInterval
+    }
+
     /// 只在值变化时写。
     public func recordFullAccess() {
         if !keyboardHadFullAccess { shared?.set(true, forKey: Self.hadFullAccessKey) }
+    }
+
+    /// 节流记录扩展使用时间（仅共享容器可写时生效）。
+    public func recordKeyboardUsed(now: TimeInterval = Date().timeIntervalSince1970, minInterval: TimeInterval = 5) {
+        guard let shared else { return }
+        if let previous = shared.object(forKey: Self.lastKeyboardUsedAtKey) as? TimeInterval,
+           now - previous < minInterval {
+            return
+        }
+        shared.set(now, forKey: Self.lastKeyboardUsedAtKey)
     }
 
     /// 首页是否提示开启「完全访问」。没有共享存储时提示永远消不掉，所以不显示。

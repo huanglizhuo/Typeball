@@ -166,7 +166,7 @@ final class CandidateBarView: UIView {
         updateVisibility()
         return true
     }
-    func showSwitchHint() -> Bool { showHint(String(localized: "长按地球键换输入法")) }
+    func showSwitchHint() -> Bool { showHint(String(localized: "长按中/英键换输入法")) }
     func showBallHint() -> Bool { showHint(String(localized: "左右拖动字球，也能移动光标")) }
     func hideSwitchHint() {
         guard hinting else { return }
@@ -865,6 +865,7 @@ public final class TypistKeyboardContainerView: UIView {
     var onClipboardPin: ((Bool, String) -> Void)?
     var onClipboardDelete: ((String) -> Void)?
     var onClipboardClearAll: (() -> Void)?
+    var onEnableClipboardHistory: (() -> Void)?
     /// 剪贴板列表：首次打开或被读取时才创建，冷启动不分配 UITableView。
     private var _clipboard: ClipboardListView?
     var clipboard: ClipboardListView {
@@ -875,6 +876,7 @@ public final class TypistKeyboardContainerView: UIView {
         list.onPin = { [weak self] in self?.onClipboardPin?($0, $1) }
         list.onDelete = { [weak self] in self?.onClipboardDelete?($0) }
         list.onClearAll = { [weak self] in self?.onClipboardClearAll?() }
+        list.onEnableHistory = { [weak self] in self?.onEnableClipboardHistory?() }
         list.close.addAction(UIAction { [weak self] _ in self?.setClipboard(visible: false) }, for: .touchUpInside)
         insertSubview(list, belowSubview: candidateBar)
         _clipboard = list
@@ -1156,6 +1158,7 @@ public final class TypistKeyboardContainerView: UIView {
 #if DEBUG
             controls.showsCalibration = canCalibrate?() == true
 #endif
+            controls.setSoundRestricted(fullAccess == false)
             controls.setSoundNote(fullAccess == false
                 ? String(localized: "想听击键声，需要在系统设置里为本键盘开启「完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。") : nil)
             if let preferences { controls.display(preferences) }

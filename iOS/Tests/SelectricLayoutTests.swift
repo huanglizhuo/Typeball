@@ -1188,11 +1188,16 @@ final class BottomRowTests: XCTestCase {
         XCTAssertEqual(spaceName, "中文")
     }
 
-    func testLanguageKeyShowsTheGlobeIcon() {
+    func testLanguageKeyShowsTargetLanguageInscriptionWithoutGlobeIcon() {
         let cap = caps[SelectricLayout.Keybed.globe]
-        XCTAssertNil(label(SelectricLayout.Keybed.globe).text)
-        XCTAssertNotNil(views(UIImageView.self, in: cap).compactMap(\.image).first { $0.isSymbolImage })
+        XCTAssertEqual(label(SelectricLayout.Keybed.globe).text, "En")
+        XCTAssertNil(views(UIImageView.self, in: cap).compactMap(\.image).first { $0.isSymbolImage })
         XCTAssertEqual(elements("language").first?.accessibilityValue, "中文")
+        controller.handleKey(FunctionKeyID.language)
+        container.layoutIfNeeded()
+        XCTAssertEqual(label(SelectricLayout.Keybed.globe).text, "中")
+        XCTAssertNil(views(UIImageView.self, in: cap).compactMap(\.image).first { $0.isSymbolImage })
+        XCTAssertEqual(elements("language").first?.accessibilityValue, "英文")
         XCTAssertTrue(elements("nextKeyboard").isEmpty)
         XCTAssertTrue(keyboard.inputModeButton.isHidden)
     }

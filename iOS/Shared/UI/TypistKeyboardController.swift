@@ -97,6 +97,7 @@ public final class TypistKeyboardController: NSObject {
     private var pinyinNeighbors: [Character?] = []
     private var undoExpiry: Timer?
     private var switchHintExpiry: Timer?
+    private var recentDeleteTaps: [TimeInterval] = []
     private var lettersTyped = 0
     private var contact: (key: String, neighbor: String?)?
     private var wordContacts: [Int: String] = [:]
@@ -358,6 +359,11 @@ public final class TypistKeyboardController: NSObject {
         }
         container.onClipboardDelete = { [weak self] text in self?.updateClipboard { $0.delete(text, now: $1) } }
         container.onClipboardClearAll = { [weak self] in self?.updateClipboard { history, _ in history.clear(); return [] } }
+        container.onEnableClipboardHistory = { [weak self] in
+            guard let self else { return }
+            self.setClipboardHistory(true)
+            self.updateClipboard { $0.items(now: $1, offAt: self.settings.clipboardHistoryOffAt) }
+        }
         container.onSettingsTap = { [weak self] in self?.toggleSettingsPanel() }
         container.actions.onTheme = { [weak self] theme in
             guard let self else { return }
@@ -423,9 +429,11 @@ public final class TypistKeyboardController: NSObject {
         }
         // R69.4 “重输”不碰正文：走在撤销和补字前面，没有拼音时什么也不做。
         if keyID == FunctionKeyID.clear {
+            recentDeleteTaps.removeAll()
             clearComposing()
             return
         }
+        if keyID != FunctionKeyID.delete { recentDeleteTaps.removeAll() }
         finishPendingCompletion()
         // R32.1 开始打字就收起粘贴按钮。
         if ![FunctionKeyID.shift, FunctionKeyID.numbers, FunctionKeyID.letters, FunctionKeyID.symbols,
@@ -460,9 +468,13 @@ public final class TypistKeyboardController: NSObject {
         if isLoadingPinyin, hold(event, keyID: keyID, neighbor: neighbor) { return }
         defer { rememberDigitMark(keyID: keyID) }
         if isChinese, handlePinyin(event, keyID: keyID, neighbor: neighbor) {
+            if keyID == FunctionKeyID.delete { recentDeleteTaps.removeAll() }
             return
         }
         inputDirectly(event, keyID: keyID, before: before, tapped: tapped)
+        if keyID == FunctionKeyID.delete, event.deleteCount > 0, before != "" {
+            recordDeleteTapForWordHint()
+        }
     }
 
     /// R69：九宫格的键。字母键的事件带组内第二个字母（词库没载入时球也转去它），进引擎的却是数字，
@@ -588,6 +600,7 @@ public final class TypistKeyboardController: NSObject {
 
     private func selectWords(_ wanted: Int) {
         if wordDeletion == nil {
+            recentDeleteTaps.removeAll()
             finishPendingCompletion()
             clearUndo()
             Self.savedComposition = nil
@@ -2129,6 +2142,36 @@ public final class TypistKeyboardController: NSObject {
         container?.candidateBar.hideSwitchHint()
     }
 
+    @discardableResult
+    private func recordDeleteTapForWordHint() -> Bool {
+        guard !settings.wordDeleteHintSeen, !isReplaying, proxy?.isSecureTextEntry != true else { return false }
+        let now = nowProvider()
+        recentDeleteTaps = recentDeleteTaps.filter { now - $0 <= 4.0 }
+        recentDeleteTaps.append(now)
+        guard recentDeleteTaps.count >= 5 else { return false }
+        guard container?.candidateBar.showHint(String(localized: "在 ⌫ 上左滑可按词删除")) == true else { return false }
+        settings.wordDeleteHintSeen = true
+        recentDeleteTaps.removeAll()
+        switchHintExpiry?.invalidate()
+        switchHintExpiry = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
+            self?.hideSwitchHint()
+        }
+        return true
+    }
+
+    @discardableResult
+    func offerFullAccessHint() -> Bool {
+        guard host == .keyboardExtension, settings.soundEnabled, fullAccessProvider?() == false,
+              settings.fullAccessHintCount < 2,
+              container?.candidateBar.showHint(String(localized: "开启完全访问以启用击键声")) == true else { return false }
+        settings.fullAccessHintCount += 1
+        switchHintExpiry?.invalidate()
+        switchHintExpiry = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
+            self?.hideSwitchHint()
+        }
+        return true
+    }
+
     private func restore(_ change: CandidateUndo) {
         dropCursorTrail()
         stopCompletion()
@@ -2272,6 +2315,7 @@ public final class TypistKeyboardController: NSObject {
         dropCursorTrail()
         container?.keyboardView.endErase()
         hideSwitchHint()
+        recentDeleteTaps.removeAll()
         endWordDelete(commit: false)
         clipboardTimer?.invalidate()
         clipboardTimer = nil
@@ -2346,6 +2390,7 @@ public final class TypistKeyboardController: NSObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         }
         startClipboard()
+        offerFullAccessHint()
         guard Self.savedComposition != nil else { return }
         attemptKeptCompositionRestore()
         // 扩展里宿主上下文有时在 viewWillAppear 之后才送达：在宽限期内补试几次。

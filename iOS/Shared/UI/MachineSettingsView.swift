@@ -31,6 +31,7 @@ final class SettingsActions {
     var onClearWords: ((@escaping (Bool) -> Void) -> Void)?
     var onClipboardHistory: ((Bool) -> Void)?
     var onOpenClipboard: (() -> Void)?
+    var onOpenGestures: (() -> Void)?
     var onOpenPrivacy: (() -> Void)?
     var onOpenAbout: (() -> Void)?
 }
@@ -38,7 +39,7 @@ final class SettingsActions {
 /// The app supplies its navigation bar. Inside an input view the toolbar stays
 /// pinned while the same preferences list scrolls, including in landscape.
 final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDelegate {
-    private enum GroupKind { case looks, input, feedback, clipboard, chinese, fuzzy, calibration, links }
+    private enum GroupKind { case quick, looks, input, feedback, clipboard, chinese, fuzzy, calibration, links }
     private struct Group {
         let kind: GroupKind
         let title: String?
@@ -50,7 +51,12 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     let actions: SettingsActions
     /// 只有键盘扩展里有剪贴板列表。
     var showsClipboard = false {
-        didSet { if oldValue != showsClipboard { list.reloadData() } }
+        didSet {
+            if oldValue != showsClipboard {
+                quickClipboard.isHidden = !showsClipboard
+                list.reloadData()
+            }
+        }
     }
     let openClipboard = UIButton(type: .system)
     let clipboardHistory = UISwitch()
@@ -83,9 +89,18 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     private let numberHintsOnly = UISwitch()
     private let soundNote = UILabel()
     private let autoSpaceNote = UILabel()
+    private lazy var gesturesRow = linkRow(String(localized: "手势与技巧"), identifier: "settings.gestures")
     private lazy var privacyRow = linkRow(String(localized: "隐私"), identifier: "settings.privacy")
     private lazy var aboutRow = linkRow(String(localized: "关于"), identifier: "settings.about")
     private lazy var calibrationCell = row(nil, calibration)
+    let quickSound = UIButton(type: .system)
+    let quickHaptics = UIButton(type: .system)
+    let quickLayout = UIButton(type: .system)
+    let quickClipboard = UIButton(type: .system)
+    let quickTheme = UIButton(type: .system)
+    private lazy var quickCell = makeQuickCell()
+    private var soundRestricted = false
+    private var currentTheme = KeyboardTheme.system
     private var groups: [Group] = []
     private var hint: String?
 
@@ -151,11 +166,21 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         if !inApp { list.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1)) }
 
         on(language) { $0.actions.onLanguage?($0.language.selectedSegmentIndex == 0 ? .chinese : .english) }
-        on(themes) { $0.actions.onTheme?(KeyboardTheme.allCases[$0.themes.selectedSegmentIndex]) }
+        on(themes) {
+            $0.currentTheme = KeyboardTheme.allCases[$0.themes.selectedSegmentIndex]
+            $0.updateQuickControls()
+            $0.actions.onTheme?($0.currentTheme)
+        }
         on(autoSpace) { $0.actions.onAutoSpace?($0.autoSpace.isOn) }
         on(autoCorrect) { $0.actions.onAutoCorrect?($0.autoCorrect.isOn) }
-        on(sound) { $0.actions.onSound?($0.sound.isOn) }
-        on(haptics) { $0.actions.onHaptics?($0.haptics.isOn) }
+        on(sound) {
+            $0.updateQuickControls()
+            $0.actions.onSound?($0.sound.isOn)
+        }
+        on(haptics) {
+            $0.updateQuickControls()
+            $0.actions.onHaptics?($0.haptics.isOn)
+        }
         on(keyPreview) { $0.actions.onKeyPreview?($0.keyPreview.isOn) }
         on(loupe) { $0.actions.onLoupe?($0.loupe.isOn) }
         on(holdForSymbols) {
@@ -165,7 +190,10 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         }
         on(numberHintsOnly) { $0.actions.onNumberHintsOnly?($0.numberHintsOnly.isOn) }
         on(learnsWords) { $0.actions.onLearnsWords?($0.learnsWords.isOn) }
-        on(chineseKeyboard) { $0.actions.onNineKey?($0.chineseKeyboard.selectedSegmentIndex == 1) }
+        on(chineseKeyboard) {
+            $0.updateQuickControls()
+            $0.actions.onNineKey?($0.chineseKeyboard.selectedSegmentIndex == 1)
+        }
         for toggle in fuzzy {
             on(toggle) { $0.actions.onFuzzy?(Set(zip(FuzzyPinyin.allCases, $0.fuzzy).filter { $0.1.isOn }.map(\.0))) }
         }
@@ -183,6 +211,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         soundNote.isHidden = true
         autoSpaceNote.text = String(localized: "只用于英文")
         clipboardNote.text = Self.clipboardExplanation
+        configureQuickControls()
         applyTypography()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -318,7 +347,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
                        row(nil, clearWords)]
         let fuzzyRows = zip(FuzzyPinyin.allCases, fuzzy).map { row($0.title, $1) }
         let calibrationGroup = Group(kind: .calibration, title: String(localized: "工作台"), rows: [calibrationCell])
-        let links = Group(kind: .links, title: nil, rows: [privacyRow, aboutRow])
+        let links = Group(kind: .links, title: nil, rows: [gesturesRow, privacyRow, aboutRow])
         groups = [Group(kind: .looks, title: nil, rows: looks),
                   Group(kind: .input, title: String(localized: "输入"), rows: input),
                   Group(kind: .feedback, title: String(localized: "反馈"), rows: feedback),
@@ -326,6 +355,172 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
                   Group(kind: .chinese, title: String(localized: "中文输入"), rows: chinese),
                   Group(kind: .fuzzy, title: String(localized: "模糊音"), rows: fuzzyRows),
                   calibrationGroup, links]
+        if !inApp {
+            groups.insert(Group(kind: .quick, title: nil, rows: [quickCell]), at: 0)
+        }
+    }
+
+    private func configureQuickControls() {
+        quickSound.accessibilityIdentifier = "settings.quick.sound"
+        quickHaptics.accessibilityIdentifier = "settings.quick.haptics"
+        quickLayout.accessibilityIdentifier = "settings.quick.layout"
+        quickClipboard.accessibilityIdentifier = "settings.quick.clipboard"
+        quickTheme.accessibilityIdentifier = "settings.quick.theme"
+
+        quickSound.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.sound.setOn(!self.sound.isOn, animated: true)
+            self.updateQuickControls()
+            self.actions.onSound?(self.sound.isOn)
+        }, for: .touchUpInside)
+        quickHaptics.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.haptics.setOn(!self.haptics.isOn, animated: true)
+            self.updateQuickControls()
+            self.actions.onHaptics?(self.haptics.isOn)
+        }, for: .touchUpInside)
+        quickLayout.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            let nextNineKey = self.chineseKeyboard.selectedSegmentIndex != 1
+            self.chineseKeyboard.selectedSegmentIndex = nextNineKey ? 1 : 0
+            self.updateQuickControls()
+            self.actions.onNineKey?(nextNineKey)
+        }, for: .touchUpInside)
+        quickClipboard.addAction(UIAction { [weak self] _ in
+            self?.actions.onOpenClipboard?()
+        }, for: .touchUpInside)
+        quickTheme.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            let all = KeyboardTheme.allCases
+            let index = all.firstIndex(of: self.currentTheme) ?? 0
+            let next = all[(index + 1) % all.count]
+            self.currentTheme = next
+            self.themes.selectedSegmentIndex = (index + 1) % all.count
+            self.updateQuickControls()
+            self.actions.onTheme?(next)
+        }, for: .touchUpInside)
+
+        quickHaptics.isHidden = UIDevice.current.userInterfaceIdiom == .pad
+        quickClipboard.isHidden = !showsClipboard
+        updateQuickControls()
+    }
+
+    private func makeQuickCell() -> UITableViewCell {
+        let cell = paperCell()
+        let buttons = [quickSound, quickHaptics, quickLayout, quickClipboard, quickTheme]
+        let stack = UIStackView(arrangedSubviews: buttons)
+        stack.axis = .horizontal
+        stack.spacing = 6
+        stack.distribution = .fillEqually
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -10),
+            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 10),
+            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -10),
+            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 56)
+        ])
+        return cell
+    }
+
+    private func styleQuickTile(_ button: UIButton, symbol: String, title: String, subtitle: String? = nil,
+                                active: Bool, warning: Bool = false, accessibilityValue: String? = nil) {
+        var config = UIButton.Configuration.filled()
+        config.cornerStyle = .medium
+        config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        config.imagePlacement = .top
+        config.imagePadding = 3
+        config.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 2, bottom: 7, trailing: 2)
+        if warning {
+            config.baseBackgroundColor = UIColor.systemOrange.withAlphaComponent(0.16)
+            config.baseForegroundColor = .systemOrange
+        } else if active {
+            config.baseBackgroundColor = UIColor.tintColor.withAlphaComponent(0.16)
+            config.baseForegroundColor = .tintColor
+        } else {
+            config.baseBackgroundColor = .tertiarySystemFill
+            config.baseForegroundColor = .secondaryLabel
+        }
+        var titleAttrs = AttributeContainer()
+        titleAttrs.font = .systemFont(ofSize: 11, weight: .semibold)
+        config.attributedTitle = AttributedString(title, attributes: titleAttrs)
+        if let subtitle {
+            var subAttrs = AttributeContainer()
+            subAttrs.font = .systemFont(ofSize: 9, weight: .medium)
+            config.attributedSubtitle = AttributedString(subtitle, attributes: subAttrs)
+            config.titleAlignment = .center
+        }
+        config.titleLineBreakMode = .byTruncatingTail
+        button.configuration = config
+        button.accessibilityLabel = title
+        button.accessibilityValue = accessibilityValue ?? subtitle
+        if active && !warning {
+            button.accessibilityTraits.insert(.selected)
+        } else {
+            button.accessibilityTraits.remove(.selected)
+        }
+    }
+
+    private func updateQuickControls() {
+        let soundOn = sound.isOn
+        let restrictedOn = soundRestricted && soundOn
+        styleQuickTile(
+            quickSound,
+            symbol: restrictedOn ? "speaker.slash" : (soundOn ? "speaker.wave.2.fill" : "speaker.slash"),
+            title: restrictedOn ? String(localized: "需完全访问") : String(localized: "按键音"),
+            active: soundOn && !restrictedOn,
+            warning: restrictedOn,
+            accessibilityValue: restrictedOn ? String(localized: "需完全访问") : (soundOn ? String(localized: "已开启") : String(localized: "未开启"))
+        )
+        let hapticsOn = haptics.isOn
+        styleQuickTile(
+            quickHaptics,
+            symbol: hapticsOn ? "iphone.radiowaves.left.and.right" : "iphone",
+            title: String(localized: "震动"),
+            active: hapticsOn,
+            accessibilityValue: hapticsOn ? String(localized: "已开启") : String(localized: "未开启")
+        )
+        let nineKey = chineseKeyboard.selectedSegmentIndex == 1
+        styleQuickTile(
+            quickLayout,
+            symbol: nineKey ? "square.grid.3x3" : "keyboard",
+            title: nineKey ? String(localized: "九宫格") : String(localized: "全键盘"),
+            active: nineKey,
+            accessibilityValue: nineKey ? String(localized: "九宫格") : String(localized: "全键盘")
+        )
+        styleQuickTile(
+            quickClipboard,
+            symbol: "doc.on.clipboard",
+            title: String(localized: "剪贴板"),
+            active: false
+        )
+        let themeSymbol: String
+        let themeTitle: String
+        switch currentTheme {
+        case .system:
+            themeSymbol = "circle.lefthalf.filled"
+            themeTitle = String(localized: "跟随系统")
+        case .light:
+            themeSymbol = "sun.max.fill"
+            themeTitle = String(localized: "浅色")
+        case .dark:
+            themeSymbol = "moon.fill"
+            themeTitle = String(localized: "深色")
+        }
+        styleQuickTile(
+            quickTheme,
+            symbol: themeSymbol,
+            title: themeTitle,
+            active: currentTheme != .system,
+            accessibilityValue: currentTheme.title
+        )
+    }
+
+    func setSoundRestricted(_ restricted: Bool) {
+        guard soundRestricted != restricted else { return }
+        soundRestricted = restricted
+        updateQuickControls()
     }
 
     private var visibleGroups: [Group] {
@@ -362,7 +557,8 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
     }
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         let cell = tableView.cellForRow(at: indexPath)
-        if cell === privacyRow { actions.onOpenPrivacy?() }
+        if cell === gesturesRow { actions.onOpenGestures?() }
+        else if cell === privacyRow { actions.onOpenPrivacy?() }
         else if cell === aboutRow { actions.onOpenAbout?() }
     }
     func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
@@ -388,6 +584,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
 
     func display(_ settings: KeyboardSettings) {
         language.selectedSegmentIndex = settings.language == .chinese ? 0 : 1
+        currentTheme = settings.theme
         themes.selectedSegmentIndex = KeyboardTheme.allCases.firstIndex(of: settings.theme) ?? 0
         autoSpace.isOn = settings.automaticWordSpace
         autoCorrect.isOn = settings.autoCorrect
@@ -403,6 +600,7 @@ final class MachineSettingsView: UIView, UITableViewDataSource, UITableViewDeleg
         cancelClipboardOff()
         clipboardHistory.isOn = settings.clipboardHistory
         for (group, toggle) in zip(FuzzyPinyin.allCases, fuzzy) { toggle.isOn = settings.fuzzyPinyin.contains(group) }
+        updateQuickControls()
     }
 
     /// 关掉历史会删掉未置顶的内容，和清除一样要关两次。

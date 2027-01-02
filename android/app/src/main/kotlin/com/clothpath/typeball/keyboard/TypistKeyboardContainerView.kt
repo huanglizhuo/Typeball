@@ -162,6 +162,12 @@ class TypistKeyboardContainerView(context: Context) :
         addView(clips)
         clips.visibility = GONE
         clips.onClose = { showClipboard(false) }
+        clips.onEnableHistory = {
+            clipboard?.let { store ->
+                store.enabled = true
+                clips.show(store.history, true)
+            }
+        }
         clips.onPaste = {
             showClipboard(false)
             onPasteText?.invoke(it)
@@ -424,6 +430,7 @@ class TypistKeyboardContainerView(context: Context) :
 
     override val canHoldToSwitch: Boolean get() = keyboardView.onSwitchInputMethod != null
     override fun showBallHint() = candidateBar.showHint(R.string.ball_hint)
+    override fun showWordDeleteHint() = candidateBar.showHint(R.string.word_delete_hint)
     override fun showSwitchHint() = candidateBar.showHint(R.string.switch_hint)
     override fun hideSwitchHint() = candidateBar.hideSwitchHint()
 

@@ -67,6 +67,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private var clearedDraft: (String, NSRange)?
     private var undoTimeout: Task<Void, Never>?
     private let playButton = UIButton(configuration: .plain())
+    private let shareButton = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), style: .plain, target: nil, action: nil)
     private let moreButton = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
     private lazy var undoClearButton: UIButton = {
         var configuration = UIButton.Configuration.filled()
@@ -109,14 +110,20 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         playButton.addTarget(self, action: #selector(togglePlayback), for: .touchUpInside)
         setReplayButton(playing: false)
         let playItem = UIBarButtonItem(customView: playButton)
+        shareButton.target = self
+        shareButton.action = #selector(shareManuscript)
+        shareButton.accessibilityLabel = String(localized: "分享")
+        shareButton.accessibilityIdentifier = "trial.share"
+        shareButton.tintColor = WorkbenchStyle.Trial.title
         moreButton.accessibilityLabel = String(localized: "更多")
         moreButton.accessibilityIdentifier = "trial.more"
         moreButton.tintColor = WorkbenchStyle.Trial.title
         if #available(iOS 26, *) {
             playItem.hidesSharedBackground = true
+            shareButton.hidesSharedBackground = true
             moreButton.hidesSharedBackground = true
         }
-        navigationItem.rightBarButtonItems = [moreButton, playItem]
+        navigationItem.rightBarButtonItems = [moreButton, shareButton, playItem]
     }
 
     private func setReplayButton(playing: Bool) {
@@ -164,8 +171,12 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
                              attributes: textView.hasText && playback == nil ? [] : [.disabled]) { [weak self] _ in
             self?.shareManuscript()
         }
-        let options: [UIMenuElement] = [visibility, input, share, UIMenu(options: .displayInline, children: [clear])]
+        let gestures = UIAction(title: String(localized: "手势与技巧"), image: UIImage(systemName: "hand.tap")) { [weak self] _ in
+            self?.openGestureGuide()
+        }
+        let options: [UIMenuElement] = [visibility, input, share, gestures, UIMenu(options: .displayInline, children: [clear])]
         moreButton.menu = UIMenu(children: options)
+        shareButton.isEnabled = textView.hasText && playback == nil
     }
 
     private var controller: TypistKeyboardController!
@@ -221,6 +232,9 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         container.showsGlobe = false
         paper.onCaretPosition = { [weak self] fraction, animated in
             self?.container.keyboardView.followCaret(fraction, animated: animated)
+        }
+        paper.onFillSample = { [weak self] in
+            self?.fillSampleManuscript()
         }
         container.frame = inputSurface.bounds
         container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -444,9 +458,25 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private func updateDocumentActions() {
         let hasText = textView.hasText
         textView.accessibilityHint = hasText || paper.isComposing ? nil : String(localized: "敲一个键，开始试打")
+        let canShare = hasText && playback == nil
+        shareButton.isEnabled = canShare
         guard playButton.isEnabled != hasText else { return }
         playButton.isEnabled = hasText
         updateOptions()
+    }
+
+    private func fillSampleManuscript() {
+        guard playback == nil, !textView.hasText else { return }
+        let sample = controller.inputLanguage == .chinese
+            ? String(localized: "你好，世界。\n打字机装在口袋里。")
+            : "Hello, world.\nA typewriter in my pocket."
+        paper.loadDraft(sample, selection: NSRange(location: sample.utf16.count, length: 0))
+        controller.textDidChange()
+        documentChanged()
+    }
+
+    private func openGestureGuide() {
+        navigationController?.pushViewController(GestureGuideViewController(), animated: true)
     }
     private func documentChanged() {
         if textView.hasText, clearedDraft != nil { dismissClearUndo() }
@@ -494,7 +524,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
 
     private var sharing = false
 
-    private func shareManuscript() {
+    @objc private func shareManuscript() {
         guard playback == nil, !sharing, let manuscript = textView.text, !manuscript.isEmpty else { return }
         sharing = true
         let width = paper.sheetWidth
@@ -529,9 +559,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
     private func presentShare(_ url: URL) {
         let typing = textView.isFirstResponder
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        // Saving to Photos would need the photo library permission, which this app does not ask for.
-        sheet.excludedActivityTypes = [.saveToCameraRoll]
-        sheet.popoverPresentationController?.barButtonItem = moreButton
+        sheet.popoverPresentationController?.barButtonItem = shareButton
         sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in
             guard let self, typing, self.view.window != nil else { return }
             self.textView.becomeFirstResponder()

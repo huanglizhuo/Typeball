@@ -38,6 +38,11 @@ interface TypingSettings {
     var ballHintSeen: Boolean
     var learnsWords: Boolean
 
+    /** 连续退格后“左滑按词删除”提示是否已展示过。 */
+    var wordDeleteHintSeen: Boolean
+        get() = false
+        set(value) {}
+
     /** R37 撤销过纠正的词（小写，最近的在后）。 */
     var keptWords: List<String>
 
@@ -144,6 +149,8 @@ interface TypingContainer {
 
     /** 只在候选栏没有别的内容时显示提示并返回 true。 */
     fun showBallHint(): Boolean = false
+    /** 只在候选栏没有别的内容时显示按词删除提示并返回 true。 */
+    fun showWordDeleteHint(): Boolean = false
     fun showSwitchHint(): Boolean
     fun hideSwitchHint()
 

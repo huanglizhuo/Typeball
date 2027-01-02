@@ -13,7 +13,39 @@ final class GuideViewController: UIViewController {
 
     private var steps: [Step] = []
     private let open = WorkbenchStyle.primary(String(localized: "打开系统设置"), icon: "arrow.up.right")
-    private let practice = WorkbenchStyle.primary(String(localized: "试一试"), icon: "arrow.down")
+    private let step2OpenSettings: UIButton = {
+        var config = UIButton.Configuration.tinted()
+        config.title = String(localized: "打开系统设置")
+        config.image = UIImage(systemName: "arrow.up.right")
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        config.imagePlacement = .trailing
+        config.imagePadding = 6
+        config.cornerStyle = .medium
+        config.baseBackgroundColor = WorkbenchStyle.keyFace
+        config.baseForegroundColor = WorkbenchStyle.keyInk
+        config.contentInsets = .init(top: 10, leading: 14, bottom: 10, trailing: 14)
+        let button = UIButton(configuration: config)
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        button.accessibilityIdentifier = "guide.step2.openSettings"
+        return button
+    }()
+    private let practice: UIButton = {
+        var config = UIButton.Configuration.tinted()
+        config.title = String(localized: "试一试")
+        config.image = UIImage(systemName: "arrow.up")
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        config.imagePlacement = .trailing
+        config.imagePadding = 6
+        config.cornerStyle = .medium
+        config.baseBackgroundColor = WorkbenchStyle.keyFace
+        config.baseForegroundColor = WorkbenchStyle.keyInk
+        config.contentInsets = .init(top: 10, leading: 16, bottom: 10, trailing: 16)
+        let button = UIButton(configuration: config)
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        button.accessibilityLabel = String(localized: "试一试")
+        return button
+    }()
+    private var practiceVerified = false
     private let field = UITextField()
     private let success = WorkbenchStyle.text("", style: .subheadline, size: 15, weight: .semibold,
                                               color: WorkbenchStyle.action)
@@ -46,6 +78,7 @@ final class GuideViewController: UIViewController {
 
         open.accessibilityIdentifier = "guide.openSettings"
         open.addTarget(self, action: #selector(openSystemSettings), for: .touchUpInside)
+        step2OpenSettings.addTarget(self, action: #selector(openSystemSettings), for: .touchUpInside)
         practice.accessibilityIdentifier = "guide.practice"
         practice.addTarget(self, action: #selector(startPractice), for: .touchUpInside)
 
@@ -54,24 +87,19 @@ final class GuideViewController: UIViewController {
                      description: String(localized: "点「打开系统设置」，在打开的页面点「键盘」，打开 Typeball 开关。\n没有「键盘」项时，前往系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘。"),
                      extra: [open]),
             makeStep(2, title: String(localized: "允许完全访问（可选）"),
-                     description: String(localized: "想在其他 App 里听到击键声时，在同一页面打开「允许完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。")),
+                     description: String(localized: "想在其他 App 里听到击键声时，在同一页面打开「允许完全访问」。它用于播放声音、同步设置和显示粘贴按钮，不联网。手机静音时没有声音。"),
+                     extra: [step2OpenSettings]),
             makeStep(3, title: String(localized: "切换到 Typeball"),
                      description: String(localized: "打开键盘后长按地球键，选择 Typeball。")),
             makeStep(4, title: String(localized: "试一试"), description: String(localized: "在下面的输入框里试打。"),
-                     extra: [field, success])
+                     extra: [field, success, practice])
         ]
         updateStepHeaders()
         let stepsColumn = WorkbenchStyle.column(steps.map(\.card), spacing: 12)
 
-        let deck = WorkbenchStyle.column([practice], padding: .init(top: 13, leading: 13, bottom: 13, trailing: 13))
-        deck.backgroundColor = WorkbenchStyle.deck
-        deck.layer.cornerRadius = 16
-        deck.layer.cornerCurve = .continuous
-        deck.clipsToBounds = true
-
         let privacy = WorkbenchStyle.text(String(localized: "输入内容不会上传。本机会记住你选过的词和撤销过纠正的词，可在设置中关闭或清除。这些词和试打草稿不进系统云备份。剪贴板内容只在你点「粘贴」时读取；开启剪贴板历史后才在本机保存。"),
                                            style: .footnote, size: 13, color: WorkbenchStyle.muted)
-        let stack = WorkbenchStyle.column([heading, introduction, stepsColumn, deck, privacy], spacing: 13)
+        let stack = WorkbenchStyle.column([heading, introduction, stepsColumn, privacy], spacing: 13)
         stack.setCustomSpacing(22, after: introduction)
         stack.setCustomSpacing(20, after: stepsColumn)
         WorkbenchStyle.place(stack, in: view, above: view.keyboardLayoutGuide.topAnchor)
@@ -111,10 +139,22 @@ final class GuideViewController: UIViewController {
         }
     }
 
-    /// 状态只取系统事实：未启用第一步当前；已启用第一步完成、第二步当前。
+    /// 状态按真实情况联动：未启用 → 第 1 步当前；已启用无完全访问 → 第 2 步当前；有完全访问未验证 → 第 3 步当前；已验证 → 全部完成。
     @objc private func refresh(_ notification: Notification? = nil) {
         let enabled = KeyboardStatus.isEnabled
-        let states: [StepState] = enabled ? [.done, .current, .upcoming, .upcoming] : [.current, .upcoming, .upcoming, .upcoming]
+        if !enabled { practiceVerified = false }
+        let hadFullAccess = KeyboardSettings().keyboardHadFullAccess
+        let states: [StepState]
+        if !enabled {
+            states = [.current, .upcoming, .upcoming, .upcoming]
+        } else if practiceVerified {
+            states = [.done, .done, .done, .done]
+        } else if !hadFullAccess {
+            states = [.done, .current, .upcoming, .upcoming]
+        } else {
+            states = [.done, .done, .current, .upcoming]
+        }
+        step2OpenSettings.isHidden = !(enabled && !hadFullAccess)
         for (index, state) in states.enumerated() {
             apply(state, to: steps[index], number: index + 1)
         }
@@ -148,15 +188,30 @@ final class GuideViewController: UIViewController {
         step.card.layer.borderColor = WorkbenchStyle.action.cgColor
     }
 
-    /// App 不知道用的是哪把键盘，这里只看打出了什么。
+    /// App 不知道用的是哪把键盘，未启用时诚实提示而不标完成。
     @objc private func textChanged() {
         let text = field.text ?? ""
         let word = text.contains("你好") ? "你好"
             : KeyboardSettings().language == .english && text.localizedCaseInsensitiveContains("hello") ? "hello" : nil
         let wasHidden = success.isHidden
         success.isHidden = word == nil
-        guard let word else { return }
-        success.text = String(localized: "✓ 收到「\(word)」，输入成功。")
+        guard let word else {
+            if practiceVerified {
+                practiceVerified = false
+                refresh()
+            }
+            return
+        }
+        if KeyboardStatus.isEnabled {
+            practiceVerified = true
+            success.textColor = WorkbenchStyle.action
+            success.text = String(localized: "✓ 收到「\(word)」，输入成功。")
+        } else {
+            practiceVerified = false
+            success.textColor = WorkbenchStyle.redInk
+            success.text = String(localized: "已收到「\(word)」，但尚未启用 Typeball，请先完成第 1 步。")
+        }
+        refresh()
         if wasHidden {
             UIAccessibility.post(notification: .announcement, argument: success.text)
             view.layoutIfNeeded()

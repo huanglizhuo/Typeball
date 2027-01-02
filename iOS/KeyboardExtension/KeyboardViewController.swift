@@ -69,6 +69,7 @@ final class KeyboardViewController: UIInputViewController {
         return (style == .light || style == .dark) ? style : .unspecified
     }()
     private var lastPersistedSystemStyle: UIUserInterfaceStyle = .unspecified
+    private var lastRecordedUsedAt: TimeInterval = 0
     private var hasAppeared = false
     /// 测试注入：替代 processStartTime / seededScreenStyle 与 KeyboardSettings。
     var systemStyleSettingsOverride: KeyboardSettings?
@@ -201,13 +202,23 @@ final class KeyboardViewController: UIInputViewController {
         KeyboardPerfTrace.shared.measure(.keyboardAppear) {
             container?.showsGlobe = needsInputModeSwitchKey
             let audioAllowed = hasFullAccess
-            if audioAllowed { KeyboardSettings().recordFullAccess() }
+            if audioAllowed {
+                let settings = KeyboardSettings()
+                settings.recordFullAccess()
+                recordKeyboardUsedThrottled(settings)
+            }
             controller?.fullAccessProvider = { audioAllowed }
             controller?.synchronizeField(force: true)
             controller?.textDidChange()
             controller?.reloadSettings()
             controller?.keyboardWillAppear()
         }
+    }
+
+    func recordKeyboardUsedThrottled(_ settings: KeyboardSettings? = nil, now: TimeInterval = Date().timeIntervalSince1970) {
+        guard hasFullAccess, now - lastRecordedUsedAt >= 5 else { return }
+        lastRecordedUsedAt = now
+        (settings ?? systemStyleSettings).recordKeyboardUsed(now: now)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -294,6 +305,7 @@ final class DocumentProxy: TypistTextProxy {
 
     func insertText(_ text: String) {
         controller?.textDocumentProxy.insertText(text)
+        controller?.recordKeyboardUsedThrottled()
     }
 
     func deleteBackward() {
