@@ -3,7 +3,7 @@ import UIKit
 final class CandidateBarView: UIView {
     let settings = UIButton(type: .system)
     private let settingsIcon = UIImageView()
-    let words = (0..<3).map { _ in UIButton(type: .custom) }
+    let words = (0..<3).map { _ in PinyinButton(type: .custom) }
     var onWord: ((Int) -> Void)?
     private let undo = UIButton(type: .system)
     private let undoChip = UIView()
@@ -35,6 +35,15 @@ final class CandidateBarView: UIView {
             setNeedsLayout()
         }
     }
+    /// 系统底座上的 iPhone 竖屏：纸条加高，内容对准新的纸条中线。
+    var raisedPaper = false {
+        didSet {
+            guard oldValue != raisedPaper else { return }
+            setNeedsLayout()
+        }
+    }
+    /// 内容上移的量：纸条中线比栏中线高出多少（标准纸条与横屏为 0）。按钮与点击区不动，只有印出来的内容移动。
+    private var lift: CGFloat { raisedPaper ? barHeight / 2 - strip.midY : 0 }
     private func updateExpand() {
         expand.setImage(UIImage(systemName: isExpanded ? "chevron.up" : "chevron.down"), for: .normal)
         expand.accessibilityLabel = isExpanded ? String(localized: "收起候选") : String(localized: "展开候选")
@@ -190,7 +199,7 @@ final class CandidateBarView: UIView {
         let size = pasteControl.intrinsicContentSize
         let width = min(max(slot.width - 4, 44), size.width)
         let height = min(max(h - 4, 28), size.height)
-        pasteControl.frame = CGRect(x: slot.midX - width / 2, y: (h - height) / 2,
+        pasteControl.frame = CGRect(x: slot.midX - width / 2, y: max(0, strip.midY - height / 2),
                                     width: width, height: height)
     }
     private func layoutUndo() {
@@ -207,11 +216,14 @@ final class CandidateBarView: UIView {
         let content = min(maxContent, iconSize + iconGap + textWidth)
         let chipW = content + 2 * pad
         let chipH = min(textSize * 1.9, h * 0.66)
-        undoChip.frame = CGRect(x: slot.midX - chipW / 2, y: (h - chipH) / 2, width: chipW, height: chipH)
+        let chipTop = strip.midY - chipH / 2
+        undoChip.frame = CGRect(x: slot.midX - chipW / 2, y: chipTop, width: chipW, height: chipH)
         undo.frame = CGRect(x: slot.minX, y: 0, width: slot.width, height: h)
         var config = undo.configuration ?? UIButton.Configuration.plain()
         config.baseForegroundColor = KeyboardColor.undoInk
-        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: inset + pad, bottom: 0, trailing: inset + pad)
+        // 点击区仍是整栏高，文字和图标对准纸条中线。
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: inset + pad,
+                                                       bottom: 2 * lift, trailing: inset + pad)
         if undoArrowShown {
             let symbol = UIImage.SymbolConfiguration(pointSize: textSize * 0.9, weight: .medium)
             config.image = UIImage(systemName: "arrow.uturn.backward", withConfiguration: symbol)
@@ -234,13 +246,15 @@ final class CandidateBarView: UIView {
     var strip: CGRect {
         let h = barHeight
         if landscapeCompact { return CGRect(x: 0, y: 0, width: bounds.width, height: h) }
-        let unit = bounds.width / 390, line = h / 38
-        return CGRect(x: 12.7 * unit, y: 4.5 * line, width: 364.6 * unit, height: 29 * line)
+        return SelectricLayout.candidatePaper(raised: raisedPaper)
+            .applying(CGAffineTransform(scaleX: bounds.width / 390, y: h / 38))
     }
     /// 390 宽时的字号 `size`，按宽缩放，矮纸条按高收小。
     private func fontSize(_ size: CGFloat) -> CGFloat {
         let scale = landscapeCompact ? 1 : min(1.2, bounds.width / 390)
-        return max(10, min(size * scale, strip.height * size / 29))
+        // 纸条加高不放大字号：竖屏仍按原 29 高的纸条收小。
+        let limit = landscapeCompact ? strip.height : 29 * barHeight / 38
+        return max(10, min(size * scale, limit * size / 29))
     }
     /// R59 一行：拼音、竖线、候选；拼音与候选同一基线。
     private func layoutPinyin() {
@@ -381,22 +395,23 @@ final class CandidateBarView: UIView {
         if landscapeCompact { layoutLandscapeBar(); return }
         cursorLabel.adjustsFontSizeToFitWidth = false
         let h = barHeight
-        let unit = bounds.width / 390, line = h / 38
+        let unit = bounds.width / 390
         // 图标中心对准原四个方格的中心（x 31）；矮栏图标不超过纸条内高的 0.75。
         settings.frame = CGRect(x: 0, y: 0, width: 51 * unit, height: h)
-        let side = min(18, 29 * line * 0.75)
-        settingsIcon.frame = CGRect(x: 31 * unit - side / 2, y: (h - side) / 2, width: side, height: side)
+        let side = min(18, strip.height * 0.75)
+        settingsIcon.frame = CGRect(x: 31 * unit - side / 2, y: strip.midY - side / 2, width: side, height: side)
         for (i, button) in words.enumerated() {
             let x = 51 + 103 * CGFloat(i)
             button.frame = CGRect(x: x * unit, y: 0, width: 103 * unit, height: h)
+            button.textArea = (0, strip.midY * 2) // 点击区仍是整格，字印在纸条中线
             button.titleLabel?.font = wordFont(strong: button.tag == strong)
         }
         layoutUndo()
-        cursorLabel.frame = words[0].frame.union(words[2].frame)
+        cursorLabel.frame = words[0].frame.union(words[2].frame).offsetBy(dx: 0, dy: -lift)
         let countW: CGFloat = deletionCountLabel.isHidden ? 0 : min(92, 99 * unit)
         deletionCountLabel.font = .systemFont(ofSize: min(13, wordFont(strong: false).pointSize), weight: .semibold)
-        deletionCountLabel.frame = CGRect(x: 54 * unit, y: 0, width: countW, height: h)
-        deletionLabel.frame = CGRect(x: 56 * unit + countW, y: 0, width: max(0, 299 * unit - countW), height: h)
+        deletionCountLabel.frame = CGRect(x: 54 * unit, y: -lift, width: countW, height: h)
+        deletionLabel.frame = CGRect(x: 56 * unit + countW, y: -lift, width: max(0, 299 * unit - countW), height: h)
     }
     private func layoutLandscapeBar() {
         let h = barHeight
@@ -409,6 +424,7 @@ final class CandidateBarView: UIView {
         let slotW = min(160, max(0, (end - slotStart) / 3))
         for (i, button) in words.enumerated() {
             button.frame = CGRect(x: slotStart + CGFloat(i) * slotW, y: 0, width: slotW, height: h)
+            button.textArea = (0, h)
             button.titleLabel?.font = wordFont(strong: button.tag == strong)
         }
         layoutUndo()
@@ -917,6 +933,10 @@ public final class TypistKeyboardContainerView: UIView {
             nineKey: keyboardView.nineKey
         )
         chassis.frame = metrics.casting
+        // 系统底座上的 iPhone 竖屏：候选纸条加高，三处共用同一个开口。
+        let raisedPaper = systemDock && traitCollection.userInterfaceIdiom == .phone && !metrics.landscapeCompact
+        chassis.raisedPaper = raisedPaper
+        candidateBar.raisedPaper = raisedPaper
         chassis.setGeometry(metrics, keybed: kb)
         // Docked and not painting: the host draws the backdrop and rounds its corners.
         paintBody()
@@ -961,13 +981,24 @@ public final class TypistKeyboardContainerView: UIView {
         let paints = paintsBody
         backgroundColor = paints ? KeyboardColor.enamel : Self.dockedBackground
         if chassis.openingsOnly == paints { chassis.openingsOnly = !paints }
-        panel?.backgroundColor = paints ? .systemGroupedBackground : Self.dockedBackground
+        // 跟随系统时容器自身仍透明，只有面板要盖住宿主的底色。
+        let foreground = overrideUserInterfaceStyle
+        let host = superview?.traitCollection.userInterfaceStyle ?? .unspecified
+        let mismatch = foreground != .unspecified && host != .unspecified && foreground != host
+        panel?.backgroundColor = (paints || mismatch) ? .systemGroupedBackground : Self.dockedBackground
+    }
+    /// 宿主强制的外观与屏幕不一致时，由控制器写入屏幕的外观；固定主题时忽略。
+    var systemStyle: UIUserInterfaceStyle = .unspecified {
+        didSet { if systemStyle != oldValue, preferences?.theme == .system { applyTheme() } }
+    }
+    private func applyTheme() {
+        let fixed = preferences?.theme.style ?? .unspecified
+        overrideUserInterfaceStyle = fixed == .unspecified ? systemStyle : fixed
+        paintBody()
     }
     func applyAppearance(_ settings: KeyboardSettings) {
-        overrideUserInterfaceStyle = settings.theme.style
-        keyboardView.overrideUserInterfaceStyle = settings.theme.style
         preferences = settings
-        paintBody()
+        applyTheme()
         keyboardView.showsLoupe = settings.loupeEnabled
         keyboardView.holdForSymbols = settings.holdForSymbols
         keyboardView.numberHintsOnly = settings.numberHintsOnly

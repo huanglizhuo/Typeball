@@ -56,7 +56,33 @@ final class KeyboardViewController: UIInputViewController {
     // 固定主题时容器的外观不随宿主变，要在这里让它重新决定画不画机身。
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
+        refreshSystemStyle()
         container?.setNeedsLayout()
+    }
+
+    // 宿主可以给键盘强制与屏幕相反的外观。此时跟随系统应跟着屏幕走：
+    // 只在键盘外观显式为深 / 浅色且与屏幕冲突时覆盖，其余交给 UIKit 继承。
+    private var lastHostStyle: UIUserInterfaceStyle?
+    private var lastScreenStyle: UIUserInterfaceStyle = .unspecified
+    private var screenStyleIsStale = false
+    private var liveWindowStyle: UIUserInterfaceStyle?
+    private var stopObservingWindow: (() -> Void)?
+
+    private func refreshSystemStyle() {
+        guard let container, let window = viewIfLoaded?.window else { return }
+        let host = traitCollection.userInterfaceStyle
+        let screen = liveWindowStyle ?? window.screen.traitCollection.userInterfaceStyle
+        // 键盘可见时宿主已切换而 screen 仍是旧值，后续布局也要保留新外观，直到屏幕更新。
+        if screen != lastScreenStyle || host == screen {
+            screenStyleIsStale = false
+        } else if let lastHostStyle, lastHostStyle != .unspecified, host != lastHostStyle {
+            screenStyleIsStale = true
+        }
+        lastHostStyle = host
+        lastScreenStyle = screen
+        let appearance = textDocumentProxy.keyboardAppearance
+        let forced = appearance == .dark || appearance == .light
+        container.systemStyle = forced && !screenStyleIsStale && host != screen ? screen : .unspecified
     }
 
     private var calibrationFit: (document: UUID, profile: String, height: CGFloat)?
@@ -71,6 +97,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        refreshSystemStyle()
         // UIKit may change its switch key when the keyboard is re-docked.
         container?.showsGlobe = needsInputModeSwitchKey
         controller?.synchronizeReturnFace()
@@ -140,6 +167,9 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         if container == nil { buildInterface() }
+        lastHostStyle = nil
+        screenStyleIsStale = false
+        refreshSystemStyle()
         KeyboardPerfTrace.shared.measure(.keyboardAppear) {
             container?.showsGlobe = needsInputModeSwitchKey
             let audioAllowed = hasFullAccess
@@ -150,6 +180,21 @@ final class KeyboardViewController: UIInputViewController {
             controller?.reloadSettings()
             controller?.keyboardWillAppear()
         }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 输入框锁定键盘外观时，控制器可能收不到变化，单独监听所在窗口。
+        stopObservingWindow?()
+        if #available(iOS 17.0, *), let window = view.window {
+            let token = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+                [weak self] (window: UIWindow, _: UITraitCollection) in
+                self?.liveWindowStyle = window.traitCollection.userInterfaceStyle
+                self?.refreshSystemStyle()
+            }
+            stopObservingWindow = { [weak window] in window?.unregisterForTraitChanges(token) }
+        }
+        refreshSystemStyle()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
@@ -170,6 +215,9 @@ final class KeyboardViewController: UIInputViewController {
     // 组词已在 viewWillDisappear 里存好。
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        stopObservingWindow?()
+        stopObservingWindow = nil
+        liveWindowStyle = nil
         container?.removeFromSuperview()
         container = nil
         controller = nil
@@ -178,6 +226,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
+        refreshSystemStyle()
         // 光标移动/选区变化后旧候选失效，按新上下文重算。
         controller?.textDidChange()
     }

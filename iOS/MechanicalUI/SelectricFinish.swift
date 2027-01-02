@@ -53,9 +53,6 @@ func openingCornerY(_ bay: CGRect, barHeight: CGFloat, compactLandscape: Bool) -
     return compactLandscape ? 9.3 * bay.height / 56 : 6 * sy + 3.3 * (bay.height - 12 * sy) / 44
 }
 
-/// Candidate aperture in the 390×38 strip of the housing pass.
-private let candidateAperture = CGRect(x: 12.7, y: 4.5, width: 364.6, height: 29)
-
 /// The fixed sockets, cast shadows and formed badge share one Cycles pass.
 final class SelectricChassisView: UIView {
     static let dockRadius: CGFloat = 27
@@ -103,6 +100,18 @@ final class SelectricChassisView: UIView {
     }
     private let openings = CAShapeLayer()
 
+    /// 纸条位置变化时，机身贴图、开口和内阴影一起调整。
+    var raisedPaper = false {
+        didSet {
+            guard oldValue != raisedPaper else { return }
+            well.paper = candidatePaper
+            housingContents = nil
+            setNeedsLayout()
+        }
+    }
+    /// The paper in 390×38 bar coordinates.
+    private var candidatePaper: CGRect { SelectricLayout.candidatePaper(raised: raisedPaper) }
+
     private func updateMask() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -120,7 +129,9 @@ final class SelectricChassisView: UIView {
             add(kb.candidateSlot.offsetBy(dx: 0, dy: bedTop), 6.7, 6.7)
         } else {
             let sx = bounds.width / 390, sy = barHeight / 38
-            add(candidateAperture.applying(CGAffineTransform(scaleX: sx, y: sy)), 6 * sx, 6 * sy)
+            // The paper band is stretched to its new height in the housing, so its corner is taller too.
+            add(candidatePaper.applying(CGAffineTransform(scaleX: sx, y: sy)), 6 * sx,
+                6 * candidatePaper.height / SelectricLayout.artworkCandidatePaper.height * sy)
         }
         add(kb.bay.offsetBy(dx: 0, dy: bedTop),
             openingCornerX(kb.bay, compactLandscape: kb.compactLandscape),
@@ -272,7 +283,15 @@ final class SelectricChassisView: UIView {
     private func drawBands(_ image: UIImage, _ kb: SelectricLayout.Keybed, into context: CGContext) {
         let sy = barHeight / 38
         let bayBottom = barHeight + kb.bay.height
-        drawBand(image, context, 0, 38, 0, barHeight)
+        if raisedPaper {
+            let art = SelectricLayout.artworkCandidatePaper
+            let paperTop = candidatePaper.minY * sy, paperBottom = candidatePaper.maxY * sy
+            drawBand(image, context, 0, art.minY, 0, paperTop)
+            drawBand(image, context, art.minY, art.maxY, paperTop, paperBottom)
+            drawBand(image, context, art.maxY, 38, paperBottom, barHeight)
+        } else {
+            drawBand(image, context, 0, 38, 0, barHeight)
+        }
         drawBand(image, context, 38, 44, barHeight, barHeight + 6 * sy)
         drawBand(image, context, 44, 88, barHeight + 6 * sy, bayBottom - 6 * sy)
         drawBand(image, context, 88, 94, bayBottom - 6 * sy, bayBottom)
@@ -328,6 +347,9 @@ final class SelectricChassisView: UIView {
 }
 
 private final class SelectricCandidateWell: UIView {
+    /// The paper in 390×38 bar coordinates. The housing maps the art's paper band onto this rect.
+    var paper = SelectricLayout.artworkCandidatePaper { didSet { if oldValue != paper { setNeedsDisplay() } } }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
@@ -344,9 +366,13 @@ private final class SelectricCandidateWell: UIView {
         context.saveGState()
         defer { context.restoreGState() }
         context.scaleBy(x: bounds.width / 390, y: bounds.height / 38)
-        let aperture = candidateAperture
-        let edge = UIBezierPath(roundedRect: aperture, cornerRadius: 6)
-        let outside = UIBezierPath(rect: aperture.insetBy(dx: -12, dy: -12))
+        // R71: the same vertical mapping as the housing's paper band, so the lip and shade sit on its edges.
+        let art = SelectricLayout.artworkCandidatePaper
+        context.translateBy(x: 0, y: paper.minY)
+        context.scaleBy(x: 1, y: paper.height / art.height)
+        context.translateBy(x: 0, y: -art.minY)
+        let edge = UIBezierPath(roundedRect: art, cornerRadius: 6)
+        let outside = UIBezierPath(rect: art.insetBy(dx: -12, dy: -12))
         outside.append(edge)
         outside.usesEvenOddFillRule = true
 
@@ -361,7 +387,7 @@ private final class SelectricCandidateWell: UIView {
         let shade = KeyboardColor.shade.resolvedColor(with: traitCollection)
         shade.setFill()
         context.setShadow(offset: CGSize(width: 0, height: 2.1), blur: 3.5,
-                          color: shade.withAlphaComponent(0.43).cgColor)
+                          color: shade.withAlphaComponent(paper == art ? 0.43 : 0.32).cgColor)
         outside.fill()
         context.setShadow(offset: CGSize(width: 0, height: 0.65), blur: 0.9,
                           color: shade.withAlphaComponent(0.36).cgColor)
