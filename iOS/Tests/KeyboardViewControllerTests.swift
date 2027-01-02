@@ -152,4 +152,74 @@ final class KeyboardViewControllerTests: XCTestCase {
         XCTAssertGreaterThan(container.layer.cornerRadius, 0)
         XCTAssertEqual(container.backgroundColor?.cgColor.alpha, 1)
     }
+
+    /// R70：主题设成与宿主相反的浅 / 深色时自己画机身，否则露出系统底色；面板跟主题设置。
+    func testExplicitThemeUnlikeTheHostPaintsTheBody() throws {
+        let host = UIView(frame: window.bounds)
+        window.addSubview(host)
+        let container = TypistKeyboardContainerView(frame: CGRect(x: 0, y: 0, width: 375, height: 251))
+        host.addSubview(container)
+        container.systemDock = true
+        let chassis = try XCTUnwrap(container.subviews.compactMap { $0 as? SelectricChassisView }.first)
+        let suite = "typeball.tests.dock.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        var settings = KeyboardSettings(suiteName: suite)
+
+        func hostBecomes(_ style: UIUserInterfaceStyle) {
+            host.overrideUserInterfaceStyle = style
+            container.setNeedsLayout() // 扩展里由控制器做
+            window.layoutIfNeeded()
+            container.layoutIfNeeded()
+        }
+        func check(_ theme: KeyboardTheme, _ style: UIUserInterfaceStyle, _ state: String) throws {
+            let paints = theme != .system && theme.style != style
+            let message = "\(theme) × host \(style == .dark ? "dark" : "light"), \(state)"
+            func assertBody(_ color: UIColor?) throws {
+                let alpha = try XCTUnwrap(color, message).cgColor.alpha
+                if paints { XCTAssertEqual(alpha, 1, message) }
+                else { XCTAssertTrue(alpha > 0 && alpha < 0.02, "\(alpha) \(message)") }
+            }
+            XCTAssertEqual(chassis.openingsOnly, !paints, message)
+            XCTAssertEqual(container.layer.cornerRadius > 0, paints, message)
+            try assertBody(container.backgroundColor)
+            guard container.isSettingsPanelVisible else { return }
+            let panel = try XCTUnwrap(container.panel, message)
+            XCTAssertEqual(panel.traitCollection.userInterfaceStyle, theme == .system ? style : theme.style, message)
+            try assertBody(panel.backgroundColor)
+        }
+
+        for theme in KeyboardTheme.allCases {
+            for (first, second) in [(UIUserInterfaceStyle.light, UIUserInterfaceStyle.dark), (.dark, .light)] {
+                settings.theme = theme
+                container.setSettingsPanel(visible: false)
+                hostBecomes(first)
+                container.applyAppearance(settings)
+                container.layoutIfNeeded()
+                try check(theme, first, "panel closed")
+                container.setSettingsPanel(visible: true)
+                container.layoutIfNeeded()
+                try check(theme, first, "panel open")
+                hostBecomes(second)
+                try check(theme, second, "host switched with panel open")
+            }
+        }
+    }
+
+    /// 固定主题时容器自己的外观不随宿主变，靠控制器重新排版。
+    func testHostSwitchUnderAFixedThemeReachesTheContainer() throws {
+        window.overrideUserInterfaceStyle = .dark
+        appear()
+        let container = try XCTUnwrap(keyboard.container)
+        let chassis = try XCTUnwrap(container.subviews.compactMap { $0 as? SelectricChassisView }.first)
+        let suite = "typeball.tests.dock.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        var settings = KeyboardSettings(suiteName: suite)
+        settings.theme = .dark
+        container.applyAppearance(settings)
+        spin(0.1)
+        XCTAssertTrue(chassis.openingsOnly)
+        window.overrideUserInterfaceStyle = .light
+        spin(0.1)
+        XCTAssertFalse(chassis.openingsOnly)
+    }
 }

@@ -53,6 +53,12 @@ final class KeyboardViewController: UIInputViewController {
         controller.attach(container: container, proxy: proxy)
     }
 
+    // 固定主题时容器的外观不随宿主变，要在这里让它重新决定画不画机身。
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        container?.setNeedsLayout()
+    }
+
     private var calibrationFit: (document: UUID, profile: String, height: CGFloat)?
     private var bodyHeight: NSLayoutConstraint?
     private var heightProfile: KeyboardHeightProfile? {

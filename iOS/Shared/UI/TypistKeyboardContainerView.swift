@@ -837,8 +837,7 @@ public final class TypistKeyboardContainerView: UIView {
     }
     var systemDock = false {
         didSet {
-            backgroundColor = systemDock ? Self.dockedBackground : KeyboardColor.enamel
-            chassis.openingsOnly = systemDock
+            paintBody()
             setNeedsLayout()
         }
     }
@@ -919,8 +918,9 @@ public final class TypistKeyboardContainerView: UIView {
         )
         chassis.frame = metrics.casting
         chassis.setGeometry(metrics, keybed: kb)
-        // Docked: the host draws the backdrop and rounds its corners.
-        layer.cornerRadius = systemDock ? 0 : min(13, metrics.bar.height * 0.4)
+        // Docked and not painting: the host draws the backdrop and rounds its corners.
+        paintBody()
+        layer.cornerRadius = paintsBody ? min(13, metrics.bar.height * 0.4) : 0
         chassis.finishEdges(at: metrics.bed.maxY, extendsBelowKeys: bottomClearance > 0)
         candidateBar.landscapeCompact = metrics.landscapeCompact
         if metrics.landscapeCompact {
@@ -949,21 +949,25 @@ public final class TypistKeyboardContainerView: UIView {
         clipboard.frame = metrics.landscapeCompact ? grid.frame : gridPaper.frame
         panel?.frame = bounds
         panel?.bottomClearance = bottomClearance
-        stylePanel()
     }
-    /// 系统底座上设置面板的标题直接落在系统底色上，跟宿主的外观走，不跟主题设置。
-    private func stylePanel() {
-        guard let panel else { return }
-        panel.overrideUserInterfaceStyle = systemDock
-            ? superview?.traitCollection.userInterfaceStyle ?? .unspecified
-            : preferences?.theme.style ?? .unspecified
-        panel.backgroundColor = systemDock ? Self.dockedBackground : .systemGroupedBackground
+    /// 系统底座的底色由宿主按它自己的外观画，扩展改不了：只有固定的浅 / 深色与宿主相反时才自己画机身。
+    private var paintsBody: Bool {
+        guard systemDock else { return true }
+        let theme = preferences?.theme.style ?? .unspecified
+        let host = superview?.traitCollection.userInterfaceStyle ?? .unspecified
+        return theme != .unspecified && host != .unspecified && theme != host
+    }
+    private func paintBody() {
+        let paints = paintsBody
+        backgroundColor = paints ? KeyboardColor.enamel : Self.dockedBackground
+        if chassis.openingsOnly == paints { chassis.openingsOnly = !paints }
+        panel?.backgroundColor = paints ? .systemGroupedBackground : Self.dockedBackground
     }
     func applyAppearance(_ settings: KeyboardSettings) {
         overrideUserInterfaceStyle = settings.theme.style
         keyboardView.overrideUserInterfaceStyle = settings.theme.style
         preferences = settings
-        stylePanel()
+        paintBody()
         keyboardView.showsLoupe = settings.loupeEnabled
         keyboardView.holdForSymbols = settings.holdForSymbols
         keyboardView.numberHintsOnly = settings.numberHintsOnly
@@ -995,7 +999,7 @@ public final class TypistKeyboardContainerView: UIView {
                 addSubview(controls)
                 panel = controls
             }
-            stylePanel()
+            paintBody()
             controls.frame = bounds
             controls.bottomClearance = bottomClearance
 #if DEBUG
