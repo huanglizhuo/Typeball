@@ -49,6 +49,8 @@ public final class MechanicalKeyboardView: UIView {
     /// R63 删除模式进出；模式里字球的每一步走 onEraseStep（负删、正放回），不走光标回调。
     public var onEraseMode: ((Bool) -> Void)?
     public var onEraseStep: ((Int) -> Void)?
+    /// R68 越出滑轨端点按住时的删字/放回：方向与从第一步算起的停留时间，一次几个字由控制器定。
+    public var onEraseHold: ((_ direction: Int, _ heldFor: TimeInterval) -> Void)?
     private(set) var isErasing = false
     static let eraseTapDuration: TimeInterval = 0.25
     static let eraseTapGap: TimeInterval = 0.3
@@ -228,6 +230,8 @@ public final class MechanicalKeyboardView: UIView {
         var dragStartFraction: CGFloat = 0
         /// 越出滑轨端点的方向：-1 左、+1 右、0 在滑轨内；非 0 时按这里复用 holdTimer 做光标连步。
         var overdragDirection = 0
+        /// R68 越出端点后第一步的时刻，之后的停留时间从这里算。
+        var overdragFirstStepAt: CFTimeInterval = 0
         /// R63：这根手指在删字；进入模式的那一下；走过格。
         var erases = false
         var entersErase = false
@@ -1003,6 +1007,11 @@ public final class MechanicalKeyboardView: UIView {
         }
     }
 
+    /// R68.1 越出端点后每次移光标的格数：停留从第一步算起，不满 1 s 一格，不满 2 s 两格，之后四格。
+    static func overdragCursorSteps(heldFor: TimeInterval) -> Int {
+        heldFor < 1 ? 1 : heldFor < 2 ? 2 : 4
+    }
+
     /// 手指越出滑轨端点并保持不动时，光标继续连步；方向切换重新计首次延迟，回到滑轨内即停。
     private func updateOverdragRepeat(_ stroke: KeyStroke, direction: Int) {
         guard direction != stroke.overdragDirection else { return }
@@ -1015,7 +1024,9 @@ public final class MechanicalKeyboardView: UIView {
                 timer.invalidate()
                 return
             }
-            self.ballStep(stroke, stroke.overdragDirection)
+            // R68.1 停留时间从第一步算起。
+            stroke.overdragFirstStepAt = CACurrentMediaTime()
+            self.overdragStep(stroke)
             // R63.4：删字用退格连删的节奏。
             let interval = stroke.erases ? Self.deleteRepeatInterval : Self.overdragRepeatInterval
             stroke.holdTimer = Self.commonTimer(interval, repeats: true) { [weak self, weak stroke] t in
@@ -1023,9 +1034,17 @@ public final class MechanicalKeyboardView: UIView {
                     t.invalidate()
                     return
                 }
-                self.ballStep(stroke, stroke.overdragDirection)
+                self.overdragStep(stroke)
             }
         }
+    }
+
+    /// R68 端点外的每一步：移光标按停留时间自己定量；删字只给方向和时间，几个字由控制器定。
+    private func overdragStep(_ stroke: KeyStroke) {
+        let heldFor = max(0, CACurrentMediaTime() - stroke.overdragFirstStepAt)
+        stroke.stepped = true
+        if stroke.erases { onEraseHold?(stroke.overdragDirection, heldFor) }
+        else { onCursorStep?(stroke.overdragDirection * Self.overdragCursorSteps(heldFor: heldFor)) }
     }
 
     private func scheduleCursorMode(for stroke: KeyStroke) {

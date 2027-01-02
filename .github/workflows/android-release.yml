@@ -15,6 +15,10 @@ on:
         description: "Release tag (required if create_release is true)"
         type: string
         default: ""
+      publish_play_internal:
+        description: "Also build an app bundle and publish it to the Google Play internal test track (always done on release tag pushes)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +28,8 @@ jobs:
     # build-pinyin-data.sh uses librime's macOS universal binary + shasum/clang,
     # so running on macOS lets both pinyin-data and Android NDK builds run natively.
     runs-on: [self-hosted, macOS, ARM64, typeball]
+    env:
+      PUBLISH_PLAY_INTERNAL: ${{ github.event_name == 'push' || inputs.publish_play_internal == true }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -45,6 +51,10 @@ jobs:
           missing=0
           if ! command -v cmake > /dev/null; then
             echo "::error::cmake is not on PATH on this runner."
+            missing=1
+          fi
+          if [ "$PUBLISH_PLAY_INTERNAL" = "true" ] && ! command -v gplay > /dev/null; then
+            echo "::error::gplay is not on PATH on this runner, so the bundle cannot be published to Google Play."
             missing=1
           fi
           for dir in ndk/28.2.13676358 cmake/3.31.5 build-tools/36.0.0; do
@@ -131,6 +141,43 @@ jobs:
             dist/*.apk
             dist/SHA256SUMS.txt
 
+      # These two steps run after the GitHub Release so a Play failure cannot block it,
+      # and before the cleanup steps so the keystore and service account are still removed.
+      - name: Build signed Release AAB
+        if: env.PUBLISH_PLAY_INTERNAL == 'true'
+        working-directory: android
+        run: ./gradlew :app:bundleRelease --no-daemon -PversionCode=${{ github.run_number }}
+
+      - name: Publish AAB to Google Play internal test track
+        if: env.PUBLISH_PLAY_INTERNAL == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          # gplay takes the service account as a file path. A selected profile wins over it, so
+          # GPLAY_CONFIG_PATH points at a config without profiles instead of ~/.gplay/config.json,
+          # GPLAY_PROFILE is cleared in case the runner inherits one, and GPLAY_STRICT_AUTH makes
+          # gplay fail instead of falling back to a profile.
+          GPLAY_SERVICE_ACCOUNT_JSON: ${{ runner.temp }}/gplay/service-account.json
+          GPLAY_CONFIG_PATH: ${{ runner.temp }}/gplay/config.json
+          GPLAY_PROFILE: ""
+          GPLAY_STRICT_AUTH: "1"
+          # Keep gplay from writing its audit log and star marker under the home folder.
+          GPLAY_AUDIT: "0"
+          GPLAY_NO_STAR_PROMPT: "1"
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON secret is missing."
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$(dirname "$GPLAY_SERVICE_ACCOUNT_JSON")"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$GPLAY_SERVICE_ACCOUNT_JSON"
+          printf '{}\n' > "$GPLAY_CONFIG_PATH"
+          gplay release --package com.clothpath.typeball --track internal --status completed --pretty --bundle android/app/build/outputs/bundle/release/app-release.aab
+
       - name: Clean up keystore
         if: always()
         run: rm -f android/typeball-release.jks android/keystore.properties
+
+      - name: Clean up Play service account
+        if: always() && env.PUBLISH_PLAY_INTERNAL == 'true'
+        run: rm -rf "${RUNNER_TEMP:?}/gplay"

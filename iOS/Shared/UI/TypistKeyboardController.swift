@@ -160,6 +160,9 @@ public final class TypistKeyboardController: NSObject {
     public func attach(container: TypistKeyboardContainerView, proxy: TypistTextProxy) {
         isDismissed = false
         stopCompletion()
+        // R67.3 重新接入宿主：上一轮未发的步是给旧宿主的，作废；记录也不接着用。
+        discardCursorSend()
+        dropCursorTrail()
         lastNumeric = nil
         self.container = container
         self.proxy = proxy
@@ -210,7 +213,7 @@ public final class TypistKeyboardController: NSObject {
             self.textDidChange()
             // R49 在 textDidChange 之后：自动大写可能刚换了球。没有记录就等系统回报（R62.5）。
             if let before = self.cursorTrail?.before { self.showCursor(before) }
-            self.scheduleCursorSettle()
+            // R67.4 校准在每次真正发送时安排（shiftCursor），不在每一步。
             self.container?.candidateBar.showCursorOffset(cursorOffset)
         }
         container.keyboardView.endErase()
@@ -218,6 +221,7 @@ public final class TypistKeyboardController: NSObject {
             if active { self?.startErasing() } else { self?.finishErasing() }
         }
         container.keyboardView.onEraseStep = { [weak self] in self?.erase(by: $0) }
+        container.keyboardView.onEraseHold = { [weak self] in self?.eraseHold($0, heldFor: $1) }
         container.candidateBar.onTouch = { [weak container] in container?.keyboardView.endErase() }
         container.keyboardView.onKey = { [weak self] keyID in self?.handleKey(keyID) }
         container.keyboardView.onShiftHold = { [weak self] in self?.holdShift($0, slidToLetter: $1) }
@@ -1311,6 +1315,14 @@ public final class TypistKeyboardController: NSObject {
     private var cursorTrail: CursorTrail?
     private var cursorSettleCancel: (() -> Void)?
     private var isSteppingCursor = false
+    /// R67 键盘扩展里拖动攒下、还没发给系统的净步数，以及 0.1 s 合并发送的重复计时器。
+    private var cursorSendPending = 0
+    private var cursorSendCancel: (() -> Void)?
+    /// 攒着的步里按当时系统值裁过、预计宿主真会走的净格数：记录未知时数系统值滞后多少用。
+    private var cursorSendMoved = 0
+    /// R68.4 端点停留一次删放多个字时为真：editErasing 只留记录，反馈整批后做一次。
+    private var isErasingBatch = false
+    private var eraseBatchEdited = false
 
     private func startCursorTrail() {
         // 删字还在等系统回报：记录原样留着，单点字球不能把它丢掉。
@@ -1332,6 +1344,8 @@ public final class TypistKeyboardController: NSObject {
     }
 
     private func releaseCursorTrail() {
+        // R67.3 抬手立即发出并停表，下一次拖动的第一步也立即发。
+        flushCursorSend()
         if cursorTrail?.stepped == true { cursorTrail?.releasedAt = nowProvider() } else { dropCursorTrail() }
     }
 
@@ -1339,6 +1353,8 @@ public final class TypistKeyboardController: NSObject {
         cursorSettleCancel?()
         cursorSettleCancel = nil
         cursorTrail = nil
+        // R67.3 编辑之前先发出未发的步；该丢弃的路径（换输入框、收起、重新接入）先调 discardCursorSend()。
+        flushCursorSend()
     }
 
     private func dragCursor(by steps: Int) -> Int {
@@ -1349,6 +1365,8 @@ public final class TypistKeyboardController: NSObject {
             // 记录走完了：系统给出确定的边界才算到头（UIKit 会截断上下文）。
             let current = proxy?.contextBefore
             if steps < 0 ? current == "" : current != nil && (proxy?.contextAfter ?? "").isEmpty { return 0 }
+            // 有在途的移动、系统只是停在已走过的字里：等校准再定，不当成截断转成未知继续走。
+            if cursorSettleCancel != nil, lagsBehindRecord(steps, before: before, after: trail.after) { return 0 }
             trail.before = nil
             count = abs(steps)
         } else if steps < 0 {
@@ -1363,6 +1381,16 @@ public final class TypistKeyboardController: NSObject {
         let moved = steps < 0 ? -count : count
         shiftCursor(by: moved, counting: moved)
         return markStepped(moved)
+    }
+
+    /// 记录走完时系统还停在已走过的字里：向左它的前文是我们记录后文的开头，向右它的后文是我们记录前文的结尾。
+    private func lagsBehindRecord(_ steps: Int, before: String, after: String) -> Bool {
+        if steps < 0 {
+            guard let current = proxy?.contextBefore else { return false }
+            return !current.isEmpty && after.hasPrefix(current)
+        }
+        guard let current = proxy?.contextAfter else { return false }
+        return !current.isEmpty && before.hasSuffix(current)
     }
 
     private func markStepped(_ moved: Int) -> Int {
@@ -1386,6 +1414,8 @@ public final class TypistKeyboardController: NSObject {
     }
 
     private func scheduleCursorSettle() {
+        // 成对符号后退一格这类移动没有记录，不用校准。
+        guard cursorTrail != nil else { return }
         cursorSettleCancel?()
         cursorSettleCancel = completionTicker(0.15) { [weak self] in self?.settleCursor(fromTimer: true) }
     }
@@ -1393,6 +1423,8 @@ public final class TypistKeyboardController: NSObject {
     /// R62.3 读系统真实值校准。
     private func settleCursor(fromTimer: Bool = false) {
         if cursorTrail?.editedAt != nil { return settleErase(fromTimer: fromTimer) }
+        // R67.4 还有未发的步（计时器抖动才会撞上）：先发出，150 ms 重新计时，不校准。
+        if cursorSendPending != 0 { return sendPendingCursor() }
         cursorSettleCancel?()
         cursorSettleCancel = nil
         guard cursorTrail != nil, let before = proxy?.contextBefore else { return }
@@ -1443,16 +1475,47 @@ public final class TypistKeyboardController: NSObject {
         container?.candidateBar.showEraseMode(deleted: count)
     }
 
-    private func erase(by steps: Int) {
+    private func erase(by steps: Int) { erase(steps, accelerating: false) }
+
+    /// R68 手指停在滑轨端点外：视图只给方向和从第一步算起的停留时间，几个字在这里定。
+    private func eraseHold(_ direction: Int, heldFor: TimeInterval) {
+        let count: Int
+        if erasing?.pinyin == true { count = 1 }
+        else if direction > 0 { count = heldFor >= 1 ? 3 : 1 }
+        else { count = eraseWordStep(heldFor: heldFor) }
+        erase(direction * count, accelerating: true)
+    }
+
+    /// R68.2 一个词按 R10 的规则、按键盘自己的记录算；没有记录、有选区、正在组拼音时始终一字。
+    private func eraseWordStep(heldFor: TimeInterval) -> Int {
+        guard heldFor >= 1, let proxy, !proxy.hasSelection, pinyin?.isComposing != true,
+              let before = cursorTrail?.before else { return 1 }
+        return Self.deleteStepLength(contextBefore: before, heldFor: heldFor)
+    }
+
+    private func erase(_ steps: Int, accelerating: Bool) {
         // 扣着的键还没进引擎：拖动无效。
         guard erasing != nil, held.isEmpty else { return }
         isSteppingCursor = true
-        defer { isSteppingCursor = false }
+        isErasingBatch = accelerating
+        eraseBatchEdited = false
+        defer {
+            isErasingBatch = false
+            isSteppingCursor = false
+        }
+        var done = 0
         for _ in 0..<abs(steps) {
             guard steps < 0 ? eraseBackward() : putBack() else { break }
             erasing?.count += steps < 0 ? 1 : -1
-            vibrateKey()
+            done += 1
+            if !accelerating { vibrateKey() }
         }
+        // R68.4 端点一次多字：只报一次 did、刷新一次候选和字球、安排一次校准；一个都没动就不震。
+        if eraseBatchEdited {
+            eraseBatchEdited = false
+            finishEraseStep()
+        }
+        if accelerating, done > 0 { vibrateKey() }
         showEraseBar()
     }
 
@@ -1478,8 +1541,8 @@ public final class TypistKeyboardController: NSObject {
         }
         // 记录非空就信记录（段首系统可能给 nil 或 ""）；没有记录才是普通退格。
         if cursorTrail?.before == "" {
-            // 记录用完：系统说空就是到头；还有改动在途就等校准。
-            if proxy.contextBefore == "" || cursorSettleCancel != nil { return false }
+            // 记录用完：系统说空就是到头；还有改动在途（整批里已删过）就等校准。
+            if proxy.contextBefore == "" || cursorSettleCancel != nil || eraseBatchEdited { return false }
             if proxy.contextBefore != nil {
                 readCursorTrail()
             } else if cursorTrail?.probed == true {
@@ -1534,11 +1597,21 @@ public final class TypistKeyboardController: NSObject {
         cursorTrail?.editedAt = nowProvider()
         cursorTrail?.stepped = true
         if let before = cursorTrail?.before { cursorTrail?.history.append(before) }
-        willPerformKey?(FunctionKeyID.delete)
+        // R68.4 端点一次多字只反馈一次：记录仍逐字留；will 只报第一字，did 和其余在 erase 里整批后做。
+        if isErasingBatch {
+            if !eraseBatchEdited { willPerformKey?(FunctionKeyID.delete) }
+            eraseBatchEdited = true
+        } else {
+            willPerformKey?(FunctionKeyID.delete)
+        }
         isEditingCandidate = true
         forgetUnknownContext()
         edit()
         isEditingCandidate = false
+        if !isErasingBatch { finishEraseStep() }
+    }
+
+    private func finishEraseStep() {
         didPerformKey?()
         candidateContextSnapshot = nil
         refreshCandidates()
@@ -1615,6 +1688,8 @@ public final class TypistKeyboardController: NSObject {
     private var ballDocument: UUID?
 
     private func restartBall() {
+        // R67.3 换输入框：未发的步是给上一个输入框的，作废。
+        discardCursorSend()
         dropCursorTrail()
         container?.keyboardView.endErase()
         column = 0
@@ -1667,7 +1742,9 @@ public final class TypistKeyboardController: NSObject {
         // 文末的 UIKit 通常给 nil 而不是 ""：光标前已知时，后面的 nil 就是没有字。
         let before = proxy?.contextBefore
         let known = steps < 0 ? before : proxy?.contextAfter ?? before.map { _ in "" }
-        let count = min(abs(steps), known?.count ?? abs(steps))
+        // R67 攒着没发的步宿主还没应用：系统值差这些，数能走几格时先补上。
+        let reached = known.map { $0.count + (steps < 0 ? cursorSendMoved : -cursorSendMoved) }
+        let count = min(abs(steps), max(0, reached ?? abs(steps)))
         // 按住字球或顶着边界拖动不算编辑，不清空撤销。
         guard count > 0 else { return 0 }
         let moved = steps < 0 ? -count : count
@@ -1679,9 +1756,58 @@ public final class TypistKeyboardController: NSObject {
         clearUndo()
         forgetTypingContext()
         digitMark = nil
-        proxy?.moveCursor(by: steps)
         step(moved)
-        if steps < 0, proxy?.contextBefore == "" { column = 0 }
+        // R67.1 键盘扩展里拖动（字球、长按空格）走出的格合并发送；其余（试打页、成对符号后退一格）立即发。
+        if isSteppingCursor, host == .keyboardExtension { accumulateCursorSend(steps, moved: moved) }
+        else { sendCursorMove(steps) }
+        if steps < 0, (cursorTrail?.before ?? proxy?.contextBefore) == "" { column = 0 }
+    }
+
+    private func sendCursorMove(_ steps: Int) {
+        cursorSendMoved = 0
+        proxy?.moveCursor(by: steps)
+        scheduleCursorSettle()
+    }
+
+    /// R67.1 第一步立即发；之后 0.1 s 内的步累加，到点合成一次；没有新步就停表。
+    private func accumulateCursorSend(_ steps: Int, moved: Int) {
+        // R67.5 记录未知时反向：越界的步可能被宿主裁掉，先发出旧的，不让它们抵掉真实的步。
+        if cursorSendPending != 0, (cursorSendPending < 0) != (steps < 0), cursorTrail?.before == nil {
+            sendPendingCursor()
+        }
+        guard cursorSendCancel == nil else {
+            cursorSendPending += steps
+            cursorSendMoved += moved
+            return
+        }
+        sendCursorMove(steps)
+        cursorSendCancel = completionTicker(0.1) { [weak self] in self?.cursorSendTick() }
+    }
+
+    private func cursorSendTick() {
+        guard cursorSendPending != 0 else { return discardCursorSend() }
+        sendPendingCursor()
+    }
+
+    private func sendPendingCursor() {
+        guard cursorSendPending != 0 else { return }
+        let steps = cursorSendPending
+        cursorSendPending = 0
+        sendCursorMove(steps)
+    }
+
+    /// R67.3 抬手与任何编辑之前：立即发出未发的并停表。
+    private func flushCursorSend() {
+        sendPendingCursor()
+        discardCursorSend()
+    }
+
+    /// 换输入框、收起键盘、重新接入宿主：未发的步作废。
+    private func discardCursorSend() {
+        cursorSendCancel?()
+        cursorSendCancel = nil
+        cursorSendPending = 0
+        cursorSendMoved = 0
     }
 
     // MARK: - 候选
@@ -2134,6 +2260,8 @@ public final class TypistKeyboardController: NSObject {
 
     /// 键盘收起：停止声音（计划要求收起后无循环声）。
     public func keyboardWillDisappear() {
+        // R67.3 收起键盘：未发的步作废，计时器也不再发。
+        discardCursorSend()
         dropCursorTrail()
         container?.keyboardView.endErase()
         hideSwitchHint()
