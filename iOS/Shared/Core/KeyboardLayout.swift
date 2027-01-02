@@ -133,7 +133,7 @@ public enum KeyboardLayout {
     /// R69.2：九宫格。'1' 组词时是分词键。
     private static func nineRows(composing: Bool) -> [KeyRow] {
         [
-            [(id: NineKey.id("1"), label: composing ? "分词" : "@#"), (id: NineKey.id("2"), label: "ABC"),
+            [(id: NineKey.id("1"), label: composing ? "分词" : "、"), (id: NineKey.id("2"), label: "ABC"),
              (id: NineKey.id("3"), label: "DEF"), (id: FunctionKeyID.delete, label: "⌫")],
             [(id: NineKey.id("4"), label: "GHI"), (id: NineKey.id("5"), label: "JKL"),
              (id: NineKey.id("6"), label: "MNO"), (id: FunctionKeyID.clear, label: "重输")],

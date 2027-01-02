@@ -131,6 +131,8 @@ public final class TypistKeyboardController: NSObject {
     private var lastCommit = ""
     /// 语言变化（键盘扩展据此更新 primaryLanguage）。
     var onLanguageChanged: ((InputLanguage) -> Void)?
+    /// R69.11 九宫格设置决定横屏高度。
+    var onNineKeyChanged: (() -> Void)?
     /// 候选生成时的上下文快照；点选时再次比对，防止误删选区/前文。
     private var candidateContextSnapshot: String?
 
@@ -230,10 +232,10 @@ public final class TypistKeyboardController: NSObject {
         container.keyboardView.onMechanism = { [weak self] sound in
             self?.playStrikeSound(sound.sample, gain: sound.gain)
         }
-        // R69.5 落指试算：'1' 组词时是隔音符；词库没载入时没有结果，视图转组内第二个字母。
+        // R69.5 落指试算：'1' 组词时是隔音符，否则是顿号；词库没载入时没有结果，视图转组内第二个字母。
         container.keyboardView.onPredict = { [weak self] digit in
             guard let self, self.nineKeyActive else { return nil }
-            if digit == "1" { return self.isComposing ? "'" : nil }
+            if digit == "1" { return self.isComposing ? "'" : "、" }
             return self.pinyin?.predict(digit)
         }
         container.keyboardView.onDeleteRepeat = { [weak self] heldFor in self?.handleDeleteRepeat(heldFor: heldFor) }
@@ -282,6 +284,7 @@ public final class TypistKeyboardController: NSObject {
             self.commitAsTyped()
             self.settings.nineKey = $0
             self.reloadSettings()
+            self.onNineKeyChanged?()
         }
         container.onReading = { [weak self] index in
             guard let self else { return }
@@ -361,7 +364,9 @@ public final class TypistKeyboardController: NSObject {
     // MARK: - 键事件
 
     /// MechanicalKeyboardView 抬起提交（onKey）。
-    public func handleKey(_ keyID: String) {
+    public func handleKey(_ key: String) {
+        // R69.4：'1' 不组词时就是左列那样的顿号键。
+        let keyID = key == NineKey.id("1") && !isComposing ? "、" : key
         dropCursorTrail()
         container?.keyboardView.endErase()
         defer { showPage() }
@@ -377,10 +382,9 @@ public final class TypistKeyboardController: NSObject {
             return
         }
         finishPendingCompletion()
-        // R32.1 开始打字就收起粘贴按钮。R69：'1' 不组词时是换页键，同 Shift 一样留着它。
+        // R32.1 开始打字就收起粘贴按钮。
         if ![FunctionKeyID.shift, FunctionKeyID.numbers, FunctionKeyID.letters, FunctionKeyID.symbols,
-             FunctionKeyID.settings].contains(keyID),
-           !(keyID == NineKey.id("1") && !isComposing) { dismissPasteOffer() }
+             FunctionKeyID.settings].contains(keyID) { dismissPasteOffer() }
         if keyID == FunctionKeyID.delete, let change = pendingCorrection, matches(change) {
             willPerformKey?(keyID)
             restore(change)
@@ -416,14 +420,13 @@ public final class TypistKeyboardController: NSObject {
     }
 
     /// R69：九宫格的键。字母键的事件带组内第二个字母（词库没载入时球也转去它），进引擎的却是数字，
-    /// 见 handlePinyin；'1' 组词时是分词，否则打开符号页。别的键返回 nil。
+    /// 见 handlePinyin；'1' 走到这里都是组词中的分词（不组词时 handleKey 已当顿号）。别的键返回 nil。
     private func nineKeyEvent(_ keyID: String) -> InputEvent? {
         guard let digit = NineKey.digit(keyID) else { return nil }
         if digit > "1", let letter = NineKey.groups[digit]?.dropFirst().first {
             return InputEvent(insertedText: String(letter))
         }
-        if isComposing { return InputEvent(insertedText: "'") }
-        return engine.handleKey(FunctionKeyID.symbols)
+        return InputEvent(insertedText: "'")
     }
 
     /// 不经拼音的直接输入。
@@ -2236,7 +2239,8 @@ public final class TypistKeyboardController: NSObject {
         if let digit = NineKey.digit(keyID) {
             return digit == "1" ? "'" : NineKey.groups[digit].map { String($0.dropFirst().prefix(1)) } ?? keyID
         }
-        return keyID == FunctionKeyID.clear ? FunctionKeyID.delete : keyID
+        // 样本表只有半角：全角标点借同一张折叠表。
+        return keyID == FunctionKeyID.clear ? FunctionKeyID.delete : SelectricCharacterMap.fold(keyID)
     }
 
     /// 音效预启（键盘唤起、用户打开开关后调用）：

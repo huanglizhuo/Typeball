@@ -1,48 +1,77 @@
 package com.clothpath.typeball.keyboard
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.util.TypedValue
-import android.view.Gravity
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
+import android.os.Bundle
 import android.view.MotionEvent
-import android.view.ViewGroup
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.Scroller
 import com.clothpath.typeball.R
+import com.clothpath.typeball.core.LayoutRect
+import com.clothpath.typeball.core.SelectricLayout
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * R69.3: the nine-key's left column. Punctuation when nothing is composed, else the readings
- * of the syllable being decided. A native scroll view, so TalkBack reads and scrolls it itself.
+ * R69.3: the nine-key's left column, a stack of keycaps. Punctuation when nothing is composed, else
+ * the readings of the syllable being decided. A native scroll view that comes to rest on whole caps.
+ * A cap goes down the moment it is touched (R69.5); [keyboard] runs the press as it does its own keys'.
  */
-internal class ReadingStripView(context: Context) : ScrollView(context) {
+internal class ReadingStripView(context: Context, private val keyboard: MechanicalKeyboardView) : ScrollView(context) {
     var onReading: ((Int) -> Unit)? = null
-    /** A punctuation mark, as its key on the 26-key board were tapped. */
-    var onPunctuation: ((String) -> Unit)? = null
     /** Off while a draft replays, like the keys (UIView.isUserInteractionEnabled). */
     var acceptsTouches = true
     var colors = KeyboardColors.LIGHT
         set(value) {
+            if (field === value) return
             field = value
-            for (row in rows) row.setTextColor(value.letterInk)
-        }
-    /** The legends' scale for the keyboard's width (R53). */
-    var unit = 1f
-        set(value) {
-            if (field == value) return
-            field = value
-            for (row in rows) row.setTextSize(TypedValue.COMPLEX_UNIT_DIP, TEXT_SIZE * value)
+            for (cap in caps) {
+                cap.keycap.colors = value
+                cap.invalidate()
+            }
         }
 
-    private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val rows = ArrayList<TextView>()
+    private val column = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        clipChildren = false // a cap's shadow falls outside its row
+        clipToPadding = false // and the end caps' into the padding
+    }
+    private val caps = ArrayList<Cap>()
     private var items: List<String> = PUNCTUATION
     private var showingReadings = false
-    private var itemHeight = 0
+
+    // Pixels, from [place]: caps on a screen, one cap with its gap, the gap, the face's left edge and width.
+    private var count = 4
+    private var step = 0
+    private var gap = 0
+    private var side = 0
+    private var faceWidth = 0
+    private var unit = 1f
+    private var compact = false
+
+    private val density = resources.displayMetrics.density
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    /** Flings and settles here, not in the ScrollView, so that the landing is a whole cap. */
+    private val scroller = Scroller(context)
 
     init {
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         overScrollMode = OVER_SCROLL_NEVER
+        clipChildren = false
         contentDescription = context.getString(R.string.readings_strip)
         addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         rebuild()
@@ -52,96 +81,243 @@ internal class ReadingStripView(context: Context) : ScrollView(context) {
     fun setReadings(readings: List<String>) {
         val next = readings.ifEmpty { PUNCTUATION }
         if (next == items) return
+        keyboard.cancelStrip()
         items = next
         showingReadings = readings.isNotEmpty()
         rebuild()
     }
 
-    /** R69.11: an item's height in pixels, given with the frame (a key row in landscape). A new one is a turn of
-     *  the screen: the rows follow and the strip goes back to the top. */
-    fun setItemHeight(pixels: Int) {
-        if (pixels <= 0 || pixels == itemHeight) return
-        itemHeight = pixels
-        scrollTo(0, 0)
-        for (row in rows) row.layoutParams.height = pixels
-        column.forceLayout() // measured again by the place() that follows
+    /**
+     * R69.11: the caps of [kb], whose keybed starts at ([bedLeft], [bedTop]) pixels. The view is wider and
+     * taller than the column, so that scrolling does not cut the shadows; touches outside it pass through.
+     */
+    fun place(kb: SelectricLayout.Keybed, bedLeft: Float, bedTop: Float, unit: Float, compact: Boolean) {
+        if (kb.stripCount == 0) return
+        val step = ((kb.stripItem + kb.stripGap) * density).roundToInt()
+        val gap = (kb.stripGap * density).roundToInt()
+        val side = (SIDE * density).roundToInt()
+        val faceWidth = (kb.strip.width * density).roundToInt()
+        val top = max((TOP * density).roundToInt(), gap / 2)
+        val bottom = max((BOTTOM * density).roundToInt(), gap - gap / 2)
+        // The hit area reaches the middle of the gap beside the keys; the view, past the shadow too.
+        val hit = (((kb.strip.maxX + kb.keys[0].minX) / 2 - kb.strip.minX) * density).roundToInt()
+        val width = side + max(hit, faceWidth + side)
+        hitRight = side + hit
+        hitTop = top - gap / 2
+        hitBottom = hitTop + kb.stripCount * step
+        if (step != this.step || gap != this.gap || kb.stripCount != count || faceWidth != this.faceWidth ||
+            unit != this.unit || compact != this.compact
+        ) {
+            keyboard.cancelStrip()
+            this.step = step
+            this.gap = gap
+            this.side = side
+            this.faceWidth = faceWidth
+            this.unit = unit
+            this.compact = compact
+            count = kb.stripCount
+            column.setPadding(0, top - gap / 2, 0, bottom - (gap - gap / 2))
+            faceTop = top
+            faceBottom = bottom
+            rebuild()
+        }
+        place(
+            bedLeft + kb.strip.minX * density - side, bedTop + kb.strip.minY * density - top,
+            width.toFloat(), (top + count * step - gap + bottom).toFloat(),
+        )
     }
 
-    /** R69.3：行量尺寸之前按这次要给的宽度定好字号；旋转、换了 [unit] 都走这里。 */
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        fitRows((MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).toFloat())
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-    }
+    private var hitTop = 0
+    private var hitBottom = 0
+    private var hitRight = 0
+    /** The shadow margins above the first face and below the last. */
+    private var faceTop = 0
+    private var faceBottom = 0
 
-    /** [available] 是一行的宽度（像素）；还没量过宽度就等 [onMeasure]。 */
-    private fun fitRows(available: Float = (width - paddingLeft - paddingRight).toFloat()) {
-        if (available <= 0f) return
-        rows.forEach { fit(it, available) }
+    private val fade = FADE * density
+    private val erase = Paint().apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        shader = LinearGradient(0f, 0f, 0f, fade, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
     }
 
     /**
-     * R69.3：一项总在一行里，放不下就按宽度缩小字号，最小缩到正常的 [SMALLEST]（同 iOS）。字宽不严格随字号
-     * 线性，所以定下字号后再量一遍。字号没变就不碰视图：只换了文字的行照旧不重新排版。
+     * An end with more past it fades into the caps' faces. Not the ScrollView's fading edge, which starts at
+     * the view's edge and so spends itself on the shadow margin.
      */
-    private fun fit(row: TextView, available: Float) {
-        val paint = row.paint
-        val text = row.text
-        val full = TEXT_SIZE * unit * resources.displayMetrics.density
-        val current = paint.textSize
-        var size = full
-        paint.textSize = full
-        var measured = paint.measureText(text, 0, text.length)
-        while (measured > available && size > full * SMALLEST) {
-            size = (size * available / measured).coerceAtLeast(full * SMALLEST)
-            paint.textSize = size
-            measured = paint.measureText(text, 0, text.length)
-        }
-        paint.textSize = current
-        if (size != current) row.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+    override fun dispatchDraw(canvas: Canvas) {
+        val above = scrollY > 0
+        val below = scrollY < range
+        if (!above && !below) return super.dispatchDraw(canvas)
+        val save = canvas.saveLayer(0f, scrollY.toFloat(), width.toFloat(), (scrollY + height).toFloat(), null)
+        super.dispatchDraw(canvas)
+        if (above) fadeEnd(canvas, (scrollY + faceTop).toFloat(), 1f, faceTop)
+        if (below) fadeEnd(canvas, (scrollY + height - faceBottom).toFloat(), -1f, faceBottom)
+        canvas.restoreToCount(save)
+    }
+
+    /** Erases all of [margin] beyond the face edge at [edge], then less and less for [fade] inwards. */
+    private fun fadeEnd(canvas: Canvas, edge: Float, inwards: Float, margin: Int) {
+        canvas.save()
+        canvas.translate(0f, edge)
+        canvas.scale(1f, inwards)
+        canvas.drawRect(0f, -margin.toFloat(), width.toFloat(), fade, erase)
+        canvas.restore()
+    }
+
+    /** Hidden under a finger (another page, the keyboard closed): the press is void. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) keyboard.cancelStrip()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        // A finger already down finishes its scroll.
-        if (!acceptsTouches && event.actionMasked == MotionEvent.ACTION_DOWN) return false
+        // A finger already down finishes its scroll. The shadow margins belong to the keys underneath.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            (!acceptsTouches || event.x < side || event.x >= hitRight || event.y < hitTop || event.y >= hitBottom)
+        ) return false
         return super.dispatchTouchEvent(event)
     }
 
-    private fun rebuild() {
-        // Rows are reused: a text alone only redraws, a changed count relays out.
-        while (rows.size < items.size) {
-            val index = rows.size
-            val row = TextView(context).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1 // R69.3：读法再长也不折行，放不下由 fit 缩小字号
-                setTextColor(colors.letterInk)
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, TEXT_SIZE * unit)
-                setOnClickListener { tapped(index) }
-            }
-            rows.add(row)
-            column.addView(
-                row,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (itemHeight > 0) itemHeight else ViewGroup.LayoutParams.WRAP_CONTENT),
-            )
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        val intercepted = super.onInterceptTouchEvent(event)
+        if (event.actionMasked != MotionEvent.ACTION_DOWN || scroller.isFinished) return intercepted
+        // A finger that stops a fling presses nothing.
+        scroller.forceFinished(true)
+        return true
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val handled = super.onTouchEvent(event)
+        val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (ended && scroller.isFinished && snapped(scrollY) != scrollY) {
+            scroller.startScroll(0, scrollY, 0, snapped(scrollY) - scrollY)
+            postInvalidateOnAnimation()
         }
-        while (rows.size > items.size) column.removeView(rows.removeAt(rows.lastIndex))
-        rows.forEachIndexed { index, row -> row.text = items[index] }
-        // R69.3：复用的行换了文字，按当前宽度重新定字号。
-        fitRows()
+        return handled
+    }
+
+    private val range get() = max(0, column.height - height)
+
+    private fun snapped(y: Int) = if (step <= 0) y else min(range, max(0, (y + step / 2) / step * step))
+
+    override fun fling(velocityY: Int) {
+        scroller.fling(0, scrollY, 0, velocityY, 0, 0, 0, range)
+        scroller.finalY = snapped(scroller.finalY)
+        postInvalidateOnAnimation()
+    }
+
+    override fun computeScroll() {
+        super.computeScroll()
+        if (scroller.computeScrollOffset()) {
+            scrollTo(0, scroller.currY)
+            postInvalidateOnAnimation()
+        }
+    }
+
+    /** TalkBack pages by a screenful of whole caps. */
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        val direction = when (action) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, android.R.id.accessibilityActionScrollDown -> 1
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, android.R.id.accessibilityActionScrollUp -> -1
+            else -> return super.performAccessibilityAction(action, arguments)
+        }
+        val target = snapped(scrollY + direction * count * step)
+        if (target == scrollY) return false
+        scrollTo(0, target)
+        return true
+    }
+
+    private fun rebuild() {
+        // Caps are reused; a list shorter than the screen is filled with blank ones.
+        val total = max(items.size, count)
+        while (caps.size < total) {
+            val cap = Cap(context)
+            caps.add(cap)
+            column.addView(cap, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, step))
+        }
+        while (caps.size > total) column.removeView(caps.removeAt(caps.lastIndex))
+        caps.forEachIndexed { index, cap ->
+            cap.layoutParams.height = step
+            cap.show(items.getOrNull(index).orEmpty(), index)
+        }
+        column.requestLayout()
         // The list changed shape: start at the top.
+        scroller.forceFinished(true)
         scrollTo(0, 0)
     }
 
-    private fun tapped(index: Int) {
-        val text = items.getOrNull(index) ?: return
-        if (showingReadings) onReading?.invoke(index) else onPunctuation?.invoke(text)
+    /** One cap and half the gap above and below it, which is also where it is pressed. */
+    private inner class Cap(context: Context) : View(context) {
+        val keycap = SelectricKeycap(context, SelectricKeycap.Shape.IVORY).also { it.colors = colors }
+        private var text = ""
+        private var press: Any? = null
+        private var downY = 0f
+
+        init {
+            // Only a screen reader clicks: touches never call performClick.
+            setOnClickListener { press()?.let { keyboard.endStrip(it, commit = true) } }
+        }
+
+        fun show(text: String, index: Int) {
+            this.text = text
+            keycap.configure("strip", text)
+            keycap.word = showingReadings // "m" the size of "ni"
+            // R69.3: the first reading is the one in use; the others are a little lighter.
+            keycap.secondary = showingReadings && index > 0
+            isSelected = showingReadings && index == 0
+            contentDescription = text.ifEmpty { null }
+            isClickable = text.isNotEmpty()
+            importantForAccessibility = if (text.isEmpty()) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_YES
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val face = LayoutRect(side / density, gap / 2 / density, faceWidth / density, (step - gap) / density)
+            keycap.draw(canvas, face, density, unit, compact = compact && face.height < 34f)
+        }
+
+        private fun press(): Any? {
+            if (text.isEmpty()) return null
+            val sink = { depth: Float -> if (keycap.press(depth)) invalidate() }
+            if (!showingReadings) return keyboard.pressStrip(text, sink)
+            // Looked up at the lift: pressing this cap may have typed a held key, and changed the readings.
+            val reading = text
+            return keyboard.pressStrip(reading.take(1), sink) {
+                val index = items.indexOf(reading)
+                if (showingReadings && index >= 0) onReading?.invoke(index)
+            }
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.y
+                    press = press()
+                }
+                // A slide is a scroll, also where there is nothing to scroll.
+                MotionEvent.ACTION_MOVE ->
+                    if (abs(event.y - downY) > slop || event.x < -slop || event.x > width + slop) end(commit = false)
+                MotionEvent.ACTION_UP -> end(commit = true)
+                MotionEvent.ACTION_CANCEL -> end(commit = false)
+            }
+            return true
+        }
+
+        private fun end(commit: Boolean) {
+            press?.let { keyboard.endStrip(it, commit) }
+            press = null
+        }
     }
 
     private companion object {
-        /** 17 dp, like a legend on the caps. */
-        const val TEXT_SIZE = 17f
-        /** R69.3：读法放不下时，字号最小缩到正常的这么多。 */
-        const val SMALLEST = 0.6f
-        /** R69.3：没有拼音时的标点，点一个等于按 26 键的同一个标点键。 */
-        val PUNCTUATION = listOf("，", "。", "？", "！", "、", "：", "；", "…")
+        /** dp the view reaches past the column: a cap's shadow is 2 above, 3 beside and 6 below it. */
+        const val SIDE = 4f
+        const val TOP = 4f
+        const val BOTTOM = 7f
+        const val FADE = 12f
+        /** R69.3：没有拼音时的标点，点一个等于按 26 键的同一个标点键。顿号在 '1' 键上。 */
+        val PUNCTUATION = listOf("，", "。", "？", "！", "：", "；", "…")
     }
 }

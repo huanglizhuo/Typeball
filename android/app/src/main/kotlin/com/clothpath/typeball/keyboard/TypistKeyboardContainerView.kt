@@ -74,7 +74,7 @@ class TypistKeyboardContainerView(context: Context) :
     private val preview = KeyPreviewView(context)
     private val clips = ClipboardListView(context)
     /** R69: the nine-key's left column, over the keys. */
-    private val readingsStrip = ReadingStripView(context)
+    private val readingsStrip = ReadingStripView(context, keyboardView)
     private var isClipboardVisible = false
     /** R32: set by the input method only; the trial page has no clipboard. */
     var clipboard: Clipboard? = null
@@ -150,7 +150,6 @@ class TypistKeyboardContainerView(context: Context) :
         addView(keyboardView)
         // R69: above the keys, over their left column; it takes its own touches.
         readingsStrip.onReading = { onReading?.invoke(it) }
-        readingsStrip.onPunctuation = { keyboardView.tapKey(it) }
         readingsStrip.visibility = GONE
         addView(readingsStrip)
         // Above the ball, keys and bay; below the grid, the bar and the settings panel.
@@ -193,14 +192,11 @@ class TypistKeyboardContainerView(context: Context) :
     private fun showPreviews() {
         val m = metrics ?: return
         val previews = keyboardView.previews
-        // R69.11: beside the bay (landscape) the pinyin strip ends lower than the bed begins; a nine-key's
-        // plate stays below it. The 26-key keeps its rule.
-        val barBottom = if (keyboardView.nineKey) max(m.bed.minY, m.bar.maxY) else m.bed.minY
         plateFrames.keys.retainAll(previews.map { it.finger }.toSet())
         preview.plates = previews.map {
             val frame = plateFrames.getOrPut(it.finger) {
                 fun LayoutRect.inContainer() = LayoutRect(minX + m.bed.minX, minY + m.bed.minY, width, height)
-                SelectricLayout.keyPreviewFrame(it.face.inContainer(), m.casting.width, barBottom, keyboardView.paneAtRest?.inContainer())
+                SelectricLayout.keyPreviewFrame(it.face.inContainer(), m.casting.width, m.bed.minY, keyboardView.paneAtRest?.inContainer())
             }
             KeyPreviewView.Plate(frame, it.text, it.group)
         }
@@ -297,23 +293,11 @@ class TypistKeyboardContainerView(context: Context) :
         }
     }
 
-    /** R69: the strip over the keybed's left column, in the same pixel frame as the keys.
-     *  R69.11: it reaches to the middle of the gap beside the cap (a hit there goes to the nearer side) and
-     *  half a row gap above and below, so that in landscape every item is exactly one key row. */
+    /** R69: the strip over the keybed's left column, in the same pixel frame as the keys. */
     private fun placeReadingsStrip(next: SelectricLayout, kb: SelectricLayout.Keybed) {
-        readingsStrip.unit = legendUnit(next.bed.width, next.landscapeCompact)
-        val pitch = kb.rows[0].height
-        val rowGap = pitch - kb.keys[0].height
-        val middle = (kb.strip.maxX + kb.keys[0].minX) / 2
-        val height = 3 * pitch
-        // A quarter of the strip in portrait, but never under 33 dp; one key row in landscape.
-        val visible = if (next.landscapeCompact) 3 else min(4, floor(height / 33f).toInt()).coerceAtLeast(1)
-        readingsStrip.setItemHeight((height * density / visible).roundToInt())
-        readingsStrip.setPadding(0, 0, ((middle - kb.strip.maxX) * density).roundToInt(), 0)
         readingsStrip.place(
-            (next.bed.minX + kb.strip.minX) * density,
-            (next.bed.minY * density).roundToInt() + (kb.strip.minY - rowGap / 2) * density,
-            (middle - kb.strip.minX) * density, height * density,
+            kb, next.bed.minX * density, (next.bed.minY * density).roundToInt().toFloat(),
+            legendUnit(next.bed.width, next.landscapeCompact), next.landscapeCompact,
         )
     }
 

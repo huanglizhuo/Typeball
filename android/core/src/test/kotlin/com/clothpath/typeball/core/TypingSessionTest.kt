@@ -894,6 +894,27 @@ class TypingSessionTest {
         }
     }
 
+    /** R69.4: the 1 key types "、" on its own, and splits syllables while composing. */
+    @Test
+    fun theNineKeyOneTypesTheEnumerationCommaOrSplitsWords() {
+        settings.language = InputLanguage.CHINESE
+        settings.nineKey = true
+        start("")
+        press("nine1")
+        assertEquals("、", proxy.text)
+        press("nine6", "nine4", "nine1")
+        assertEquals("、", proxy.text)
+        assertTrue(container.preedit, container.preedit.endsWith("'"))
+    }
+
+    /** The sound bank knows the half-width marks only. */
+    @Test
+    fun fullWidthMarksSoundAsTheirHalfWidthForms() {
+        start("")
+        for (mark in listOf("，", "。", "？", "！", "：", "；", "…", "、")) container.keyboardView.onKeyContact!!(mark)
+        assertEquals(listOf(",", ".", "?", "!", ":", ";", ".", ","), sounds.played.map { it.first })
+    }
+
     // 收起键盘后保留拼音（R14）
 
     private fun composeInChinese(raw: String, initial: String = "x") {

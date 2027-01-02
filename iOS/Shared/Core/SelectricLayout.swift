@@ -110,6 +110,10 @@ struct SelectricLayout: Equatable {
         let trimmed: Bool
         /// R69 九宫格的左列（读法 / 标点），键区坐标，前三行那么高；其他版式为空。
         let strip: CGRect
+        /// R69.3 左列一屏的项数、帽间缝、帽高；横屏与右边三行键对齐。其他版式为 0。
+        let stripCount: Int
+        let stripGap: CGFloat
+        let stripItem: CGFloat
         let nineKey: Bool
         /// 侧键（地球 / 中英）所在的槽；九宫格里是 [nineKeyGlobe]。
         let sideKeySlot: Int
@@ -241,6 +245,11 @@ struct SelectricLayout: Equatable {
             rows = bands
             // R69：左列占第一列的前三行，内缩与键面相同。
             strip = nineKey ? CGRect(x: left + gap / 2, y: first, width: 1.7 * column - gap, height: 3 * pitch - rowGap) : .zero
+            // 竖屏一屏 4 项，但帽不矮于 33 pt 左右。
+            stripCount = !nineKey ? 0 : compactLandscape ? 3 : max(1, min(4, Int(strip.height / 33)))
+            stripGap = !nineKey ? 0 : compactLandscape ? rowGap : gap
+            stripItem = !nineKey ? 0 : compactLandscape ? pitch - rowGap
+                : (strip.height - CGFloat(stripCount - 1) * gap) / CGFloat(stripCount)
             fullHeight = h
             columnPitch = column
             self.rowGap = rowGap

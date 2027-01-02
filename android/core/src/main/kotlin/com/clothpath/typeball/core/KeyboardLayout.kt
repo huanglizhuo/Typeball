@@ -91,7 +91,7 @@ object KeyboardLayout {
 
     /** R69.2：九宫格。'1' 组词时是分词键。 */
     private fun nineRows(composing: Boolean): List<KeyRow> = listOf(
-        listOf(Key(NineKey.id('1'), if (composing) "分词" else "@#"), Key(NineKey.id('2'), "ABC"), Key(NineKey.id('3'), "DEF"), delete),
+        listOf(Key(NineKey.id('1'), if (composing) "分词" else "、"), Key(NineKey.id('2'), "ABC"), Key(NineKey.id('3'), "DEF"), delete),
         listOf(Key(NineKey.id('4'), "GHI"), Key(NineKey.id('5'), "JKL"), Key(NineKey.id('6'), "MNO"), Key(FunctionKeyID.clear, "重输")),
         listOf(Key(NineKey.id('7'), "PQRS"), Key(NineKey.id('8'), "TUV"), Key(NineKey.id('9'), "WXYZ"), Key("0", "0")),
         listOf(

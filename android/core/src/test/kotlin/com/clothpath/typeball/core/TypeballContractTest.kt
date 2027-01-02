@@ -1,5 +1,6 @@
 package com.clothpath.typeball.core
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -185,6 +186,22 @@ class TypeballContractTest {
         half.proxy.text = "好"
         half.press("numbers", ",", ".", "letters", "a", "space")
         assertEquals("好,.a", half.proxy.text)
+    }
+
+    /** R69.3: whole caps fill the left column; in landscape, one beside each key row. */
+    @Test
+    fun theNineKeyColumnIsAStackOfWholeCaps() {
+        for ((size, landscape, count) in listOf(Triple(LayoutSize(390f, 286f), false, 4), Triple(LayoutSize(820f, 146f), true, 3))) {
+            val bed = SelectricLayout.Keybed(size, showsSideKey = true, secondRowTen = false, compactLandscape = landscape, nineKey = true)
+            assertEquals(count, bed.stripCount)
+            assertEquals(bed.strip.height, count * bed.stripItem + (count - 1) * bed.stripGap, 0.01f)
+            if (!landscape) continue
+            for (row in 0 until 3) {
+                val top = bed.strip.minY + row * (bed.stripItem + bed.stripGap)
+                assertTrue("row $row at $top", bed.keys.any { abs(it.minY - top) < 0.01f && abs(it.height - bed.stripItem) < 0.01f })
+            }
+        }
+        assertEquals(0, SelectricLayout.Keybed(LayoutSize(390f, 286f), showsSideKey = true, secondRowTen = false).stripCount)
     }
 
     @Test

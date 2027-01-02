@@ -98,6 +98,25 @@ final class SelectricLayoutTests: XCTestCase {
         }
     }
 
+    // R69.3 左列是一摞独立键帽：竖屏 4 个，横屏 3 个且各对齐一行。
+    func testNineKeyStripCaps() {
+        for (size, safe, count) in [(CGSize(width: 390, height: 336), 34, 4), (CGSize(width: 694, height: 184), 0, 3)] {
+            let layout = SelectricLayout(size: size, clearance: CGFloat(safe)).displayed()
+            let bed = SelectricLayout.Keybed(size: layout.bed.size, compactLandscape: layout.landscapeCompact, nineKey: true)
+            XCTAssertEqual(bed.stripCount, count)
+            XCTAssertEqual(CGFloat(count) * bed.stripItem + CGFloat(count - 1) * bed.stripGap,
+                           bed.strip.height, accuracy: 0.001)
+            XCTAssertGreaterThanOrEqual(bed.stripItem + bed.stripGap, 33)
+            if layout.landscapeCompact {
+                for row in 0..<count {
+                    let key = bed.keys[bed.slotRanges[row][0]]
+                    XCTAssertEqual(bed.strip.minY + CGFloat(row) * (bed.stripItem + bed.stripGap), key.minY, accuracy: 0.001)
+                    XCTAssertEqual(bed.stripItem, key.height, accuracy: 0.001)
+                }
+            }
+        }
+    }
+
     func testPortraitPitchSharesBayAndGapWithoutGrowingTotalHeight() {
         let phones: [(CGFloat, CGFloat, CGFloat)] = [
             (320, 568, 0), (360, 780, 34), (375, 667, 0), (375, 812, 34),

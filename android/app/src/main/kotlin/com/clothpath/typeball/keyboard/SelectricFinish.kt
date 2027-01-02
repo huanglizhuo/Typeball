@@ -360,6 +360,10 @@ internal class SelectricKeycap(private val context: Context, shape: Shape) {
     private var symbol: Symbol? = null
     /** R26: the language on the space bar, smaller and quieter than a letter. */
     private var quiet = false
+    /** R69.3: a reading of the left column other than the one in use. */
+    var secondary = false
+    /** R69.3: a legend set as a word whatever its length. */
+    var word = false
     private var latchVisible = false
     private var latched = false
     private var hint: String? = null
@@ -473,7 +477,7 @@ internal class SelectricKeycap(private val context: Context, shape: Shape) {
         canvas: Canvas, text: String, w: Float, x: Float, y: Float, hinted: Boolean, unit: Float, compact: Boolean, density: Float,
     ) {
         if (text.isEmpty()) return
-        val multi = text.codePointCount(0, text.length) > 1
+        val multi = word || text.codePointCount(0, text.length) > 1
         val letter = if (compact) 15f else 19.5f
         val punctuation = !multi && text[0] in ",.\uFF0C\u3002\u3001"
         var points = unit * when {
@@ -499,7 +503,7 @@ internal class SelectricKeycap(private val context: Context, shape: Shape) {
             points *= max(0.6f, room / width)
             apply()
         }
-        paint.color = if (quiet) colors.spaceLegend else ink
+        paint.color = if (quiet) colors.spaceLegend else if (secondary) colors.holdHint else ink
         val drop = if (hinted) 3.2f * density else 0f
         when {
             multi -> {

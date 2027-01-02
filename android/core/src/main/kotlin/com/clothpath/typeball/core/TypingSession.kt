@@ -238,7 +238,7 @@ class TypingSession(
         keyboard.onPredict = { digit ->
             when {
                 !nineKeyActive -> null
-                digit == '1' -> '\''.takeIf { pinyin?.isComposing == true || held.isNotEmpty() }
+                digit == '1' -> if (pinyin?.isComposing == true || held.isNotEmpty()) '\'' else '、'
                 else -> pinyin?.predict(digit)
             }
         }
@@ -401,14 +401,14 @@ class TypingSession(
 
     /**
      * R69：九宫格的键。字母键的事件带组内第二个字母（词库没载入时球也转去它），进引擎的却是数字，
-     * 见 [handlePinyin]；'1' 组词时是分词，否则打开符号页。别的键返回 null。
+     * 见 [handlePinyin]；'1' 组词时是分词，否则是顿号，走标点键的路。别的键返回 null。
      */
     private fun nineKeyEvent(keyID: String): InputEvent? {
         val digit = NineKey.digit(keyID) ?: return null
         return when {
             digit > '1' -> InputEvent(insertedText = NineKey.groups.getValue(digit)[1].toString())
             pinyin?.isComposing == true || held.isNotEmpty() -> InputEvent(insertedText = "'")
-            else -> engine.handleKey(FunctionKeyID.symbols, at = scheduler.now())
+            else -> engine.handleKey("、", at = scheduler.now())
         }
     }
 
@@ -1823,15 +1823,17 @@ class TypingSession(
 
     // MARK: - 音效
 
-    /** 单字符的键（字母、数字、标点）是打字；R69 九宫格的字母键 nine2…nine9 也算，不当功能键。 */
-    private fun isLetterKey(keyID: String) = keyID.length == 1 || (NineKey.digit(keyID)?.let { it > '1' } == true)
+    /** 单字符的键（字母、数字、标点）是打字；R69 九宫格的 nine1…nine9 也算，不当功能键。 */
+    private fun isLetterKey(keyID: String) = keyID.length == 1 || NineKey.digit(keyID) != null
 
     private fun strikeGain(keyID: String): Float =
         if (isLetterKey(keyID) && !isReduceMotionEnabled()) 0.46f else 0.62f
 
     private fun playStrikeSound(keyID: String, gain: Float) {
         if (!audioActive || !settings.soundEnabled) return
-        sounds.play(keyID, gain)
+        // The samples are named by the half-width marks; "、" sounds as a comma.
+        val sample = keyID.singleOrNull()?.let { SelectricCharacterMap.foldPunctuation(if (it == '、') '，' else it).toString() }
+        sounds.play(sample ?: keyID, gain)
     }
 
     private fun vibrate() {
