@@ -67,6 +67,7 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
     /** Flings and settles here, not in the ScrollView, so that the landing is a whole cap. */
     private val scroller = Scroller(context)
     private var dragging = false
+    private var animatingScroll = false
 
     init {
         isVerticalScrollBarEnabled = false
@@ -141,12 +142,25 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         shader = LinearGradient(0f, 0f, 0f, fade, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
     }
 
+    private val isMoving: Boolean
+        get() = dragging || !scroller.isFinished || scrollY != snapped(scrollY)
+
+    private fun syncCapVisibility() {
+        val moving = isMoving
+        val first = if (step > 0) (snapped(scrollY) + step / 2) / step else 0
+        val visible = first until (first + count)
+        caps.forEachIndexed { index, cap ->
+            cap.setDrawn(moving || index in visible)
+        }
+    }
+
     /**
      * An end with more past it fades into the caps' faces ONLY while scrolling or off-snap,
      * so snapped whole caps (such as `！` at rest) stay completely intact with their bottom shadow.
+     * Off-screen caps are hidden while snapped at rest so they never peek into the shadow margins.
      */
     override fun dispatchDraw(canvas: Canvas) {
-        val moving = dragging || !scroller.isFinished || scrollY != snapped(scrollY)
+        val moving = isMoving
         val above = moving && scrollY > 0
         val below = moving && scrollY < range
         if (!above && !below) return super.dispatchDraw(canvas)
@@ -184,12 +198,15 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         val intercepted = super.onInterceptTouchEvent(event)
         if (intercepted) {
             dragging = true
+            syncCapVisibility()
             invalidate()
         }
         if (event.actionMasked != MotionEvent.ACTION_DOWN || scroller.isFinished) return intercepted
         // A finger that stops a fling presses nothing.
         scroller.forceFinished(true)
+        animatingScroll = false
         dragging = true
+        syncCapVisibility()
         invalidate()
         return true
     }
@@ -199,10 +216,12 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> if (!dragging) {
                 dragging = true
+                syncCapVisibility()
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
                 dragging = false
+                syncCapVisibility()
                 invalidate()
             }
         }
@@ -210,9 +229,16 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
         if (ended && scroller.isFinished && snapped(scrollY) != scrollY) {
             scroller.startScroll(0, scrollY, 0, snapped(scrollY) - scrollY)
+            animatingScroll = true
+            syncCapVisibility()
             postInvalidateOnAnimation()
         }
         return handled
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        syncCapVisibility()
     }
 
     private val range get() = max(0, column.height - height)
@@ -222,6 +248,8 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
     override fun fling(velocityY: Int) {
         scroller.fling(0, scrollY, 0, velocityY, 0, 0, 0, range)
         scroller.finalY = snapped(scroller.finalY)
+        animatingScroll = true
+        syncCapVisibility()
         postInvalidateOnAnimation()
     }
 
@@ -229,8 +257,11 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         super.computeScroll()
         if (scroller.computeScrollOffset()) {
             scrollTo(0, scroller.currY)
+            syncCapVisibility()
             postInvalidateOnAnimation()
-        } else if (!dragging) {
+        } else if (animatingScroll) {
+            animatingScroll = false
+            syncCapVisibility()
             invalidate()
         }
     }
@@ -264,7 +295,9 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         column.requestLayout()
         // The list changed shape: start at the top.
         scroller.forceFinished(true)
+        animatingScroll = false
         scrollTo(0, 0)
+        syncCapVisibility()
     }
 
     /** One cap and half the gap above and below it, which is also where it is pressed. */
@@ -273,10 +306,17 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         private var text = ""
         private var press: Any? = null
         private var downY = 0f
+        private var drawn = true
 
         init {
             // Only a screen reader clicks: touches never call performClick.
             setOnClickListener { press()?.let { keyboard.endStrip(it, commit = true) } }
+        }
+
+        fun setDrawn(visible: Boolean) {
+            if (drawn == visible) return
+            drawn = visible
+            invalidate()
         }
 
         fun show(text: String, index: Int) {
@@ -293,6 +333,7 @@ internal class ReadingStripView(context: Context, private val keyboard: Mechanic
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (!drawn) return
             val face = LayoutRect(side / density, gap / 2 / density, faceWidth / density, (step - gap) / density)
             keycap.draw(canvas, face, density, unit, compact = compact && face.height < 34f)
         }

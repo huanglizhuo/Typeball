@@ -145,13 +145,20 @@ final class ReadingStripView: UIScrollView, UIScrollViewDelegate {
                         showingReadings ? String(text.prefix(1)) : nil, action)
     }
 
-    /// 上、下还有内容且正在滚动或未整帽对齐时，两端渐隐；静止停在整帽位置时移除遮罩，避免裁掉最底键帽和投影。
+    /// 上、下还有内容且正在滚动或未整帽对齐时，两端渐隐；静止停在整帽位置时移除遮罩，
+    /// 同时隐藏可见窗口外的键帽绘制，避免第 5 颗（或上一颗）键帽探入投影余量区露出一条白边。
     override func layoutSubviews() {
         super.layoutSubviews()
-        let moving = isDragging || isDecelerating || abs(contentOffset.y - snapped(contentOffset.y)) > 0.5
+        let snappedY = snapped(contentOffset.y)
+        let moving = isDragging || isDecelerating || abs(contentOffset.y - snappedY) > 0.5
         let above = contentOffset.y > 0.5, below = contentOffset.y < maxOffset - 0.5
+        let first = step > 0 ? Int((snappedY / step).rounded()) : 0
+        let visibleRange = first..<(first + count)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        for (index, key) in keys.enumerated() where !key.isHidden {
+            key.cap.isHidden = !moving && !visibleRange.contains(index)
+        }
         if moving && (above || below) && bounds.height > 0 {
             let solid = UIColor.black.cgColor, clear = UIColor.clear.cgColor
             // 渐隐落在帽面上：从左列的上下缘量起，投影余量算在外面。

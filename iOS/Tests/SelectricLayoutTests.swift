@@ -665,16 +665,30 @@ final class SelectricLayoutTests: XCTestCase {
                     gap: seBed.stripGap, count: seBed.stripCount, unit: 375 / 390, landscape: false)
         strip.layoutIfNeeded()
         XCTAssertNil(strip.layer.mask, "静止停在第 0 项时不应遮罩第 4 枚键帽（！）")
+        let keyCaps = strip.subviews
+            .filter { $0.accessibilityIdentifier?.hasPrefix("readings.") == true }
+            .compactMap { $0.subviews.first as? SelectricKeycapView }
+        XCTAssertGreaterThan(keyCaps.count, seBed.stripCount)
+        for index in keyCaps.indices {
+            XCTAssertEqual(keyCaps[index].isHidden, index >= seBed.stripCount,
+                           "静止停在第 0 项时，第 \(index) 枚键帽可见性应避免探入底部投影区")
+        }
 
-        // 滚动离开整帽对齐位置时恢复边缘渐隐。
+        // 滚动离开整帽对齐位置时恢复边缘渐隐，并显示全部键帽用于平滑滚入。
         strip.setContentOffset(CGPoint(x: 0, y: 10), animated: false)
         strip.layoutIfNeeded()
         XCTAssertNotNil(strip.layer.mask)
+        XCTAssertTrue(keyCaps.allSatisfy { !$0.isHidden })
 
-        // 停在下一整帽对齐位置时再次移除遮罩。
+        // 停在下一整帽对齐位置时再次移除遮罩，并隐藏可见窗口外（上下两侧）的键帽。
         strip.setContentOffset(CGPoint(x: 0, y: seBed.stripItem + seBed.stripGap), animated: false)
         strip.layoutIfNeeded()
         XCTAssertNil(strip.layer.mask)
+        for index in keyCaps.indices {
+            let expectedHidden = index < 1 || index >= 1 + seBed.stripCount
+            XCTAssertEqual(keyCaps[index].isHidden, expectedHidden,
+                           "停在第 1 项时，第 \(index) 枚键帽可见性应仅覆盖 [1, 1+count)")
+        }
     }
 
     func testSwitchingFromFullToNineKeyRestylesSpecialKeycaps() throws {
