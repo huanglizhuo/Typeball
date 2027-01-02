@@ -77,7 +77,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         set(value) {
             field = value
             for (cap in caps) cap.colors = value
-            stripCap.colors = value
             invalidate()
         }
 
@@ -95,9 +94,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
     private var nineKeyLayout = false
     /** 侧键（地球 / 中英）的槽；九宫格里是 15。 */
     private val sideSlot get() = if (nineKeyLayout) SelectricLayout.Keybed.nineKeyGlobe else SelectricLayout.Keybed.globe
-    /** R69：左列下面那一整条象牙帽，永不按下。 */
-    private val stripCap = SelectricKeycap(context, SelectricKeycap.Shape.IVORY)
-
     var showsSideKey = true
         set(value) {
             if (field == value) return
@@ -313,8 +309,6 @@ internal class SelectricKeybedView(context: Context) : ViewGroup(context) {
         }
         // R53: text and icons follow the width, against the 390 pt reference.
         val unit = legendUnit(width / density, keybed.compactLandscape)
-        // R69: the strip's own cap, under the keys beside it.
-        if (keybed.nineKey) stripCap.draw(canvas, keybed.strip, density, unit)
         caps.forEachIndexed { index, cap -> cap.draw(canvas, keys[index], density, unit, keybed.compactLandscape) }
     }
 }

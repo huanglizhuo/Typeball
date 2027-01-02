@@ -1,5 +1,6 @@
 package com.clothpath.typeball.core
 
+import kotlin.math.floor
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
@@ -59,6 +60,10 @@ data class SelectricLayout(
         val trimmed: Boolean
         /** R69 九宫格的左列（读法 / 标点），键区坐标，前三行那么高；其他版式为空。 */
         val strip: LayoutRect
+        /** R69.3: 左列一屏几个帽、帽间缝、帽高；步距 = [stripItem] + [stripGap]。其他版式为 0。 */
+        val stripCount: Int
+        val stripGap: Float
+        val stripItem: Float
         /** 侧键（地球 / 中英）所在的槽；九宫格里是 [nineKeyGlobe]。 */
         val sideKeySlot: Int = if (nineKey) nineKeyGlobe else globe
         private val carrierScale: Float
@@ -180,6 +185,10 @@ data class SelectricLayout(
             rows = bands
             // R69：左列占第一列的前三行，内缩与键面相同。
             strip = if (nineKey) LayoutRect(left + gap / 2, first, 1.7f * column - gap, 3 * pitch - rowGap) else LayoutRect.zero
+            // Landscape: one cap per key row. Portrait: as many as stay 33 high, the keys' gap between them.
+            stripCount = if (!nineKey) 0 else if (compactLandscape) 3 else floor(strip.height / 33f).toInt().coerceIn(1, 4)
+            stripGap = if (!nineKey) 0f else if (compactLandscape) rowGap else gap
+            stripItem = if (!nineKey) 0f else (strip.height - (stripCount - 1) * stripGap) / stripCount
             fullHeight = h
             columnPitch = column
             this.rowGap = rowGap

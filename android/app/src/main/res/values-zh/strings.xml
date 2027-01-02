@@ -108,7 +108,7 @@
     <string name="key_language">切换中英文</string>
     <string name="key_return">换行</string>
     <string name="key_clear">清除拼音，重输</string>
-    <string name="key_nine_one">符号，或分词</string>
+    <string name="key_nine_one">顿号，或分词</string>
     <string name="readings_strip">标点或读法</string>
     <string name="switch_input_method">切换输入法</string>
     <string name="shift_on">已开启</string>

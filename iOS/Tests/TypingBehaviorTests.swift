@@ -54,6 +54,26 @@ final class TypingBehaviorTests: XCTestCase {
         XCTAssertNil(KeyboardHeightReference("TypeballFit/1/390/328/308"))
     }
 
+    // R69.11 九宫格横屏加高 20，校准值里不含这 20，不叠加。
+    func testNineKeyRaisesOnlyLandscapeHeight() {
+        let suite = "typeball.tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func profile(_ nineKey: Bool, compact: Bool = true) -> KeyboardHeightProfile {
+            KeyboardHeightProfile(screen: CGSize(width: 844, height: 390), width: 694, compactHeight: compact,
+                system: .init(majorVersion: 27, minorVersion: 2, patchVersion: 0), nineKey: nineKey, defaults: defaults)
+        }
+        func body(_ nineKey: Bool) -> CGFloat? { profile(nineKey).mechanicalHeight(width: 694, screenHeight: 390, compact: true) }
+        XCTAssertEqual(body(false), 164)
+        XCTAssertEqual(body(true), 184)
+        XCTAssertEqual(profile(true).trialHeight(size: CGSize(width: 844, height: 390), safe: 20, compact: true), 204)
+        profile(true).saveCalibration(body: 164, occupied: 184)
+        XCTAssertEqual(body(true), 184)
+        XCTAssertEqual(body(false), 164)
+        XCTAssertEqual(profile(true, compact: false).mechanicalHeight(width: 390, screenHeight: 844, compact: false),
+                       profile(false, compact: false).mechanicalHeight(width: 390, screenHeight: 844, compact: false))
+    }
+
     func testThemePersistenceAndUnknownSkinFallback() {
         let suite = "typeball.tests."+UUID().uuidString
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }

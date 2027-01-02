@@ -41,6 +41,7 @@ final class KeyboardViewController: UIInputViewController {
             self?.heightProfile != nil && KeyboardHeightReference(self?.textDocumentProxy.documentContextBeforeInput) != nil
         }
         container.onCalibrate = { [weak self] in self?.applyCalibration() }
+        controller.onNineKeyChanged = { [weak self] in self?.view.setNeedsLayout() }
         let proxy = DocumentProxy(controller: self)
         controller.onLanguageChanged = { [weak self] in
             let tag = $0 == .chinese ? "zh-Hans" : "en-US"
@@ -58,7 +59,8 @@ final class KeyboardViewController: UIInputViewController {
         guard let window = view.window, traitCollection.userInterfaceIdiom == .phone else { return nil }
         return KeyboardHeightProfile(screen: window.screen.bounds.size, width: view.bounds.width,
             compactHeight: traitCollection.verticalSizeClass == .compact,
-            system: ProcessInfo.processInfo.operatingSystemVersion)
+            system: ProcessInfo.processInfo.operatingSystemVersion,
+            nineKey: controller?.settings.nineKey ?? false)
     }
 
     override func viewWillLayoutSubviews() {

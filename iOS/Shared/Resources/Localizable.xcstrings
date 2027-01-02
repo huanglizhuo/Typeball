@@ -2784,25 +2784,25 @@
     }
    }
   },
-  "符号，或分词": {
+  "顿号，或分词": {
    "extractionState": "manual",
    "localizations": {
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Symbols, or split words"
+      "value": "Enumeration comma, or split words"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "符号，或分词"
+      "value": "顿号，或分词"
      }
     },
     "zh-Hant": {
      "stringUnit": {
       "state": "translated",
-      "value": "符号，或分词"
+      "value": "頓號，或分詞"
      }
     }
    }

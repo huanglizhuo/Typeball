@@ -29,7 +29,7 @@ public final class KeyboardSoundBank: @unchecked Sendable {
         let generation = currentGeneration
         queue.async { [weak self] in
             guard let self, generation == self.currentGeneration,
-                  let name = self.soundFileNames[keyID.lowercased()], let buffer = self.bufferFor(fileName: name),
+                  let name = Self.sampleName(for: keyID), let buffer = self.bufferFor(fileName: name),
                   self.ensurePrepared() else { return }
             self.startEngine()
             guard self.engine?.isRunning == true, generation == self.currentGeneration else { return }
@@ -80,7 +80,12 @@ public final class KeyboardSoundBank: @unchecked Sendable {
 
     // MARK: - Key → sample mapping（顺序即预解码顺序）
 
-    private let soundFileNames = Dictionary(
+    /// 没有自己样本的单字符（、“”「」等）用逗号的声音；功能键 id 不止一个字符，不受影响。
+    static func sampleName(for keyID: String) -> String? {
+        soundFileNames[keyID.lowercased()] ?? (keyID.count == 1 ? soundFileNames[","] : nil)
+    }
+
+    private static let soundFileNames = Dictionary(
         KeyboardSoundBank.keySamples.map { ($0.0.lowercased(), $0.1) }, uniquingKeysWith: { $1 })
 
     /// (keyID, Samples/<name>.wav 资源名)。来源与母带切片见 SOUND-MANIFEST.md。

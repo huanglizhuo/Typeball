@@ -47,12 +47,16 @@ class InterfaceTextTest {
         "TrialPage.kt" to Regex("""[，。？！：；（）《》【】、“”‘’]"""),
         // The legends of the comma and full stop keys in Chinese typing (R26).
         "MechanicalKeyboardView.kt" to Regex("""[，。]"""),
+        // The nine-key (R69): its column's marks, what '1' types, and a wheel of its ball.
+        "ReadingStripView.kt" to Regex("""[，。？！：；]"""),
+        "TypingSession.kt" to Regex("、"),
+        "TypeWheel.kt" to Regex("ghi40jkl5mno6、"),
         // The sample sheet and the practice word follow the typing language (R27.3).
         "RootActivity.kt" to Regex("""你好，世界。.*"""),
         "GuideActivity.kt" to Regex("""你好"""),
         // A model value that is never shown or spoken; shared layout vectors compare it.
         "KeyboardLayout.kt" to listOf(
-            "切换键盘", "分词", "返回", "，", "。", "、", "“", "”", "：", "；", "！", "？", "‘", "’", "［", "］", "「", "」", "《", "》", "【", "】",
+            "切换键盘", "分词", "重输", "符", "返回", "，", "。", "、", "“", "”", "：", "；", "！", "？", "‘", "’", "［", "］", "「", "」", "《", "》", "【", "】",
             "@#\\${'$'}_&-+（）", "@#\\${'$'}_&-+（）/", "£¢€¥^°=「」\\\\", "%‘’™✓［］", "、“”：；！？",
         ).joinToString("|") { java.util.regex.Pattern.quote(it) }.toRegex(),
         // Measured once to load the CJK font.

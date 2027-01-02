@@ -215,6 +215,7 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         view.addSubview(undoClearButton)
 
         controller = TypistKeyboardController(host: .inAppDemo)
+        controller.onNineKeyChanged = { [weak self] in self?.refreshHeight() }
         container = TypistKeyboardContainerView()
         // 系统键盘从右上角菜单切换，这个键位留给中/英键。
         container.showsGlobe = false
@@ -297,6 +298,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         super.viewDidAppear(animated)
         controller.reloadSettings()
         controller.keyboardWillAppear()
+        // R69.11 设置页可能换了九宫格，横屏高度跟着变。
+        if didFocus { refreshHeight() }
         if !didFocus {
             didFocus = true
             if let known = preferredDockHeight {
@@ -354,7 +357,8 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         guard let window = view.window, traitCollection.userInterfaceIdiom == .phone else { return nil }
         return KeyboardHeightProfile(screen: window.screen.bounds.size, width: window.bounds.width,
             compactHeight: traitCollection.verticalSizeClass == .compact,
-            system: ProcessInfo.processInfo.operatingSystemVersion)
+            system: ProcessInfo.processInfo.operatingSystemVersion,
+            nineKey: controller.settings.nineKey)
             .trialHeight(size: window.bounds.size, safe: window.safeAreaInsets.bottom,
                          compact: traitCollection.verticalSizeClass == .compact)
     }
@@ -369,6 +373,9 @@ final class TrialViewController: UIViewController, UITextViewDelegate {
         textView.inputView = inputSurface
         textView.reloadInputViews()
         updateOptions()
+    }
+    private func refreshHeight() {
+        if wantsMechanical, textView.inputView != nil { showMechanical() }
     }
     /// 稿纸和系统键盘固定浅色，会传给 inputView；打字机键盘改按本页的外观（系统或「外观」设置，R25）。
     private func followAppearance() {

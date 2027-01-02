@@ -144,7 +144,8 @@ class MechanicalKeyboardView(context: Context) :
 
     val previews: List<Preview>
         get() {
-            if (!showsPreviews || isSecureField) return emptyList()
+            // R69.6: a nine-key in landscape has wide caps, and a plate would cover the pinyin and candidates.
+            if (!showsPreviews || isSecureField || nineKey && compactLandscape == true) return emptyList()
             return activeStrokes.mapNotNull { stroke ->
                 // Function keys have word IDs and nothing on the ball; a held symbol shows instead.
                 if (!stroke.previews || stroke.released || !stroke.showsOnBall) return@mapNotNull null
@@ -153,7 +154,7 @@ class MechanicalKeyboardView(context: Context) :
                 val nine = NineKey.digit(stroke.keyID) != null
                 val ball = stroke.ball?.uppercaseChar()?.toString()
                 val character = stroke.symbol ?: if (nine) ball ?: return@mapNotNull null else key.label
-                val group = key.label.takeIf { nine && stroke.symbol == null }
+                val group = key.label.takeIf { nine && stroke.symbol == null && stroke.keyID != NineKey.id('1') }
                 slotRect(stroke.slot)?.let { Preview(stroke, it, character, group) }
             }
         }
@@ -271,9 +272,16 @@ class MechanicalKeyboardView(context: Context) :
 
     // Interaction and animation state
 
-    private inner class KeyStroke(val slot: Int, val keyID: String) {
+    private inner class KeyStroke(
+        val slot: Int,
+        val keyID: String,
+        /** R69.5: a reading of the left column: run instead of the key, and the ball stays. */
+        val reading: (() -> Unit)? = null,
+    ) {
         /** R69：字球为这根手指转到的字符，落指（先提交按着的键）或滑到别的键时算一次；功能键没有。 */
-        val ball: Char? = ballCharacter(keyID)
+        val ball: Char? = if (reading == null) ballCharacter(keyID) else null
+        /** R69.3: a cap of the left column takes the depth itself; its slot is -1. */
+        var cap: ((Float) -> Unit)? = null
         var depth = 0f
         var travelProgress = 0.0
         var releaseOrigin: Float? = null
@@ -300,7 +308,7 @@ class MechanicalKeyboardView(context: Context) :
         /** R28: held long enough; this goes in instead of the letter. */
         var symbol: String? = null
         var holdSymbol: String? = null
-        /** R69：球上有这根手指的预览（字符，或没有字符的 '1' 长按出的数字），抬起时要收掉。 */
+        /** R69：球上有这根手指的预览（字符或长按出的符号），抬起时要收掉。 */
         val showsOnBall: Boolean get() = ball != null || symbol != null
         /** 按下事件的时间（uptimeMillis），长按按它算。 */
         var pressedAt = 0L
@@ -377,6 +385,7 @@ class MechanicalKeyboardView(context: Context) :
         super.onVisibilityAggregated(isVisible)
         if (isVisible) return
         endErase()
+        cancelStrip()
         for (stroke in activeStrokes) stroke.previews = false
         onPreviewsChanged?.invoke()
     }
@@ -439,7 +448,7 @@ class MechanicalKeyboardView(context: Context) :
     /** R69：九宫格的字母键滑键时与字母同样对待（给按住的 Shift）；邻键纠错仍只算 a–z。 */
     private fun typesLetter(id: String) = isLetter(id) || (NineKey.digit(id)?.let { it > '1' } == true)
 
-    /** R69：这个键落指时字球转到的字符；单字符键是自己，'1' 没有试算结果就没有。 */
+    /** R69：这个键落指时字球转到的字符；单字符键是自己，'1' 没有试算结果就没有（组内无字母）。 */
     private fun ballCharacter(keyID: String): Char? {
         val digit = NineKey.digit(keyID) ?: return keyID.singleOrNull()
         return onPredict?.invoke(digit) ?: NineKey.groups[digit]?.get(1)
@@ -490,31 +499,53 @@ class MechanicalKeyboardView(context: Context) :
     }
 
     /**
-     * R69: a key of this keyboard that has no cap here (the strip's punctuation), as a finger
-     * tapped it: contact, the ball's turn and strike, then [onKey] once. No cap moves.
+     * R69.5: a finger comes down on a cap of the left column, which the keybed does not draw.
+     * [id] is the punctuation mark, or for a [reading] a letter of it, for the contact sound.
+     * [cap] gets the press depth. Returns what [endStrip] takes.
      */
-    fun tapKey(id: String) {
+    fun pressStrip(id: String, cap: (Float) -> Unit, reading: (() -> Unit)? = null): Any {
         val now = SystemClock.uptimeMillis()
         onManualTouch?.invoke()
         commitHeldStrokes(now)
         endErase()
-        val stroke = KeyStroke(-1, id)
+        val stroke = KeyStroke(-1, id, reading)
+        stroke.cap = cap
         stroke.pressedAt = now
+        stroke.strikeFired = reading != null // a reading is not struck
         onKeyContact?.invoke(id)
         beginStroke(stroke)
-        releaseStroke(stroke, commit = true)
+        return stroke
+    }
+
+    /** The finger lifts ([commit]) or the touch became a scroll; a press already voided does nothing. */
+    fun endStrip(press: Any, commit: Boolean) {
+        val stroke = press as? KeyStroke ?: return
+        if (!stroke.released) releaseStroke(stroke, commit)
+    }
+
+    /** The column changes, hides or turns under a finger: nothing is typed and no cap stays down. */
+    fun cancelStrip() {
+        for (stroke in activeStrokes.toList()) {
+            val cap = stroke.cap ?: continue
+            if (stroke.released) continue
+            stroke.cap = null
+            cap(0f)
+            releaseStroke(stroke, commit = false)
+        }
     }
 
     private fun beginStroke(stroke: KeyStroke) {
         activeStrokes.add(stroke)
-        onStrokeBegan?.invoke(stroke.keyID)
+        if (stroke.reading == null) onStrokeBegan?.invoke(stroke.keyID)
         // The ball turns to the stroke's character; a key without one leaves it where it is.
         if (stroke.isProgrammatic) {
             selectricElement.select(stroke.ball?.toString() ?: stroke.keyID, at = mediaTime(), speed = stroke.speed)
         } else if (stroke.ball != null) {
+            // R69.5: the column has marks the nine-key's ball lacks; bring one that carries them.
+            if (stroke.cap != null) selectricElement.reach(stroke.ball.toString(), mediaTime())
             selectricElement.preview(stroke.ball.toString(), mediaTime(), speed = stroke.speed)
         }
-        if (!stroke.isProgrammatic) {
+        if (!stroke.isProgrammatic && stroke.cap == null) {
             if (stroke.keyID == FunctionKeyID.delete) scheduleDeleteRepeat(stroke)
             if (stroke.keyID == FunctionKeyID.space) scheduleCursorMode(stroke)
             if (stroke.keyID == FunctionKeyID.language && onSwitchInputMethod != null) scheduleSwitch(stroke)
@@ -559,6 +590,7 @@ class MechanicalKeyboardView(context: Context) :
     /** Fingers now down will type nothing. */
     fun cancelTouches() {
         endErase()
+        cancelStrip()
         for (id in touchStrokes.keys.toList()) touchEnded(id, cancelled = true)
     }
 
@@ -836,6 +868,10 @@ class MechanicalKeyboardView(context: Context) :
 
     private fun commitKey(stroke: KeyStroke) {
         stroke.keyCommitted = true
+        stroke.reading?.let {
+            it()
+            return
+        }
         if (stroke.showsOnBall) selectricElement.finishPreview(true, mediaTime())
         if (stroke.keyID == FunctionKeyID.`return`) {
             selectricElement.select(stroke.keyID, mediaTime())
@@ -893,7 +929,7 @@ class MechanicalKeyboardView(context: Context) :
         stroke.symbol = symbol
         if (symbol != null) onLongPress?.invoke()
         if (symbol != null) selectricElement.reach(symbol, mediaTime())
-        // R69: back to the stroke's character; a '1' without one gives the ball back.
+        // R69: back to the stroke's character; a key without one gives the ball back.
         val shown = symbol ?: stroke.ball?.toString()
         if (shown != null) selectricElement.preview(shown, mediaTime(), 0.0) else selectricElement.finishPreview(false, mediaTime())
         onPreviewsChanged?.invoke()
@@ -1048,8 +1084,12 @@ class MechanicalKeyboardView(context: Context) :
 
         val spring = !reduceMotion
         activeStrokes.removeAll {
-            it.released && if (spring) it.releaseOrigin != null && it.travelProgress >= 1 else it.depth <= 0.001f
+            val done = it.released && if (spring) it.releaseOrigin != null && it.travelProgress >= 1 else it.depth <= 0.001f
+            if (done) it.cap?.invoke(0f)
+            done
         }
+        // In press order, so a newer press of the same cap wins.
+        for (s in activeStrokes) s.cap?.invoke(s.depth)
 
         val slotDepths = HashMap<Int, Float>()
         for (s in activeStrokes) slotDepths[s.slot] = max(slotDepths[s.slot] ?: s.depth, s.depth)

@@ -36,8 +36,12 @@ struct KeyboardHeightProfile {
     private let defaults: UserDefaults
     private let occupiedKey: String
     private let preset: (body: CGFloat, occupied: CGFloat)?
+    private let landscapeExtra: CGFloat
 
-    init(screen: CGSize, width: CGFloat, compactHeight: Bool, system: OperatingSystemVersion, defaults: UserDefaults = .standard) {
+    init(screen: CGSize, width: CGFloat, compactHeight: Bool, system: OperatingSystemVersion, nineKey: Bool = false,
+         defaults: UserDefaults = .standard) {
+        // R69.11 九宫格横屏加高。只在取用时加，校准存的仍是对齐系统键盘的高度，不会叠加。
+        landscapeExtra = nineKey ? 20 : 0
         self.defaults = defaults
         let w = Int(width.rounded()), h = Int(screen.height.rounded())
         let environment = "\(system.majorVersion).\(system.minorVersion).\(Int(screen.width.rounded()))x\(h).\(w).\(compactHeight)"
@@ -55,12 +59,14 @@ struct KeyboardHeightProfile {
     }
 
     func mechanicalHeight(width: CGFloat, screenHeight: CGFloat, compact: Bool) -> CGFloat? {
-        if compact || defaults.object(forKey: key) != nil { return height }
+        if compact { return height.map { $0 + landscapeExtra } }
+        if defaults.object(forKey: key) != nil { return height }
         return SelectricLayout.phoneHeight(width: width, screenHeight: screenHeight)
     }
 
     func trialHeight(size: CGSize, safe: CGFloat, compact: Bool) -> CGFloat? {
-        if compact || defaults.object(forKey: occupiedKey) != nil { return occupied }
+        if compact { return occupied.map { $0 + landscapeExtra } }
+        if defaults.object(forKey: occupiedKey) != nil { return occupied }
         return SelectricLayout.phoneHeight(width: size.width, screenHeight: size.height) + safe
     }
 

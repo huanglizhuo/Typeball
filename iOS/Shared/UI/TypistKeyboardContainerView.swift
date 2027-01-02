@@ -740,7 +740,7 @@ public final class TypistKeyboardContainerView: UIView {
     /// 展开的候选网格，盖在键区上。
     let grid = CandidateList(grid: true)
     /// R69：九宫格的左列（标点 / 读法），盖在键区的左列上，自己收触摸。
-    private let readingsStrip = ReadingStripView()
+    private lazy var readingsStrip = ReadingStripView { [unowned keyboardView] in keyboardView.makeStripCap() }
     private(set) var isExpanded = false
     private var gridStart = 0
     /// 网格的纸底，一直接到候选栏，不露出中间的字球槽。
@@ -858,7 +858,7 @@ public final class TypistKeyboardContainerView: UIView {
         addSubview(keyboardView)
         // R69：左列在键区之上、网格与候选栏之下；点标点如同点 26 键的同一个键。
         readingsStrip.onReading = { [weak self] in self?.onReading?($0) }
-        readingsStrip.onPunctuation = { [weak self] in self?.keyboardView.tapKey($0) }
+        readingsStrip.onPress = { [unowned keyboardView] in keyboardView.pressStripKey($0, id: $1, sound: $2, action: $3) }
         readingsStrip.isHidden = true
         addSubview(readingsStrip)
         // 与候选栏的纸条同色同墨。
@@ -893,22 +893,16 @@ public final class TypistKeyboardContainerView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// R69：左列盖在键区的左列上，与键同一坐标系。
-    /// R69.11：右到键帽旁那条缝的中间（缝里的点归近的一侧），上下各多半条行缝，横屏每项正好一行键。
+    /// R69：左列盖在键区的左列上，与键同一坐标系。右到键帽旁那条缝的中间（缝里的点归近的一侧）。
     private func placeReadingsStrip(_ metrics: SelectricLayout, _ kb: SelectricLayout.Keybed) {
-        guard kb.nineKey, let first = kb.keys.first, let row = kb.rows.first else { return }
-        readingsStrip.unit = legendUnit(metrics.bed.width, compactLandscape: metrics.landscapeCompact)
-        let rowGap = row.height - first.height
-        let height = 3 * row.height
-        // 竖屏一屏 4 项，但每项不矮于 33 pt；横屏一行键一项。
-        let visible = metrics.landscapeCompact ? 3 : max(1, min(4, Int((height / 33).rounded(.down))))
-        readingsStrip.setItemHeight(height / CGFloat(visible))
-        readingsStrip.frame = CGRect(
-            x: metrics.bed.minX + kb.strip.minX,
-            y: metrics.bed.minY + kb.strip.minY - rowGap / 2,
-            width: (kb.strip.maxX + first.minX) / 2 - kb.strip.minX, height: height
+        guard kb.nineKey, let first = kb.keys.first else { return }
+        readingsStrip.place(
+            strip: kb.strip.offsetBy(dx: metrics.bed.minX, dy: metrics.bed.minY),
+            hitWidth: (kb.strip.maxX + first.minX) / 2 - kb.strip.minX,
+            item: kb.stripItem, gap: kb.stripGap, count: kb.stripCount,
+            unit: legendUnit(metrics.bed.width, compactLandscape: metrics.landscapeCompact),
+            landscape: metrics.landscapeCompact
         )
-        readingsStrip.rightInset = (kb.strip.maxX + first.minX) / 2 - kb.strip.maxX
     }
 
     public override func layoutSubviews() {
@@ -939,8 +933,6 @@ public final class TypistKeyboardContainerView: UIView {
             candidateBar.frame = metrics.bar
         }
         keyboardView.frame = metrics.bed
-        // R69.11：横屏并排的候选条比键区顶边低，九宫格第一行键的预览板不盖拼音与候选；26 键照旧。
-        keyboardView.previewBarBottom = keyboardView.nineKey ? max(0, metrics.bar.maxY - metrics.bed.minY) : 0
         keyboardView.layoutIfNeeded()
         placeReadingsStrip(metrics, kb)
         updateReadingsStrip()

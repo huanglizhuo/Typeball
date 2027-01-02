@@ -14,8 +14,8 @@ final class SelectricKeybedView: UIView {
     let element: SelectricElement
     private let glassPane = GlassPaneView()
     private let caps: [SelectricKeycapView]
-    /// R69：左列下面那一整条象牙帽，永不按下。
-    private let stripCap: SelectricKeycapView
+    /// R69：左列的帽归左列管（位置与按压），这里只记着，换外观时一起换图。
+    private var stripCaps: [SelectricKeycapView] = []
     var sideKey = SelectricSideKey.globe {
         didSet {
             // 藏着的侧键在排版里没有框，帽随之藏起，所以要重排。
@@ -74,7 +74,6 @@ final class SelectricKeybedView: UIView {
         support = UIImageView(image: plate("carrier"))
         ribbon = UIImageView(image: plate("ribbon"))
         caps = SelectricKeycapView.keybed()
-        stripCap = SelectricKeycapView.strip(sharing: caps)
         element = SelectricElement()
         super.init(frame: .zero)
         isUserInteractionEnabled = false
@@ -87,8 +86,6 @@ final class SelectricKeybedView: UIView {
         carriage.addSubview(ribbon)
         carriage.addSubview(element)
         addSubview(glassPane)
-        // R69：左列的帽在键帽下面，与 Android 的画序一样。
-        addSubview(stripCap)
         caps.forEach(addSubview)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -100,7 +97,13 @@ final class SelectricKeybedView: UIView {
         let dark = traitCollection.userInterfaceStyle == .dark
         guard dark != isDark else { return }
         isDark = dark
-        SelectricKeycapView.reload(caps + [stripCap], dark: dark)
+        SelectricKeycapView.reload(caps + stripCaps, dark: dark)
+    }
+
+    func makeStripCap() -> SelectricKeycapView {
+        let cap = SelectricKeycapView.strip(sharing: caps)
+        stripCaps.append(cap)
+        return cap
     }
 
     func setShiftState(_ state: ShiftState) {
@@ -140,9 +143,6 @@ final class SelectricKeybedView: UIView {
             cap.setLegendStyle(scale: legendUnit(bounds.width, compactLandscape: layout.compactLandscape),
                                landscape: layout.compactLandscape)
         }
-        // R69：左列自己的一条帽，在键帽旁边。
-        stripCap.frame = layout.strip
-        stripCap.isHidden = stripCap.frame.isEmpty
         bay.frame = layout.bay
         let barHeight = bounds.height * 38 / 286
         let rx = openingCornerX(layout.bay, compactLandscape: layout.compactLandscape)

@@ -3,6 +3,7 @@ package com.clothpath.typeball.keyboard
 import android.graphics.Rect
 import android.os.SystemClock
 import android.text.InputType
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
@@ -42,6 +43,8 @@ class KeyboardTouchTest {
     private val events = ArrayList<String>()
     private val engine = KeyboardInputEngine()
     private var downTime = 0L
+    /** A test of two sibling views sends the touches to their container; the others, to [keyboard]. */
+    private var target: View? = null
     private val points = LinkedHashMap<Int, Pair<Float, Float>>()
 
     @Before
@@ -134,6 +137,91 @@ class KeyboardTouchTest {
         }
     }
 
+    /** Nine-key layout with the container taking the touches, so a column cap and a key can both be held. */
+    private fun nineKey(): (String) -> Pair<Float, Float> {
+        host.run { container.setRows(KeyboardLayout.rows(KeyboardPage.LETTERS, ShiftState.OFF, InputLanguage.CHINESE, false, true)) }
+        host.idle()
+        target = container
+        return { mark ->
+            lateinit var point: Pair<Float, Float>
+            host.run {
+                val cap = bounds(find(container) { it.contentDescription == mark }!!)
+                val origin = bounds(container)
+                point = (cap.exactCenterX() - origin.left) to (cap.exactCenterY() - origin.top)
+            }
+            point
+        }
+    }
+
+    private fun key(id: String) = center(id).let { (x, y) -> x + keyboard.left to y + keyboard.top }
+
+    @Test
+    fun aColumnCapSinksAloneOnTouchAndTypesOnTheLift() {
+        val cap = nineKey()
+        val comma = cap("，")
+        host.run {
+            down(0, comma)
+            assertEquals(emptyList<String>(), keys())
+            assertEquals(listOf("，"), keyboard.strokeDepths.map { it.first })
+            up(0)
+        }
+        settle()
+        assertEquals(listOf("，"), keys())
+    }
+
+    @Test
+    fun aSlideOnAColumnCapScrollsAndTypesNothing() {
+        val cap = nineKey()
+        val mark = cap("？")
+        host.run {
+            down(0, mark)
+            move(0, mark.first to mark.second - 4 * ViewConfiguration.get(container.context).scaledTouchSlop)
+            up(0)
+        }
+        settle()
+        assertEquals(emptyList<String>(), keys())
+    }
+
+    @Test
+    fun aSecondFingerCommitsTheHeldCapOnceAndInOrder() {
+        val cap = nineKey()
+        val comma = cap("，")
+        host.run {
+            down(0, comma)
+            down(1, key("nine6"))
+            assertEquals("，", keys().first())
+            up(0)
+            up(1)
+        }
+        settle()
+        assertEquals(listOf("，", "nine6"), keys())
+    }
+
+    /** "：" is not on the nine-key ball: the ball that has it turns up, and goes again on a cancel. */
+    @Test
+    fun aColonReachesItsBallOnTouch() {
+        val cap = nineKey()
+        // The fifth mark: a screenful down, on caps of the portrait column's four.
+        host.run {
+            val strip = find(container) { it.contentDescription == "，" }!!.parent.parent as View
+            strip.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null)
+        }
+        host.idle()
+        val colon = cap("：")
+        val element = find(container) { it is SelectricElement } as SelectricElement
+        val resting = element.currentWheel
+        host.run { down(0, colon) }
+        host.idle(800)
+        host.run {
+            assertTrue("${element.currentWheel}", element.currentWheel != resting)
+            send(MotionEvent.ACTION_CANCEL, 0)
+            points.clear()
+        }
+        host.idle(800)
+        assertEquals(resting, element.currentWheel)
+        assertEquals(emptyList<String>(), keys())
+    }
+
     private fun find(v: View, matches: (View) -> Boolean): View? = if (matches(v)) v else
         (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it), matches) } }
 
@@ -148,9 +236,9 @@ class KeyboardTouchTest {
         val code = action or (ids.indexOf(pointer) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         val event = MotionEvent.obtain(
             downTime, at, code, ids.size, properties.toTypedArray(), coords.toTypedArray(),
-            0, 0, 1f, 1f, 0, 0, 0, 0
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
         )
-        keyboard.dispatchTouchEvent(event)
+        (target ?: keyboard).dispatchTouchEvent(event)
         event.recycle()
     }
 

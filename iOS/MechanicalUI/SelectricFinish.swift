@@ -32,8 +32,6 @@ enum KeyboardColor {
     static let previewInk = pair(UIColor(rgb: 0x1b2a33), UIColor(rgb: 0xf3ebdc))
     /// R69.6 预览板九宫格字母下方的小字整组。
     static let previewGroupInk = pair(UIColor(rgb: 0x1b2a33).withAlphaComponent(0.64), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.64))
-    /// R69.3 左列按下的那一项：比铭文淡，仍看得清。
-    static let readingHighlight = pair(UIColor(rgb: 0x19292e).withAlphaComponent(0.5), UIColor(rgb: 0xf3ebdc).withAlphaComponent(0.5))
 
     private static func inkAt(_ alpha: CGFloat) -> UIColor {
         pair(UIColor(rgb: 0x192932).withAlphaComponent(alpha), UIColor(rgb: 0xf3ebdc).withAlphaComponent(alpha))
@@ -415,9 +413,11 @@ final class SelectricKeycapView: UIView {
         }
     }
 
-    /// R69：左列下面那一整条象牙帽，永不按下；与键帽共用一份图。
+    /// R69：左列的独立象牙帽，与键帽共用一份图。
     static func strip(sharing caps: [SelectricKeycapView]) -> SelectricKeycapView {
-        SelectricKeycapView(shape: .ivory, frames: caps.first { $0.shape == .ivory }?.frames ?? [])
+        let cap = SelectricKeycapView(shape: .ivory, frames: caps.first { $0.shape == .ivory }?.frames ?? [])
+        cap.isStrip = true
+        return cap
     }
 
     /// R69：换版式时整套帽按新槽位换形状，同一形状的帽共用一份图。
@@ -470,6 +470,13 @@ final class SelectricKeycapView: UIView {
     private var hintOffset = CGPoint.zero
     private var legendScale: CGFloat = 1
     private var landscape = false
+    private var isStrip = false
+
+    /// R69.3：单字母读法（m、n）与 ni、mi 同一字号。
+    var wordSize = false
+
+    /// R69.3：左列的读法分深浅；`configure` 会重取字色，要在它之后调。
+    func setLegendColor(_ color: UIColor) { label.textColor = color }
 
     /// R53 铭文按键盘宽缩放；R60 横屏用小一档的字号、不显示角标。
     func setLegendStyle(scale: CGFloat, landscape: Bool) {
@@ -536,7 +543,7 @@ final class SelectricKeycapView: UIView {
     func configure(id: String, legend: String, hint: String? = nil) {
         self.hint.text = hint
         latch.isHidden = id != FunctionKeyID.shift
-        bump.isHidden = !["f", "j"].contains(legend.lowercased())
+        bump.isHidden = isStrip || !["f", "j"].contains(legend.lowercased())
         let symbol: String?
         switch id {
         case FunctionKeyID.shift:
@@ -577,8 +584,9 @@ final class SelectricKeycapView: UIView {
         lower.frame = bounds.inset(by: UIEdgeInsets(top: -2, left: -3, bottom: -6, right: -3))
         upper.frame = lower.frame
         let text = label.text ?? ""
-        let multi = text.count > 1
-        let low = landscape || bounds.height < 34
+        let multi = wordSize || text.count > 1
+        // R69：左列竖屏的帽可以矮过 34，字仍与旁边的字母键一样大。
+        let low = landscape || (!isStrip && bounds.height < 34)
         let unit = legendScale
         let lowerLetter = !multi && (text.first.map { ("a"..."z").contains($0) } ?? false)
         let lowPunct = !multi && (text.first.map { ",.，。、".contains($0) } ?? false)

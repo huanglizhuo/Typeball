@@ -5,7 +5,7 @@ enum NineKey {
         "6": "mno", "7": "pqrs", "8": "tuv", "9": "wxyz",
     ]
 
-    /// '1'…'9' 的键 id；'1' 是符号 / 分词键。
+    /// '1'…'9' 的键 id；'1' 是顿号 / 分词键。
     static func id(_ digit: Character) -> String { "nine\(digit)" }
 
     static func digit(_ id: String) -> Character? {

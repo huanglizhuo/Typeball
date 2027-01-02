@@ -563,6 +563,79 @@ final class PinyinInterfaceTests: XCTestCase {
         XCTAssertTrue(container.grid.isHidden)
     }
 
+    // R69.4：'1' 不组词时打顿号，组词时分词。
+    func testNineKeyOneTypesEnumerationCommaOrSplitsWords() {
+        keyboardStore.nineKey = true
+        start()
+        controller.handleKey(NineKey.id("1"))
+        XCTAssertEqual(proxy.text, "、")
+        XCTAssertTrue(container.keyboardView.rows.joined().contains { $0.id == NineKey.id("1") }, "没有换页")
+        controller.handleKey(NineKey.id("6"))
+        controller.handleKey(NineKey.id("1"))
+        XCTAssertEqual(proxy.text, "、")
+        XCTAssertEqual(engine.rawInput.last, "'")
+    }
+
+    // R69.5：左列落指只下沉，抬手上屏；取消不出字；另一指落下先提交且不重复。
+    func testNineKeyStripPressCommitsOnLift() throws {
+        keyboardStore.nineKey = true
+        start()
+        func key(_ index: Int) throws -> UIControl {
+            func find(_ view: UIView) -> UIControl? {
+                if view.accessibilityIdentifier == "readings.\(index)" { return view as? UIControl }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            return try XCTUnwrap(find(container))
+        }
+        let comma = try key(0), stop = try key(1), colon = try key(4)
+        XCTAssertEqual(colon.accessibilityLabel, "：")
+        comma.sendActions(for: .touchDown)
+        XCTAssertEqual(proxy.text, "")
+        comma.sendActions(for: .touchUpInside)
+        XCTAssertEqual(proxy.text, "，")
+        stop.sendActions(for: .touchDown)
+        stop.sendActions(for: .touchCancel)
+        XCTAssertEqual(proxy.text, "，")
+        colon.sendActions(for: .touchDown)
+        stop.sendActions(for: .touchDown)
+        XCTAssertEqual(proxy.text, "，：")
+        colon.sendActions(for: .touchUpInside)
+        stop.sendActions(for: .touchUpInside)
+        XCTAssertEqual(proxy.text, "，：。")
+    }
+
+    // 读法键落指出首字母的声音，不上屏；全角标点折成半角找样本，没有样本的用逗号。
+    func testNineKeyStripAndFullWidthSounds() throws {
+        keyboardStore.nineKey = true
+        start()
+        var played: [String] = []
+        controller.soundPlayer = { key, _ in if !key.hasPrefix("mech-") { played.append(key) } }
+        controller.setSoundEnabled(true)
+        func key(_ view: UIView) -> UIControl? {
+            if view.accessibilityIdentifier == "readings.0" { return view as? UIControl }
+            return view.subviews.lazy.compactMap(key).first
+        }
+        let first = try XCTUnwrap(key(container))
+        first.sendActions(for: .touchDown)
+        first.sendActions(for: .touchCancel)
+        XCTAssertEqual(played, [","])
+
+        controller.handleKey(NineKey.id("6"))
+        played = []
+        var began: [String] = []
+        container.keyboardView.onStrokeBegan = { began.append($0) }
+        let initial = try XCTUnwrap(first.accessibilityLabel?.prefix(1))
+        first.sendActions(for: .touchDown)
+        XCTAssertEqual(played, [String(initial)])
+        XCTAssertEqual(began, ["reading"])
+        XCTAssertEqual(proxy.text, "")
+        first.sendActions(for: .touchCancel)
+
+        XCTAssertEqual(KeyboardSoundBank.sampleName(for: "、"), "comma")
+        XCTAssertEqual(KeyboardSoundBank.sampleName(for: "n"), "n")
+        XCTAssertNil(KeyboardSoundBank.sampleName(for: "reading"))
+    }
+
     func testLandscapeTouchHeights() {
         container.frame = CGRect(x: 0, y: 0, width: 844, height: 164)
         start()

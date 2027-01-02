@@ -7,7 +7,7 @@ object NineKey {
         '6' to "mno", '7' to "pqrs", '8' to "tuv", '9' to "wxyz",
     )
 
-    /** '1'…'9' 的键 id；'1' 是符号 / 分词键。 */
+    /** '1'…'9' 的键 id；'1' 是顿号 / 分词键。 */
     fun id(digit: Char) = "nine$digit"
 
     fun digit(id: String): Char? = id.removePrefix("nine").singleOrNull()?.takeIf { id.length == 5 && it in '1'..'9' }

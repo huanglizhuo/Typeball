@@ -111,7 +111,7 @@
     <string name="key_language">Switch Chinese or English</string>
     <string name="key_return">Return</string>
     <string name="key_clear">Clear the pinyin and retype</string>
-    <string name="key_nine_one">Symbols, or split words</string>
+    <string name="key_nine_one">Enumeration comma, or split words</string>
     <string name="readings_strip">Punctuation or readings</string>
     <string name="switch_input_method">Choose input method</string>
     <string name="shift_on">On</string>
