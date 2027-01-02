@@ -253,6 +253,7 @@ class MachineSettingsView(
 
         scroll.addView(list)
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        syncQuickControls()
         confirmation.cancel()
         applyColors()
     }
@@ -402,7 +403,6 @@ class MachineSettingsView(
             row(soundTile, hapticsTile)
             row(layoutTile, themeTile, topGap = 6)
         }
-        syncQuickControls()
     }
 
     private fun quickTile(titleRes: Int, tagValue: String, onClick: () -> Unit): QuickTile {

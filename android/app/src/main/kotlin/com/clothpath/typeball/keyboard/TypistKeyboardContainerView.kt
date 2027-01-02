@@ -184,8 +184,8 @@ class TypistKeyboardContainerView(context: Context) :
         candidateBar.onPinyinCandidate = { onPinyinCandidate?.invoke(it) }
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                // The dock rounds all four corners; otherwise the bottom ones fall outside.
-                val extra = if (systemDock) 0 else cornerRadius.toInt() + 1
+                // Round only the top-left and top-right corners; push the bottom radii outside.
+                val extra = cornerRadius.toInt() + 1
                 outline.setRoundRect(0, 0, view.width, view.height + extra, cornerRadius)
             }
         }

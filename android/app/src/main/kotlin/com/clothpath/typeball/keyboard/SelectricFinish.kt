@@ -83,10 +83,18 @@ internal class SelectricChassis(private val context: Context) {
         recessBuilt = false
     }
 
-    /** Source [s0]..[s1] drawn at [d0]..[d1]. */
-    private class Band(val s0: Float, val s1: Float, val d0: Float, val d1: Float)
+    /** Source [s0]..[s1] drawn at [d0]..[d1]; top housing.png covers 0..96, housing-body.png covers 94..420. */
+    private class Band(
+        val s0: Float,
+        val s1: Float,
+        val d0: Float,
+        val d1: Float,
+        val sourceStart: Float = 0f,
+        val sourceSpan: Float = 96f,
+        val body: Boolean = false,
+    )
 
-    // 390×420 源图分段画入：候选条、打字舱（上下沿保持纵向比例，只拉直壁）、其下一整块素机身。
+    // 顶部 housing.png（0..96）分段画候选条与打字舱；下部 housing-body.png（94..420）画素机身。
     private fun housingBands(kb: SelectricLayout.Keybed, barHeight: Float, castingHeight: Float): List<Band> {
         val sy = barHeight / 38
         val bayBottom = barHeight + kb.bay.height
@@ -95,7 +103,7 @@ internal class SelectricChassis(private val context: Context) {
             Band(38f, 44f, barHeight, barHeight + 6 * sy),
             Band(44f, 88f, barHeight + 6 * sy, bayBottom - 6 * sy),
             Band(88f, 94f, bayBottom - 6 * sy, bayBottom),
-            Band(94f, 420f, bayBottom, castingHeight),
+            Band(94f, 420f, bayBottom, castingHeight, sourceStart = 94f, sourceSpan = 326f, body = true),
         ).filter { it.s1 > it.s0 + 0.001f && it.d1 > it.d0 + 0.001f }
     }
 
@@ -105,16 +113,19 @@ internal class SelectricChassis(private val context: Context) {
      * [spanLeftDp, spanRightDp] so the bay keeps its frame.
      */
     private fun drawBand(
-        canvas: Canvas, image: Bitmap, s0: Float, s1: Float, d0: Float, d1: Float, density: Float
+        canvas: Canvas,
+        image: Bitmap,
+        band: Band,
+        density: Float,
     ) {
         val overlap = 0.4f
-        val a = (d1 - d0) / (s1 - s0)
-        val b = d0 - a * s0
-        val top = max(0f, d0 - overlap) * density
-        val bottom = min(rect.bottom, (d1 + overlap) * density)
+        val a = (band.d1 - band.d0) / (band.s1 - band.s0)
+        val b = band.d0 - a * band.s0
+        val top = max(0f, band.d0 - overlap) * density
+        val bottom = min(rect.bottom, (band.d1 + overlap) * density)
         if (bottom <= top) return
-        val dstTop = b * density
-        val dstBottom = (b + a * 420) * density
+        val dstTop = (b + a * band.sourceStart) * density
+        val dstBottom = (b + a * (band.sourceStart + band.sourceSpan)) * density
         val x0 = rect.left
         val x1 = spanLeftDp * density
         val x2 = spanRightDp * density
@@ -159,22 +170,25 @@ internal class SelectricChassis(private val context: Context) {
     fun draw(canvas: Canvas, casting: LayoutRect, bedMaxY: Float, extendsBelowKeys: Boolean, density: Float) {
         rect.set(casting, density)
         if (rect.isEmpty) return
-        val image = Art.load(context, "housing", colors.dark)
+        val topImage = Art.load(context, "housing", colors.dark)
+        val bodyImage = Art.load(context, "housing-body", colors.dark)
         if (compactLandscape) {
-            // R49 素机身：只取图下部的一段铺满。
-            srcSlice.set(0, image.height * 337 / 420, image.width, image.height * 413 / 420)
-            canvas.drawBitmap(image, srcSlice, rect, paint)
+            // R49 素机身：从 housing-body.png（94..420 / 420）中取 337..413 铺满。
+            val sy0 = (bodyImage.height * (337f - 94f) / 326f).roundToInt()
+            val sy1 = (bodyImage.height * (413f - 94f) / 326f).roundToInt().coerceAtLeast(sy0 + 1)
+            srcSlice.set(0, sy0, bodyImage.width, sy1)
+            canvas.drawBitmap(bodyImage, srcSlice, rect, paint)
         }
-        for (band in bands) drawBand(canvas, image, band.s0, band.s1, band.d0, band.d1, density)
+        for (band in bands) drawBand(canvas, if (band.body) bodyImage else topImage, band, density)
         val height = bedMaxY * density
         if (height <= 0) return
         finishEdges(rect.width(), height, extendsBelowKeys)
         canvas.drawRect(0f, 0f, rect.width(), height, gradient)
         if (compactLandscape) {
-            drawLandscapeRow(canvas, image, density)
+            drawLandscapeRow(canvas, topImage, density)
             return
         }
-        if (trimmed) drawTrimmedBay(canvas, image, density)
+        if (trimmed) drawTrimmedBay(canvas, topImage, density)
         val w = rect.width().roundToInt()
         val h = (barHeight * density).roundToInt()
         if (w <= 0 || h <= 0) return
@@ -206,7 +220,8 @@ internal class SelectricChassis(private val context: Context) {
             )
         }
         val half = 56 * SelectricLayout.Keybed.trimmedBay / 2
-        val unit = image.height / 420f
+        // 顶部 housing.png 对应设计坐标 0..96。
+        val unit = image.height / 96f
         srcSlice.set(
             image.width * 11 / 390, ((38 + 29.94f - half) * unit).roundToInt(),
             image.width * 379 / 390, ((38 + 29.94f + half) * unit).roundToInt(),
@@ -256,7 +271,7 @@ internal class SelectricChassis(private val context: Context) {
             val a = (x[i + 1] - x[i]) / (src[i + 1] - src[i])
             val left = x[i] - a * src[i]
             val high = opening.top - 38 * k
-            dstSlice.set(left, high, left + 390 * a, high + 420 * k)
+            dstSlice.set(left, high, left + 390 * a, high + 96 * k)
             canvas.save()
             canvas.clipRect(x[i], opening.top, x[i + 1], opening.bottom)
             canvas.drawBitmap(image, null, dstSlice, paint)

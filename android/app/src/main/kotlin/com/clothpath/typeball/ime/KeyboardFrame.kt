@@ -2,6 +2,7 @@ package com.clothpath.typeball.ime
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -45,8 +46,10 @@ class KeyboardFrame(context: Context, private val keyboard: TypistKeyboardContai
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (backingColor != keyboard.backingColor) {
-            backingColor = keyboard.backingColor
+        // 仅在横屏侧边导航栏留空（paddingLeft/Right > 0）时垫机身底色；竖屏保持透明，否则会填平键盘左右上角的圆角。
+        val desiredBacking = if (paddingLeft > 0 || paddingRight > 0) keyboard.backingColor else Color.TRANSPARENT
+        if (backingColor != desiredBacking) {
+            backingColor = desiredBacking
             setBackgroundColor(backingColor)
         }
         val width = MeasureSpec.getSize(widthMeasureSpec)
